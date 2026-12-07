@@ -7,6 +7,23 @@ export function cn(...inputs: ClassValue[]) {
 }
 
 /**
+ * UUID v4 yang tetap jalan di konteks non-secure (mis. http://IP:5173).
+ * `crypto.randomUUID` hanya tersedia di secure context; tanpa fallback,
+ * tombol simpan gagal dengan "crypto.randomUUID is not a function".
+ */
+export function randomUuid(): string {
+  const webCrypto = globalThis.crypto
+  if (webCrypto && typeof webCrypto.randomUUID === 'function') return webCrypto.randomUUID()
+  const bytes = new Uint8Array(16)
+  if (webCrypto && typeof webCrypto.getRandomValues === 'function') webCrypto.getRandomValues(bytes)
+  else for (let index = 0; index < 16; index++) bytes[index] = Math.floor(Math.random() * 256)
+  bytes[6] = (bytes[6] & 0x0f) | 0x40
+  bytes[8] = (bytes[8] & 0x3f) | 0x80
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+}
+
+/**
  * Generate the next manual-prefix ID (e.g. PO-001, WO-001)
  * by querying the max existing ID from a Supabase table.
  */
@@ -23,7 +40,7 @@ export async function generateId(
     .limit(1)
 
   if (error || !data || data.length === 0) {
-    return `${prefix}-${crypto.randomUUID().slice(0, 8)}`
+    return `${prefix}-${randomUuid().slice(0, 8)}`
   }
 
   const lastId = ((data[0] as unknown) as Record<string, unknown>)[idColumn] as string
@@ -32,7 +49,7 @@ export async function generateId(
 
   // Kalau ID existing bukan format sequential, pake random UUID
   if (Number.isNaN(num) || numPart.length > 6) {
-    return `${prefix}-${crypto.randomUUID().slice(0, 8)}`
+    return `${prefix}-${randomUuid().slice(0, 8)}`
   }
 
   const nextNum = num + 1

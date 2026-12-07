@@ -89,6 +89,12 @@ export async function uploadToR2(input: UploadToR2Input): Promise<{ error: Error
       body: input.file,
     });
     if (!res.ok) return { error: await toError(res) };
+    if (input.logicalBucket === 'sampling-evidence') {
+      const receipt = await res.json() as { verified?: boolean; path?: string; contentType?: string; sizeBytes?: number };
+      if (receipt.verified !== true || receipt.path !== input.path || receipt.contentType !== contentType || receipt.sizeBytes !== input.file.size) {
+        return { error: new Error('Bukti Sampling belum terverifikasi. Ulangi unggah berkas yang sama.') };
+      }
+    }
     return { error: null };
   } catch (cause) {
     // Callers expect returned errors so a saved order can report a failed photo.

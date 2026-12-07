@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 import { supabase } from '@/lib/supabase';
 import {
   productPhotoUrl,
@@ -6,6 +8,7 @@ import {
 } from '@/services/productPhotos';
 import type {
   OrderEntryDetail,
+  OrderPreparationMetadata,
   OrderEntryOverview,
   OrderEntrySaveInput,
   ProductionOrderVariation,
@@ -54,13 +57,830 @@ export async function fetchById(id: string): Promise<{ data: OrderEntryDetail | 
   const { data, error } = await supabase.rpc('order_entry_get', { p_order_id: id });
   if (error) return { data: null, error };
   const row = (data as Record<string, unknown> | null) ?? null;
+  if (!row) return { data: null, error: null };
+  const preparationResult = await supabase.rpc('production_preparation_get', { p_input: { orderId: id } });
+  if (preparationResult.error) return { data: null, error: preparationResult.error };
+  const preparation = preparationResult.data as OrderPreparationMetadata | null;
+  if (!preparation || preparation.orderId !== id || !Array.isArray(preparation.plans)) {
+    return { data: null, error: new Error('Invalid production preparation response') };
+  }
+  const detail = withVariationPhotos(row) as unknown as OrderEntryDetail;
+  return { data: { ...detail, preparation, variations: detail.variations.map(variation => ({
+    ...variation, plannedQuantity: preparation.plans.find(plan => plan.variationId === variation.id)?.plannedQuantity ?? null,
+  })) }, error: null };
+}
+
+function savedOrderResponse(data: unknown): { data: OrderEntryDetail | null; error: Error | null } {
+  if (!data || typeof data !== 'object' || !('id' in data) || typeof data.id !== 'string' || !data.id.trim()
+    || !('variations' in data) || !Array.isArray(data.variations)) {
+    return { data: null, error: new Error('Invalid production order save response; outcome unverified') };
+  }
+  return { data: withVariationPhotos(data as Record<string, unknown>) as unknown as OrderEntryDetail, error: null };
+}
+
+/** UUID v4 also works on HTTP origins where randomUUID is unavailable. */
+function newActionKey(): string {
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+/** Idempotency key for one order save; the shared helper above generates it. */
+export function newSampleOrderActionKey(): string {
+  return newActionKey();
+}
+
+/** Physical stages the server lifecycle RPCs may report; anything else is not evidence. */
+const LIFECYCLE_STAGES = ['REQUEST', 'COSTING', 'RECEIVE', 'PREPARE', 'CUTTING', 'PROGRESS', 'COMPLETED'] as const;
+
+function isLifecycleStage(value: unknown): value is (typeof LIFECYCLE_STAGES)[number] {
+  return typeof value === 'string' && (LIFECYCLE_STAGES as readonly string[]).includes(value);
+}
+
+/**
+ * Explicit lifecycle stages per order id.
+ *
+ * Legacy rows are absent from the map on purpose: absence means "derive the
+ * board stage like before", not "REQUEST". A malformed payload is an error
+ * rather than an empty map, because an empty map would silently move every
+ * card back to its derived lane.
+ */
+export async function fetchLifecycleStages(): Promise<{ data: Record<string, string> | null; error: Error | null }> {
+  const { data, error } = await supabase.rpc('production_lifecycle_states');
+  if (error) return { data: null, error };
+  if (data === null || typeof data !== 'object' || Array.isArray(data)
+    || Object.prototype.toString.call(data) !== '[object Object]') {
+    return { data: null, error: new Error('Invalid production lifecycle states response') };
+  }
+  const stages: Record<string, string> = {};
+  for (const [orderId, stage] of Object.entries(data as Record<string, unknown>)) {
+    if (!orderId.trim() || !isLifecycleStage(stage)) {
+      return { data: null, error: new Error('Invalid production lifecycle states response') };
+    }
+    stages[orderId] = stage;
+  }
+  return { data: stages, error: null };
+}
+
+/** Targets this board offers; the server still owns the ordered-transition gate. */
+const ADVANCE_TARGETS = ['COSTING', 'RECEIVE', 'PREPARE', 'CUTTING'] as const;
+export type AdvanceLifecycleTarget = (typeof ADVANCE_TARGETS)[number];
+
+export interface AdvanceLifecycleInput {
+  orderId: string;
+  target: AdvanceLifecycleTarget;
+  /** Optimistic concurrency: the stage the caller saw when it decided to advance. */
+  expectedStage?: string;
+}
+
+/**
+ * Advance one order through the deployed server lifecycle.
+ *
+ * The server owns the gate (`production_require_write`, complete Qty Planning,
+ * preparation readiness). This wrapper only forwards raw input, so a refusal
+ * reaches the caller as the server message instead of being mistaken for
+ * success. The action key is generated with the same getRandomValues UUID
+ * helper used by order saves, so a retry is idempotent per attempt.
+ */
+export async function advanceLifecycle(
+  input: AdvanceLifecycleInput,
+): Promise<{ data: { stage: string } | null; error: Error | null }> {
+  const orderId = input.orderId?.trim();
+  if (!orderId) return { data: null, error: new Error('Order id wajib diisi untuk memindahkan tahap') };
+  if (!(ADVANCE_TARGETS as readonly string[]).includes(input.target)) {
+    return { data: null, error: new Error('Tahap tujuan lifecycle tidak dikenal') };
+  }
+  if (input.expectedStage !== undefined && !isLifecycleStage(input.expectedStage)) {
+    return { data: null, error: new Error('Tahap asal lifecycle tidak dikenal') };
+  }
+  const { data, error } = await supabase.rpc('production_lifecycle_advance', {
+    p_input: {
+      actionKey: newActionKey(),
+      orderId,
+      target: input.target,
+      ...(input.expectedStage ? { expectedStage: input.expectedStage } : {}),
+    },
+  });
+  if (error) return { data: null, error };
+  const stage = (data as { stage?: unknown } | null)?.stage;
+  if (!isLifecycleStage(stage)) {
+    return { data: null, error: new Error('Invalid production lifecycle advance response; outcome unverified') };
+  }
+  return { data: { stage }, error: null };
+}
+
+/** One material the client actually sent, as recorded in the Request step. */
+export interface MaterialReceiptLine {
+  material: string;
+  qty: number;
+  unit: string;
+  /** Foto bukti per baris material (opsional); path R2 relatif. */
+  photoPath?: string | null;
+}
+
+/** Server receipt for `production_material_receipt_get` / `..._save`. */
+export interface ProductionMaterialReceipt {
+  orderId: string;
+  lines: MaterialReceiptLine[];
+  photoPath: string | null;
+  /** PIC yang menerima material (id register penjahit / karyawan). */
+  picId: string | null;
+  /** Tanggal material diterima, format YYYY-MM-DD. */
+  date: string | null;
+  updatedBy: string | null;
+  updatedAt: string | null;
+}
+
+export interface MaterialReceiptSaveInput {
+  orderId: string;
+  lines: MaterialReceiptLine[];
+  photoPath: string | null;
+  picId?: string | null;
+  date?: string | null;
+}
+
+function receiptLine(value: unknown): MaterialReceiptLine {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('Invalid production material receipt response: line');
+  }
+  const row = value as Record<string, unknown>;
+  if (typeof row.material !== 'string' || !row.material.trim()) {
+    throw new Error('Invalid production material receipt response: material');
+  }
+  if (typeof row.qty !== 'number' || !Number.isFinite(row.qty) || row.qty <= 0 || row.qty > Number.MAX_SAFE_INTEGER) {
+    throw new Error('Invalid production material receipt response: qty');
+  }
+  if (typeof row.unit !== 'string' || !row.unit.trim()) {
+    throw new Error('Invalid production material receipt response: unit');
+  }
+  const line: MaterialReceiptLine = { material: row.material.trim(), qty: row.qty, unit: row.unit.trim() };
+  if (typeof row.photoPath === 'string' && row.photoPath.trim()) line.photoPath = row.photoPath.trim();
+  return line;
+}
+
+/** Reject safe-path violations rather than handing them to the storage layer. */
+function receiptPhotoPath(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== 'string' || !value.trim()) {
+    throw new Error('Invalid production material receipt response: photoPath');
+  }
+  const path = value.trim();
+  if (path.startsWith('/') || path.includes('\\') || path.split('/').some(segment => segment === '..' || !segment)) {
+    throw new Error('Invalid production material receipt response: photoPath');
+  }
+  return path;
+}
+
+/**
+ * Validate one receipt payload from the deployed RPC.
+ *
+ * A payload for another order is an error, not "empty receipt": it would let a
+ * late response overwrite the wrong order's rows in the dialog.
+ */
+export function parseMaterialReceipt(data: unknown, expectedOrderId: string): ProductionMaterialReceipt {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new Error('Invalid production material receipt response');
+  }
+  const row = data as Record<string, unknown>;
+  if (typeof row.orderId !== 'string' || row.orderId !== expectedOrderId) {
+    throw new Error('Invalid production material receipt response: orderId');
+  }
+  if (!Array.isArray(row.lines)) {
+    throw new Error('Invalid production material receipt response: lines');
+  }
+  const lines = row.lines.map(receiptLine);
+  if (!('photoPath' in row)) {
+    throw new Error('Invalid production material receipt response: photoPath');
+  }
+  if (!('picId' in row) || (row.picId !== null && typeof row.picId !== 'string')) {
+    throw new Error('Invalid production material receipt response: picId');
+  }
+  if (!('date' in row) || (row.date !== null && typeof row.date !== 'string')) {
+    throw new Error('Invalid production material receipt response: date');
+  }
+  if (!('updatedBy' in row) || (row.updatedBy !== null && typeof row.updatedBy !== 'string')) {
+    throw new Error('Invalid production material receipt response: updatedBy');
+  }
+  if (!('updatedAt' in row) || (row.updatedAt !== null && typeof row.updatedAt !== 'string')) {
+    throw new Error('Invalid production material receipt response: updatedAt');
+  }
   return {
-    data: row ? (withVariationPhotos(row) as unknown as OrderEntryDetail) : null,
-    error: null,
+    orderId: row.orderId,
+    lines,
+    photoPath: receiptPhotoPath(row.photoPath),
+    picId: (row.picId as string | null) ?? null,
+    date: (row.date as string | null) ?? null,
+    updatedBy: (row.updatedBy as string | null) ?? null,
+    updatedAt: (row.updatedAt as string | null) ?? null,
   };
 }
 
+function localReceiptLines(lines: readonly MaterialReceiptLine[]): MaterialReceiptLine[] {
+  return lines.map((line, index) => {
+    const material = typeof line.material === 'string' ? line.material.trim() : '';
+    if (!material) throw new Error(`Material baris ${index + 1} wajib diisi`);
+    if (typeof line.qty !== 'number' || !Number.isFinite(line.qty) || line.qty <= 0 || line.qty > Number.MAX_SAFE_INTEGER) {
+      throw new Error(`Qty baris ${index + 1} harus angka lebih dari 0`);
+    }
+    const unit = typeof line.unit === 'string' ? line.unit.trim() : '';
+    if (!unit) throw new Error(`Satuan baris ${index + 1} wajib diisi`);
+    // Foto bukti per baris ikut dikirim bila ada; server yang memvalidasi
+    // path-nya, jadi path sendiri tidak dikarang di sini.
+    let photoPath: string | null = null;
+    try {
+      photoPath = receiptPhotoPath(line.photoPath);
+    } catch {
+      throw new Error(`Path foto baris ${index + 1} tidak valid`);
+    }
+    return photoPath ? { material, qty: line.qty, unit, photoPath } : { material, qty: line.qty, unit };
+  });
+}
+
+/**
+ * Read the material receipt recorded while the order was still in Request.
+ *
+ * `null` from the RPC means "no receipt yet" and is normalised to empty rows;
+ * any other shape must match the documented contract exactly.
+ */
+export async function fetchMaterialReceipt(
+  orderId: string,
+): Promise<{ data: ProductionMaterialReceipt | null; error: Error | null }> {
+  const id = orderId?.trim();
+  if (!id) return { data: null, error: new Error('Order id wajib diisi untuk memuat penerimaan material') };
+  const { data, error } = await supabase.rpc('production_material_receipt_get', { p_order_id: id });
+  if (error) return { data: null, error };
+  if (data === null) {
+    return { data: { orderId: id, lines: [], photoPath: null, picId: null, date: null, updatedBy: null, updatedAt: null }, error: null };
+  }
+  try {
+    return { data: parseMaterialReceipt(data, id), error: null };
+  } catch (failure) {
+    return { data: null, error: failure instanceof Error ? failure : new Error(String(failure)) };
+  }
+}
+
+/**
+ * Persist the Request-stage material receipt.
+ *
+ * Payload keys are exactly `{orderId, lines, photoPath}` as required by
+ * `production_material_receipt_save`; the server owns the role and lifecycle
+ * gate, and its refusal is returned unchanged so the dialog can show it.
+ * Empty rows and a null photo are valid (a client may send nothing yet).
+ */
+export async function saveMaterialReceipt(
+  input: MaterialReceiptSaveInput,
+): Promise<{ data: ProductionMaterialReceipt | null; error: Error | null }> {
+  const orderId = input?.orderId?.trim();
+  if (!orderId) return { data: null, error: new Error('Order id wajib diisi untuk menyimpan penerimaan material') };
+  if (!Array.isArray(input.lines)) return { data: null, error: new Error('Daftar material client tidak valid') };
+  let lines: MaterialReceiptLine[];
+  let photoPath: string | null;
+  try {
+    lines = localReceiptLines(input.lines);
+    photoPath = receiptPhotoPath(input.photoPath);
+  } catch (failure) {
+    return { data: null, error: failure instanceof Error ? failure : new Error(String(failure)) };
+  }
+
+  const picId = typeof input.picId === 'string' && input.picId.trim() ? input.picId.trim() : null;
+  const date = typeof input.date === 'string' && input.date.trim() ? input.date.trim() : null;
+  if (date !== null && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    return { data: null, error: new Error('Tanggal diterima tidak valid') };
+  }
+
+  const { data, error } = await supabase.rpc('production_material_receipt_save', {
+    p_input: { orderId, lines, photoPath, picId, date },
+  });
+  if (error) return { data: null, error };
+  if (data === null || data === undefined) {
+    return { data: { orderId, lines, photoPath, picId, date, updatedBy: null, updatedAt: null }, error: null };
+  }
+  const row = data as Record<string, unknown>;
+  // Accept a minimal `{orderId}` acknowledgement; anything richer must validate.
+  if (typeof row === 'object' && !Array.isArray(row) && row.orderId === orderId && !('lines' in row)) {
+    return { data: { orderId, lines, photoPath, picId, date, updatedBy: null, updatedAt: null }, error: null };
+  }
+  try {
+    return { data: parseMaterialReceipt(data, orderId), error: null };
+  } catch (failure) {
+    return {
+      data: null,
+      error: new Error(`${(failure as Error).message}; outcome unverified`),
+    };
+  }
+}
+
+/** One material line and who provides it, for the Request step. */
+export type MaterialProvidedBy = 'CLIENT' | 'KONVEKSI';
+
+export interface MaterialSourcingRow {
+  materialId: string;
+  category: string;
+  unit: string;
+  qtyPerPiece: number;
+  providedBy: MaterialProvidedBy;
+  /** Only meaningful for KONVEKSI; null means "not priced yet". */
+  unitPrice: number | null;
+}
+
+export interface ProductionMaterialSourcing {
+  orderId: string;
+  rows: MaterialSourcingRow[];
+  /** False when the server derived rows from the BOM snapshot but nobody saved them. */
+  saved: boolean;
+}
+
+export interface MaterialSourcingSaveInput {
+  orderId: string;
+  rows: MaterialSourcingRow[];
+}
+
+const sourcingRow = z.strictObject({
+  materialId: z.string().trim().min(1, 'Material wajib diisi'),
+  category: z.string().trim(),
+  unit: z.string().trim().min(1, 'Satuan material wajib diisi'),
+  qtyPerPiece: z.number().positive('Qty per potong harus lebih dari 0').max(Number.MAX_SAFE_INTEGER),
+  providedBy: z.enum(['CLIENT', 'KONVEKSI']),
+  unitPrice: z.number().nonnegative('Harga satuan tidak boleh negatif').max(Number.MAX_SAFE_INTEGER).nullable(),
+});
+
+/** Material ids identify one row each; duplicates would make receipts ambiguous. */
+const sourcingRows = z.array(sourcingRow).superRefine((rows, context) => {
+  const seen = new Set<string>();
+  rows.forEach((row, index) => {
+    if (seen.has(row.materialId)) {
+      context.addIssue({ code: 'custom', path: [index, 'materialId'], message: `Material duplikat: ${row.materialId}` });
+    }
+    seen.add(row.materialId);
+  });
+});
+
+const sourcingResponse = z.strictObject({ orderId: z.string().min(1), rows: sourcingRows, saved: z.boolean() });
+const sourcingInput = z.strictObject({ orderId: z.string().trim().min(1, 'Order id wajib diisi'), rows: sourcingRows });
+
+function firstIssue(failure: z.ZodError): string {
+  return failure.issues[0]?.message ?? 'Sumber material tidak valid';
+}
+
+/**
+ * Read the per-material sourcing for one order.
+ *
+ * When nobody has saved it yet the server derives rows from the BOM snapshot
+ * (fabric → CLIENT, everything else → KONVEKSI) and returns `saved: false`,
+ * so the dialog can show the defaults without inventing them itself.
+ */
+export async function fetchMaterialSourcing(
+  orderId: string,
+): Promise<{ data: ProductionMaterialSourcing | null; error: Error | null }> {
+  const id = orderId?.trim();
+  if (!id) return { data: null, error: new Error('Order id wajib diisi untuk memuat sumber material') };
+  const { data, error } = await supabase.rpc('production_material_sourcing_get', { p_order_id: id });
+  if (error) return { data: null, error };
+  const parsed = sourcingResponse.safeParse(data);
+  if (!parsed.success) return { data: null, error: new Error('Invalid production material sourcing response') };
+  if (parsed.data.orderId !== id) {
+    return { data: null, error: new Error('Invalid production material sourcing response: orderId') };
+  }
+  return { data: parsed.data, error: null };
+}
+
+/**
+ * Persist `{orderId, rows}` for `production_material_sourcing_save`.
+ *
+ * Keys are exactly the two the RPC documents. The server owns the role and
+ * Request-stage gate and its refusal is returned unchanged, so the dialog can
+ * print it verbatim instead of guessing at a reason.
+ */
+export async function saveMaterialSourcing(
+  input: MaterialSourcingSaveInput,
+): Promise<{ data: ProductionMaterialSourcing | null; error: Error | null }> {
+  const parsed = sourcingInput.safeParse(input);
+  if (!parsed.success) return { data: null, error: new Error(firstIssue(parsed.error)) };
+  const payload = { orderId: parsed.data.orderId, rows: parsed.data.rows };
+
+  const { data, error } = await supabase.rpc('production_material_sourcing_save', { p_input: payload });
+  if (error) return { data: null, error };
+
+  const full = sourcingResponse.safeParse(data);
+  if (full.success) {
+    if (full.data.orderId !== payload.orderId) {
+      return { data: null, error: new Error('Invalid production material sourcing response: orderId') };
+    }
+    return { data: full.data, error: null };
+  }
+  // A minimal `{orderId}` acknowledgement is accepted; anything else is not proof.
+  if (data && typeof data === 'object' && !Array.isArray(data)
+    && (data as Record<string, unknown>).orderId === payload.orderId
+    && !('rows' in (data as Record<string, unknown>))) {
+    return { data: { orderId: payload.orderId, rows: payload.rows, saved: true }, error: null };
+  }
+  return { data: null, error: new Error('Invalid production material sourcing response; outcome unverified') };
+}
+
+/** Satu baris sisa kain per warna, seperti blok "SISA KAIN" di sheet marker. */
+export interface MarkerRemnantRow {
+  color: string;
+  yards: number;
+  photoPath: string | null;
+}
+
+export interface MarkerRemnants {
+  orderId: string;
+  rows: MarkerRemnantRow[];
+}
+
+export interface MarkerRemnantsSaveInput {
+  orderId: string;
+  rows: MarkerRemnantRow[];
+}
+
+/** Path media harus relatif dan tidak boleh keluar dari prefix order. */
+function remnantPhotoPathError(value: string | null): string | null {
+  if (value === null) return null;
+  if (typeof value !== 'string' || !value.trim()) return 'Path foto sisa kain tidak valid';
+  const path = value.trim();
+  if (path.startsWith('/') || path.includes('\\') || path.split('/').some(segment => segment === '..' || !segment)) {
+    return 'Path foto sisa kain tidak valid';
+  }
+  return null;
+}
+
+const remnantRowSchema = z.strictObject({
+  color: z.string().trim().min(1, 'Warna sisa kain wajib diisi'),
+  yards: z.number().finite('Sisa kain harus angka').nonnegative('Sisa kain tidak boleh negatif').max(Number.MAX_SAFE_INTEGER),
+  photoPath: z.string().nullable(),
+});
+
+/** Warna unik: dua baris untuk warna yang sama akan saling menimpa. */
+const remnantRowsSchema = z.array(remnantRowSchema).superRefine((rows, context) => {
+  const seen = new Set<string>();
+  rows.forEach((row, index) => {
+    const photoIssue = remnantPhotoPathError(row.photoPath);
+    if (photoIssue) context.addIssue({ code: 'custom', path: [index, 'photoPath'], message: photoIssue });
+    const key = row.color.toLowerCase();
+    if (seen.has(key)) {
+      context.addIssue({ code: 'custom', path: [index, 'color'], message: `Warna sisa kain duplikat: ${row.color}` });
+    }
+    seen.add(key);
+  });
+});
+
+const remnantsResponse = z.strictObject({ orderId: z.string().min(1), rows: remnantRowsSchema });
+const remnantsInput = z.strictObject({ orderId: z.string().trim().min(1, 'Order id wajib diisi'), rows: remnantRowsSchema });
+
+/**
+ * Read the fabric remnants recorded at the end of Prepare.
+ * `null` means "belum ada sisa kain" and becomes empty rows; any other shape
+ * must match the deployed contract, otherwise a wrong payload could be shown
+ * as this order's leftovers.
+ */
+export async function fetchMarkerRemnants(
+  orderId: string,
+): Promise<{ data: MarkerRemnants | null; error: Error | null }> {
+  const id = orderId?.trim();
+  if (!id) return { data: null, error: new Error('Order id wajib diisi untuk memuat sisa kain') };
+  const { data, error } = await supabase.rpc('production_marker_remnants_get', { p_order_id: id });
+  if (error) return { data: null, error };
+  if (data === null || data === undefined) return { data: { orderId: id, rows: [] }, error: null };
+  const parsed = remnantsResponse.safeParse(data);
+  if (!parsed.success) return { data: null, error: new Error('Invalid production marker remnants response') };
+  if (parsed.data.orderId !== id) {
+    return { data: null, error: new Error('Invalid production marker remnants response: orderId') };
+  }
+  return { data: parsed.data, error: null };
+}
+
+/**
+ * Persist `{orderId, rows}` for `production_marker_remnants_save`.
+ *
+ * Keys are exactly the two the RPC documents. The server owns the stage gate
+ * ("INVALID_STATE: marker locked") and its refusal is returned unchanged, so
+ * the panel can show the server message verbatim.
+ */
+export async function saveMarkerRemnants(
+  input: MarkerRemnantsSaveInput,
+): Promise<{ data: MarkerRemnants | null; error: Error | null }> {
+  const parsed = remnantsInput.safeParse(input);
+  if (!parsed.success) return { data: null, error: new Error(firstIssue(parsed.error)) };
+  const payload = { orderId: parsed.data.orderId, rows: parsed.data.rows };
+
+  const { data, error } = await supabase.rpc('production_marker_remnants_save', { p_input: payload });
+  if (error) return { data: null, error };
+
+  const full = remnantsResponse.safeParse(data);
+  if (full.success) {
+    if (full.data.orderId !== payload.orderId) {
+      return { data: null, error: new Error('Invalid production marker remnants response: orderId') };
+    }
+    return { data: full.data, error: null };
+  }
+  // A minimal `{orderId}` acknowledgement is accepted; anything else is not proof.
+  if (data && typeof data === 'object' && !Array.isArray(data)
+    && (data as Record<string, unknown>).orderId === payload.orderId
+    && !('rows' in (data as Record<string, unknown>))) {
+    return { data: { orderId: payload.orderId, rows: payload.rows }, error: null };
+  }
+  return { data: null, error: new Error('Invalid production marker remnants response; outcome unverified') };
+}
+
+/** Satu baris tabel "GELAR KAIN" di sheet Prepare. */
+export interface MarkerGelarRow {
+  color: string;
+  workCode: string | null;
+  /** Panjang satu gelar dalam meter (> 0). */
+  panjangPerGelar: number;
+  /** Jumlah gelar dalam lembar (> 0). */
+  jumlahGelar: number;
+  /** Sisa kain setelah digelar, meter (>= 0). */
+  sisaKain: number | null;
+  notes: string | null;
+}
+
+/** Tiga foto Prepare: marker, marker di atas kain, dan selesai potong. */
+export interface MarkerGelarPhotos {
+  marker: string | null;
+  onFabric: string | null;
+  cutResult: string | null;
+}
+
+export type MarkerGelarPhotoKey = keyof MarkerGelarPhotos;
+
+export interface MarkerGelar {
+  orderId: string;
+  picId: string | null;
+  /** Tanggal gelar, format YYYY-MM-DD. */
+  date: string | null;
+  rows: MarkerGelarRow[];
+  photos: MarkerGelarPhotos;
+}
+
+export interface MarkerGelarRowInput {
+  color: string;
+  workCode?: string | null;
+  panjangPerGelar: number;
+  jumlahGelar: number;
+  sisaKain?: number | null;
+  notes?: string | null;
+}
+
+export interface MarkerGelarSaveInput {
+  orderId: string;
+  picId?: string | null;
+  date?: string | null;
+  rows: readonly MarkerGelarRowInput[];
+  photos?: Partial<MarkerGelarPhotos>;
+}
+
+const mediaPath = (label: string) => z.string().trim().min(1, `Path ${label} tidak valid`)
+  .refine(path => !path.startsWith('/') && !path.includes('\\')
+    && !path.split('/').some(segment => segment === '..' || !segment), `Path ${label} tidak valid`);
+
+const gelarRowSchema = z.strictObject({
+  color: z.string().trim().min(1, 'Warna kain wajib diisi'),
+  workCode: z.string().trim().nullable().default(null).transform(value => (value ? value : null)),
+  panjangPerGelar: z.number().finite('Panjang 1 gelar harus angka')
+    .positive('Panjang 1 gelar harus lebih dari 0').max(Number.MAX_SAFE_INTEGER),
+  jumlahGelar: z.number().finite('Jumlah gelar harus angka')
+    .positive('Jumlah gelar harus lebih dari 0').max(Number.MAX_SAFE_INTEGER),
+  sisaKain: z.number().finite('Sisa kain harus angka')
+    .nonnegative('Sisa kain tidak boleh negatif').max(Number.MAX_SAFE_INTEGER).nullable().default(null),
+  notes: z.string().nullable().default(null).transform(value => (value && value.trim() ? value : null)),
+});
+
+/** Satu warna = satu baris; baris kembar akan saling menimpa saat dibaca. */
+const gelarRowsSchema = z.array(gelarRowSchema).superRefine((rows, context) => {
+  const seen = new Set<string>();
+  rows.forEach((row, index) => {
+    const key = row.color.toLowerCase();
+    if (seen.has(key)) {
+      context.addIssue({ code: 'custom', path: [index, 'color'], message: `Warna kain duplikat: ${row.color}` });
+    }
+    seen.add(key);
+  });
+});
+
+const gelarPhotoSchema = z.strictObject({
+  marker: mediaPath('foto marker').nullable().default(null),
+  onFabric: mediaPath('foto marker di atas kain').nullable().default(null),
+  cutResult: mediaPath('foto selesai potong').nullable().default(null),
+});
+
+/** Input foto boleh parsial; payload akhirnya selalu tiga kunci. */
+const gelarPhotoInput = z.strictObject({
+  marker: mediaPath('foto marker').nullable().optional(),
+  onFabric: mediaPath('foto marker di atas kain').nullable().optional(),
+  cutResult: mediaPath('foto selesai potong').nullable().optional(),
+}).default({}).transform(photos => ({
+  marker: photos.marker ?? null,
+  onFabric: photos.onFabric ?? null,
+  cutResult: photos.cutResult ?? null,
+}));
+
+const gelarResponse = z.strictObject({
+  orderId: z.string().min(1),
+  picId: z.union([z.string(), z.number()]).nullable().default(null).transform(value => (value == null ? null : String(value))),
+  date: z.string().nullable().default(null),
+  rows: gelarRowsSchema,
+  photos: gelarPhotoSchema,
+});
+
+/**
+ * Input disusun ulang dengan kunci yang persis diminta RPC
+ * `production_marker_gelar_save`: `{orderId, picId, date, rows, photos}`.
+ * Kunci tambahan dari klien tidak diteruskan.
+ */
+const gelarInput = z.strictObject({
+  orderId: z.string().trim().min(1, 'Order id wajib diisi'),
+  picId: z.string().trim().nullable().default(null),
+  date: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, 'Tanggal gelar tidak valid').nullable().default(null),
+  rows: gelarRowsSchema,
+  photos: gelarPhotoInput,
+});
+
+function emptyGelar(orderId: string): MarkerGelar {
+  return { orderId, picId: null, date: null, rows: [], photos: { marker: null, onFabric: null, cutResult: null } };
+}
+
+/**
+ * Read the gelar kain recorded in Prepare.
+ *
+ * `null` means "belum ada gelar" and becomes an empty record; any other shape
+ * must match the deployed contract, otherwise a wrong payload could be shown
+ * as this order's fabric spread.
+ */
+export async function fetchMarkerGelar(
+  orderId: string,
+): Promise<{ data: MarkerGelar | null; error: Error | null }> {
+  const id = orderId?.trim();
+  if (!id) return { data: null, error: new Error('Order id wajib diisi untuk memuat gelar kain') };
+  const { data, error } = await supabase.rpc('production_marker_gelar_get', { p_order_id: id });
+  if (error) return { data: null, error };
+  if (data === null || data === undefined) return { data: emptyGelar(id), error: null };
+  const parsed = gelarResponse.safeParse(data);
+  if (!parsed.success) return { data: null, error: new Error('Invalid production marker gelar response') };
+  if (parsed.data.orderId !== id) {
+    return { data: null, error: new Error('Invalid production marker gelar response: orderId') };
+  }
+  return { data: parsed.data, error: null };
+}
+
+/**
+ * Persist `{orderId, picId, date, rows, photos}` for `production_marker_gelar_save`.
+ *
+ * Keys are exactly the five the RPC documents. The server owns the stage gate
+ * (only up to PREPARE) and its refusal is returned unchanged so the panel can
+ * print it verbatim.
+ */
+export async function saveMarkerGelar(
+  input: MarkerGelarSaveInput,
+): Promise<{ data: MarkerGelar | null; error: Error | null }> {
+  const parsed = gelarInput.safeParse(input);
+  if (!parsed.success) return { data: null, error: new Error(firstIssue(parsed.error)) };
+  const payload = {
+    orderId: parsed.data.orderId,
+    picId: parsed.data.picId,
+    date: parsed.data.date,
+    rows: parsed.data.rows,
+    photos: parsed.data.photos,
+  };
+
+  const { data, error } = await supabase.rpc('production_marker_gelar_save', { p_input: payload });
+  if (error) return { data: null, error };
+
+  const full = gelarResponse.safeParse(data);
+  if (full.success) {
+    if (full.data.orderId !== payload.orderId) {
+      return { data: null, error: new Error('Invalid production marker gelar response: orderId') };
+    }
+    return { data: full.data, error: null };
+  }
+  // A minimal `{orderId}` acknowledgement is accepted; anything else is not proof.
+  if (data && typeof data === 'object' && !Array.isArray(data)
+    && (data as Record<string, unknown>).orderId === payload.orderId
+    && !('rows' in (data as Record<string, unknown>))) {
+    return { data: { ...payload, rows: payload.rows as MarkerGelar['rows'] }, error: null };
+  }
+  return { data: null, error: new Error('Invalid production marker gelar response; outcome unverified') };
+}
+
+/** Peta foto aksesoris per `materialId` untuk tabel BOM Prepare. */
+export interface AccessoryPhotos {
+  orderId: string;
+  photos: Record<string, string>;
+}
+
+export interface AccessoryPhotosSaveInput {
+  orderId: string;
+  /** Hanya path objek (bukan URL); hapus foto dengan mengeluarkan kuncinya. */
+  photos: Record<string, string>;
+}
+
+const accessoryPhotoPath = z.string().trim().min(1, 'Path foto aksesoris tidak valid')
+  .refine(path => !path.startsWith('/') && !path.includes('\\')
+    && !path.split('/').some(segment => segment === '..' || !segment), 'Path foto aksesoris tidak valid');
+
+/** Kunci peta adalah materialId; kunci kosong tidak bisa dipetakan ke baris mana pun. */
+const accessoryPhotosSchema = z.record(
+  z.string().trim().min(1, 'Material id foto aksesoris wajib diisi'),
+  accessoryPhotoPath,
+);
+
+const accessoryPhotosResponse = z.strictObject({ orderId: z.string().min(1), photos: accessoryPhotosSchema });
+const accessoryPhotosInput = z.strictObject({
+  orderId: z.string().trim().min(1, 'Order id wajib diisi'),
+  photos: accessoryPhotosSchema,
+});
+
+/**
+ * Baca foto aksesoris satu order.
+ *
+ * `null` berarti belum ada foto dan menjadi peta kosong; bentuk lain harus
+ * cocok dengan kontrak RPC, supaya payload asing tidak ditampilkan sebagai
+ * foto aksesoris order ini.
+ */
+export async function fetchAccessoryPhotos(
+  orderId: string,
+): Promise<{ data: AccessoryPhotos | null; error: Error | null }> {
+  const id = orderId?.trim();
+  if (!id) return { data: null, error: new Error('Order id wajib diisi untuk memuat foto aksesoris') };
+  const { data, error } = await supabase.rpc('production_accessory_photos_get', { p_order_id: id });
+  if (error) return { data: null, error };
+  if (data === null || data === undefined) return { data: { orderId: id, photos: {} }, error: null };
+  // Kolom jsonb boleh null; itu sama artinya dengan "belum ada foto".
+  const normalized = data && typeof data === 'object' && !Array.isArray(data)
+    && (data as Record<string, unknown>).photos == null
+    ? { ...(data as Record<string, unknown>), photos: {} }
+    : data;
+  const parsed = accessoryPhotosResponse.safeParse(normalized);
+  if (!parsed.success) return { data: null, error: new Error('Invalid production accessory photos response') };
+  if (parsed.data.orderId !== id) {
+    return { data: null, error: new Error('Invalid production accessory photos response: orderId') };
+  }
+  return { data: parsed.data, error: null };
+}
+
+/**
+ * Simpan `{orderId, photos}` lewat `production_accessory_photos_save`.
+ *
+ * Kunci payload persis dua yang didokumentasikan RPC. Server pemilik gate
+ * stage ("hanya sampai PREPARE") dan pesannya diteruskan apa adanya.
+ */
+export async function saveAccessoryPhotos(
+  input: AccessoryPhotosSaveInput,
+): Promise<{ data: AccessoryPhotos | null; error: Error | null }> {
+  const parsed = accessoryPhotosInput.safeParse(input);
+  if (!parsed.success) return { data: null, error: new Error(firstIssue(parsed.error)) };
+  const payload = { orderId: parsed.data.orderId, photos: parsed.data.photos };
+
+  const { data, error } = await supabase.rpc('production_accessory_photos_save', { p_input: payload });
+  if (error) return { data: null, error };
+
+  const full = accessoryPhotosResponse.safeParse(data);
+  if (full.success) {
+    if (full.data.orderId !== payload.orderId) {
+      return { data: null, error: new Error('Invalid production accessory photos response: orderId') };
+    }
+    return { data: full.data, error: null };
+  }
+  // A minimal `{orderId}` acknowledgement is accepted; anything else is not proof.
+  if (data && typeof data === 'object' && !Array.isArray(data)
+    && (data as Record<string, unknown>).orderId === payload.orderId
+    && !('photos' in (data as Record<string, unknown>))) {
+    return { data: payload, error: null };
+  }
+  return { data: null, error: new Error('Invalid production accessory photos response; outcome unverified') };
+}
+
+/** Actor-scoped receipt lookup; null is not evidence that an in-flight write failed. */
+export async function fetchSampleAction(actionKey: string): Promise<{ data: OrderEntryDetail | null; error: Error | null }> {
+  const { data, error } = await supabase.rpc('order_entry_sample_action_get', { p_input: { actionKey } });
+  if (error) return { data: null, error };
+  return data === null ? { data: null, error: null } : savedOrderResponse(data);
+}
+
 export async function save(input: OrderEntrySaveInput): Promise<{ data: OrderEntryDetail | null; error: Error | null }> {
+  if (!input.id && !input.sampleSelection) return { data: null, error: new Error('Pilih sample Completed dengan BOM terkonfirmasi') };
+  if (input.sampleSelection) {
+    if (input.variations.some(v => v.plannedQuantity != null && (!Number.isSafeInteger(v.plannedQuantity) || v.plannedQuantity <= 0))) {
+      return { data: null, error: new Error('Qty rencana harus bilangan bulat positif') };
+    }
+    if (!input.actionKey || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.actionKey)) {
+      return { data: null, error: new Error('Sample order save requires a UUID action key') };
+    }
+    const { data, error } = await supabase.rpc('order_entry_save_sample_once', { p_input: {
+      actionKey: input.actionKey,
+      order: { id: input.id ?? null, productionCode: input.productionCode, clientProductionCode: input.clientProductionCode,
+        productId: input.productId, product: input.product, brand: input.brand,
+        variations: input.variations.filter(v => v.id || v.color?.trim() || v.size?.trim() || v.plannedQuantity != null).map(v => ({ ...(v.id ? { id: v.id } : {}), color: v.color, size: v.size, plannedQuantity: v.plannedQuantity ?? null })),
+        components: input.components.map(c => ({ key: c.key, value: c.value })) },
+      selection: { clientId: input.sampleSelection.clientId, requestId: input.sampleSelection.requestId,
+        attemptId: input.sampleSelection.attemptId, bomRevision: input.sampleSelection.bomRevision },
+    } });
+    if (error) return { data: null, error };
+    return savedOrderResponse(data);
+  }
   const { data, error } = await supabase.rpc('order_entry_save', {
     p_order_id: input.id ?? null,
     p_production_code: input.productionCode,
@@ -74,10 +894,27 @@ export async function save(input: OrderEntrySaveInput): Promise<{ data: OrderEnt
   });
 
   if (error) return { data: null, error };
-  return {
-    data: withVariationPhotos(data as Record<string, unknown>) as unknown as OrderEntryDetail,
-    error: null,
-  };
+  return savedOrderResponse(data);
+}
+
+/**
+ * Simpan komponen harga dari step Costing. Request tidak lagi mengisi harga.
+ * Server menghitung ulang `total_per_piece` dari komponen yang dikirim.
+ */
+export async function saveOrderPrice(
+  orderId: string,
+  components: Array<{ key: string; value: number | null }>,
+): Promise<{ data: { orderId: string; totalPerPiece: number } | null; error: Error | null }> {
+  const { data, error } = await supabase.rpc('production_order_price_save', {
+    p_input: {
+      orderId,
+      components: components
+        .filter(component => component.value != null && Number.isFinite(component.value))
+        .map(component => ({ key: component.key, value: component.value })),
+    },
+  });
+  if (error) return { data: null, error };
+  return { data: data as { orderId: string; totalPerPiece: number }, error: null };
 }
 
 /**
@@ -92,8 +929,8 @@ export async function save(input: OrderEntrySaveInput): Promise<{ data: OrderEnt
  * Kembalian `null` berarti client belum terdaftar di Register Client atau RPC
  * gagal — pemanggil menampilkan placeholder, bukan error.
  */
-export async function previewProductionCode(brand: string): Promise<string | null> {
-  const { data, error } = await supabase.rpc('production_code_preview', { p_brand: brand });
+export async function previewProductionCode(brand: string, productId?: string | null): Promise<string | null> {
+  const { data, error } = await supabase.rpc('production_code_preview', { p_brand: brand, p_product_id: productId ?? null });
   if (error) return null;
   return typeof data === 'string' ? data : null;
 }

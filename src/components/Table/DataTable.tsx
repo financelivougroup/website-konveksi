@@ -35,6 +35,8 @@ import { CSS } from '@dnd-kit/utilities';
 import type { CSSProperties } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { clampColumnSize, resolvePlainColumnSizing, type DataTableColumnSize } from './dataTableSizing';
 import {
   DataGrid,
   DataGridContainer,
@@ -75,6 +77,10 @@ interface DisplayColumn extends ProjectColumnDef {
   /** Position in the caller's full column list; drives drag-to-reorder. */
   _originalIndex?: number;
   _source?: ColumnSource;
+  /** Pixel bounds for the resize handle; compact controls can opt out. */
+  minSize?: number;
+  maxSize?: number;
+  enableResizing?: boolean;
   /**
    * Plain variant only: full control over the cell. Overrides the built-in
    * `badge` / `format` rendering, so a page can put a link, a menu, or an
@@ -133,6 +139,8 @@ interface DataTableProps<TId extends string | number = number> {
   onPageChange?: (page: number) => void;
   onPageSizeChange?: (size: number) => void;
   variant?: DataTableVariant;
+  /** Fill a bounded workspace parent, never opt nested/dialog tables in implicitly. */
+  fillHeight?: boolean;
   /** Actions shown above the table when exactly one row is selected. */
   rowActions?: (row: GridRow) => React.ReactNode;
   /** Legacy compatibility; actions are no longer rendered as a column. */
@@ -156,11 +164,8 @@ interface DataTableProps<TId extends string | number = number> {
    * over) already keeps the list a dense prefix, and this component re-derives
    * the same prefix so a stale localStorage entry cannot shift the columns.
    *
-   * While any column is frozen the table also switches to `table-fixed`, so the
-   * declared widths — which are the only source of the sticky offsets — are
-   * exactly the widths the browser renders. Without that, a `table-auto` column
-   * grows past its declared size and the next frozen column slides under it.
-   * Tables with nothing frozen are untouched: layout stays `table-auto`.
+   * While a column is frozen, spare width stays outside the data columns so
+   * browser widths still match the declared sizes used by sticky offsets.
    */
   frozenColumns?: Set<string>;
   /**
@@ -248,6 +253,7 @@ const ROW_HEIGHT_CLASSES: Record<RowHeight, string> = {
 const ROW_SEPARATOR = '[&:not(:last-child)>td]:shadow-[inset_0_-1px_0_0_hsl(var(--border))]';
 
 const SELECT_COLUMN_ID = '__select';
+const SELECT_COLUMN_WIDTH = 28;
 
 /** Map source icon string to Lucide component */
 const sourceIconMap: Record<string, React.FC<{ className?: string }>> = {
@@ -575,7 +581,7 @@ export function DataTable<TId extends string | number = number>({
   onResizeColumn, onReorderColumn, onRenameColumn, onUpdateNote,
   onSortColumn, onGroupColumn, onSetSource,
   totalCount, page = 1, pageSize = 10, onPageChange, onPageSizeChange,
-  variant = 'app', rowActions, onRowClick, hiddenColumns, emptyMessage,
+  variant = 'app', fillHeight = false, rowActions, onRowClick, hiddenColumns, emptyMessage,
   expandedRow, isRowExpanded, footer, frozenColumns, headerFrozen = true,
 }: DataTableProps<TId>) {
   // Per-row actions live in a selection toolbar, never in a table column.
@@ -597,8 +603,12 @@ export function DataTable<TId extends string | number = number>({
     });
   }, [hasControlledSelection, onToggleRow]);
   const hasSelection = hasControlledSelection || hasRowActions;
-  const footerWithSelection = hasSelection && !hasControlledSelection && isValidElement<{ children?: React.ReactNode }>(footer) && footer.type === 'tr'
-    ? cloneElement(footer, {}, <td aria-hidden="true" />, ...Children.toArray(footer.props.children))
+  const footerRow = isValidElement<{ children?: React.ReactNode }>(footer) && footer.type === 'tr'
+    ? cloneElement(footer, {},
+      hasSelection && !hasControlledSelection ? <td aria-hidden="true" /> : null,
+      ...Children.toArray(footer.props.children),
+      <td aria-hidden="true" className="p-0" />,
+    )
     : footer;
   const selectedActionRow = effectiveSelection?.size === 1
     ? data.find((row) => effectiveSelection.has(row.id as TId))
@@ -662,6 +672,17 @@ export function DataTable<TId extends string | number = number>({
 
   // ---- column definitions -------------------------------------------------
 
+  const sizingColumns = useMemo<DataTableColumnSize[]>(() => columns.map((col) => {
+    const minSize = col.minSize ?? 40;
+    return {
+      id: col.key,
+      size: parseFloat(col.width) || 100,
+      minSize,
+      maxSize: Math.max(col.maxSize ?? Number.MAX_SAFE_INTEGER, minSize),
+      enabled: col.enableResizing !== false,
+    };
+  }), [columns]);
+
   const columnDefs = useMemo<ColumnDef<DataGridFeatures, GridRow>[]>(() => {
     const selectColumn: ColumnDef<DataGridFeatures, GridRow> = {
       id: SELECT_COLUMN_ID,
@@ -674,34 +695,12 @@ export function DataTable<TId extends string | number = number>({
       enableSorting: false,
       enableResizing: false,
       enableHiding: false,
-      // 28px is the cell's actual content: 12px leading padding + a 16px
-      // checkbox + no trailing padding (see `pe-0` below). The app variant takes
-      // its width from this `size` through an inline custom property, so a
-      // larger number would leave that much dead space after the box — at 36 it
-      // measured 7.3px, all of it empty.
-      size: 28,
-      // Keep the checkbox tight against the column beside it.
-      //
-      // This is the one cell whose whole content is a single 16px control, so the
-      // grid's normal `px-3` on BOTH sides leaves 12px of dead space after the
-      // box before the next column's own 12px of leading padding even begins —
-      // measured at 24px from the checkbox edge to the neighbouring text.
-      // `pe-0` drops that trailing half.
-      //
-      // `w-0` is what stops the column from ballooning in the plain variant: that
-      // variant is `table-auto` with resizing off, so no width is applied to the
-      // cell at all and the select column absorbs a share of the page's spare
-      // width — measured at 150px in a 2-column table against 40px on a
-      // 23-column one. `w-0` sizes the column to its content instead. The app
-      // variant is untouched by it: its width comes from the inline
-      // `--col-…-size` custom property, and an inline style outranks a class.
-      meta: {
-        headerClassName: 'w-0 pe-0',
-        cellClassName: 'w-0 pe-0',
-      },
+      // 12px inset + 16px checkbox; selection never stretches or resizes.
+      size: SELECT_COLUMN_WIDTH,
+      meta: { headerClassName: 'pe-0', cellClassName: 'pe-0' },
     };
 
-    const dataColumns: ColumnDef<DataGridFeatures, GridRow>[] = columns.map((col) => ({
+    const dataColumns: ColumnDef<DataGridFeatures, GridRow>[] = columns.map((col, index) => ({
       id: col.key,
       // An accessor function keeps the column keyed by the raw field name while
       // avoiding deep-key typing against an open `Record<string, unknown>`.
@@ -724,14 +723,16 @@ export function DataTable<TId extends string | number = number>({
             </span>
           );
         }
-        if (col.format === 'currency') return formatCurrency(value);
-        if (col.format === 'percent') return `${value}%`;
-        return String(value ?? '-');
+        const text = col.format === 'currency' ? formatCurrency(value)
+          : col.format === 'percent' ? `${value}%` : String(value ?? '-');
+        return <span title={text}>{text}</span>;
       },
       enableSorting: false,
       enableHiding: false,
-      minSize: 40,
-      size: parseInt(col.width, 10) || 100,
+      enableResizing: sizingColumns[index].enabled,
+      minSize: sizingColumns[index].minSize,
+      maxSize: sizingColumns[index].maxSize,
+      size: sizingColumns[index].size,
       meta: {
         headerTitle: col.label,
         headerClassName: col.align === 'right' ? 'text-right' : col.align === 'center' ? 'text-center' : undefined,
@@ -747,18 +748,9 @@ export function DataTable<TId extends string | number = number>({
       ...(hasSelection ? [selectColumn] : []),
       ...dataColumns,
     ];
-  }, [columns, isPlain, hasSelection]);
+  }, [columns, sizingColumns, isPlain, hasSelection]);
 
   // ---- controlled table state --------------------------------------------
-
-  // Widths live in the caller's view settings; the grid reads them as its
-  // controlled column-sizing state and writes commits back through
-  // `onResizeColumn`.
-  const columnSizing = useMemo<ColumnSizingState>(() => {
-    const out: ColumnSizingState = {};
-    for (const col of columns) out[col.key] = parseInt(col.width, 10) || 100;
-    return out;
-  }, [columns]);
 
   const rowSelection = useMemo<RowSelectionState>(() => {
     const out: RowSelectionState = {};
@@ -821,19 +813,57 @@ export function DataTable<TId extends string | number = number>({
 
   const pageCount = Math.max(1, Math.ceil(recordCount / Math.max(1, currentPageSize)));
 
-  // Widths are only controlled when the caller can persist them; otherwise
-  // TanStack keeps its own sizing state and resize still works, just unsaved.
-  const sizingControlled = onResizeColumn !== undefined;
+  const [localWidths, setLocalWidths] = useState<ColumnSizingState>({});
+  const [viewportWidth, setViewportWidth] = useState(0);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const stretchPlain = isPlain && !hasFrozen && !onResizeColumn;
+
+  useEffect(() => {
+    const viewport = cardRef.current?.querySelector('[data-slot="scroll-area-viewport"]');
+    if (!stretchPlain || !viewport) return;
+    const measure = () => setViewportWidth(viewport.clientWidth);
+    measure();
+    if (typeof ResizeObserver !== 'function') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(viewport);
+    return () => observer.disconnect();
+  }, [stretchPlain]);
+
+  // Keep caller-owned widths authoritative; local grids store only deliberate
+  // resizes, not the viewport's transient share of free space.
+  const columnSizing = useMemo<ColumnSizingState>(() => {
+    if (onResizeColumn) return Object.fromEntries(sizingColumns.map((col) => [col.id, clampColumnSize(col.size, col)]));
+    return resolvePlainColumnSizing(
+      sizingColumns.filter((col) => !hiddenColumns?.has(col.id)),
+      localWidths,
+      viewportWidth,
+      hasSelection ? SELECT_COLUMN_WIDTH : 0,
+      stretchPlain,
+    );
+  }, [hasSelection, hiddenColumns, localWidths, onResizeColumn, sizingColumns, stretchPlain, viewportWidth]);
 
   const handleColumnSizingChange = useCallback((updater: unknown) => {
-    if (!onResizeColumn) return;
     const next = typeof updater === 'function'
       ? (updater as (old: ColumnSizingState) => ColumnSizingState)(columnSizing)
       : (updater as ColumnSizingState);
-    for (const [key, size] of Object.entries(next)) {
-      if (columnSizing[key] !== size) onResizeColumn(key, size);
+    if (onResizeColumn) {
+      for (const col of sizingColumns) {
+        if (next[col.id] !== undefined && next[col.id] !== columnSizing[col.id]) {
+          onResizeColumn(col.id, clampColumnSize(next[col.id], col));
+        }
+      }
+      return;
     }
-  }, [columnSizing, onResizeColumn]);
+    setLocalWidths((old) => {
+      const widths = { ...old };
+      for (const col of sizingColumns) {
+        if (!col.enabled || columnSizing[col.id] === undefined) continue;
+        if (next[col.id] === undefined) delete widths[col.id];
+        else if (next[col.id] !== columnSizing[col.id]) widths[col.id] = clampColumnSize(next[col.id], col);
+      }
+      return widths;
+    });
+  }, [columnSizing, onResizeColumn, sizingColumns]);
 
   // ReUI's checkbox writes a whole RowSelectionState; the caller keeps a
   // `Set` of its own ids and toggles one at a time, so replay the difference
@@ -888,7 +918,7 @@ export function DataTable<TId extends string | number = number>({
     manualPagination: true,
     pageCount,
     state: {
-      ...(sizingControlled ? { columnSizing } : {}),
+      columnSizing,
       rowSelection,
       pagination,
       columnVisibility,
@@ -976,8 +1006,8 @@ export function DataTable<TId extends string | number = number>({
   // The app variant fills the viewport and carries its own page padding; the
   // plain variant is embedded in a page that already provides both.
   const containerClass = isPlain
-    ? 'relative min-h-0 flex flex-col'
-    : 'flex-1 min-h-0 flex flex-col px-6 pb-4 relative';
+    ? cn('relative min-h-0 min-w-0 flex flex-col', fillHeight && 'flex-1 overflow-hidden')
+    : 'flex-1 min-h-0 min-w-0 flex flex-col px-6 pb-4 relative';
 
   const resolvedEmpty = emptyMessage ?? (
     <div className="py-10 text-center">
@@ -1094,39 +1124,13 @@ export function DataTable<TId extends string | number = number>({
         recordCount={recordCount}
         emptyMessage={resolvedEmpty}
         tableLayout={{
-          // Column resizing is an app-variant feature: only `App.tsx` owns the
-          // `columnWidths` view setting, and it is the only caller that passes
-          // `onResizeColumn`. Leaving it on for the plain variant is what made
-          // every page table look cramped: ReUI freezes each column at its
-          // `size` and parks the leftover width in an empty filler column, so a
-          // 5-column table on a wide page showed ~500-750px of dead space on
-          // the right. The page tables it replaced were `w-auto min-w-full`
-          // with auto layout, where the columns themselves absorbed the slack —
-          // turning resizing off restores exactly that.
-          columnsResizable: !isPlain,
+          columnsResizable: true,
           columnsResizeMode: 'onEnd',
           headerSticky: headerFrozen,
           rowBorder: true,
           headerBorder: true,
-          // `columnsPinnable` and `width: 'fixed'` are switched on TOGETHER, and
-          // only while something is frozen.
-          //
-          // Freezing needs fixed layout because the sticky offsets come from
-          // `column.getStart('start')`, a running sum of the DECLARED `size`
-          // values — TanStack never measures the DOM. Under `table-auto` a
-          // width is only a hint, and the plain variant's cells are
-          // `whitespace-nowrap` with no truncation (that is gated on
-          // `columnsResizable`, which page tables turn off), so a long value
-          // renders wider than its declared size and the next frozen column
-          // slides underneath it. `table-fixed` makes the rendered widths equal
-          // the declared ones, so the offsets are exact.
-          //
-          // The cost is real and was accepted: text longer than its column is
-          // truncated, and a table with few columns no longer stretches to fill
-          // the viewport. Both apply only while freeze is on — with nothing
-          // frozen, layout is exactly the `table-auto` it has always been.
           columnsPinnable: hasFrozen,
-          width: hasFrozen ? 'fixed' : 'auto',
+          width: 'fixed',
         }}
         tableClassNames={{
           headerSticky: 'sticky top-0 z-40 bg-white dark:bg-card',
@@ -1140,6 +1144,7 @@ export function DataTable<TId extends string | number = number>({
         }}
       >
         <div className="flex min-h-0 flex-1 flex-col gap-2.5">
+          <Card ref={cardRef} className={cn('min-h-0 min-w-0 flex flex-1 flex-col overflow-hidden p-0', isPlain && 'rounded-none border-0 shadow-none')}>
           <DataGridContainer className="flex-1 min-h-0 flex flex-col">
             <DataGridScrollArea className="h-full">
               <DndContext
@@ -1169,13 +1174,15 @@ export function DataTable<TId extends string | number = number>({
                                 <DataGridTableHeadRowCell key={header.id} header={header}>
                                   <span
                                     className={cn(
-                                      'truncate',
+                                      'block truncate',
+                                      header.column.getCanResize() && 'pe-2',
                                       col.align === 'right' && 'block text-right',
                                       col.align === 'center' && 'block text-center',
                                     )}
                                   >
                                     {col.label}
                                   </span>
+                                  {header.column.getCanResize() && <DataGridTableHeadRowCellResize header={header} />}
                                 </DataGridTableHeadRowCell>
                               );
                             }
@@ -1230,7 +1237,7 @@ export function DataTable<TId extends string | number = number>({
                           {isExpanded && expandedRow && (
                             <tr>
                               <td
-                                colSpan={row.getVisibleCells().length + (isPlain ? 0 : 1)}
+                                colSpan={row.getVisibleCells().length + 1}
                                 className="px-4 py-3"
                               >
                                 {expandedRow(row.original)}
@@ -1241,14 +1248,15 @@ export function DataTable<TId extends string | number = number>({
                         );
                       })}
                     </DataGridTableBody>
-                    {footerWithSelection && <DataGridTableFoot>{footerWithSelection}</DataGridTableFoot>}
+                    {footerRow && <DataGridTableFoot>{footerRow}</DataGridTableFoot>}
                   </DataGridTableBase>
                 </DataGridTableViewport>
               </DndContext>
             </DataGridScrollArea>
           </DataGridContainer>
+          </Card>
 
-          {isPaginated && <DataGridPagination />}
+          {isPaginated && <DataGridPagination className="grow-0 shrink-0" />}
         </div>
       </DataGrid>
     </div>

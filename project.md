@@ -83,11 +83,11 @@ Dependency/script versions follow `package.json` and `package-lock.json`; exact 
 - Selection is based on upstream-stage balance versus already-recorded output, not legacy `SEWING_IN_PROGRESS` eligibility alone.
 - Work Order/variation context shows available quantities; source helpers and server behavior govern eligibility, not descriptive status labels.
 
-### Order Entry
-- Operational order list with search, lifecycle filters, compact order status, and row-click editing/viewing
+### Order intake (inside Production Order)
+- Standalone Order Entry navigation/page removed; create directly in ALL → Kanban → NEW. Existing drafts remain visible there and production-card detail opens the same guarded edit/view dialog.
 - Full-screen shadcn Dialog containing identity, repeatable color/size variations and eight per-piece price components. Qty is displayed from saved detail; current save input does not provide manual per-variation qty editing.
 - **Kode Produksi Konveksi** (`product_note`) is generated/read-only in the form; **Kode Produksi Client** is separate and may be typed or selected through the client-order picker.
-- Bulk Pull is available from Order Entry and produces per-variation Work Orders through the service/RPC boundary.
+- Saving a draft automatically starts per-variation Work Orders through the existing service/RPC boundary; partial failures retry the saved ID without creating another order.
 - After Pull, variation structure is locked; identity/pricing may remain editable before production/invoice progress. Use the actual `canEdit`/server guards rather than assuming every PULLED row is fully read-only.
 - Legacy production orders are retained as one variation each; incomplete pricing or variation review blocks production
 
@@ -164,6 +164,777 @@ Dependency/script versions follow `package.json` and `package-lock.json`; exact 
 - No local server is started by documentation maintenance; request a run when real-app verification is needed.
 
 ## Latest Progress
+
+### 2026-12-07 — Deploy Supabase di OpenShip (`Konveksi Supabase`) + migrasi 1:1 dari database lokal
+
+- Menginstal dan men-deploy template resmi Supabase di OpenShip (`proj_DXGlVlw89CUtt5DW`, nama `Konveksi Supabase`, slug `konveksi-supabase`); seluruh 9 container (`db`, `auth`, `rest`, `realtime`, `storage`, `imgproxy`, `meta`, `studio`, `kong` di `127.0.0.1:8000`) berstatus `Up`/`healthy`. Detail koneksi disimpan aman di `/home/ubuntu/.config/konveksi-openship/supabase-connection.json` (`chmod 600`).
+- Memigrasikan seluruh isi `konveksi_local` (bukan cloud) ke database `postgres` milik `Konveksi Supabase`: 71 tabel `public` (3.334 baris identik 1:1, termasuk 57 `production_orders`, 277 `kancing_records`, 35 `invoices`, 12 `profiles`), 25 sequence, 15 fungsi/RPC beserta ACL `EXECUTE`, 1 trigger, serta 12 akun `auth.users` & `auth.identities` (hash password utuh 1:1).
+- Verifikasi end-to-end melalui Kong (`http://127.0.0.1:8000`): `/auth/v1/health` HTTP 200, REST `/rest/v1/production_orders` & `kancing_records` HTTP 200, RPC `order_entry_get` menolak anon (HTTP 401) dan mengembalikan detail `Gena Pants` (HTTP 200) setelah login GoTrue nyata. Stack lokal maupun cloud produksi tidak diubah.
+
+### 2026-12-06 — Supabase MCP dialihkan ke database lokal (`konveksi_local`)
+
+- Membangun dan mengaktifkan server MCP resmi `@supabase/mcp-server-supabase` untuk stack lokal Website Konveksi (`konveksi-lean-mcp.service` di `127.0.0.1:54432` → PostgreSQL `127.0.0.1:55432` database `konveksi_local`), diproksikan lewat `http://127.0.0.1:54421/mcp` pada `konveksi-lean-proxy.service` khusus koneksi loopback (`127.0.0.1`/`::1`; akses non-loopback ditolak `403`).
+- Mengarahkan MCP `supabase` pada profil Hermes `zippy` dan `.mcp.json` proyek ke `http://127.0.0.1:54421/mcp` (`readOnly: false`), dengan backup konfigurasi cloud tersimpan di `.mcp.json.cloud-backup` dan `/home/ubuntu/.config/konveksi-lean/mcp/cloud-mcp-url.backup`.
+- Verifikasi: `hermes -p zippy mcp test supabase` lulus (`✓ Connected`, 8 tool ditemukan: `list_tables`, `list_extensions`, `list_migrations`, `apply_migration`, `execute_sql`, `get_project_url`, `get_publishable_keys`, `generate_typescript_types`), kueri MCP `execute_sql` terverifikasi membaca `konveksi_local` (57 order, 277 baris Kancing), `/auth/v1/health` dan `/rest/v1/` tetap HTTP 200, serta `/mcp` via IP Tailscale ditolak HTTP 403.
+
+### 2026-12-03 — Pulihkan Order Entry untuk order yang sudah ada (PostgreSQL tes lokal)
+
+- Memasang fungsi baca/simpan Order Entry, daftar, baca preparation dan baca/simpan sourcing beserta dependensi di `konveksi_local` saja. Jalur pembuatan order baru tidak termasuk; penguncian berdasarkan progress tetap berlaku dan mode edit semua tahap tidak diaktifkan.
+- Rehearsal transaksi rollback lulus untuk detail Gena Pants, simpan Request dan baca ulang qty/harga, penolakan anon/staff untuk operasi yang tidak berhak, serta penguncian order yang sudah diproses. Sesudah pemasangan, PostgreSQL kembali membaca detail Gena Pants dengan simulasi role owner; API tanpa sesi sekarang mengembalikan 401, bukan PGRST202/404. Mode auto-login dev masih aktif dan bukan sesi login API; browser dengan login sungguhan belum diuji. Data Kancing lokal tetap 277 baris, cloud tidak disentuh.
+
+### 2026-12-03 — Isi Kancing dari Cutting khusus database tes lokal
+
+- Atas permintaan user, isi `public.kancing_records` yang kosong di `konveksi_local` (`konveksi-postgres-test`) dengan total Cutting per work order/variasi. Tidak ada operasi cloud atau penimpaan data. Dua variasi tanpa Cutting tetap kosong.
+- Baris diberi ID berawalan `backfill:kancing:cutting:`, PIC `DATA TES - Salin Cutting`, dan tanggal pengisian sebagai placeholder wajib, bukan tanggal kerja. Tidak membuat bukti atau mengatribusikan pekerjaan ke karyawan. Data dummy dapat ikut terhitung dalam laporan tes; bukan riwayat aktual.
+- Rehearsal rollback dan verifikasi setelah commit: 277 variasi / 11.915 pcs, 0 selisih dengan Cutting, jumlah invoice tetap 35. Tidak mengubah status tersimpan secara langsung; status turunan di UI dapat berubah. Belum verifikasi visual browser.
+
+- **App sekarang membaca Postgres lokal (stack hemat, 2026-12-02):** `.env` diarahkan ke `http://100.107.136.114:54421` dengan anon key lokal; salinan konfigurasi cloud disimpan di `.env.cloud-backup`.
+  - Stack hemat tanpa Supabase CLI: container `konveksi-postgres-test` (data impor Excel), `konveksi-postgrest` (port 127.0.0.1:54430, role `anon`), `konveksi-gotrue` v2.196.0 (port 127.0.0.1:54431, auth schema, `GOTRUE_JWT_AUD=authenticated`), dan proxy Node `konveksi-lean-proxy.service` di port 54421 yang meneruskan `/auth/v1` dan `/rest/v1`.
+  - Rahasia lokal (JWT secret, password DB, kredensial login uji) ada di `/home/ubuntu/.config/konveksi-lean/env` dan `login.txt`, keduanya mode 600.
+  - Login uji: `admin@konveksi.local`, profil `public.profiles` role `owner`.
+  - Batasan: Storage Supabase tidak dijalankan (unggah foto tetap lewat Worker R2), dan RPC/fungsi aplikasi belum diporting ke DB lokal sehingga aksi tulis yang memakai RPC akan gagal.
+  - Seluruh container memakai `--restart unless-stopped`; proxy dikelola systemd sehingga hidup lagi setelah reboot.
+
+- **Target Jahit:** kolom **Target Ngebut | Daily** dan **Target Ngebut | Akumulasi** dihapus dari tabel dan konfigurasi tampilannya; data, perhitungan, dan tampilan KPI tetap.
+
+### Edit semua tahap + komponen harga pindah ke Costing (2026-11-24)
+
+- **Prepare tidak lagi kosong untuk order import:** `PreparationPanel` dulu `return null` saat `sampling_bom_snapshot` tidak ada, sehingga order `excel-migration:v2` menampilkan panel putih tanpa pesan. Guard itu dihapus; `AccessoryBomCard` menerima `value.snapshot?.lines ?? []` sehingga foto marker, gelar kain, output, dan BOM kosong tetap dirender.
+
+- **Saklar `EDIT_ANY_STAGE`** (`src/lib/stageEditing.ts`, nilai `true`): stepper menampilkan semua tahap tanpa gembok, kartu order membuka Request dalam mode `edit` di tahap mana pun, panel Receive diperlakukan sebagai tahap RECEIVE, dan Preparation tidak lagi read-only karena tahap.
+- Backend mengikuti lewat `app_settings.production_edit_all_stages = {"enabled": true}` dan helper `public.production_edit_all_stages()`. Guard di `order_entry_save`, `production_material_receipt_save`, `production_material_sourcing_save`, `production_marker_gelar_save`, `production_marker_remnants_save`, `production_accessory_photos_save` dibungkus `IF NOT public.production_edit_all_stages() AND …`.
+- **Kembalikan normal:** set `EDIT_ANY_STAGE = false` dan `UPDATE app_settings SET value = '{"enabled": false}' WHERE key = 'production_edit_all_stages'`.
+- **Komponen harga keluar dari Request** (blok "Komponen harga per potong" dihapus). Sekarang diisi di step Costing: `CostingPanel` punya 8 input + tombol **Simpan costing**, memanggil RPC baru `production_order_price_save(jsonb)` (`orderId`, `components`) yang menulis `production_order_prices` + `production_order_price_components` dan menghitung ulang `total_per_piece`. Margin ikut editable di Costing.
+- Yang masih terkunci server meski saklar aktif: identitas variasi (warna/size) pada order PULLED/ber-progress — `order_entry_save` tetap membandingkan struktur; qty rencana tetap bisa diubah.
+- Verifikasi: `npx tsc -b` exit 0, ESLint file terkait 0 error, 1435/1435 tes Node lulus, dev server 200 dan modul `CostingPanel`/`OrderEntryDialog` yang diserve sudah sesuai.
+- **Costing menampilkan material:** tabel Material (dari `material_sourcing`) dengan Penyedia, Qty/pcs, Satuan, Harga satuan, dan Biaya/pcs — material client tampil `Rp0`, material konveksi tanpa harga tampil "Belum ada harga". Kartu total diberi judul **Cost Per Pcs**; teks bantuan "Dijumlah dari komponen…" dihapus.
+- **Next stage tidak lagi mentok saat testing:** selama `production_edit_all_stages()` aktif, `production_lifecycle_advance` melewati `INCOMPLETE_PLANS` (qty rencana belum lengkap), `PRICE_NOT_APPROVABLE` (harga belum ada), dan `INVALID_STATE` (target tidak sama dengan urutan stage tersimpan). Gate `MATERIAL_NOT_RECEIVED` (Receive→Prepare wajib ada penerimaan gudang) dan gate role tetap berlaku. Diuji di transaksi lalu di-rollback: order `PO-21ef3e1d` berhasil `PREPARE → COSTING` padahal sebelumnya `INVALID_STATE`.
+- **Form penerimaan barang publik (tanpa login):** tabel `receive_form_links` (token per order) + RPC `receive_form_link(text)` (role tulis produksi), `receive_form_public_get(text)`, dan `receive_form_public_save(text, jsonb)` yang dieksekusi sebagai definer dan dibuka untuk `anon`. Halaman `/terima/:token` merender form mobile berisi material client dari Request (qty/pcs + satuan), qty diterima, "Diterima oleh", dan tanggal; simpan langsung menulis `production_orders.material_receipt*` sehingga Receive Barang dan kartu order menampilkan isi yang sama. Tombol **Salin link form** ada di detail order halaman Receive Barang. Uji anon: get → 1 material client, save qty 80→81 berhasil, lalu data direstore dan baris uji dihapus.
+- **Sidebar mengikuti referensi:** panel shadcn floating dengan inset, border tipis, sudut membulat, dan bayangan halus. Header memakai logo kotak hitam bersudut bulat; baris menu rapat dengan label 14px, menu aktif semibold berlatar abu muda, dan label grup 12px berwarna muted. Inter tetap dipakai karena font referensi tidak bisa dipastikan dari screenshot. Navigasi, collapse, tooltip, dan drawer mobile dipertahankan.
+- **Receive Barang tanpa form internal:** deskripsi halaman dan empty-state "Pilih satu order di antrean…" dihapus; kartu detail + form penerimaan in-page dihapus karena pencatatan lewat link form. Antrean punya kolom **Link form** (salin tautan per order) dan klik baris langsung menggulir ke **Riwayat penerimaan**, yang otomatis difilter ke order tersebut dengan tombol "Tampilkan semua".
+- **Riwayat penerimaan di halaman Receive Barang:** `fetchReceiptHistory()` membaca order yang punya `material_receipt`, diratakan per material, dan ditampilkan di kartu **Riwayat penerimaan** (tanggal, order, material, qty, satuan, foto, diterima oleh) — jadi catatan dari link form tetap terlihat walau order sudah pindah ke Prepare. Foto bukti kini dirender lewat `receiveProofUrl` (bucket `receive-proofs`), bukan R2.
+- **Submit form publik langsung menaikkan stage:** `receive_form_public_save` menulis penerimaan lalu, bila stage order saat itu `RECEIVE`, mengubahnya ke `PREPARE` dan mencatat event `RECEIVE → PREPARE` (actor = pembuat link). Diuji dalam transaksi: stage `RECEIVE` + submit → `stage_after = PREPARE`, lalu di-rollback.
+- **Foto pada form publik aktif:** bucket Supabase Storage publik `receive-proofs` + policy INSERT untuk `anon`/`authenticated`. Form mengunggah foto per material (kamera/HP), menyimpan path di `material_receipt[].photoPath`, dan dashboard menautkan foto lewat `receiveProofUrl`. Terbukti dari pengiriman nyata order `PO-b05be522`: baris tersimpan `{material, qty, unit, photoPath}` dan objeknya ada di bucket.
+- **Receive menampilkan material client dari Request:** step Receive di kartu membaca `production_material_sourcing`, menyaring `providedBy === 'CLIENT'`, mengurutkan per nama client lalu material, dan menampilkan kolom Material, Qty/pcs, Satuan, status Penerimaan (qty + "Tersimpan" bila sudah dicatat gudang), serta tombol aksi per baris yang membuka halaman Receive Barang dengan order terpilih. Header menyebut client dan progres `n/m` material diterima.
+- **Receive dipisah dari stepper:** step Receive di kartu sekarang hanya ringkasan baca-saja (`ReceiveSummary`) berisi baris material, qty, satuan, link foto, PIC/tanggal, plus tombol "Buka Receive Barang" / "Catat di Receive Barang". Tombol itu membuka halaman gudang dengan order sudah terpilih (`initialOrderId`). Pencatatan tetap hanya lewat halaman Receive Barang.
+- Gate RECEIVE→PREPARE (`production_lifecycle_advance`) tetap menolak dengan `MATERIAL_NOT_RECEIVED` selama belum ada baris penerimaan untuk order yang punya material client, jadi tim gudang harus mengisi dulu sebelum lanjut ke Prepare.
+- **Actual Cutting tersimpan untuk order import:** penyebab angka tidak bertahan adalah trigger `cutting_requires_complete_order_price` (menolak `ORDER_PRICE_INCOMPLETE` karena order import belum punya komponen harga) dan `cutting_preparation_guard` (menuntut bukti untuk order sampling). Keduanya kini melewati pengecekan saat `production_edit_all_stages()` aktif; diuji dengan INSERT lalu DELETE satu baris `cutting_records`, dan angka tetap terbaca setelah re-query.
+- **Actual Cutting bisa diisi di kartu:** tabel Cutting kini punya input angka per variasi + tombol simpan (ikon centang) dan kolom **Selisih** yang ikut berubah saat mengetik. Simpan memperbarui `cutting_records` yang ada (`cuttingRecordSvc.update`, readback diverifikasi) atau membuat baru bila belum ada; error ditampilkan di bawah tabel. Tombol disembunyikan untuk role tanpa hak tulis.
+- **Receive per baris (foto):** RPC `production_material_receipt_save` sekarang menerima `lines[].photoPath` (jsonb, divalidasi pola path), dan `MaterialReceiptLine` sudah membawa `photoPath`. Halaman gudang "Receive Barang" sudah dibuat: modul `receive-barang` (menu ikon ClipboardList), antrean order tahap RECEIVE dengan pencarian, form material client + qty + foto per baris + PIC + tanggal, simpan lewat `saveMaterialReceipt`, dan tabel riwayat penerimaan. `ReceivePanel` di kartu kini menampilkan foto per baris (foto level receipt dipakai sebagai fallback), section upload terpisah dihapus.
+
+### Import ulang dari workbook versi (2) — hasil batch pertama (2026-11-24)
+
+Workbook `Konveksi _ Production & Finance _ ⭐️livougroup⭐️ (2).xlsx` (374,4 KB, 22 sheet) dibaca dengan `xlsx_dump.py` (stdlib, tanpa openpyxl) lalu diimpor lewat Supabase MCP.
+
+- Masuk: `master_products` 39 + 1 (JCR-PNT-01), `master_imports` 56, `production_orders` 57 (provenance `excel-migration:v2`, id `xl2-<md5>`), `production_order_variations` 279, `daftar_libur` 18.
+- Tidak masuk: `target_jahit` (77) — penulisan ke tabel ini ditolak konektor MCP (`TOOL_NOT_FOUND`), termasuk untuk satu baris uji; `raw_product_monitoring` (298) belum dijalankan; `expense_entries` (40 Expense + 221 Procurement) ditunda karena 11 kolom NOT NULL (`category_path`, `nama_barang`, `pic`, `flow_transaction`, …) tidak tersedia di sheet.
+- Belum dipetakan: `💰Income` 52 (invoice), `📁 Register Harga` 59, `📁 Register Product` 35, `🟣 Rekapan Bonus` 89 dan `⚖️ Profit n Loss` 128 (turunan, dihitung aplikasi).
+- `work_orders` dibuat menyusul: 279 baris (`xl2wo-<md5>`) dari variasi, `prod_status` FINISHED untuk order COMPLETED dan NEW untuk sisanya. Papan "Production Order" (`production-monitoring`) membangun kartu dari `work_orders`, jadi tanpa baris ini 57 order hasil import tidak pernah muncul walau `production_orders` terisi.
+- Relasi putus yang ditemukan: `JCR-PNT-01` tidak ada di Master Data Product → ditambahkan manual; satu variasi punya `variation_id` ganda `LVU-PNT-LVU-PNT-08-SEO-XL`; banyak variasi qty 0 (order draft).
+- `work_code` variasi kini `variation_id#<4 char md5 order>` karena ada unique constraint global pada `work_code`.
+- Catatan: `scripts/import-konveksi-v2.mjs` tidak bisa dipakai apa adanya — `.env` hanya berisi anon key sehingga insert kena RLS.
+
+### Reset batch import `konveksi_trial_001` (2026-11-23)
+
+- Diputuskan user: hapus **hanya** hasil import batch `konveksi_trial_001`; 4 order buatan aplikasi tetap.
+- Backup dibuat lebih dulu sebagai tabel `backup_20261123_*` (production_orders 48, variations 250, work_orders 250, expense_entries 219, master_products 39, master_imports 52, raw_product_monitoring 292, target_jahit 78, daftar_libur 18, excel_migration_rows 3.962).
+- Dihapus: order import + variasi + work order, expense import (`input_by IS NULL`), target_jahit, daftar_libur, master_products, master_imports, raw_product_monitoring, baris/sumber `excel_migration_*` batch tersebut.
+- Hasil akhir terverifikasi: orders 4, variations 11, work_orders 5, expense 6 (input manual), sisanya 0. Tidak ada record cutting/sewing/finishing/kancing/invoice milik order import (semuanya milik order aplikasi).
+- Berikutnya: menyusun ulang proses import dari workbook yang sama (`Konveksi _ Production & Finance _ ⭐️livougroup⭐️ (1).xlsx`, SHA-256 `6db510f8…`) dengan provenance `excel_migration_*` baru.
+
+### Sampling: teks revisi dihapus, kamera pindah ke menu Tambah
+
+- Baris "Revisi tersimpan 1. Kuantitas untuk satu pakaian, tanpa konversi unit otomatis." dihapus dari panel BOM Sampling.
+- Tombol **Ambil foto** terpisah dihapus dari `SamplingMediaField`. Klik **Tambah/Ganti** sekarang membuka menu berisi **Upload foto** dan **Ambil foto** (dua input tersembunyi tetap ada, hanya dipicu dari menu).
+- Tes media field/attempt panel diperbarui ke kontrak baru (satu trigger + dua item menu, 3 kontrol per field bukti).
+- Verifikasi: scoped eslint 0, preview HTTP200.
+
+### Badge "Invoiced" dihapus dari kartu kanban
+
+- Badge Invoiced pada kartu Production dihapus; status keuangan tetap terpisah dari lifecycle produksi. Tes board yang menuntut badge itu diganti menjadi penegasan bahwa badge tidak ada.
+- Verifikasi: 280 tes produksi lulus, scoped eslint 0.
+
+### Card kanban: label qty jadi "Qty planning"
+
+- Label "Qty diterima client" pada kartu kanban Production diganti **"Qty planning"** (angka yang ditampilkan memang total qty rencana order).
+- Verifikasi: 280 tes produksi lulus, scoped eslint 0, preview HTTP200.
+
+### Overlay identitas: label & kode sejajar, badge Otomatis dihapus
+
+- Badge **Otomatis** dihapus dari overlay identitas Production.
+- Baris kode memakai grid `56px + sisa` (`<dl>`), jadi label **Konveksi** dan **Client** rata kiri dan kode rata pada kolom yang sama; kode tetap satu baris (truncate + tooltip nilai penuh).
+- Tes UI disesuaikan; 280 tes produksi lulus, scoped eslint 0, preview HTTP200.
+
+### Overlay identitas Production: kode satu baris
+
+- Grid 2×2 di overlay diganti tumpukan satu kolom: baris pertama **Produk · Brand**, lalu baris **Konveksi** (kode + badge Otomatis) dan **Client**.
+- Kode panjang tidak lagi turun ke baris kedua: `truncate` satu baris dengan nilai penuh di `title` (tooltip). Font kode 11px medium, label 10px uppercase.
+- Tes UI lama (grid 2×2 + break-all) diperbarui ke susunan baru.
+- Verifikasi: 280 tes produksi lulus, scoped eslint 0, preview HTTP200.
+
+### BOM Prepare = aksesoris non-fabric (backend foto)
+
+- Kolom `production_orders.accessory_photos` (map materialId → path) + RPC `production_accessory_photos_get/save`, hanya sampai stage PREPARE.
+- Validasi path menolak `..`, path absolut, dan `//` (rehearsal: simpan + readback OK, `../etc/passwd` ditolak).
+- UI: tabel Bill of material diganti `AccessoryBomCard` sesuai sheet (Jenis aksesoris · Detail · Berlaku untuk · Qty / pcs · Total qty · Unit · Foto aksesoris) tanpa kolom TTD/Convert Yard; baris kategori fabric disembunyikan, foto per material disimpan lewat `production_accessory_photos_save`, read-only saat Prepare terkunci.
+- Verifikasi parent: 280 tes produksi lulus, scoped eslint 0, preview HTTP200. Catatan: "Berlaku untuk" selalu "Semua variasi" karena snapshot BOM tidak menyimpan pemetaan variasi per material.
+
+### PIC/Tanggal Receive tetap berkotak setelah disimpan
+
+- Mode read-only (sudah tersimpan / di luar stage Receive) kini menampilkan nilai PIC Penerima dan Tanggal Diterima di dalam kotak berbingkai dengan latar **putih** (`bg-background`), bukan teks polos dan bukan abu-abu.
+- Verifikasi: scoped eslint 0, 6 tes panel Receive lulus, preview HTTP200.
+
+### ACC Costing tidak muncul → peran approval diperluas
+
+- Tombol **ACC Costing**/**ACC Penerimaan** hanya dirender untuk role tertentu; akun yang dipakai user bukan owner sehingga tidak ada tombol dan order tidak bisa maju.
+- Approval sekarang boleh **owner, supervisor, finance** (bukan lagi owner saja), baik di UI (`PRODUCTION_APPROVAL_ROLES`) maupun di RPC `production_lifecycle_advance` (COSTING→RECEIVE dan RECEIVE→PREPARE).
+- Rehearsal rollback: finance berhasil ACC Costing (COSTING→RECEIVE) setelah perubahan; sebelum perubahan ditolak FORBIDDEN.
+- Verifikasi: 271 tes produksi lulus, scoped eslint 0, preview HTTP200.
+
+### Stepper "Create New Order" ikut 7 stage
+
+- `CreateOrderDetail` sebelumnya memakai API stepper lama (`current="NEW"`) sehingga masih tampil New → Progress → Completed → Invoiced. Sekarang memakai `lifecycleCurrent="REQUEST"`, jadi stepper langsung menampilkan Request → Costing → Receive → Prepare → Cutting → Progress → Completed.
+- Verifikasi: 271 tes produksi lulus, scoped eslint 0.
+
+### PIC/Tanggal Receive memakai field standar (label di atas, kotak default)
+
+- Setelah klarifikasi: PIC Penerima dan Tanggal Diterima kini memakai `<Label>` biasa + `SelectTrigger`/`Input` ukuran default (tanpa `h-8`/`text-[12px]`), sama seperti field "Product" pada form Sampling — judul di atas, kotak di bawah, teks di dalam kotak ukuran normal.
+- Verifikasi: scoped eslint 0, 6 tes panel Receive lulus.
+
+### Label field di atas kotak (gaya Bukti penerimaan material client)
+
+- Kotak pembungkus PIC/Tanggal di Receive dihapus: setiap field kini **judul di atas** (`text-sm font-medium leading-5`, sama seperti label "Bukti penerimaan material client") lalu **kotak input/select** di bawahnya.
+- Label "Person in charge" dan "Tanggal gelar" di kartu Gelar Kain disamakan gayanya (sebelumnya 11px uppercase abu-abu).
+- Verifikasi: 301 tests pass, scoped eslint 0, preview HTTP200.
+
+### Receive: kotak PIC/Tanggal + tipografi warna/size
+
+- **PIC Penerima** dan **Tanggal Diterima** dibungkus satu kotak berbingkai (`rounded-md border bg-background px-3 py-2.5`) dua kolom, tetap di bawah tabel material.
+- Teks warna pada kartu Foto | Sisa kain disamakan dengan judul field upload (13px semibold); kolom Warna/Size di Output per design ikut 13px.
+- Verifikasi: 320 tests pass, scoped eslint 0, preview HTTP200.
+
+### Kolom TTD dihapus dari Output per design
+
+- Kolom **TTD** di tabel "Output per design" dihapus; prop `signedDate` ikut dibuang dari `MarkerOutput` dan tidak lagi diteruskan `PreparationPanel` (tanggal gelar tetap tersimpan di tabel gelar).
+- Verifikasi: 320 tests pass, scoped eslint 0.
+
+### Output per design tanpa kolom kiri
+
+- Kartu **DESIGN**, **WORKCODE**, dan tabel **WARNA / SISA KAIN** di sisi kiri dihapus; "Output per design" sekarang hanya tabel utama (Warna · Size · Pcs · Konsumsi kain meter · Konsumsi kain yard · Notes · TTD + footer total) memakai lebar penuh.
+- Prop `product`/`workCode` ikut dibuang dari MarkerOutput, PreparationPanel, dan ProductionMonitoring.
+- Verifikasi: 320 tests pass, scoped eslint 0, preview HTTP200.
+
+### Prepare mengikuti template sheet (backend + UI)
+
+- Verifikasi parent: 310 focused tests pass, scoped eslint 0, preview HTTP200. Catatan: foto diunggah ke R2 saat dipilih dan baru tersimpan di order ketika "Simpan gelar" berhasil, jadi foto yang tidak disimpan meninggalkan objek yatim di R2.
+
+- Kolom baru: `production_orders.marker_gelar` (jsonb `{picId, date, rows}`), `marker_photo_path`, `marker_on_fabric_photo_path`, `cut_result_photo_path`.
+- RPC `production_marker_gelar_save({orderId, picId, date, rows, photos:{marker,onFabric,cutResult}})` + `production_marker_gelar_get(order_id)`; baris `{color, workCode, panjangPerGelar, jumlahGelar, sisaKain, notes}`, warna unik, panjang/jumlah > 0, hanya sampai stage PREPARE.
+- Gate **PREPARE→CUTTING** sekarang mensyaratkan minimal satu baris gelar (`MARKER_NOT_READY`), menggantikan syarat finalized_marker/readiness marker.
+- Rehearsal rollback: advance ditolak sebelum gelar ada, simpan 2 baris + 3 foto berhasil, readback cocok, advance ke CUTTING berhasil, simpan setelah CUTTING ditolak `INVALID_STATE`.
+- UI Prepare kini persis urutan sheet: **Foto | Marker** → **Gelar Kain** (PIC dropdown + Tanggal gelar + tabel NO/WORKCODE/WARNA/PANJANG 1 GELAR/JUMLAH GELAR/TOTAL PANJANG/SISA KAIN/NOTES/TTD, footer total lembar & meter, tombol Simpan gelar) → **Foto | Marker di atas kain sudah gelar** → **Foto | Selesai potong** → sisa kain + output details → **BOM**. `MarkerEditor`, blok readiness PIC/tanggal/bukti, baris "Marker final", dan tabel rencana vs actual cutting sudah dihapus. Satu baris per warna unik rencana; baris tersimpan dipertahankan saat memuat ulang.
+- `MarkerOutput` menerima `metresPerPiece`, `totalPanjang`, `totalLembar`, `signedDate`; konsumsi kain = total panjang gelar ÷ total pcs dan TTD memakai tanggal gelar (bukan `finalizedAt`). Angka hanya tampil setelah gelar tersimpan. Kartu **GELAR** di blok Output per design dihapus (permintaan user): cukup DESIGN, WORKCODE, tabel Warna/Sisa kain, dan tabel output; tanpa gelar tabel dibiarkan kosong tanpa placeholder.
+- Service: `fetchMarkerGelar`/`saveMarkerGelar` (validasi lokal: panjang/jumlah > 0, sisa >= 0, warna unik, tanggal & path foto aman) + `uploadMarkerGelarPhoto` (prefix `marker/<orderId>/`). Pesan `MARKER_NOT_READY` dipetakan ke kalimat actionable; tombol "Catat Cutting + foto" tidak lagi bergantung pada marker final.
+- Verifikasi: 1426 tests pass, `tsc -p tsconfig.app.json` exit 0, scoped eslint exit 0. Belum diuji klik nyata di browser (tanpa sesi authenticated).
+
+### Marker mengikuti layout sheet + posisi PIC Receive
+
+- `MarkerOutput` ditata ulang meniru sheet "OUTPUT DETAILS PER DESIGN": kolom kiri berisi kotak **DESIGN** (nama produk) dan **WORKCODE** (kode produksi) plus tabel **Warna / Sisa kain**; tabel utama berkolom **Warna · Size · Pcs · Konsumsi kain (meter) · Konsumsi kain (yard) · Notes · TTD** dengan baris total. Di bawahnya blok **Foto | Sisa kain** berupa kartu per warna (foto + input yard).
+- Sebelum marker difinalisasi, tabel tetap tampil dengan pesan "Finalisasi marker untuk melihat konsumsi kain." (bukan angka palsu). TTD memakai tanggal finalisasi marker. Kolom Notes masih kosong ("—") karena belum ada penyimpanannya.
+- `PreparationPanel` menerima prop `product`/`workCode` dari `ProductionMonitoring` dan meneruskannya ke `MarkerOutput`.
+- Receive: **PIC Penerima** dan **Tanggal Diterima** dipindah ke bawah tabel material (sebelum tombol simpan), sesuai permintaan.
+- Verifikasi: 293 tests pass, eslint 0, preview HTTP200.
+
+### Kenapa marker belum terlihat
+
+- `MarkerOutput` dulu `return null` bila marker belum difinalisasi, jadi order di PREPARE tanpa marker final tampil kosong. Sekarang blok **Sisa kain per warna** tetap dirender dari rencana variasi; tabel **Output per design** baru muncul setelah marker difinalisasi (pcs/konsumsi kain butuh m per pcs).
+- PIC Penerima + Tanggal Diterima hanya ada di step **Receive**; order yang sudah lewat Receive menampilkannya read-only saat tab Receive dibuka.
+- Verifikasi: 293 tests pass, eslint 0, preview HTTP200.
+
+### Receive — PIC, tanggal, daftar material dari Request
+
+- Label ganda "Bukti penerimaan material client" dihapus (satu label dari media field saja).
+- Tambah **PIC Penerima** (dropdown karyawan) dan **Tanggal Diterima** (date), keduanya tersimpan per order.
+- Tabel penerimaan hanya menampilkan material yang sudah didaftarkan di Request (sumber material CLIENT); tombol tambah/hapus baris dan kolom Aksi dihapus, qty diterima tetap bisa diisi.
+- Backend: kolom `material_receipt_pic_id` + `material_receipt_date`; `production_material_receipt_save` menerima `picId`/`date` (opsional, tanggal divalidasi), `production_material_receipt_get` mengembalikannya. `production_material_sourcing_get` kini menurunkan ulang baris dari BOM bila `material_sourcing` tersimpan kosong.
+- Rehearsal rollback: simpan PIC 12 + 2026-11-23, readback sama, tanggal ngawur ditolak.
+- Verifikasi: 286 tests pass, scoped eslint 0.
+
+### Marker — backend sisa kain
+
+- Kolom `production_orders.marker_remnants` + RPC `production_marker_remnants_save/get` ({orderId, rows:[{color, yards, photoPath}]}), hanya sampai stage PREPARE, warna unik, yards >= 0.
+- Rehearsal rollback: 2 baris tersimpan & terbaca, yards negatif ditolak.
+- UI output marker terpasang (`MarkerOutput`): tabel "Output per design" (Warna, Size, Pcs, Konsumsi kain (m) = pcs × m/pcs, Konsumsi kain (yard) = m × 1.0936, footer total) dan "Sisa kain per warna" (input yard + foto sisa kain + Simpan). Hanya dirender setelah marker final; ikut `locked`. Service `fetchMarkerRemnants`/`saveMarkerRemnants` + `uploadMarkerRemnantPhoto` (prefix `marker-remnants/<orderId>/`).
+- Verifikasi parent: 300 tests pass, scoped eslint 0, preview HTTP200. Belum diuji round-trip login nyata (upload R2 + simpan sisa kain).
+
+### Header "Order Detail" dihapus
+
+- Baris judul modal ("Order Detail"/"Edit Order"/"Create New Order") beserta badge View only / Variasi dikunci dihapus; isi form langsung mulai dari atas tanpa strip header.
+- `DialogTitle`/`DialogDescription` disisakan sebagai sr-only untuk `aria-describedby` Radix, jadi tidak ada warning a11y. Komponen `OrderTitle` dan import ikon/badge yang tak terpakai dibuang.
+- Verifikasi: 286 tests pass, scoped eslint 0.
+
+### Rapi tampilan Costing/Receive/Prepare
+
+- Tabel BOM bersama (`BOM_TABLE`) dibuat kompatibel dashboard: body 12px, header 11px uppercase semibold, tinggi header 36px, tidak membungkus dua baris. Berlaku juga ke tabel sumber material di Request dan ringkasan Costing.
+- Header "Disediakan oleh"/"Harga satuan" dipendekkan jadi "Penyedia"/"Harga" agar tidak pecah dua baris.
+- CostingPanel: total per pcs dari 24px → 18px, judul kartu 13px.
+- Teks yang diminta dihapus: "Angka ini yang disetujui saat ACC Costing…", "Penerimaan material hanya dapat diisi saat order berada di tahap Receive.", "Order legacy: Preparation berbasis sample tidak tersedia…" (panel Prepare kini render null untuk order legacy), dan path bukti mentah di Receive (diganti teks sr-only).
+- Verifikasi: 286 tests pass, scoped eslint 0, preview HTTP200.
+
+### Tipografi Inter di seluruh aplikasi
+
+- Inter dimuat dari Google Fonts (`index.html`: preconnect + stylesheet 400–800, `display=swap`). Sebelumnya `'Inter'` hanya ditulis di CSS tanpa pernah dimuat, jadi yang tampil font sistem.
+- `src/index.css`: `--font-sans` berisi stack Inter + fallback sistem, `--font-heading: var(--font-sans)`; `body` dan `h1–h6` memakai variabel itu. Kelas `.tabular-nums` diberi `font-variant-numeric` + `font-feature-settings: 'tnum'`.
+- `tailwind.config.js`: `fontFamily.sans`/`heading` diarahkan ke variabel tersebut, jadi `font-sans`/`font-heading` konsisten.
+- `font-mono` yang tersisa untuk data dibuang: tooltip chart, hitungan facet filter, pratinjau kode di AddCategoryDialog/ExpenseDialog kini `font-sans` + `tabular-nums`. Blok kode markdown tetap monospace.
+- Verifikasi: CSS yang diserve memuat `font-family: var(--font-sans)`, Google Fonts 200, 286 tests pass, eslint 0, preview HTTP200.
+
+### Hapus notifikasi lama antar-step
+
+- Baris "Tahap mengikuti data tersimpan; perubahan tahap hanya lewat aksi yang tersedia di step ini." dihapus dari detail order (berlaku semua step).
+- Teks "Riwayat saja — order sudah melewati step Request." dan "Hanya dapat diubah selama order masih di Request…" dihapus dari section Sumber material.
+- Tes UI diperbarui; 286 tests pass, scoped eslint 0, preview HTTP200.
+
+### Request bersih — foto produk, margin, teks bantuan
+
+- Blok **Foto produk** dan seluruh jalur unggahnya dihapus dari Request (state pending/preview/remove, `persistPhoto`, `uploadProductPhoto`). Panel kiri tetap memakai `productPhotoPath` yang tersinkron dari sample.
+- Komponen **Margin** sekarang terkunci di Request (`disabled` bila `component.key === 'margin'`); tujuh komponen lain tetap bisa diedit, ACC-nya di step Costing.
+- Teks bantuan kecil dihapus: deskripsi "Tentukan penyedia tiap material…", baris "Sample … · BOM revisi … · snapshot tersimpan", serta deskripsi/Alert rumus sebelumnya di Prepare.
+- Tes diperbarui: Request tidak mengunggah foto produk dan tidak memunculkan warning foto, margin terkunci. 286 tests pass, scoped eslint 0.
+
+### Stage COSTING dan RECEIVE (backend live)
+
+- Constraint lifecycle sekarang: REQUEST → COSTING → RECEIVE → PREPARE → CUTTING → PROGRESS → COMPLETED. Artefak: supabase/migrations/2026-11-23-production-costing-receive-stages.sql.
+- `production_lifecycle_advance` hanya menerima transisi berurutan:
+  - REQUEST→COSTING: role owner/inventory/finance, semua variasi wajib punya `planned_quantity > 0` (`INCOMPLETE_PLANS`).
+  - COSTING→RECEIVE: **hanya owner** (ACC costing), wajib `production_order_prices.total_per_piece > 0` (`PRICE_NOT_APPROVABLE`).
+  - RECEIVE→PREPARE: **hanya owner** (ACC penerimaan), menolak `MATERIAL_NOT_RECEIVED` bila masih ada material `providedBy = CLIENT` (dari material_sourcing, atau turunan snapshot fabric bila sourcing belum disimpan) tetapi `material_receipt` kosong.
+  - PREPARE→CUTTING: marker siap (tidak berubah).
+- Rehearsal rollback: REQUEST→COSTING OK, COSTING→RECEIVE OK, RECEIVE→PREPARE ditolak `MATERIAL_NOT_RECEIVED`, inventory ditolak `FORBIDDEN` saat ACC receiving.
+- Frontend sudah terpasang: stepper 7 stage, `CostingPanel` (ringkasan komponen harga + ACC Costing), `ReceivePanel` (tabel penerimaan hanya material CLIENT + upload bukti + ACC Penerimaan), tombol "Ajukan ke Costing" di Request. Penerimaan material dihapus dari OrderEntryDialog; Request hanya menyimpan sumber material + harga satuan.
+- Verifikasi parent: 286 focused tests pass, scoped eslint exit 0 (setelah memperbaiki unused import dan setState-in-effect di CostingPanel), preview HTTP200. `tsc -b` sekarang hijau (error preview bukti marker yang `string | null` sudah diperbaiki).
+
+### Rencana 4 stage × 2 substage (pekerja → ACC supervisor)
+
+Target alur: **Request** (info produk, material disediakan oleh siapa, komponen harga kecuali margin) → **Costing** (ACC keseluruhan komponen harga oleh owner) → **Receive** (penerimaan material dari client) → **Prepare** (BOM + marker). Setiap stage punya substage pekerja dan substage ACC.
+
+Status: baru **material sourcing** yang terpasang. Stage RECEIVE dan COSTING belum ada di constraint `production_orders_lifecycle_stage_check` (masih REQUEST/PREPARE/CUTTING/PROGRESS/COMPLETED) dan belum ada kolom/approval per substage.
+
+### Material sourcing per baris (backend live)
+
+- Kolom baru `production_orders.material_sourcing` (jsonb) berisi `[{materialId, category, unit, qtyPerPiece, providedBy, unitPrice}]`.
+- RPC `production_material_sourcing_get(order_id)` menurunkan baris dari BOM snapshot bila belum disimpan (kategori mengandung "fabric" → CLIENT, lainnya KONVEKSI).
+- RPC `production_material_sourcing_save({orderId, rows})` hanya saat order masih Request, materialId unik, qtyPerPiece > 0, unitPrice opsional.
+- `production_material_receipt_save` sekarang menolak material yang bukan `providedBy = CLIENT`.
+- Rehearsal rollback: 2 baris default (fabric CLIENT, accessories KONVEKSI), save OK, penerimaan material Konveksi ditolak, penerimaan fabric client diterima.
+- Catatan: `material_catalog` tidak menyimpan harga, jadi harga satuan material diisi di baris Request; komponen harga otomatis untuk material Konveksi belum diimplementasi (menunggu tahap Costing).
+
+### Prepare — teks penjelasan dihapus
+
+- Dihapus dari Prepare: baris "Snapshot … · BOM revisi … · Sumber … · preparation revisi …", paragraf "Prepare hanya memakai BOM snapshot dan marker…", deskripsi "Estimasi kain berdasarkan input operator…", dan Alert rumus (panjang bruto/luas/pcs/EQUI_PIECE/konversi unit).
+- Field marker (panjang, lebar, layer, allowance, waste, komposisi), tabel BOM, tabel rencana vs actual, tombol simpan serta pesan error tetap. Prepare tetap hanya menampilkan readiness marker (fabric/material tidak ditampilkan).
+- Parent: scoped eslint exit 0, 23 focused tests pass, preview HTTP200.
+
+### Production Request — urutan section
+
+- Komponen harga per potong sekarang di atas, penerimaan material client di bawahnya (sebelumnya terbalik). Blok dipindah utuh tanpa mengubah handler, validasi, atau payload; parent mengulang 20 focused tests dan scoped eslint: pass, preview HTTP200.
+- Ditambahkan juga tombol '+ Tambah material lain' selebar tabel (dan tombol dalam baris kosong) karena kontrol tambah baris sebelumnya hanya di header seksi dan terpotong di layar user.
+
+### Production — tabel penerimaan material tidak bisa diisi
+
+- Penyebab: RPC production_lifecycle_states hanya mengembalikan order yang punya lifecycle_stage eksplisit. Order Request normal (lifecycle_stage NULL) tidak muncul di peta, sehingga dialog menganggap stage tidak diketahui dan menampilkan penerimaan material sebagai riwayat (read-only) — padahal order masih DRAFT tanpa Work Order.
+- Perbaikan (live): production_lifecycle_states kini menurunkan stage untuk semua order (FINISHED/INVOICED→COMPLETED, ada Work Order→PREPARE, selain itu REQUEST). Readback: PO-851862fa → REQUEST. order_entry_get mengembalikan canEdit=true untuk DRAFT, jadi tabel/upload jadi aktif setelah reload.
+- Tidak ada perubahan kontrak lain; gate simpan penerimaan tetap hanya saat REQUEST.
+
+### Production — format kode baru PO/<client>/<YYMM>/P###/B##/G####
+
+- Diterapkan live via MCP per-statement (connector menolak sebagian payload multi-statement). Artefak: supabase/migrations/2026-11-21-production-code-format.sql.
+- Kolom production_orders.production_date (default hari ini Asia/Jakarta, backfill 51 order lama dari created_at WIB, NOT NULL) + tabel production_code_counters (RLS, akses langsung dicabut) + fungsi production_code_client_segment / production_code_allocate / production_code_preview / trigger production_orders_code_apply.
+- Semantik teruji lewat rollback: client 002-CSC jadi 02-CSC; P stabil per client+produk (P001 untuk order kedua produk sama), B dan G naik per order; preview menampilkan nomor berikutnya tanpa memesan; baris import excel-migration mempertahankan kode lama; UPDATE kode/tanggal ditolak (PRODUCTION_CODE_IMMUTABLE / PRODUCTION_DATE_IMMUTABLE). Order lama PO/001-LVU/2026/11/001 utuh; belum ada order berkode baru.
+- Frontend: previewProductionCode(brand, productId) meneruskan p_product_id agar pratinjau P/B sesuai counter produk; kode final tetap dari server (dialog mengirim pratinjau, trigger mengabaikannya untuk order baru).
+- Parent mengulang 25 focused tests: pass, scoped eslint exit 0. Belum diuji simpan order baru dari browser (tidak ada sesi authenticated).
+
+### Production — stage eksplisit + tombol Lanjut ke Prepare
+
+- DB (diterapkan per-statement via MCP, sudah diverifikasi): kolom production_orders.lifecycle_stage + check constraint; tabel audit production_lifecycle_events (RLS, akses langsung dicabut); RPC production_lifecycle_advance (REQUEST→PREPARE wajib semua variasi punya Qty Planning > 0, PREPARE→CUTTING wajib readiness+marker, idempotent per action key, owner/inventory/finance, anon ditolak); RPC production_lifecycle_states untuk peta stage. Rehearsal rollback: transisi, replay, dan reuse-key denial lulus tanpa mengubah data.
+- Frontend: service fetchLifecycleStages/advanceLifecycle (uuid dari helper getRandomValues yang sama, bukan randomUUID), peta stage dipakai lane grouping DAN detail sehingga kartu PREPARE muncul & terbuka di Prepare; tombol 'Lanjut ke Prepare' hanya untuk stage REQUEST + role write, disable saat busy, error INCOMPLETE_PLANS diterjemahkan ke instruksi Qty Planning. Tanpa Pull/Work Order.
+- Parent mengulang 39 focused tests: pass, scoped eslint exit 0, preview HTTP200. Child: 230 production tests pass dan tsc -b exit 0. Belum diuji klik nyata di browser (tidak ada sesi authenticated).
+
+### Production — Request tidak bisa lanjut ke Prepare (kebuntuan nyata, butuh DB)
+
+- Bukti live (read-only): tidak ada satu pun fungsi bernama lifecycle/stage di public; tahap board hanya diturunkan dari data (legacyProductionBoardStage: butuh Work Order + snapshot agar jadi PREPARE).
+- Satu-satunya jalur membuat Work Order adalah pull_production_order_to_konveksi, dan fungsi itu menolak dengan PREPARATION_NOT_READY sampai readiness fabric/material/marker lengkap — padahal readiness diisi di stage Prepare yang belum bisa dibuka. Jadi Request→Prepare memang belum diimplementasikan, bukan bug tampilan.
+- Perbaikan butuh perubahan DB (akses tulis Supabase masih tertutup): opsi A pilihan parent — kolom lifecycle_stage + RPC advance (REQUEST→PREPARE saat Qty Planning lengkap; PREPARE→CUTTING saat readiness+marker; dst), atau opsi B melonggarkan gate Pull. Rekomendasi: opsi A karena menjaga gate eksekusi tetap di Cutting.
+- Belum ada perubahan kode untuk ini; tombol lanjut sengaja tidak dipasang agar tidak memanggil jalur yang pasti ditolak.
+
+### Production — gaya upload compact & akar masalah simpan draft
+
+- Foto produk dan Foto per variasi memakai ulang SamplingMediaField (varian compact: panel dashed, tile cloud, judul, helper, pill + Tambah) tanpa mengubah accept limit, handler, disabled/pending, retry file sama, atau kolom tabel variasi.
+- BUG "tidak bisa simpan": akar masalahnya di validasi form, bukan server. Komponen harga terisi 0 semua, dan aturan lama menuntut total > Rp0 sehingga draft tanpa harga selalu ditolak. Sekarang semua-0 atau kosong dianggap "belum diisi" (boleh simpan draft); aturan baru aktif begitu ada satu komponen > 0. Backend order_entry_save live hanya melempar DUPLICATE_VARIATION/UNKNOWN_VARIATION/DUPLICATE_VARIATION_ID, jadi tidak perlu migrasi untuk jalur ini.
+- Aturan diekstrak ke src/lib/orderEntryPriceDraft.ts + tests/orderEntryPriceDraft.test.ts. Parent mengulang 24 focused tests: pass, scoped eslint exit 0, preview direstart HTTP200. Child sebelumnya dummy-selesai tanpa laporan; lint sempat gagal karena import ImagePlus tak terpakai dan export schema (fast-refresh) - keduanya sudah dibersihkan.
+- Catatan: simpan draft berhasil tidak otomatis lanjut ke Prepare; Prepare tetap menuntut Qty Planning lengkap + marker/BOM.
+
+### Production — kartu Request membuka step Request dan bisa diisi
+
+- Akar masalah: legacyProductionBoardStage mengembalikan PREPARE begitu ada snapshot BOM sample, padahal order baru selalu punya snapshot sebelum ada Work Order. Sekarang order tanpa Work Order tetap REQUEST, dan lane serta detail memakai satu fungsi produksiBoardStageForGroup yang sama sehingga tidak bisa berbeda.
+- Detail di-key per kartu sehingga pilihan step tidak terbawa dari kartu sebelumnya. Step Request memakai OrderEntryDialog mode edit, jadi Qty Planning per variasi dan delapan komponen harga bisa diisi/disimpan untuk order tersimpan dan simpan tetap di Request (partial draft: variasi/harga boleh kosong, tidak auto Pull).
+- Parent mengulang 56 production tests: pass; scoped eslint exit 0. Child melaporkan 141 tests pass dan lint 0; tsc bounded-nya timeout (belum terverifikasi). Preview direstart dan HTTP200. Login browser belum diuji.
+
+### Sampling — bubble Approved di kartu dihapus
+
+- Kartu kanban tidak lagi menampilkan badge Approved karena posisi di lane Completed sudah menyiratkan approval. Badge Rejected dan catatan riwayat rejected tetap tampil agar sample yang ditolak masih terlihat jelas di Completed.
+- Parent menambahkan regresi "completed card relies on its stage instead of an Approved bubble": 48 page tests pass, scoped eslint exit 0. Preview HTTP200.
+
+### Sampling — upload lebih pendek, field keputusan diringkas (DB tertunda)
+
+- Shared upload field diperkecil lagi: panel min-h 68px, tile 40px, glyph 20px, heading 13px, helper 11px, Pilih file h-8, Ambil foto h-8, jarak 8px. Berlaku untuk Photo Design Sample, Bukti Pengerjaan Sampel dan Proof Pola; perilaku/accept/disabled tetap.
+- Form keputusan kini hanya berisi "Tanggal dari client (wajib)"; "Referensi bukti" dan "Catatan Penerimaan Sampel / alasan penolakan" dihapus, audit dikirim {clientReportedDate, note:'', evidenceRef:null}. Validasi frontend yang mewajibkan alasan saat REJECTED dilonggarkan; render audit historis dan review attempt sebelumnya tetap.
+- BLOCKED (diagnosis 2026-11-17): Supabase MCP menolak statement yang benar-benar commit perubahan. Bukti: DO-block yang sama berjalan bila diakhiri RAISE (rollback) tetapi ditolak TOOL_NOT_FOUND tanpa sentinel itu; guard rejection masih ada (guard_present=1) dan tidak ada perubahan DB (production_date_counters belum ada). Read-only tetap normal. Perlu akses tulis Supabase diaktifkan/otorisasi ulang; migration 2026-11-17-sampling-rejection-reason-optional.sql dan 2026-11-16-production-code-format (belum ditulis) menunggu.
+- BLOCKED: allocator kode produksi baru PO/<client>/<YYMM>/P###/B##/G#### belum diterapkan; readback memastikan production_date column dan production_code_counters belum ada, jadi tidak ada perubahan DB parsial. Child implementasi dibatalkan setelah 8 menit tanpa progres.
+- Parent mengulang 76 focused tests: pass. Belum ada klaim penyimpanan rejected atau kode produksi baru sampai akses tulis Supabase aktif.
+
+### Production — akar masalah FORBIDDEN saat simpan order
+
+- Penyebabnya bukan validasi variasi/qty/harga (draft parsial sudah didukung), melainkan otorisasi: order_entry_save_sample_once, order_entry_save_with_sample, dan production_preparation_save memakai public.sampling_require_role(true) yang hanya mengizinkan owner+inventory. Akun finance/staff/supervisor berakhir dengan FORBIDDEN.
+- Migration 2026-11-16-production-require-write.sql menambah public.production_require_write() (owner/inventory/finance, anon ditolak) dan memindahkan ketiga entry point produksi ke helper itu. Rehearsal rollback membuktikan finance diizinkan, staff dan anon ditolak, ketiga fungsi ter-repoint; applied lalu readback: helper terpasang, authenticated boleh, anon tidak.
+- Dialog kini menampilkan pesan yang menjelaskan aturan role alih-alih kode FORBIDDEN mentah. Parent mengulang 32 focused tests: pass, scoped eslint exit 0, preview HTTP200. Login browser sebagai finance belum diuji langsung.
+
+### Sampling & Production — teks jadi overlay nyata di atas foto
+
+- Layer putih dan border atas dihapus dari panel kiri kedua modul. Foto/placeholder kini mengisi panel sampai tepi bawah (absolute inset-0, aside tanpa padding), dan identitas dirender langsung di atas foto dengan scrim gradien gelap (from-black/80 via-black/50) agar terbaca.
+- Label putih/70, nilai putih, badge Otomatis bg-white/20. Grid 2x2 tidak berubah: Sampling Product|Size + Attempt|Code; Production Product|Client / Brand + Kode Konveksi|Kode Client, dengan — untuk nilai kosong. Tombol hapus Sampling tetap di dalam overlay.
+- Parent mengulang 56 tests (Sampling page + Production UI): pass; scoped eslint exit 0; child tsc -p tsconfig.app.json tanpa diagnosa. Preview HTTP200. Tanpa screenshot: kontras akhir belum diverifikasi visual.
+
+### Production Order — kolom kiri disamakan dengan Sampling
+
+- Kolom kiri identitas produksi dilebarkan dari 17fr ke 22fr (min 170px), sama dengan Sampling: 22fr/78fr tanpa diskusi dan 22fr/52fr/26fr saat kolom diskusi terbuka.
+- Ditambahkan regresi yang mengunci kedua token grid tersebut. Parent mengulang 9 production UI tests: pass, scoped eslint exit 0, preview HTTP200. Tanpa screenshot visual.
+
+### Production Order — panel kiri full-height + overlay putih
+
+- Aside identitas produksi menjadi relative/overflow-hidden dengan foto absolute inset-0 (img photoUrl object-cover atau ImageOff), scrim gelap dan caption putih lama dihapus. Overlay putih border-t di bawah memuat grid 2x2: Product | Client / Brand, lalu Kode Konveksi (+badge Otomatis) | Kode Client; nilai kosong tampil — tanpa kode karangan.
+- Grid kolom dialog, sizing, lifecycle chrome, stepper, kolom diskusi, konten stage dan logika service/DB tidak berubah. SamplingPage tidak disentuh writer lain.
+- Parent mengulang 10 focused production tests: pass; child 203 production tests, scoped eslint dan tsc -b exit 0. Preview HTTP200; tanpa screenshot visual, klaim pixel-perfect belum dibuat.
+
+### Sampling detail — overlay putih 2x2 di bawah foto
+
+- Scrim gradien gelap diganti panel putih solid bottom-anchored (rounded-b-xl bg-background) berisi grid 2x2: Product | Size, lalu Attempt | Code dengan badge Otomatis pada attempt dan kode. Nilai kosong tampil —, bukan angka karangan.
+- Baris Client dikeluarkan dari overlay (tetap ada di kartu board dan form Request). Tombol Hapus Sampling permanen dipindah ke bawah grid dalam panel yang sama agar tetap terjangkau; gating tidak berubah.
+- Parent mengulang 47 page tests: pass; child scoped eslint dan tsc -b exit 0. Tanpa screenshot: klaim visual per piksel belum dibuat.
+
+### Sampling — panel kiri detail: foto full-height + overlay info
+
+- Aside kiri detail kini relative/overflow-hidden; area foto absolute inset-0 memenuhi tinggi panel (placeholder bergaris, teks "Foto sample belum tersedia", tanpa img palsu). Identitas jadi overlay bawah: scrim gradien gelap, nama produk putih, baris Size/Attempt (hanya bila ada), Kode Sample dan Client, plus tombol hapus tetap di dalam blok overlay dengan gating yang sama.
+- layoutClass dilebarkan bertahap: desktop 22fr/78fr (dari 17fr/83fr), base 34fr/66fr; gap tetap. Karena class dibagi bersama, panel kiri overlay create ikut melebar namun struktur/scroll-nya tidak berubah.
+- Parent mengulang 47 page tests: pass; child scoped eslint exit 0 dan diff check bersih. Typecheck bounded masih timeout (belum terverifikasi). Tanpa screenshot browser: kontras scrim dan pixel-perfect belum diklaim.
+
+### Sampling — kartu board diperkecil sesuai ukuran referensi
+
+- Padding kartu p-3, area FOTO masuk ke dalam kartu dengan rounded-md dan tinggi dibatasi max-h-130px (4:3 bila lane lebih sempit), judul text-sm, kode text-xs, footer label 10px/nilai xs, gap dirapatkan.
+- Badge kiri bawah kini UKURAN dari requestDetails.size (mis. S, S/M, M, One Size) dan hilang bila kosong; penanda literal S dihapus. Att. N, vN, PIC/Request, placeholder FOTO tanpa gambar palsu tetap.
+- Parent mengulang 45 page tests: pass; child scoped lint dan app tsc pass. Preview HTTP200. Tanpa screenshot browser, jadi ukuran hanya diverifikasi lewat token/class, bukan pixel-perfect.
+
+### Sampling — kartu kanban mengikuti referensi
+
+- Kartu board memakai struktur referensi: placeholder FOTO bergaris rasio 4:3, badge Att. N dan vN (hanya bila ada active attempt), penanda bulat S, judul produk dengan nama client di kanan, kode sample, lalu footer PIC dan Request.
+- PIC diambil dari requestDetails.picClient dan tanggal dari requestDate lewat formatDate; blok disembunyikan bila kosong, tanpa nilai karangan. Sampling belum punya kolom foto produk sehingga area foto tetap placeholder; tidak ada upload/fake URL.
+- Buka kartu, aria-label, disabled locked/loading, lane, create, search/load-more/delete/recovery dan role gating tidak berubah. Parent mengulang 44 page tests: pass; child scoped lint dan app tsc pass. Screenshot browser timeout, jadi belum ada klaim pixel-perfect.
+
+### Sampling Progress — ukuran input mengikuti Kode Client
+
+- Override tinggi/font/padding/radius pada Attempt, Version dan Tanggal Selesai dihapus; semuanya memakai base Input yang sama dengan Kode Client, termasuk historical read-only. Spacing panel dan upload tidak berubah.
+- Parent mengulang 67 panel/page tests: pass; child scoped lint pass dan served module HTTP200 berisi perubahan. Browser computed-style comparison terhalang permission RPC; tidak ada klaim pixel-perfect.
+
+### Sampling — ukuran upload dan inset seragam seluruh step
+
+- Request/create dan seluruh detail stage memakai inset bersama 32px desktop/16px mobile; override Progress 40px dihapus. Upload composition seragam nominal min-height 95px, tile55/icon25, file88×40, kamera146×42. Attempt/Version/Tanggal Selesai nominal44px, teks16px dan radius12px.
+- Parent mengulang 75 focused tests: pass. Child scoped lint dan app typecheck pass; mocked browser memastikan inset seluruh stage pada1440/320px. Existing scale0.95 mempengaruhi ukuran visual; workspace dua kolom masih overflow pada320px. Tidak ada klaim pixel-perfect/authenticated upload atau perubahan backend.
+
+### Sampling Progress — layout referensi dan koreksi terakhir
+
+- Review card, identity/date fields 54px, feedback 175px, work note 140px, Progress evidence panel dan sticky footer disesuaikan referensi. Font final mengikuti step lain: label/input 14px, helper 12px, heading review 16px.
+- Historical Progress/Completed tetap menampilkan upload composition disabled saat belum ada bukti; Waiting tidak menampilkan work-evidence row. Role/history/pending/recovery guards dan data tidak berubah.
+- Parent mengulang 69 focused tests: pass. Child melaporkan full serial 1314 pass, scoped lint dan tsc pass. Render fixture 1440 mengukur layout sebelum koreksi tipografi final; capture screenshot timeout, tidak ada klaim pixel-identical atau authenticated upload.
+
+### Production Request — partial draft persistence deployed
+
+- Supabase MCP scoped migrations now accept zero/partial variation rows, omitted pricing and optional exact client reference; existing UUID identities and confirmed sample snapshots retained. Prepare/legacy Pull reject incomplete drafts; draft changes invalidate readiness. No historical final records backfilled.
+- Form/read adapters preserve unknown plans/prices and omit cosmetic blank rows without auto-Pull. Final serial suite 1311/1311 pass; app TypeScript pass. MCP rollback tests exercised create/edit/replay, role denial, incomplete Prepare/Pull and complete flow; installed objects/grants read back.
+- Evidence and limits: `docs/production-request-partial-verification.md`. Authenticated browser/concurrency and dedicated deletion/tombstone regression remain unverified; preexisting broad legacy policies unchanged.
+
+### Sampling — outline nilai read-only dan heading tahap
+
+- Tanggal Selesai, Pola Master, Keputusan Client dan Sumber Material yang tersimpan memakai shadcn Input readOnly dengan label; nilai kosong tampil —. Permission/history/pending guards tetap.
+- Bar heading duplikat Progress/Waiting Confirmation/Completed di isi detail dihapus, sr-only headings serta label lane/stepper tetap. Parent mengulang 70 focused tests: pass; child scoped lint pass. Browser/build/full suite belum diulang.
+
+### Sampling — metadata dan riwayat duplikat disembunyikan
+
+- Paragraph tanggal/UUID recorder, label history/read-only, helper bukti kosong, badge BOM confirmed dan disclosure riwayat revisi BOM dihapus dari presentasi. Main BOM, feedback/media tersimpan, audit data dan permission/recovery guards dipertahankan.
+- Waiver tetap ditandai ringkas Tanpa bukti (testing) sekali di dekat label bukti. Parent mengulang 62 panel/page tests: pass; child scoped lint pass. Browser/full suite belum diulang; tidak ada perubahan backend/Cloudflare.
+
+### Production Request — client reference opsional dan label Sample
+
+- Kode produksi client tidak wajib pada validasi create/edit; nilai yang diberikan dipertahankan persis. Label selector menjadi Sample, preview deskriptif snapshot BOM di bawahnya dihapus tanpa menghapus snapshot/provenance/eligibility.
+- Parent mengulang 28 focused tests: pass. Child scoped lint dan app typecheck pass. Penerimaan blank reference pada server live dan authenticated browser belum diuji; tidak ada dummy value atau perubahan database.
+
+### BOM/variations — pemulihan perubahan ReUI table-12
+
+- Child terputus tanpa hasil akhir; parent memeriksa artefak yang tersisa. Kategori dan Material kini terpisah dalam sel/kolom BOM. Shared scoped BOM_TABLE styles dipakai pada tujuh komposisi Sampling/Marker/OrderEntry/Production, tanpa mengganti global table primitive.
+- Parent focused recovery tests: 76 pass. Scoped lint dan typecheck pada tracked job proc_967d0016b2ef selesai exit 0. Browser/reference pixel matching belum diverifikasi. Tidak ada operasi DB/Cloudflare dalam recovery.
+
+### Sampling — upload field lebih compact
+
+- Shared upload panel diperkecil: min-height 76px, padding 12px, tile 44px, icon 22px, heading/helper 14/12px, file/camera buttons 32/34px. Struktur dashed panel, full available width, kamera terpisah dan behavior upload/disabled/testing tetap.
+- Parent mengulang 29 focused tests: pass; child scoped lint pass. Visual browser belum diperiksa ulang. Tidak ada perubahan backend/Cloudflare.
+
+### Sampling — presentation upload sesuai struktur referensi
+
+- Shared SamplingMediaField memakai panel dashed 107px, cloud tile 70px, tombol file pill dan kamera terpisah. Dipakai Proof Pola, Photo Design Sample dan bukti pengerjaan; Document Sample tetap.
+- Batas tipe foto/video, disabled Request/Proof, pending/history guards dan testing waiver dipertahankan. Tidak menampilkan klaim upload saat Simpan karena work masih memakai aksi Unggah bukti terpisah. Tidak ada perubahan Cloudflare/backend.
+- Parent 69 focused tests pass; child scoped lint dan app TypeScript pass. Visual browser/pixel matching dan authenticated upload belum diverifikasi.
+
+### Sampling Waiting — judul BOM dan tabel material
+
+- Heading menjadi BOM. Approved current Waiting menampilkan tabel Material/Qty/Satuan/Aksi walaupun kosong; source Client/Konveksi eksplisit membuka Tambah material. Category-before-identity editor dan validasi katalog/unit/per-pcs tetap; Rejected tanpa BOM, historical/completed read-only.
+- Parent mengulang 61 panel/page tests: pass; child scoped lint pass. Browser/build/full suite belum diulang. Tidak ada perubahan backend atau Cloudflare.
+
+### Waiting Confirmation — boilerplate BOM diringkas
+
+- Keterangan unknown legacy, revisi/kuantitas, empty BOM dan pencatat internal disembunyikan hanya pada Waiting Confirmation. Nilai source yang diketahui, input/tabel BOM, audit tersimpan, keputusan dan workflow guards tetap.
+- Parent mengulang 59 panel/page tests: pass. Child scoped lint pass. Tidak ada perubahan backend/data/Cloudflare; browser visual belum diulang.
+
+### Sampling — pemeriksaan error waiver unknown keys
+
+- Parser service saat ini menerima tiga field evidenceWaivedForTesting/By/At; parent memverifikasi modul yang disajikan Vite memuat ketiganya setelah restart listener yang sebelumnya mati. Browser user belum diperiksa; stale frontend masih hipotesis.
+- Ditambahkan regresi legacy omitted, false/null dan true/audit melalui get/list/actionGet/mutation/readback/recovery. Child 44 service tests dan scoped lint pass; strict unknown-field rejection tetap. Tidak ada perubahan backend atau pelonggaran validator.
+
+### Sampling — pengecualian bukti untuk testing
+
+- Opt-in per submit `allowMissingEvidenceForTesting` dipasang pada form dan backend melalui Supabase MCP. Default tidak aktif; tanpa media perlu centang eksplisit, catatan dan tanggal selesai tetap wajib. Referensi media nonkosong tetap wajib terverifikasi. Tidak ada file palsu atau perubahan Cloudflare.
+- Audit waiver actor/time server tersimpan dan ditampilkan read-only. Parent live readback memastikan helper guard, projection, audit constraint dan private helper grants; 97 page/panel/service tests pass. Child 105 focused tests, scoped lint, typecheck dan rollback RPC tests pass. Browser authenticated/full suite final waiver belum diuji.
+
+### Sampling/Production — layout dan aturan outcome terintegrasi
+
+- Sampling: review feedback attempt sebelumnya, tanggal selesai manual, pilihan file/kamera; Waiting memiliki Proof Pola (upload tetap disabled), Pola Master teks, keputusan dan BOM. Completed menggabungkan Request/Progress/Waiting read-only; retry manual untuk Rejected tetap mempertahankan histori/biaya. Dirty Waiting edits wajib disimpan sebelum keputusan.
+- Backend additive completed-rejection-facts terpasang melalui Supabase MCP; parent membaca ulang waiting RPC/grants dan kolom date/text/text. Rejected terminal tanpa BOM tidak eligible produksi; Approved tetap Waiting sampai BOM confirmed.
+- Production: overlay seragam, Cutting PIC/date berdampingan dan kebutuhan material dari frozen BOM × actual Cutting; redundant Progress summary dihapus tanpa menghapus log/tabel.
+- Parent: 62 Sampling focused tests dan scoped lint pass pada artefak final; 6 Production UI tests pass. Full serial suite dan typecheck berjalan sebagai tracked jobs, hasil belum diklaim. Browser authenticated belum diuji. Cloudflare/deployment tetap ditunda sesuai keputusan user.
+
+### Sampling Progress — draft backend terpasang, submit belum aktif
+
+- Migration 2026-11-13-sampling-progress-draft.sql diterapkan melalui Supabase MCP. Draft save mendukung catatan kosong, recorder/time server, revision/replay/stale/tombstone guards dan projection yang mempertahankan requestDetails. Parent readback: save/submit RPC terpasang, authenticated execute true, anon false; submit fail-closed SAMPLING_UPLOAD_NOT_CONFIGURED.
+- Child rollback tests meliputi create/start/draft/readback/replay, roles, invalid media, decision gate/BOM/delete; fixtures nol. Evidence di scratch/sampling-progress-deployed-evidence.md. Pengujian SQL impersonation bukan authenticated browser E2E; sequence dapat bertambah walaupun rollback.
+- Media upload, reserve/verify association dan submit ke Waiting Confirmation belum tersedia. Backend Progress baru usable untuk draft catatan; jangan klaim lifecycle lengkap.
+
+### Sampling — billing bawah dihapus dari seluruh stage
+
+- Helper gabungan kode/load billing, Tagihan Sampling dan Invoice Sampling tersimpan tidak lagi dirender di seluruh stage current/historical. Page-only billing reads/state/handlers yang tidak dipakai dihapus; data, service dan backend billing tidak berubah.
+- Request save/Lanjut ke Progress, attempt work/decision/BOM, stage navigation dan recovery guards dipertahankan. Parent focused regression: 56 pass, 0 fail; child scoped lint pass. Browser/build/full suite belum diulang.
+
+### Sampling Request — aksi lanjut ringkas
+
+- Tombol Lanjut ke Progress ditambahkan di bawah saved Request, terpisah dari Simpan Detail Request. Memakai existing startAttempt dan exact held-intent recovery; initial attempt card dan billing Request tetap tersembunyi.
+- Perubahan form belum disimpan memblokir start, termasuk captured handler; hanya verified save/readback membuka aksi kembali. Role/history/pending/dismissal guards tetap.
+- Parent mengulang 58 focused tests: pass. Child scoped lint pass; bounded typecheck timeout tanpa diagnostics, belum terverifikasi. Browser authenticated/live RPC untuk aksi ini belum diuji.
+
+
+### Sampling Request — bagian attempt dan billing disembunyikan
+
+- Request dan historical Request tidak menampilkan kartu attempt awal, helper gabungan tagihan, panel billing atau saved invoices; form/save Request tetap. Data/backend/role/recovery guards dan billing tahap lain tidak berubah.
+- Parent mengulang page/panel tests: 49 pass; child scoped lint pass. Ada konsekuensi belum diselesaikan: tombol start pertama ikut tersembunyi dan belum ada aksi pengganti; Progress tetap terkunci. Perlu keputusan aksi transisi, jangan klaim workflow lengkap.
+
+
+### Sampling Request — backend rich fields terpasang
+
+- Migration `supabase/migrations/2026-11-12-sampling-rich-request.sql` diterapkan melalui Supabase MCP pada cloud aplikasi existing. Nullable request_details, projection requestDetails, optional create payload dan RPC sampling_request_details_save mendukung PIC Client string, katalog/manual materials dan total quantity. Parent readback memastikan column/RPC/PIC support installed, authenticated execute true dan anon false.
+- Child real-server rollback tests meliputi CLIENT/KONVEKSI, forged/inactive catalog rejection, Owner/Inventory/Finance create/edit/readback/replay/stale, denied roles dan deletion anti-resurrection; fixtures tidak ditinggalkan. Ini claim-based PostgreSQL evidence, bukan browser authenticated E2E atau concurrency proof.
+- Backend Request siap dicoba dari form; upload, Workcode allocator dan Progress RPC tetap belum diaktifkan. Migration-history registration belum dilakukan; tidak ada commit/push atau perubahan Worker.
+
+
+### Sampling Request — inset dan separator ringkas
+
+- Isi create/detail diberi inset 16px; stepper padding vertikal 8px dengan shadcn Separator tepat di bawahnya. Separator juga ditambahkan antara Attempt/Code dan Version/Tanggal. Label sample menjadi Code; Kode Client tetap.
+- Parent mengulang 42 focused tests serial: pass. Child scoped lint pass. Browser visual/full suite belum diulang. Source/Detail Kain sejajar, permission/recovery guards dan status upload tidak berubah.
+
+
+### Sampling Request — sumber dan Detail Kain sejajar
+
+- Sumber material Request di kolom kiri dan kelompok Detail Kain di kanan pada sm+; mobile tetap stacked. Source-switch confirmation, values, material catalog/manual fields dan read-only guards tidak berubah.
+- Parent mengulang 5 tes form: pass. Child 76 page/service/form tests dan scoped lint pass. Browser visual dan build belum diulang untuk koreksi sempit ini.
+
+
+### Sampling Request — chrome dipadatkan
+
+- Label identity Client material terpisah, duplicate Detail Kain heading, visible Request/create overlay titles, verbose guidance/upload paragraphs dan outer panel/form borders dihapus; spacing dipadatkan. Input borders, in-lane creation button, accessible DialogTitle, scroll dan recovery guards tetap.
+- Existing materialId tidak ditulis ulang; material Client baru memakai exact Detail Kain sebagai name dan materialId. Separate Satuan asli row dihapus tetapi input unit ringkas di samping jumlah masih ada untuk mencegah default/konversi palsu; ini keterbatasan terhadap permintaan menghapus field seluruhnya.
+- Parent mengulang 76 focused tests: pass. Child scoped lint dan tsc -b pass serta DOM fixture checks pass; bukan authenticated save/readback. Upload tetap disabled, backend baru masih pending.
+
+
+### Workspace tables — remaining-height layout and rendered evidence
+
+- Dashboard shell and workspace list wrappers now allocate remaining viewport height to tables; plain DataTable fill is opt-in so nested/dialog/print tables retain natural sizing. Data, row height and pagination logic remain unchanged. Audit classifies all 53 source table call sites; not all screens were visually tested.
+- Browser fixtures mounted actual Production List and Contact Client compositions at 1920×913 and 1440×900: grid ends 21px above workspace bottom; rows remain 33.5px; table and sidebar scroll independently. Parent inspected Production screenshot. Generic DataTable verification found and fixed growing pagination; it now stays 36px while table gets remaining space.
+- Parent 14 layout tests passed; TypeScript and scoped lint passed before the final pagination-only class correction. Final post-correction 14 layout tests, `tsc -b`, and scoped ESLint completed with exit 0 in tracked process `proc_fe188d390148`; final production build/full suite not rerun. Native Material, Cutting/log panels and other report/dialog compositions remain visually unverified. Evidence: profile `cache/scratch/table-height-audit/`.
+
+
+### Sampling Request — bounded Cloudflare attachment adapter (not activated)
+
+- `samplingRequestMedia.ts` reuses existing JWT Worker upload transport and durable/path-derived URL conventions. Request-level paths are `requestUUID/document|design/objectUUID.ext`; document accepts PDF/JPEG/PNG/WebP and design JPEG/PNG/WebP, up to existing 10 MB cap. Output is upload metadata only, not persisted reference.
+- Verification: 63 focused R2/Sampling media/Worker fixture tests pass; scoped ESLint passes. Worker typecheck blocked by missing installed `@cloudflare/workers-types`; no dependency changes made. Global `git diff --check` reports pre-existing unrelated blank EOF in `DateRangeModal.tsx`; left untouched. No authenticated upload or deployed verification claimed.
+- Logical category `sampling-request-media` has explicit Worker 503 until server authorization, Request association and durable cleanup are available. Existing Progress 503 remains. No provider reconnection, deployment or database writes. Request UI/types/persistence are not changed by this adapter.
+- Existing complain/expense patterns inspected: upload and database association are separate; cleanup uses server-authorized `permanent_delete_authorize_media` and server-written manifests. Backend activation still requires verified Request ownership/lifecycle, upload receipt and atomic attachment association/readback, plus cleanup manifests for replace/delete/orphan cases.
+
+### Sampling Request — urutan field dan PIC Client
+
+- Create/detail memakai susunan sembilan baris yang diminta user; Detail Kain dan Details Item Tambahan full-width. PIC Client manual; Version berasal dari actual attempt.sequence dengan minimum dua digit, bukan revision database. Workcode belum dialokasikan frontend; kode existing tetap utuh.
+- Parent mengulang form/numbering/service regression: 39 tes pass, exit 0. Child melaporkan Sampling suite 143 pass dan scoped lint pass; typecheck timeout dan browser/live persistence belum terverifikasi.
+- Document Sample dan Photo Design Sample masih disabled dengan alasan eksplisit, bukan upload palsu. Server rich Request belum deployed dan candidate harus diselaraskan dengan picClient. Workcode allocator draft belum diterapkan; kebijakan suffix ketika Kode Client berubah belum diputuskan. Semua ini pending, bukan workflow selesai.
+
+
+### Sampling konveksi — Progress frontend terintegrasi, backend belum deployed
+
+- Form Progress kini menyediakan Catatan Pengerjaan, foto/video, Simpan Draft dan Kirim ke Waiting Confirmation; keputusan client tampil di Waiting. Draft boleh belum lengkap; submit perlu note dan reference unggahan valid, bukan file selection saja. Legacy projection tidak diberi bukti/audit palsu, recovery dan navigation locks dipertahankan.
+- Parent mengulang `node --test tests/sampling*.test.ts`: 139 pass, 0 fail/skipped, exit 0. Child scoped source lint pass. Typecheck masih timeout/belum terverifikasi; authenticated browser belum diuji.
+- Request/Progress migrations belum diterapkan. Uji tambahan katalog Request diblokir consent tool dan belum diulang. Worker upload tetap fail-closed 503 sampai proof/authorization dan cleanup media ditangani; jangan klaim save live atau upload berhasil.
+
+### Sampling konveksi — rich Request frontend, persistence pending
+
+- Request editor/create kini memuat Size, tanggal, Client/Kode Client, satu sumber bahan Konveksi/Client, material/category/unit snapshot, jumlah total bahan, dan detail tambahan. Bahan Request tidak memakai quantity BOM per pcs. Detail historis read-only dan held-intent recovery dipertahankan.
+- Parent mengulang service/page/domain: 75 tests pass. Final post-edit full typecheck/build dan browser belum diverifikasi. Migration Request belum diterapkan; rollback catalog acceptance masih berjalan. Jangan klaim save form baru sudah bekerja pada backend live.
+- Media adapter foto/video Sampling dan fail-closed Worker guard: parent 36 tests pass. Upload nyata belum aktif sebelum authorization/association server selesai; Progress draft/submit dan semantik Waiting Confirmation masih pengembangan.
+
+
+### Production Kanban — lima kolom terintegrasi, backend masih pending
+
+- Halaman board kini memiliki Request, Prepare, Cutting, Progress dan Completed, dengan stepper lifecycle terpisah dari status invoice. Navigasi history/busy guards dipertahankan; Prepare legacy tetap read-only dan drag perpindahan tahap dinonaktifkan sampai RPC authoritative tersedia.
+- Recovery verification: 182 focused tests pass, scoped ESLint exit 0 dan `tsc -b` exit 0. Build child timeout dua kali; build background parent kemudian selesai `npm run build` exit 0 (Vite 5m 29s). Warning Browserslist lama, mixed import invoiceCode, dan chunk besar tetap ada. Browser authenticated belum diperiksa.
+- Parent MCP readback memastikan kolom lifecycle baru belum terpasang. SQL rehearsal interrupted tanpa hasil kompilasi; jangan klaim migrasi atau workflow Prepare/Cutting sudah selesai.
+
+
+### Production Request — Qty Planning opsional
+
+- Request-save frontend/service sekarang menerima Qty Planning kosong sebagai explicit null; nilai supplied tetap harus positive safe integer. Original intent/action key, recovery dan sample/BOM provenance dipertahankan. Parent mengulang empat focused files: 26 tes pass; child scoped ESLint pass. Typecheck child timeout, belum terverifikasi.
+- Supabase MCP menerapkan nullable-plan guard pada `order_entry_save_with_sample` dan membaca ulang exact function/anon denial. Ini verifikasi pemasangan, bukan authenticated save/readback lengkap.
+- Alur final disepakati Request → Prepare → Cutting → Progress → Completed; spec `docs/superpowers/specs/2026-11-11-production-request-prepare-cutting.md`. Lifecycle migration masih draft BLOCK_APPLY karena kompatibilitas permanent deletion/receipt belum selesai. Lima-stage stepper foundation sedang dikerjakan, page belum diintegrasikan. Jangan klaim Prepare/Cutting sudah delivered.
+
+
+### PostgreSQL lokal — host TCP diperbaiki
+
+- Pemeriksaan awal hanya membuktikan socket dalam container; Docker internal-only bridge tidak mengaktifkan port mapping. Endpoint host `127.0.0.1:55432` kini aktif melalui relay loopback-only `konveksi-postgres-test-loopback`, image pinned yang sama; database container, internal network dan volume tetap dipertahankan.
+- SQL terautentikasi melalui endpoint host lulus: role/database `konveksi_test`, 34 masters, 2.855 raw records, 5 quarantine. Full bounded exact-source verification juga lulus. Tidak ada reset/impor ulang/perubahan cloud atau OpenShip.
+- Panduan `docs/imports/excel-testing/LOCAL-POSTGRES.md` menjelaskan lifecycle relay (restart policy `no`) dan newline password existing; kredensial tidak diubah/dicetak. Private helper `status` kini memisahkan host TCP dari socket readiness dan tidak mengklaim host SQL.
+
+### PostgreSQL lokal — impor Excel pertama terverifikasi
+
+- Dengan izin eksplisit user untuk koneksi langsung khusus PostgreSQL lokal testing, container terpisah `konveksi-postgres-test` berjalan pada `127.0.0.1:55432`, database/role `konveksi_test`, PostgreSQL 16.15. Cloud, konfigurasi frontend, dan OpenShip tidak diubah.
+- Parent mengulang `python /home/ubuntu/.hermes/profiles/zippy/local-postgres/manage.py verify`: exit 0; exact source/readback equality untuk 2.836 raw body rows + 19 headers, 34 normalized master products, dan 5 quarantine Brand kosong. Sheet lainnya masih raw staging, bukan impor operasional lengkap. Child mengulang impor dan membuktikan ID/count tidak berubah.
+- Verifikasi awal tanpa pagination menyebabkan OOM; readback telah diubah menjadi halaman 25 baris dan lulus. Historical OOM flag tetap tercatat. Resource sample child terakhir sekitar 39 MiB/256 MiB; bukan bukti sizing untuk workload besar.
+- Panduan: `docs/imports/excel-testing/LOCAL-POSTGRES.md`; script dan evidence privat di `/home/ubuntu/.hermes/profiles/zippy/local-postgres/`, kredensial tidak dicetak/disimpan di Git. Frontend masih Supabase cloud; PostgreSQL mandiri belum menyediakan Auth/API Supabase. Tidak ada reset/delete atau deployment dilakukan.
+
+
+### Excel testing — master-product offline mapping and allowlist
+
+- Exact original headers establish B→brand, C→warning_stock, D→product_id, E→product, F→category, G→status_product; A is source identity, never destination serial id. Durable nonprivate mapping: `docs/imports/excel-testing/MASTER-PRODUCT-MAPPING.md`.
+- Of 39 source body rows, rows 2–35 are source-fact eligible (34 payloads); rows 36–40 lack Brand and remain blocked pending verified values or explicit exclusion. Product ID/Products have no missing required values; exact source Product ID duplicate groups: zero. Preserve all strings literally; numeric warning lexeme `0` is explicitly converted to text, not supplied as a default.
+- Private normalized payload, row allowlist/blockers, generator, stdlib tests and hash/XML verification evidence are outside Git in this profile's `cache/scratch/konveksi-test-import/master-product-normalized/`. The original workbook and staged source remain unchanged. Eligibility is not operational write approval; no DB/API/env access, schema proposal, database write or commit occurred in this offline task.
+
+### Excel testing — first raw staging batch verified on main
+
+- Parent Supabase MCP readback verified 39 distinct source rows (2–40) for exact sheet `📦Master Data Product`, workbook SHA `6db510f8e3749473d905c86c3e62ac8c903406abde5a7b332d2b883d4a451d5f`, in private `excel_testing.source_rows` on existing main project `ihmhxacmvvsqtnylnwrs`. No new branch was created.
+- Child verified prepared JSON equality and same-row replay (`added=0`, `replayed=1`, total 39). Parent separately read back the exact batch count and confirmed `public.master_products` remains empty. This is raw source staging only, not operational import or dashboard-visible data. Other workbook sheets remain offline staging.
+- Same-main operational isolation, dependency-safe reset, scoped RPC deployment and App integration are not complete. Preserve these gates; do not present raw staging as the completed Excel migration. Private evidence: `cache/scratch/excel-main-stage/completion-verification.json` and `completion-readback.json` under this Hermes profile.
+
+### Excel testing import — pemulihan audit dan staging offline
+
+- Sumber workbook asli ditemukan kembali dan SHA-256 sebelum/sesudah pembacaan cocok audit sebelumnya; 19 sheet / 2.836 baris setelah header cocok per sheet. Sumber tidak disimpan ulang atau diubah.
+- Bukti permanen tanpa baris pribadi berada di `docs/imports/excel-testing/RECOVERY.md` dan `staging-manifest.json`: provenance hash/sheet/baris, klasifikasi 5 sheet siap staging offline, 9 blocked, 5 reference-only, blocker kode/PIC/qty/harga/finance dan urutan dependensi bersyarat.
+- Tidak ada akses DB/API/env, SQL, import live, reset atau commit. Semua sheet belum disetujui untuk write; parent tetap memegang inspeksi MCP, isolasi, keputusan domain dan seluruh operasi database. Artefak audit terperinci tetap di scratch privat dan bukan backup permanen.
+
+### Sampling BOM — sumber Client/Konveksi dan kategori
+
+- Register Material frontend/service/sidebar dan backend katalog sudah dipasang; katalog bukan stok. BOM memilih satu sumber seluruh revisi: Client manual, Konveksi picker katalog aktif dengan kategori/unit snapshot. Kategori berada sebelum Material ID. Perubahan sumber dengan isi memerlukan konfirmasi dan tidak mengubah revisi tersimpan; legacy source tetap unknown/null.
+- Supabase MCP menerapkan sumber revisi, validator katalog/category/unit dan snapshot produksi. Bug alias SQL ambigu ditemukan saat tes, diperbaiki dan diuji ulang. Rollback RPC create/start/approve/save BOM membuktikan source tersimpan dan same-key replay; validator menolak kategori katalog palsu. Tidak meninggalkan material testing.
+- Parent mengulang 53 tes domain/panel/service/preparation: pass. Child final full suite 1115 pass dan scoped lint pass. Build/typecheck sempat pass sebelum final guard satu baris; dua upaya build parent setelah guard timeout, sehingga final build belum terverifikasi. Browser authenticated save/readback belum dilakukan; jangan klaim seluruh acceptance end-to-end selesai.
+
+### Sampling — Create New memakai workspace overlay lebar
+
+- Form create memakai layout dua panel seperti detail: ringkasan draft kiri, stepper Request dan form kanan. Identitas draft mengikuti client/produk, kode belum disimpan tidak dibuat palsu, tahap berikutnya terkunci. Aksi billing/delete hanya untuk record tersimpan; pending/ambiguous create tetap menampilkan recovery dan menahan dismissal.
+- Parent memulihkan hasil delegasi yang terputus dan mengulang 33 tes halaman serta production build: exit 0. Pemeriksaan visual browser untuk revisi create ini belum dilakukan. Tidak ada perubahan kontrak database atau penambahan field bisnis pada task layout ini.
+
+### Sampling — pencarian server dan kontrol lanjutan ringkas
+
+- Search bar mengikuti Production Kanban; Enter mencari produk/kode sample/nama atau kode client melalui RPC sebelum pagination, × mengosongkan pencarian. Backend optional `search` diterapkan lewat Supabase MCP dan dibaca ulang; transaksi rollback memverifikasi pencarian case-insensitive/trim dan hasil kosong. Kontrak lama tanpa search tetap didukung.
+- Tombol Halaman pertama/Halaman berikutnya dihapus. Muat lebih banyak hanya muncul jika ada cursor; append dedupe ID mempertahankan revisi terbaru. Refresh/search/delete kembali mengganti hasil dari halaman awal; stale response dan recovery locks tetap dijaga.
+- Parent mengulang 31 tes halaman setelah perubahan terakhir: pass. Sub-agent melaporkan full suite 1083 pass, TypeScript/scoped lint exit 0. Browser untuk revisi search/load-more belum diverifikasi; tidak ada data bisnis ditinggalkan oleh tes server rollback.
+
+### Sidebar — Sampling sejajar dan rapat
+
+- Sampling masuk ke SidebarMenu pertama yang sama dengan Production Order, memakai NavMenuItem dan wrapper ikon expanded/collapsed yang sama. Grup terpisah penyebab gap berlebih dihapus; spacing grup lain dan guard navigasi/logout tidak berubah.
+- Parent mengulang 9 tes sidebar/layout/logout: pass. Sub-agent melaporkan full suite 1077 pass, TypeScript dan scoped lint exit 0. Pixel browser belum diperiksa ulang. Search Sampling sedang diintegrasikan terpisah; backend optional search sudah diterapkan melalui Supabase MCP dan diuji rollback, UI belum dinyatakan selesai.
+
+### Sampling sidebar — ikon menggantikan inisial
+
+- Menu Sampling memakai ikon Lucide FlaskConical ukuran yang sama dengan ikon sidebar lainnya, menggantikan huruf S. Label, tooltip, active state dan navigation/logout guards tetap.
+- Parent memeriksa import/render dan mengulang 6 tes sidebar/logout: pass. Sub-agent TypeScript dan scoped ESLint exit 0.
+
+### Production Kanban — font seragam dan zero normal
+
+- Identitas kode di kartu tidak lagi memakai monospace; board/search/header/counter dan drag preview mengikuti font sans dashboard. Aturan `.production-kanban` menonaktifkan alternate zero glyph secara scoped, tanpa mengubah karakter identifier atau aturan bisnis.
+- Parent mengulang dua regression tests: pass. Sub-agent memverifikasi 33 focused tests, TypeScript, scoped lint dan production build exit 0 serta rule CSS hasil build. Belum ada pemeriksaan glyph melalui browser untuk revisi ini; bukan perubahan font global/database.
+
+### Client dropdown — perbaikan focus search yang terpotong
+
+- ClientCombobox memakai header pencarian lokal yang lebih tinggi, input lebih pendek, outline reset yang didukung Tailwind 3 dan inset focus ring agar tidak terpotong overflow Command. Shared primitive dan perilaku pemilihan/identity tidak diubah.
+- Parent mengulang regression test (1 pass) dan scoped ESLint exit 0. Sub-agent melaporkan full suite 1072 pass dan production build/typecheck exit 0; browser fixture gagal transport sehingga belum ada bukti visual browser untuk revisi ini.
+- Spesifikasi Register Produk/kode produksi baru tersedia di `docs/superpowers/specs/2026-11-09-registered-products-production-codes.md`. Koreksi terakhir disetujui: P001, tanggal produksi default Asia/Jakarta boleh backdate sebelum first save lalu immutable, dan dua pemetaan order lama disetujui. Implementasi serta perubahan kode live belum dilakukan.
+
+### Sampling — navigasi kembali ke tahap yang sudah dicapai
+
+- Stepper detail memisahkan `viewStage` dari stage server: tahap sebelumnya/current bisa dibuka, future tetap disabled. Konten mengikuti tahap yang dipilih; tampilan historis read-only. Klik tidak mengubah status atau mengirim mutation. Buka ulang kartu dan advancement terverifikasi memilih current stage; recovery/write locks tetap menahan navigasi.
+- Parent memulihkan hasil delegasi terputus, memeriksa source, mengulang 53 tes Sampling/page/panel/billing/logout dan production build: exit 0. Scoped ESLint empat file terkait exit 0. Verifikasi browser untuk revisi navigasi ini belum diulang; tidak ada perubahan database.
+
+### Sampling — permanent deletion Owner/Finance terhubung
+
+- Menambahkan `sampling_request_delete` lewat Supabase MCP dan migration `2026-11-09-sampling-permanent-delete.sql`. Owner/Finance saja, exact code + expected revision, blokir invoice items dan provenance JSON order produksi. Receipt privat/RLS dan retry actor/key/payload identik; receipt create ditombstone agar delayed replay tidak membuat sample pengganti. Request, attempt dan BOM dihapus; metadata retry minimal tetap dipertahankan. Referensi media eksternal tidak ikut dihapus dari storage.
+- UI overlay memiliki tombol destructive dan konfirmasi kode; input retry ditahan persis, navigation/beforeunload guard aktif, refresh kembali ke halaman pertama dan response list lama diinvalidasi. Parent mengulang 51 tes page/service dan production build exit 0; sub-agent full suite 1069 pass, scoped lint/typecheck pass. Server transaction rollback menguji Finance delete/replay, altered input rejection, anti-resurrection, kode salah, role ditolak, invoice blocker dan sample order snapshot blocker. Readback grants authenticated execute/anon denied, receipt direct read denied; data bisnis tidak dihapus selama tes. Browser authenticated destructive E2E belum dijalankan; preview overlay sebelumnya transport mock, bukan bukti auth live.
+
+### Sampling — overlay detail mengikuti shell Production Order
+
+- Klik kartu sekarang membuka Dialog lebar dua panel: ringkasan sample dengan placeholder foto 9:16, kode/client di kiri; stepper empat tahap Sampling dan workspace attempt/BOM/billing yang scroll internal di kanan. Board tetap mounted; close diblokir saat read/write atau operasi ambigu. Tidak menyalin status produksi ke Sampling.
+- Parent mengulang 24 tes halaman dan production build: exit 0. Preview browser transport mock membuktikan dialog, dua panel dan internal scroll hadir; screenshot diperiksa, bukan bukti save live/authenticated. Placeholder foto bukan upload baru. Permanent deletion Owner/Finance masih belum diimplementasikan; kontrak dependency blocker sudah disepakati, jangan klaim selesai.
+
+### 2026-11-08 — New Order: server idempotency dan recovery intent yang sama
+
+- Parent menerapkan `2026-11-08-sample-order-idempotency.sql` lewat Supabase MCP: private RLS receipt table, `order_entry_save_sample_once` dan actor-scoped `order_entry_sample_action_get`. Izin RPC dibaca ulang: authenticated execute, anon ditolak. Server mengunci actor/action key, mengembalikan hasil operasi semula pada replay identik dan menolak perubahan payload dengan key sama.
+- Form/service sample-backed order menahan UUID/payload intent asli pada kegagalan ambigu; recovery tidak memakai perubahan form terbaru, dan saved ID ditahan sebelum media/Pull. Legacy edit tetap memakai RPC existing. Kunci in-memory tidak bertahan setelah close/reload; key baru bukan deduplikasi semantik terhadap order lain.
+- Parent mengulang **17 tes save/service lulus** dan production build exit 0. Uji server rollback membuat approved sample lalu order, replay identik dan receipt readback cocok, hanya satu receipt, payload berubah ditolak; readback pascates memastikan receipt table tetap 0 rows. Sub-agent melaporkan 1057 full tests sebelum koreksi footer terakhir; jangan menyebut angka itu sebagai full-suite setelah semua edit tanpa rerun. Login browser end-to-end tetap belum tersedia; user menolak save login melalui vault pada pemeriksaan terakhir. Sampling list creation/stale billing reset dan invalid response guards ikut diperbaiki. Tidak ada commit/push/reset.
+
+### 2026-11-08 — Billing recovery: error lama tidak menutupi invoice terverifikasi
+
+- Browser fixture billing menyelesaikan error → retry payload/action key yang sama → exact invoice readback dan konfirmasi Inventory tidak mengirim issuance. Fixture/config dan port 5198 dibersihkan; bukti `cache/scratch/billing-resume-evidence.json` dan `billing-resume-browser.json` pada profil zippy. Transport tetap mock, bukan transaksi browser live.
+- Memperbaiki local callback error yang masih terlihat sesudah recovery: hanya disembunyikan jika seluruh item gagal sudah billed pada kandidat authoritative dengan identitas attempt/request/sample/client cocok. Parent error tetap terlihat; unrelated refresh, partial/missing candidates dan perubahan pilihan tidak menghapus error unresolved. Parent mengulang **8 tes billing lulus**; sub-agent melaporkan full suite **1047 lulus**, TypeScript/scoped lint exit 0. Full authenticated E2E dan server media ownership/proof tetap outstanding seperti catatan sebelumnya.
+
+### 2026-11-08 — Integrasi Sampling/Billing/Preparation/Cutting; gate live browser belum terpenuhi
+
+- Halaman `/sampling` memakai backend request/attempt/BOM dan invoice attempt terpisah. Parent menerapkan migration billing, production preparation, serta execution PIC lewat Supabase MCP; kolom/RPC dibaca ulang. Uji server rollback menagih rejected attempt, menolak tagihan ganda, serta sample approved/confirmed → save order dengan snapshot dan planned qty → marker → readiness berhasil. Tidak ada data testing tertinggal pada readback tabel sampling. Uji tersebut memakai transaction-local JWT claims melalui MCP, bukan bukti login browser/R2 nyata.
+- Form order baru memilih sample eligible sesuai client dan menampilkan BOM; qty rencana terpisah dari POS. Preparation tersedia pada New/Progress; dialog Cutting memerlukan actual positif, PIC, tanggal dan unggah foto. `execution_pic` terpisah dari akun pencatat `input_by`. Database guard melindungi snapshot, membatalkan marker/readiness saat rencana berubah dan menolak perpindahan hubungan legacy/sample yang melewati gate. Legacy order tidak di-backfill menjadi sample-backed.
+- Parent menjalankan full suite: **1046 lulus, 0 gagal/skip**, log `cache/scratch/sampling-final-unit.log` pada profil zippy; production build exit 0, warning bundle/Browserslist/mixed invoiceCode tetap. Global `npm run lint` exit 1 dengan pelanggaran existing termasuk App, DateRangeModal dan ProductionDashboard; jangan mengklaim global lint bersih. Scoped lint dari slice terkait lulus.
+- Browser fixture komponen aktual memverifikasi pemilihan sample/client switch, readiness/marker, upload failure/retry mock, PIC dan delta 10/12/+2; bukti `cache/scratch/prep-final-evidence/`. Mock ini bukan live auth/upload/persistence. App lokal dinyalakan ulang; browser aktual mencapai LoginPage, vault tidak memiliki login tersimpan. Gate tersisa: authenticated browser full save/Pull/cutting dengan upload R2 nyata, server media-ownership/proof dan final billing browser recovery/cleanup. Jangan menyatakan seluruh acceptance criteria selesai sebelum gate tersebut diperiksa. Tidak ada commit/push/reset/deploy frontend.
+
+### 2026-11-08 — Backend Sampling terpasang; integrasi fitur lanjutan belum selesai
+
+- Parent menerapkan `supabase/migrations/2026-11-07-sampling-workflow.sql` lewat Supabase MCP pada project cloud existing `ihmhxacmvvsqtnylnwrs`. Additive: empat tabel Sampling, allocator kode SMP, delapan RPC aplikasi, private validation/projection/mutation helpers. JSONB lines dipertahankan sebagai snapshot revisi immutable; tidak ada material master palsu. Reads memerlukan profile valid, writes Owner/Inventory; audit dari auth.uid/server time. Direct authenticated DML dan anon read/execute ditolak, RLS enabled; grants diverifikasi readback.
+- Review menemukan potensi NULL bypass pada start attempt; parent memperbaiki guard `IS NOT TRUE` dan active attempt identity sebelum apply. Uji database melalui MCP dalam transaksi ROLLBACK menjalankan create → start → approve → BOM → confirm Completed, exact get readback, same-key replay, dan penolakan start kedua sebelum reject. Uji penolakan mutasi pada profile Finance/Supervisor/Staff yang tersedia serta unauthenticated list juga selesai. Ini pengujian server dengan JWT claim transaction-local melalui MCP, bukan login browser end-to-end. Readback sesudahnya memastikan empat tabel tetap **0 rows**; sequence dapat memiliki gap akibat rollback, bukan nomor gapless.
+- UI `/sampling`, service RPC dan recovery/logout guards sudah ditambahkan; parent sebelumnya mengulang 42 tes terkait dengan exit 0. Masih harus menyelesaikan billing attempt, pemilihan sample/snapshot pada order, marker/readiness/cutting, dan final build/lint/unit/browser regression. Jangan menyatakan keseluruhan fitur selesai. Tidak ada reset, commit, push, deploy frontend atau perubahan data produksi existing.
+
+### 2026-11-07 — Sampling: fondasi domain, preparation dan panel attempt (belum terintegrasi)
+
+- User menyetujui waiver Figma untuk Sampling/Preparation/Cutting, snapshot BOM per order, input marker manual, tiga readiness manual beserta PIC/tanggal/bukti, serta reject tetap Progress dengan attempt berikutnya manual. Approve/reject dan konfirmasi BOM oleh Owner + Inventory. Tagihan direncanakan nominal per attempt, gabungan kode sample hanya client sama, tanpa pajak/diskon otomatis; invoice terbit belum boleh dikoreksi/dibatalkan pada versi awal.
+- Spec baru: `docs/superpowers/specs/2026-11-07-sampling-preparation-design.md`. Implementasi terbatas: `src/types/sampling.ts`, `src/lib/sampling.ts`, `src/types/productionPreparation.ts`, `src/lib/productionPreparation.ts`, dan `src/components/Sampling/SamplingAttemptPanel.tsx` beserta tiga file tes. Domain menjaga attempt/revisi/BOM eligibility, snapshot independen, readiness dan qty rencana–aktual; panel memakai primitive existing dan callback authoritative tanpa persistence lokal palsu.
+- Parent mengulang tes tiga modul: **17 lulus, 0 gagal/skip**. Sub-agent melaporkan full suite **941 lulus**, TypeScript/scoped ESLint/build exit 0; parent belum mengulang seluruh gate tersebut atau browser panel. Pengujian panel berupa VM controls, bukan browser/live auth.
+- Supabase MCP read-only memverifikasi role `owner/finance/inventory/supervisor/staff`, client ID bigint dan invoice existing wajib work_order_id unik; belum ada tabel bernama sampling/BOM/marker pada pencarian yang dilakukan. Belum ada migration/database write untuk fitur ini. Backend authorization/revision concurrency, kode sample, schema/RPC/services, halaman/navigation, attempt billing dan integrasi order/preparation/cutting masih harus diselesaikan. Panel belum tersedia pada aplikasi operasional. Jangan mengklaim fondasi ini sebagai fitur selesai atau full server authorization.
+
+### 2026-11-07 — Create New Order memakai shell lifecycle dan diskusi draft
+
+- Dengan waiver Figma khusus tugas ini, create memakai layout detail existing: sidebar foto/identitas live, form embedded dan stepper New, serta diskusi opt-in (default tertutup). Pesan sebelum save disimpan lokal, ditandai pending, lalu diikat ke kode produksi hasil save, bukan preview. ID pesan stabil dan exact-ID readback menangani retry ambigu tanpa upsert; hak edit, validasi, dan retry mulai produksi dipertahankan. Tidak ada perubahan schema atau penulisan data live dalam pengujian.
+- Parent menjalankan TypeScript, scoped ESLint dan suite unit: **924 lulus, 0 gagal/skip** (`cache/scratch/create-parent-unit.log` pada profil zippy). Production build berhasil; warning Browserslist, mixed import invoiceCode dan bundle besar tetap. Screenshot fixture komponen aktual dengan service mock tersimpan di `cache/scratch/create-evidence/create-{initial,compose,pending}-1440.png`; pending layout diperiksa visual. Verifikasi ini bukan bukti authenticated persistence, multi-user chat, atau full save browser end-to-end. Implementasi Sampling tetap belum dimulai.
+
+### 2026-11-06 — Board Kanban: verifikasi visual, recovery dan cleanup
+
+- Menyelesaikan overview board saja mengikuti waiver Figma tugas ini, memakai primitive shadcn terpasang: empat status domain tetap New/Progress/Finished/Invoiced; kolom netral dengan dot warna, kartu product-first, client/kode produksi, qty diterima client/variasi, tanggal dan pembuat aktual, serta badge draft. Detail lifecycle, service dan aturan status tidak didesain ulang; tanpa data contoh di aplikasi, dependency/database/commit/deploy.
+- Bukti render komponen halaman asli dengan service mock: screenshot akhir 1440/1920 diperiksa visual, empat kolom tanpa overlap/clipping; lebar kolom 327/447px dan board 1344/1824px. Pada 768, halaman tetap 768px, board client 672px/scroll 1120px (kolom 271px), overflow horizontal lokal board. Screenshot narrow juga diperiksa. Bukti tersimpan di `/home/ubuntu/.hermes/profiles/zippy/cache/scratch/board-evidence/`: `board-final-1440.png`, `board-final-1920.png`, `board-final-768.png`, `geometry-final.json`, `detail-open.png` dan `recovery-interactions.json`.
+- Recovery membuktikan pencarian `WO-1` menyisakan Midi Dress (satu variasi/120 PCS), clear mengembalikan dua variasi/180 PCS; ini sesuai prefilter `filteredWO → decoratedWO → buildKanbanGroups`, bukan agregasi global baru. Klik Midi Dress membuka detail produksi existing berisi dua variasi dan total 180; tidak ada IO tulis nyata. Percobaan keyboard berikutnya tidak konklusif karena mock `productPhotos.productPhotoUrl` memblokir helper transitive dan mengganggu render; tidak diklaim lolos. Inspeksi source: sensor tetap PointerSensor saja, handler Enter/Space membuka detail; tidak menambah KeyboardSensor. Drag/drop end-to-end dan login/live permission/persistence belum diverifikasi; percobaan drag browser sebelumnya timeout dan tidak diulang panjang.
+- Log final implementasi yang dipulihkan: `board-final-checks.json` berisi eslint/unit/build/diff semuanya exit 0; `board-final-unit.log` **920/920 pass**, fail/skip 0. TypeScript exit 0 juga tercatat pada run sebelumnya; production build menjalankan `tsc -b && vite build` dan selesai. Warning Browserslist lama, static/dynamic invoiceCode dan bundle besar tetap. Recovery tidak mengubah kode aplikasi, sehingga tidak mengulang build panjang; scoped diff check setelah dokumentasi exit 0.
+- Fixture sementara `verify-board/` dan `vite.board-verify.config.ts` dibersihkan; hanya server fixture milik recovery dihentikan. Aplikasi existing 5173 HTTP 000 sebelum dan sesudah cleanup (tidak dinyalakan ulang), fixture 5199 HTTP 000 sesudah cleanup. Dirty changes lain dipertahankan. Bukti fixture bukan bukti deployed/live data.
+
+### 2026-11-05 — Koreksi screenshot detail Kanban: form penuh, header dihapus
+
+- Melanjutkan waiver Figma tugas yang sama, UI-only dengan primitive shadcn terpasang. Header identitas/status atas dihapus; `DialogTitle` tetap `sr-only`, X dialog tetap tersedia, ikon diskusi dipindah ke kanan toolbar lifecycle tanpa overlap. Stepper empat tahap tetap terpusat di kolom utama. Kode Produksi Konveksi dipindah ke bawah foto 9:16, dengan label/value sejajar pola Kode Produksi Client; lebar sidebar tidak diperbesar.
+- `OrderEntryDialog` embedded tidak lagi memakai `max-w-5xl`/margin auto: form mengisi panel dengan padding 16px. Badge View only/Variasi dikunci dan pemberitahuan struktur terkunci disembunyikan hanya pada embedded. Footer read-only kosong/Tutup dihilangkan; Batal/Simpan serta retry pending-start tetap tersedia sesuai guard. `canEdit`, `readOnly`, `structureLocked`, state default diskusi dan semua data/tabel/perhitungan/service tidak berubah; standalone mempertahankan lebar/badge/footer sebelumnya.
+- Verifikasi akhir: `npx tsc -b`, scoped ESLint tiga file aplikasi, `npm run build`, scoped `git diff --check` exit 0; unit penuh **920/920 pass**, fail/skip 0. Warning build Browserslist lama, static/dynamic invoiceCode dan bundle besar tetap. Fixture browser merender komponen asli dengan semua service IO diblokir/mock: gutter form 17px kiri/kanan pada 1920, 17/23px pada 1440 (scrollbar); kode di bawah foto, title aksesibel, badge/Tutup/footer read-only tidak ada, stepper tepat tengah, diskusi ikon buka/X tutup, Progress/Completed/Invoiced tetap tampil, empat kombinasi future-stage disabled benar. Edit fixture menampilkan Batal/Simpan dan warna/size tetap disabled; read-only 14/14 input disabled/readOnly.
+- Bukti screenshot/geometri: `/home/ubuntu/.hermes/profiles/zippy/cache/scratch/spacing-evidence/` (`new-1440.png`, `new-1920.png`, `new-discussion-1920.png`, `progress-1920.png`, JSON geometri/locks); log `spacing-{tsc,eslint,unit,build}.log` di scratch. Screenshot New 1440/1920 diperiksa visual. Fixture tidak membuktikan login/live permission/persistence atau invoice nyata (fixture invoice kosong); lifecycle/default-diskusi produksi tidak diubah. Browser capture sempat timeout/transisi stale, retry settled berhasil; fixture awal perlu konstanta STATUS_OPTIONS mock yang benar. Fixture/config sementara dihapus dan hanya server fixture 5199 dihentikan (HTTP 000); aplikasi existing 5173 tetap HTTP 200. Dirty changes lain dipertahankan; tanpa install/database/commit/deploy.
+
+### 2026-11-05 — Detail Kanban tiga kolom dipadatkan, tanpa ruang kosong paksa
+
+- Melanjutkan komposisi referensi yang sudah di-waive Figma: identitas/foto 9:16 tetap di kiri, stepper terpusat dan seluruh konten tahap di kolom utama, diskusi opt-in di kanan (17/57/26 ketika terbuka; 17/83 ketika tertutup). Tabel/angka/domain/service tidak diganti. Koreksi ruang kosong: tinggi dialog kini mengikuti konten dengan batas `max-h-[94dvh]`, bukan selalu `h-[94dvh]`; padding stepper/body dan empty-state grafik/riwayat dipadatkan. Konten panjang tetap scroll di dalam panel.
+- Inspeksi screenshot sebelum edit menunjukkan tinggi desktop 940px, ruang sidebar memanjang dan empty-state besar; sesudah edit fixture Progress tertutup menjadi 805px pada 1440×1000 dan 1920×1080. Tidak ada kolom diskusi tersisa ketika tertutup; tepi panel terakhir sama dengan tepi grid. Foto terukur 199,094×353,938px (1440) dan 279,063×496,109px (1920), tetap 9:16; stepper tepat terpusat pada kolom utama. Diskusi terbuka tetap tiga kolom dan bounded viewport; New panjang tetap scroll (640px viewport/817px isi pada 1440), viewport 768×800 tidak overflow halaman dan Progress scroll 577/630px. Navigasi tahap mendatang tetap disabled. Invoice fixture tampil melalui komponen lifecycle asli; dokumen invoice sendiri dimock, bukan bukti scroll dokumen invoice panjang/live.
+- Verifikasi: `npx tsc -b`, scoped ESLint empat komponen/page lifecycle, build production exit 0; unit penuh **920/920 pass**, fail/skip 0. Warning bundle besar/static-dynamic invoiceCode tetap. Bukti screenshot/JSON: `/home/ubuntu/.hermes/profiles/zippy/cache/scratch/columns-evidence/`; log `columns-compact-{unit,build}.log` di scratch. Screenshot akhir diperiksa visual. Browser sempat timeout saat capture CDP dan geometri transisi stale; reload dan pembacaan settled berhasil.
+- Batas: fixture memakai komponen produksi dengan service mock, bukan login/permission/persistence Supabase. Tidak ada database/schema/dependency baru, commit/push/deploy. Dirty changes sebelumnya dipertahankan. Fixture sementara `verify-columns/` dan config dibersihkan; hanya server fixture PID 1908579/port 5199 dihentikan (HTTP 000 setelah cleanup). Port aplikasi 5173 ternyata sudah HTTP 000 sebelum cleanup dan tetap 000 sesudahnya; proses aplikasi tidak disentuh/dinyalakan ulang.
+
+### 2026-11-05 — Diskusi Kanban default tertutup setiap buka kartu
+
+- State diskusi sekarang opt-in (`discussionOpenFor`), hanya terbuka setelah klik ikon. Semua jalur pilih/tutup kartu memakai satu callback yang mereset diskusi, termasuk reopen kartu sama, pindah kartu, close dialog/form dan selesai simpan. Toggle ikon serta callback X tetap bekerja; komposisi/resizable dan remount `showDiscussion` tidak diubah. Perubahan interaction-state saja, tanpa desain/dependency/database baru.
+- Verifikasi: `npx tsc -b` exit 0; `npx eslint src/pages/ProductionMonitoring.tsx` exit 0; unit penuh `node --test --test-concurrency=1 tests/*.test.ts` 920/920 pass, fail/skip 0 (log `/home/ubuntu/.hermes/profiles/zippy/cache/scratch/discussion-default-unit.log`). Fixture browser memakai state/toggle/header dari source produksi dan `KanbanCardDetail` asli: awal tertutup, ikon buka/tutup, callback X tutup, reopen kartu sama tertutup dan switch langsung ke kartu lain tertutup. Dua panel tertutup mengisi lebar group: 274,862 + 448,459 + handle 0,950 = 724,271px (tanpa celah).
+- Batas fixture: panel diskusi dan hasil lifecycle dimock untuk memblokir IO; bukan login/live persistence atau verifikasi ulang UI internal diskusi. Tidak menambah unit test implementation-coupled; regresi interaksi diuji di fixture sementara. Browser pertama timeout, retry berhasil. Fixture/server milik tugas dihapus/dihentikan, server aplikasi port 5173 tetap HTTP 200. Dirty changes sebelumnya dipertahankan; tidak commit/deploy.
+
+### 2026-11-05 — Stepper lifecycle rata tengah
+
+- Koreksi alignment saja: tambah `mx-auto` pada nav `LifecycleStepper`; lebar responsif/max-width, wrapper dialog, state dan perilaku tahap tidak berubah. Mengikuti waiver Figma/shadcn MCP tugas lifecycle yang sama; tanpa dependency baru.
+- Verifikasi: `npx tsc -b` dan scoped ESLint stepper exit 0; unit 920/920 pass (fail/skip 0). Fixture sementara memakai komponen asli, Dialog terpasang dan kelas dialog/wrapper produksi: selisih pusat nav/dialog <0,001px pada viewport 1440 dan 768, margin kiri/kanan sama. Ini bukti geometri fixture, bukan login/data live. Fixture dihapus; app existing port 5173 tetap HTTP 200. Dirty changes lain dipertahankan; tidak database/commit/deploy.
+
+### 2026-11-05 — Lifecycle detail Kanban, recovery dan verifikasi
+
+- Waiver Figma dan shadcn MCP eksplisit untuk tugas ini; hanya primitive terpasang dipakai, tanpa instalasi. Aksi Order Detail/Edit diganti stepper horizontal monokrom **New → Progress → Completed → Invoiced**. Completed memetakan `FINISHED`, bukan enum baru. Tahap mendatang disabled; klik hanya mengganti tampilan, tidak mengubah status atau menerbitkan invoice.
+- New memakai form `OrderEntryDialog` existing secara embedded (identitas/foto/variasi/delapan harga, loading/error dan `canEdit`/structure guards tetap). Progress mempertahankan total/grafik/riwayat dan foto 9:16. Completed menampilkan hasil variasi dan readiness dari helper existing. Invoiced membaca invoice melalui service existing, menampilkan dokumen `InvoiceImage` inline dan membuka `PaymentModal` asli. Diskusi universal dan tombol ikon kanan tetap dalam komposisi detail existing.
+- Recovery tidak mengulang implementasi yang sudah bekerja. Perbaikan: kartu terbuka mengikuti data Kanban terbaru, pilihan tahap direset ke status aktual ketika status berubah atau kartu lain dibuka; helper dan regresi unit ditambahkan. Identitas sumber invoice ikut menjadi key hasil sehingga hasil kartu/sumber lama tidak bocor.
+- Verifikasi final: `npx tsc -b` exit 0; scoped ESLint sembilan file implementasi/test exit 0; `node --test --test-concurrency=1 tests/*.test.ts` **920/920 pass**, fail/skip 0; `npm run build` exit 0; scoped diff-check exit 0. Warning build: data Browserslist lama, static/dynamic invoiceCode, bundle besar. Tidak mengklaim lint global bersih.
+- Browser fixture service-mocked membuktikan matriks enabled/disabled keempat status, New view-only dengan field terisi, form scroll bounded (543px viewport vs 983px isi pada 1440×1000), Progress totals/grafik/riwayat kosong, loading dan error invoice, invoice Rp800.000, dokumen asli, serta PaymentModal dengan termin fixture Rp200.000 dan sisa Rp600.000. Rasio frame foto terukur ~0.5625 (9:16). Screenshot: `/home/ubuntu/.hermes/profiles/zippy/cache/browser-use/workspace/sa-0-a2677d46/lifecycle-form.png` dan `lifecycle-payment.png`. Log final: `/home/ubuntu/.hermes/profiles/zippy/cache/scratch/lifecycle-{unit,build}-results-final.log`.
+- Batas: bukan sesi login/live permission/persistence; tidak ada query/mutasi database atau simpan pembayaran nyata. Header/diskusi universal dipertahankan lewat inspeksi komposisi, tidak diuji ulang bersama fixture ini (fixture diskusi dimatikan). Server fixture sendiri dihentikan dan `verify-lifecycle/` serta `vite.lifecycle-verify.config.ts` dihapus; app asli tidak sedang melayani port 5173 (HTTP 000), tidak dinyalakan/deploy. Dirty changes sebelumnya dipertahankan; tidak reset/commit/push/deploy.
+
+### 2026-11-04 — Toggle diskusi ikon di ujung kanan header
+
+- Waiver Figma eksplisit untuk perubahan ini. Tombol teks Diskusi diganti Button shadcn icon-only `MessageCircleMore` sesuai referensi; dipindahkan keluar kelompok judul/Order Detail ke sisi kanan header, dengan ruang terpisah untuk tombol tutup dialog. Label aksesibel, title dan aria-pressed tetap mengikuti keadaan panel.
+- Verifikasi: TypeScript dan ESLint ProductionMonitoring exit 0; 914/914 unit test lulus. Harness header JSX asli membuktikan ikon tanpa teks, terpisah ~66px dari Order Detail pada viewport browser, klik menutup lalu membuka kembali panel fixture. Harness tidak membuktikan login/data Supabase; file sementara dihapus. Tidak commit/push/deploy.
+
+### 2026-11-04 — Rasio foto detail Kanban mengikuti viewer Rowe Knit Tee
+
+- User memberikan waiver Figma untuk perubahan ini. Foto detail Kanban diubah dari 4:5 menjadi **9:16**, mengikuti viewer Rowe Knit Tee pada screenshot (bukan kartu grid 4:5). Lebar responsif, batas 240px, overlay nama/brand, posisi kiri dan informasi produksi di kanan dipertahankan; berlaku lewat komponen detail bersama untuk semua status.
+- Verifikasi: `npx tsc -b` dan ESLint `KanbanCardDetail.tsx` exit 0. Tampilan browser setelah perubahan ini belum diverifikasi; tidak ada perubahan database, commit, push, atau deployment.
+
+### 2026-11-04 (lanjutan) — Panel diskusi: bisa ditutup/dibuka, pencarian, tanpa tab tahap
+
+- Tiga permintaan user yang sama: panel diskusi bisa di-close lalu dibuka lagi, diskusi tidak perlu tab per status variasi, dan daftar diskusi bisa dicari kata kunci serta digulir.
+- Toggle: tombol "Diskusi / Sembunyikan diskusi" di header dialog + tombol X di dalam panel. State disimpan sebagai `discussionClosedFor` (kode produksi yang panelnya ditutup), bukan boolean, supaya membuka kartu lain otomatis menampilkan panelnya lagi tanpa effect reset; state direset saat dialog ditutup. `KanbanCardDetail` menerima `showDiscussion`/`onCloseDiscussion` dan me-remount `ResizablePanelGroup` lewat `key` saat panel disembunyikan — `defaultSize` hanya berlaku saat mount, jadi tanpa remount sisa panel mempertahankan 36/38% dan menyisakan ruang kosong. Saat tertutup pembagiannya kembali 38/62%.
+- Tab tahap (Semua/Cutting/Sewing/Kancing/Finishing) dihapus dari panel; satu daftar pesan terurut terlama→terbaru. Kolom `stage` tetap ada di database, badge tahap masih tampil untuk pesan lama yang terlanjur bertanda tahap, dan pesan baru selalu ditulis `'general'`.
+- Pencarian: input dengan ikon di bawah judul, mencocokkan isi pesan DAN nama penulis (case-insensitive), penghitung berubah menjadi "x dari y pesan", ada tombol bersihkan; auto-scroll ke pesan terbaru dimatikan selama ada kata kunci supaya hasil pertama yang terlihat. Helper `searchDiscussions` menggantikan `filterByStage` dan tinggal di `src/lib/productionDiscussion.ts` agar bisa diuji.
+- Daftar pesan memakai `min-h-0 flex-1 overflow-y-auto` sehingga yang bergulir adalah daftar pesan, bukan dialog (terukur di harness: scrollHeight 1892px vs clientHeight 275px).
+- Verifikasi: `npx tsc -b` bersih, unit **914/914 lulus**, scoped ESLint bersih. Harness sementara (vite + mock 14 pesan) membuktikan: 14 pesan dirender, pencarian "jahit" → 3 pesan + label "3 dari 14 pesan", dibersihkan → 14 lagi; panel ditutup lewat X → 2 panel mengisi penuh tanpa celah dan tombol berubah "Diskusi"; dibuka lagi lewat tombol → 3 panel (591/624/427 px pada 1680px) dengan 14 pesan utuh. Harness dihapus setelah verifikasi.
+- Batas: tetap belum login/verifikasi end-to-end ke Supabase nyata (gerbang login), jadi penyimpanan pesan `stage='general'` baru diuji lewat mock. Tidak commit/push/deploy.
+
+### 2026-11-04 — Diskusi per kartu Kanban + Status jadi kolom pertama
+
+- Waiver Figma eksplisit dari user untuk tugas ini (Figma MCP tidak terpasang di sesi). Instalasi komponen registry beUI `@beui/message` lewat `npx shadcn add @beui/message` sesuai permintaan user, sehingga masuk `src/components/agents/` + `src/lib/{ease,touch}.ts` + `src/lib/hooks/` dan menambah dependency `motion` 14.9.1. `src/lib/utils.ts` yang ikut tertimpa CLI dikembalikan byte-identik dari backup (hash SHA-256 dibandingkan).
+- Detail kartu Kanban kini **tiga panel resizable** 36/38/26: identitas+foto+tabel variasi | tahap+grafik+riwayat | diskusi. Panel diskusi (`DiscussionPanel`) memakai `Message`/`MessageBubble`/`MessageAvatar` dari beUI, thread per `product_note`, tiap pesan ditandai tahap (Cutting/Sewing/Kancing/Finishing atau `general`), filter tab di dalam panel, pesan sendiri rata kanan, Enter mengirim dan Shift+Enter menambah baris. Karena thread-nya per kode produksi, panel ini sama untuk kartu berstatus apa pun.
+- Tabel List Production Monitoring: **Status pindah ke kolom pertama** di `RAW_FIELDS`, `RAW_COLUMNS`, dan `rawColumns` (kesimpulan: urutan Filter/Sort/Atur kolom ikut pindah karena ketiganya membaca satu daftar), dan **kolom "Need Up POS" dihapus**. `upPosLabel` tetap dihitung di `flatRows` (dipakai export lama), hanya tidak lagi jadi kolom. Penyisipan kolom Foto tidak lagi memakai indeks angka (dulu `slice(0,4)`), melainkan posisi kunci `brand`, supaya menyisipkan field baru tidak memindahkannya.
+- Database: tabel baru `public.production_discussions` (id text PK, product_note, stage + check constraint, author, author_role, body, created_at) + index `(product_note, created_at)` + RLS (select publik, insert/delete khusus `authenticated`) dibuat lewat Supabase MCP **setelah** inspeksi `LIST_TABLES`/`GET_TABLE_SCHEMAS`/`pg_policies`; migration ditulis ke `supabase/migrations/2026-11-04-production-discussions.sql`.
+- Verifikasi: `npx tsc -b` bersih, unit **913/913 lulus** (8 test baru `tests/productionDiscussion.test.ts` untuk filter tahap, inisial, format waktu), scoped ESLint bersih untuk seluruh file yang disentuh (registry beUI diberi dua `eslint-disable-next-line` beralasan pada jalur yang tidak dipakai panel ini). UI dirender nyata lewat harness sementara (vite + mock service) di viewport 1440 dan 1920: 3 panel tampil, 3 pesan tergambar, filter tahap menyaring 3→1 pesan, kirim pesan menambah pesan bertahap dan mengosongkan textarea, tabel variasi/riwayat tidak terpotong pada 1920 (pada 1440 tabel variasi bergulir horizontal ~44px). Harness dihapus lagi setelah verifikasi.
+- Batas: **belum login/verifikasi end-to-end** di app sungguhan (gerbang login memblokir browser tanpa kredensial), jadi tulisan diskusi ke Supabase belum diuji runtime — baru diuji lewat mock. Lint global tetap 48 error/17 warning baseline (tidak bertambah dari file baru). Tidak commit/push/deploy.
+
+### 2026-11-03 — Order Entry digabung ke Production Order
+
+- Waiver Figma eksplisit hanya untuk tugas ini. Menu/sidebar, render halaman standalone Order Entry, dan tujuan lompat Register Harga dihapus; identifier/data/model lama tidak dihapus. Create New Order tersedia langsung di ALL → Kanban → NEW memakai OrderEntryDialog shadcn existing.
+- Simpan draft otomatis memanggil service pullFromProductionOrder (RPC existing, idempotent berdasarkan inspeksi MCP read-only parent). Tidak ada tombol Pull pada alur aktif, migration, atau perubahan data dalam verifikasi. Draft lama tetap tampil di NEW dengan petunjuk kelengkapan harga/variasi. Detail/Edit tersedia dari detail kartu produksi dan tetap mengikuti canEdit/server guards.
+- Partial failure mempertahankan ID order tersimpan dan menyediakan Coba lagi masuk produksi tanpa save/create ulang. Double submit dikunci; form terkunci selama pending start; unggah foto gagal tetap memberikan warning tanpa menggagalkan produksi. Edit PULLED tidak melakukan Pull ulang. Validasi delapan komponen harga dan progress/invoice guards tetap.
+- Verifikasi: RED helper start sebelum implementasi (module belum ada); GREEN regresi orchestration, retry ID sama, double submit/read-only, foto gagal, edit PULLED, serta wiring navigasi. Seluruh unit **905/905 lulus**. Build TypeScript + Vite lulus (warning Browserslist, dynamic/static invoiceCode, bundle besar existing). Scoped ESLint selain App.tsx bersih; App.tsx mempunyai **8 error/4 warning sama dengan HEAD** (baseline dibuktikan via stdin lint). Lint global masih **48 error/17 warning**. Diff-check scoped lulus; global menemukan blank EOF existing di DateRangeModal, tidak diubah.
+- Batas: belum verifikasi visual/browser end-to-end dengan login maupun transaksi Supabase nyata; fixture hanya mengeksekusi handler dialog asli dengan IO stub, bukan verifikasi live permissions. Tidak commit/push/deploy. Perubahan tanggal, PaymentModal, sidebar dan working tree sebelumnya dipertahankan.
+
+### 2026-11-03 — Perbaikan Invoicing blank pada HTTP Tailscale
+
+- Penyebab direproduksi di browser HTTP: `PaymentModal` memanggil `crypto.randomUUID()` saat inisialisasi draft, meskipun modal tertutup. API tersebut tidak tersedia pada insecure context sehingga halaman Invoicing crash.
+- ID lokal draft baru dan payment tersimpan kini memakai sumber `crypto.getRandomValues()` melalui initializer draft; tidak mengubah ID database, data pembayaran, atau desain UI.
+- Regresi `tests/paymentDraftId.test.ts`: initializer nyata dijalankan tanpa `randomUUID`, 1.000 ID unik. Test terbukti gagal sebelum perbaikan dan lulus sesudahnya.
+- Verifikasi: 896/896 unit test lulus, build TypeScript + Vite lulus (warning lama bundle/Browserslist/dynamic import), scoped ESLint lulus. Browser HTTP dengan `randomUUID` undefined berhasil mount PaymentModal tertutup tanpa error.
+- Batas verifikasi: klik navigasi preview desktop timeout sehingga halaman Invoicing lengkap belum diverifikasi setelah perbaikan; server HTTP 200. Tidak mengubah database, tidak commit/push/deploy. Pemakaian randomUUID di fitur lain di luar PaymentModal belum ditangani.
+
+### 2026-10-28 — Format tanggal diseragamkan menjadi DD/MM/YYYY
+
+- User meminta seluruh tanggal diseragamkan ke **DD/MM/YYYY**. Pertanyaan tentang field ber-jam dan tanggal invoice PNG dilewati, jadi dipakai default paling konsisten (tanggal `DD/MM/YYYY`, field ber-jam `DD/MM/YYYY HH:mm`, invoice ikut); nama file CSV dijawab user: ikut.
+- Helper baru `src/lib/dateFormat.ts` (`formatDate`, `formatDateTime`, `formatDateForFilename`) menjadi satu-satunya sumber format. Lima formatter duplikat/lokal dihapus: `data/pipelineData.ts`, `DateRangeModal.tsx`, `InvoicingPage.tsx` (format panjang Indonesia), `RegisterHargaPage.tsx` (`formatDate` + `formatDateTime`), dan inline di `OrderEntryDialog.tsx`. Delapan import dipindah dari `@/data/pipelineData` ke `@/lib/dateFormat`.
+- Celah format lama yang ikut ditutup: `DatePickerField`/`ComplainDatePicker` kini menampilkan `dd/MM/yyyy`; `KpiHeatmap`, `KpiPersonalChart`, `KpiPersonalHistory`, `KpiSettingsPage` tidak lagi menampilkan ISO mentah (`2026-10-28`).
+- Nama file unduhan CSV (10 titik) memakai `formatDateForFilename()` → `DD-MM-YYYY`. Garis miring tidak dipakai karena tidak sah sebagai nama file (dibaca sebagai pemisah direktori). Nilai form (`input type="date"`, default tanggal hari ini) tetap ISO `YYYY-MM-DD`.
+- Verifikasi: unit **895/895** lulus (6 test baru di `tests/dateFormat.test.ts`), `npx tsc -b` exit 0, scoped ESLint hanya 1 error + 1 warning yang sudah ada sebelumnya (`DateRangeModal` setState-in-effect, `OrderEntryDialog` `form.watch`), dev server mentransform semua file yang diubah HTTP 200.
+- Belum: build produksi (batas heap 512MB/OOM), verifikasi visual browser (Chromium lokal tidak bisa start: `libatk-1.0.so.0` hilang), commit/push, dan perubahan database.
+- Gate Figma: diperlakukan sebagai perubahan format data, bukan desain; tidak ada layout/warna/komponen baru.
 
 ### 2026-10-27 — Panduan agent lintas tool: CLAUDE.md menjadi AGENTS.md
 

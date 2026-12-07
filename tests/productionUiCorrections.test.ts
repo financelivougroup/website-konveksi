@@ -1,0 +1,197 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { readFileSync } from 'node:fs';
+import ts from 'typescript';
+import { productionBoardStageForGroup } from '../src/lib/productionBoardLifecycle.ts';
+import { ORDER_PRICE_COMPONENTS } from '../src/types/pipeline.ts';
+import type { KanbanGroup } from '../src/lib/kanban.ts';
+
+const read = (path: string) => readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8');
+const page = read('pages/ProductionMonitoring.tsx');
+const detail = read('components/Production/KanbanCardDetail.tsx');
+
+// Exercise the mounted page's derivation rather than a separate test-only formula.
+function materialRows(workOrders: object[], lines: object[] | null, cuttingRecords: object[]) {
+  const source = page.match(/const materialRows = ([\s\S]*?);\n\s*return <section/);
+  assert.ok(source, 'Cutting stage must derive its material rows');
+  const javascript = ts.transpileModule(`function derive(selectedGroup, preparation, cuttingRecords) {
+    return ${source[1]};
+  }`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+  return new Function(`${javascript}; return derive;`)()(
+    { workOrders }, lines == null ? undefined : { snapshot: { lines } }, cuttingRecords,
+  );
+}
+
+const orders = [
+  { id: 'red-s', warna: 'Red', size: 'S', quantity: 999, cuttingTotal: 888 },
+  { id: 'blue-m', warna: 'Blue', size: 'M', quantity: 777 },
+];
+const lines = [
+  { id: 'fabric', materialId: 'Cotton A', quantity: 1.25, unit: 'YARD' },
+  { id: 'button', materialId: 'Button B', quantity: 6, unit: 'PCS' },
+];
+
+test('actual material rows cover each variation × frozen BOM line and retain units/identity', () => {
+  const before = structuredClone({ orders, lines });
+  const result = materialRows(orders, lines, [{ workOrderId: 'red-s', totalCutting: 12 }]);
+  assert.deepEqual(result, [
+    { id: 'red-s-fabric', variation: 'Red', size: 'S', actual: 12, perPiece: 'Cotton A · 1.25 YARD/pcs', totalMaterial: '15 YARD' },
+    { id: 'red-s-button', variation: 'Red', size: 'S', actual: 12, perPiece: 'Button B · 6 PCS/pcs', totalMaterial: '72 PCS' },
+    { id: 'blue-m-fabric', variation: 'Blue', size: 'M', actual: '—', perPiece: 'Cotton A · 1.25 YARD/pcs', totalMaterial: '—' },
+    { id: 'blue-m-button', variation: 'Blue', size: 'M', actual: '—', perPiece: 'Button B · 6 PCS/pcs', totalMaterial: '—' },
+  ]);
+  assert.deepEqual({ orders, lines }, before);
+});
+
+test('missing snapshot stays empty; explicit zero is distinct from missing actuals', () => {
+  assert.deepEqual(materialRows(orders, null, []), []);
+  assert.deepEqual(materialRows(orders, [], []), []);
+  const result = materialRows(orders, lines, [{ workOrderId: 'red-s', totalCutting: 0 }]);
+  assert.equal(result[0].actual, 0);
+  assert.equal(result[0].totalMaterial, '0 YARD');
+  assert.equal(result[2].actual, '—');
+  assert.equal(result[2].totalMaterial, '—');
+});
+
+test('Cutting keeps the material table read only while Actual Cutting is editable with a live delta', () => {
+  const table = page.split('<section aria-label="Material actual Cutting"')[1].split('</section>')[0];
+  for (const label of ['Variation', 'Size', 'Qty Cutting', 'Material / Pcs', 'Total Material']) {
+    assert.ok(table.includes(`label: '${label}'`));
+  }
+  assert.doesNotMatch(table, /<Input|onChange|onSave|onClick/);
+  // Actual Cutting kini bisa diisi langsung di tabel Cutting, dan Selisih ikut draft.
+  assert.match(page, /aria-label=\{`Actual cutting \$\{String\(row\.variation\)\}`\}/);
+  assert.match(page, /saveCuttingActual\(wo, planValue\)/);
+  assert.match(page, /const selisih = actualValue - planValue;/);
+  // Kartu "Dicatat oleh / Foto bukti Cutting" dihapus dari step Cutting.
+  assert.doesNotMatch(page, /Dicatat oleh/);
+});
+
+test('all stages share a full-width bounded overlay with stage-owned scrolling', () => {
+  const overlay = page.split('PRODUCT NOTE FULL-SCREEN OVERLAY')[1].split('</Dialog>')[0];
+  assert.match(overlay, /h-\[94dvh\].*w-\[98vw\].*max-w-none.*sm:max-w-none/);
+  assert.match(detail, /grid w-full flex-1 min-h-0/);
+  for (const stage of ['REQUEST', 'PREPARE', 'CUTTING']) {
+    assert.ok(detail.includes(`lifecycleStage === '${stage}'`));
+  }
+  assert.match(detail, /overflow-y-auto.*OrderLifecycleResult/);
+  const stageWrappers = detail.split("lifecycleStage === 'REQUEST'")[1].split('</section>')[0];
+  assert.doesNotMatch(stageWrappers, /max-w-(?:xl|\d|screen)|h-\[\d/);
+});
+
+test('Progress keeps variation/log/chart controls without the redundant notice and summary', () => {
+  assert.doesNotMatch(detail, /Tahap mengikuti data tersimpan/);
+  assert.doesNotMatch(detail, /stageProgress|STAGE_BAR|>Total qty<|>Variasi</);
+  for (const retained of ['Daftar Variasi', 'Pergerakan Harian', 'Riwayat Laporan', 'variationColumns', 'historyColumns', '<Pagination', '<PillTabs']) {
+    assert.ok(detail.includes(retained));
+  }
+});
+
+test('Cutting execution PIC and date share responsive columns using existing inputs', () => {
+  const dialog = read('components/Production/CuttingEvidenceDialog.tsx');
+  assert.match(dialog, /grid grid-cols-1 gap-4 sm:grid-cols-2[\s\S]*PIC pelaksanaan[\s\S]*Tanggal pelaksanaan[\s\S]*<\/div>/);
+  assert.match(dialog, /executionPic: pic.trim\(\), executionDate: date/);
+  assert.match(dialog, /guard.current/);
+});
+
+const identityAside = () => detail.split('aria-label="Identitas produksi"')[1].split('</aside>')[0];
+
+test('Production identity panel is a full-height photo surface, not a stacked 9:16 card', () => {
+  const aside = identityAside();
+  assert.ok(aside, 'identity aside exists');
+  assert.match(aside, /className="relative min-h-0 min-w-0 overflow-hidden rounded-xl border bg-background"/);
+  assert.match(aside, /<div className="absolute inset-0 h-full w-full [^"]*bg-slate-100" data-production-photo>/);
+  assert.doesNotMatch(aside, /aspect-\[9\/16\]|shrink-0|overflow-y-auto/);
+  // Existing photo source and the real empty state both survive the refactor.
+  assert.match(aside, /<img\s+src=\{group\.photoUrl\}[\s\S]*?className="h-full w-full object-cover"/);
+  assert.match(aside, /<ImageOff className="w-8 h-8 text-slate-300" \/>/);
+});
+
+test('identity overlay: product line then aligned Konveksi/Client codes without badge', () => {
+  const aside = identityAside();
+  const overlay = aside.split('<div className="absolute inset-x-0 bottom-0')[1];
+  assert.ok(overlay, 'bottom overlay exists');
+  assert.match(overlay, /^ space-y-2 rounded-b-xl bg-gradient-to-t from-black\/80 via-black\/50 to-transparent px-3 pb-3 pt-10">/);
+  assert.doesNotMatch(overlay.split('>')[0], /bg-background|\bborder-t\b|shadow|bg-muted/);
+
+  assert.doesNotMatch(overlay, /grid-cols-2/);
+  assert.match(overlay, /truncate text-\[13px\] font-semibold leading-tight text-white">\{group\.product \|\| EM_DASH\}/);
+  assert.match(overlay, /font-normal text-white\/60"> · \{group\.brand\}/);
+
+  // Label & kode sejajar dalam grid dua kolom; badge Otomatis dihapus.
+  assert.match(overlay, /<dl className="grid grid-cols-\[56px_minmax\(0,1fr\)\] items-baseline gap-x-2 gap-y-1">/);
+  assert.doesNotMatch(overlay, /Otomatis/);
+  assert.match(overlay, /<dt className="text-\[10px\] uppercase tracking-wide text-white\/60">Konveksi<\/dt>/);
+  assert.match(overlay, /<dt className="text-\[10px\] uppercase tracking-wide text-white\/60">Client<\/dt>/);
+  assert.match(overlay, /min-w-0 truncate text-\[11px\] font-medium text-white" title=\{group\.productNote\}>\{group\.productNote\}/);
+  assert.match(overlay, /min-w-0 truncate text-\[11px\] font-medium text-white" title=\{group\.clientProductionCode \?\? undefined\}/);
+  assert.doesNotMatch(overlay, /break-all|shrink-0/);
+});
+
+test('detail left identity column matches Sampling width (22fr)', () => {
+  assert.match(
+    detail,
+    /grid-cols-\[minmax\(170px,22fr\)_minmax\(0,78fr\)\]/,
+    'identity column widened to Sampling proportions when discussion is closed',
+  );
+  assert.match(
+    detail,
+    /grid-cols-\[minmax\(170px,22fr\)_minmax\(0,52fr\)_minmax\(240px,26fr\)\]/,
+    'identity column keeps 22fr with the discussion column open',
+  );
+});
+
+const overlay = () => page.split('PRODUCT NOTE FULL-SCREEN OVERLAY')[1].split('</Dialog>')[0];
+
+test('a Request card opens on Request and its saved order is editable there', () => {
+  const draft = {
+    productNote: 'PO/001',
+    status: 'NEW',
+    sourceOrderId: 'order-draft',
+    workOrders: [],
+  } as unknown as KanbanGroup;
+  const stage = productionBoardStageForGroup(draft, {
+    'order-draft': { snapshot: {}, marker: null, readiness: null },
+  });
+  assert.equal(stage, 'REQUEST');
+
+  // Edit authority comes from the card's own stage, never from a stale selection.
+  assert.match(overlay(), /mode=\{EDIT_ANY_STAGE \|\| currentLifecycleStage === 'REQUEST' \? 'edit' : 'view'\}/);
+  assert.doesNotMatch(overlay(), /mode=\{lifecycleStage/);
+});
+
+test('Request step renders the shared OrderEntryDialog instead of a read-only summary', () => {
+  const requestBranch = detail.split("lifecycleStage === 'REQUEST' || lifecycleStage === 'NEW'")[1].split("lifecycleStage === 'PREPARE'")[0];
+  assert.match(requestBranch, /\{newContent\}/);
+  assert.match(overlay(), /<OrderEntryDialog[\s\S]*?embedded open/);
+});
+
+test('Request keeps Qty Planning editable while price components live in Costing', () => {
+  const orderDialog = read('components/OrderEntry/OrderEntryDialog.tsx');
+  const costing = read('components/Production/CostingPanel.tsx');
+  assert.equal(ORDER_PRICE_COMPONENTS.length, 8);
+  // Qty rencana tetap bisa diubah walau struktur (warna/size) terkunci — EDIT_ANY_STAGE.
+  assert.match(orderDialog, /name=\{`variations\.\$\{index\}\.plannedQuantity`\}[\s\S]*?disabled=\{readOnly\}/);
+  // Komponen harga tidak lagi dirender di Request.
+  assert.doesNotMatch(orderDialog, /Komponen harga per potong/);
+  assert.doesNotMatch(orderDialog, /name=\{`components\.\$\{index\}\.value`\}/);
+  // Costing yang mengisi dan menyimpan komponen (margin ikut di sini).
+  assert.match(costing, /aria-label=\{`\$\{row\.label\} per pcs`\}/);
+  assert.match(costing, /saveOrderPrice\(orderId/);
+});
+
+test('saving a Request stays in Request and never pulls production', () => {
+  const orderDialog = read('components/OrderEntry/OrderEntryDialog.tsx');
+  assert.match(orderDialog, /Saving persists Request only/);
+  const finish = orderDialog.split('async function finishSavedOrder')[1].split('async function retryStart')[0];
+  assert.doesNotMatch(finish, /onStartProduction|startSavedProductionOrder|pull/i);
+  assert.match(finish, /onSaved\(saved, warning\)/);
+  assert.match(orderDialog, /Simpan perubahan/);
+});
+
+test('KanbanCardDetail scopes its log filter to the opened card so no selection leaks between cards', () => {
+  assert.match(detail, /cardKey: string; stage: StageFilter; page: number/);
+  assert.match(detail, /const stage = selection\.cardKey === group\.productNote \? selection\.stage : 'all'/);
+  assert.match(detail, /const page = selection\.cardKey === group\.productNote \? selection\.page : 1/);
+  assert.doesNotMatch(detail, /const \[stage, setStage\] = useState<StageFilter>/);
+});

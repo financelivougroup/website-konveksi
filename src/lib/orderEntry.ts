@@ -6,11 +6,11 @@ import {
 } from '../types/pipeline.ts';
 
 export function normalizeProductionCode(value: string): string {
-  return value.trim().toLocaleLowerCase('id-ID');
+  return (value ?? '').trim().toLocaleLowerCase('id-ID');
 }
 
-export function normalizeVariationPart(value: string): string {
-  return value.trim().toLocaleLowerCase('id-ID');
+export function normalizeVariationPart(value: string | null): string {
+  return (value ?? '').trim().toLocaleLowerCase('id-ID');
 }
 
 export function variationCombinationKey(
@@ -53,7 +53,7 @@ export function totalOrderPrice(
 export function emptyOrderPriceComponents(): OrderPriceComponent[] {
   return ORDER_PRICE_COMPONENTS.map((component, index) => ({
     ...component,
-    value: 0,
+    value: null,
     sortOrder: index,
   }));
 }
@@ -67,7 +67,7 @@ export function mergeOrderPriceComponents(
       id: saved?.id,
       key: definition.key,
       label: definition.label,
-      value: saved?.value ?? 0,
+      value: saved?.value ?? null,
       sortOrder: index,
     };
   });
@@ -79,7 +79,7 @@ export function isOrderPriceComplete(
   const keys = new Set(components.map((component) => component.key));
   return (
     ORDER_PRICE_COMPONENTS.every((component) => keys.has(component.key)) &&
-    components.every((component) => Number.isInteger(component.value) && component.value >= 0) &&
+    components.every((component) => component.value != null && Number.isInteger(component.value) && component.value >= 0) &&
     totalOrderPrice(components) > 0
   );
 }
@@ -121,8 +121,10 @@ export function orderEntryValuesFromDetail(detail: OrderEntryDetail) {
     product: detail.product,
     brand: detail.brand,
     variations: detail.variations.map((variation) => ({
-      color: variation.color,
-      size: variation.size,
+      id: variation.id,
+      color: variation.color ?? '',
+      size: variation.size ?? '',
+      plannedQuantity: variation.plannedQuantity ?? null,
     })),
     components: mergeOrderPriceComponents(detail.pricing.components),
   };

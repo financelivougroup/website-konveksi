@@ -46,6 +46,7 @@ import * as workOrderSvc from '@/services/workOrders';
 import { buildPriceMap } from '@/services/staffDebt';
 import { fetchSewingRatesByProductionOrder } from '@/services/productionOrderPrices';
 import type { SewingRecord, WorkOrder } from '@/types/pipeline';
+import { formatDateForFilename } from '@/lib/dateFormat';
 
 type TabKey = 'keseluruhan' | 'penjahit';
 
@@ -249,7 +250,7 @@ export function TargetJahitReportPage() {
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
     const a = document.createElement('a');
     a.href = url;
-    a.download = `laporan-target-jahit-${tab}-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `laporan-target-jahit-${tab}-${formatDateForFilename()}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -257,7 +258,7 @@ export function TargetJahitReportPage() {
   const punyaData = rows.length > 0;
 
   return (
-    <main className="flex flex-1 flex-col min-w-0 overflow-auto">
+    <main className="flex flex-1 min-h-0 flex-col min-w-0 overflow-hidden">
       <div className="px-6 pt-3 pb-0">
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -309,7 +310,7 @@ export function TargetJahitReportPage() {
         </div>
       </div>
 
-      <div className="flex-1 px-6 pt-4 pb-5 overflow-auto">
+      <div className="flex-1 min-h-0 px-6 pt-4 pb-5 overflow-auto">
         {error && (
           <div
             role="status"

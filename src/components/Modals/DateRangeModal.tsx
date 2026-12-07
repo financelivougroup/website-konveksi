@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import type { ColumnDef } from '@/types';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { AppSelect } from '@/components/AppSelect';
+import { formatDate } from '@/lib/dateFormat';
 
 interface DateRangeModalProps {
   open: boolean;
@@ -139,9 +140,3 @@ export function DateRangeModal({ open, onClose, columns, dateField, dateFrom, da
   );
 }
 
-function formatDate(dateStr: string): string {
-  if (!dateStr) return '';
-  const m = dateStr.match(/(\d{4})-(\d{2})-(\d{2})/);
-  if (!m) return dateStr;
-  return `${m[3]}-${m[2]}-${m[1]}`; // DD-MM-YYYY
-}

@@ -70,9 +70,11 @@ export const ORDER_PRICE_COMPONENTS = [
 export type OrderPriceComponentKey = typeof ORDER_PRICE_COMPONENTS[number]['key'];
 
 export interface ProductionOrderVariation {
+  /** Production plan, independent of POS/client quantity. */
+  plannedQuantity?: number | null;
   id?: string;
-  color: string;
-  size: string;
+  color: string | null;
+  size: string | null;
   quantity: number;
   variationId?: string;
   workCode?: string;
@@ -88,7 +90,7 @@ export interface OrderPriceComponent {
   id?: string;
   key: OrderPriceComponentKey;
   label: string;
-  value: number;
+  value: number | null;
   sortOrder?: number;
 }
 
@@ -173,7 +175,17 @@ export interface OrderEntryOverview {
   editBlockReason?: string | null;
 }
 
+export interface OrderPreparationMetadata {
+  orderId: string;
+  revision: number;
+  snapshot: { source: import('./sampling').SamplingProductionSelection; sampleCode: string; requestRevision: number; lines: readonly import('./sampling').SamplingBomLine[]; confirmation: import('./sampling').SamplingAudit } | null;
+  readiness: import('./productionPreparation').ProductionPreparationReadiness | null;
+  marker: Record<string, unknown> | null;
+  plans: Array<{ variationId: string; color: string; size: string; plannedQuantity: number | null }>;
+}
+
 export interface OrderEntryDetail {
+  preparation?: OrderPreparationMetadata;
   id: string;
   productionCode: string;
   /** Kode produksi milik client (mis. `PDFF_…`), diketik manual saat order dibuat. */
@@ -198,6 +210,8 @@ export interface OrderEntryDetail {
 }
 
 export interface OrderEntrySaveInput {
+  /** One UUID per sample-backed save intent; retain with the exact payload for retries. */
+  actionKey?: string;
   id?: string;
   productionCode: string;
   clientProductionCode: string;
@@ -213,7 +227,8 @@ export interface OrderEntrySaveInput {
    * lahir dengan `quantity = 0` di database sampai sinkronisasi POS mengisinya.
    * `order_entry_save` memang hanya membaca color + size dari payload ini.
    */
-  variations: Array<Pick<ProductionOrderVariation, 'color' | 'size'>>;
+  sampleSelection?: import('./sampling').SamplingProductionSelection;
+  variations: Array<Pick<ProductionOrderVariation, 'id' | 'color' | 'size' | 'plannedQuantity'>>;
   components: Array<Pick<OrderPriceComponent, 'key' | 'value'>>;
   actor: string;
 }
@@ -249,6 +264,11 @@ export interface WorkOrder {
 }
 
 export interface CuttingRecord {
+  /** Execution PIC is distinct from the authenticated recorder in inputBy. */
+  executionPic?: string | null;
+  evidencePath?: string | null;
+  executionDate?: string | null;
+  plannedQuantity?: number | null;
   id: string;
   workOrderId: string;
   totalCutting: number;
@@ -438,3 +458,29 @@ export const invoiceStatusColor: Record<InvoiceStatus, string> = {
   PARTIAL_PAID: 'bg-purple-100 text-purple-700',
   PAID: 'bg-green-100 text-green-700',
 };
+
+// ===== Diskusi kartu Kanban (Production Monitoring) =====
+
+/**
+ * Tahap yang bisa ditandai pada satu pesan diskusi.
+ *
+ * `'general'` dipakai untuk pesan yang ditulis saat tab tahap di dialog sedang
+ * "All" — pesan itu milik kartu, bukan milik satu tahap tertentu. Nilainya
+ * sama dengan `StageKey` di `src/lib/productionTimeline.ts` ditambah
+ * `'general'`; didefinisikan ulang di sini supaya `src/types/` tidak perlu
+ * bergantung pada `src/lib/`.
+ */
+export type DiscussionStage = 'general' | 'cutting' | 'sewing' | 'kancing' | 'finishing';
+
+/** Satu pesan di thread diskusi sebuah kartu Kanban. */
+export interface ProductionDiscussion {
+  id: string;
+  /** `work_orders.product_note` — kunci kartu Kanban. */
+  productNote: string;
+  stage: DiscussionStage;
+  author: string;
+  authorRole: string | null;
+  body: string;
+  /** ISO timestamp dari `production_discussions.created_at`. */
+  createdAt: string;
+}

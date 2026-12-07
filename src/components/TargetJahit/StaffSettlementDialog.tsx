@@ -8,6 +8,7 @@ import { DataTable } from '@/components/Table/DataTable';
 import { useAuth } from '@/contexts/AuthContext';
 import { payBenefit, voidBenefit } from '@/services/staffSettlement';
 import type { StaffSettlement } from '@/services/staffSettlement';
+import { randomUuid } from '@/lib/utils';
 
 type Props = { person: StaffSettlement | null; onClose: () => void; onChanged: () => Promise<void> };
 type Columns = ComponentProps<typeof DataTable>['columns'];
@@ -89,7 +90,7 @@ function SettlementContent({ person, onClose, onChanged }: Omit<Props, 'person'>
     if (!valid || busy || reloadNeeded || guard.current) return;
     const payload = { staffId: person.staffId, amount: Number(amount), paidDate, reason: reason.trim(), fingerprint: person.fingerprint };
     const key = JSON.stringify(payload);
-    const requestId = requests.current.get(key) ?? crypto.randomUUID();
+    const requestId = requests.current.get(key) ?? randomUuid();
     requests.current.set(key, requestId);
     void run(() => payBenefit({ ...payload, requestId }));
   }

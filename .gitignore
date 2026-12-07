@@ -55,3 +55,17 @@ patch2.mjs
 
 # Konfigurasi editor agent lain
 opencode.json
+
+# Python bytecode
+__pycache__/
+*.py[cod]
+
+# Local MCP backup configs
+.mcp.json.*
+
+# One-off verification harnesses and evidence/rollback artifacts
+verify-grid-layout/
+verify-sampling-board/
+vite.sampling-board-verify.config.ts
+tests/*.evidence.json
+tests/*.rollback.sql

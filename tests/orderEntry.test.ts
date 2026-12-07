@@ -46,6 +46,8 @@ test('creates the eight fixed price components and permits zero-valued component
   const components = emptyOrderPriceComponents();
   assert.equal(components.length, 8);
 
+  assert.ok(components.every(component => component.value === null));
+  for (const component of components) component.value = 0;
   components[0].value = 5_000;
   assert.equal(isOrderPriceComplete(components), true);
   assert.equal(totalOrderPrice(components), 5_000);

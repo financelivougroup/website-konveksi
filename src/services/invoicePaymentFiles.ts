@@ -2,6 +2,7 @@ import { supabase } from '@/lib/supabase';
 import { removeAttachment } from '@/services/permanentDeletion';
 import { attachmentUrlFor, durableAttachmentUrlFor, removeFromR2, uploadToR2 } from '@/services/r2Storage';
 import type { InvoicePaymentFileRow } from '@/types/pipeline';
+import { randomUuid } from '@/lib/utils';
 
 const TABLE = 'invoice_payment_files';
 
@@ -52,7 +53,7 @@ export interface UploadPaymentProofResult {
 
 export async function uploadPaymentProof(input: UploadPaymentProofInput): Promise<UploadPaymentProofResult> {
   const safeName = input.file.name.replace(/[^\w.-]+/g, '_');
-  const filePath = `${input.invoiceId}/${input.paymentId}/${Date.now()}-${crypto.randomUUID()}-${safeName}`;
+  const filePath = `${input.invoiceId}/${input.paymentId}/${Date.now()}-${randomUuid()}-${safeName}`;
   const { error: uploadError } = await uploadToR2({
     logicalBucket: 'invoice-payment-proofs',
     path: filePath,

@@ -1,4 +1,4 @@
-import { formatDate } from '@/data/pipelineData';
+import { formatDate } from '@/lib/dateFormat';
 import { INVOICE_PAGE_HEIGHT, INVOICE_PAGE_WIDTH } from '@/lib/invoicePage';
 import { formatCurrency } from '@/lib/utils';
 import type { InvoiceRow, WorkOrder } from '@/types/pipeline';
@@ -7,6 +7,8 @@ interface InvoiceImageProps {
   invoice: InvoiceRow;
   workOrder: WorkOrder | null;
   elementRef?: (element: HTMLDivElement | null) => void;
+  /** Display the same invoice document in a bounded, scrollable detail preview. */
+  inline?: boolean;
 }
 
 // Palet kertas cream hangat: dicat eksplisit agar hasil capture PNG konsisten.
@@ -29,7 +31,7 @@ const billingTypeLabel = (bt: InvoiceRow['billingType']) =>
 const dash = (value: string | number | null | undefined) =>
   value === null || value === undefined || value === '' ? '—' : String(value);
 
-export function InvoiceImage({ invoice, workOrder, elementRef }: InvoiceImageProps) {
+export function InvoiceImage({ invoice, workOrder, elementRef, inline = false }: InvoiceImageProps) {
   // Kuantitas yang DITAGIH ada di invoice (`pcsLinked`), bukan di work order.
   //
   // Sejak invoice dibuat per Kode Produksi Konveksi, satu invoice menagih
@@ -57,8 +59,8 @@ export function InvoiceImage({ invoice, workOrder, elementRef }: InvoiceImagePro
     <div
       ref={elementRef}
       style={{
-        position: 'absolute',
-        left: -9999,
+        position: inline ? 'relative' : 'absolute',
+        left: inline ? 0 : -9999,
         top: 0,
         width: INVOICE_PAGE_WIDTH,
         height: INVOICE_PAGE_HEIGHT,

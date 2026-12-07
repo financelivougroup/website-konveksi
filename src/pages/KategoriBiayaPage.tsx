@@ -11,7 +11,7 @@ import { ColumnSettingsButton } from '@/components/Table/ColumnSettings';
 import { DataTable } from '@/components/Table/DataTable';
 import { useColumnSettings } from '@/lib/columnSettings';
 import { applyFilters, applySorts, type FieldOption, type FilterRule, type SortRule } from '@/lib/tableQuery';
-import { T_WRAP, softBadgeClass } from '@/lib/tableStyles';
+import { T_FILL, softBadgeClass } from '@/lib/tableStyles';
 import {
   levelLabel,
   pathOf,
@@ -265,7 +265,7 @@ export function KategoriBiayaPage() {
 
 
   return (
-    <main className="flex-1 flex flex-col min-w-0 overflow-auto">
+    <main className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden">
       <div className="px-6 pt-3 pb-0">
         <div className="mb-3">
           <h1 className="text-[17px] font-semibold tracking-tight text-slate-900">Kategori Biaya</h1>
@@ -289,7 +289,7 @@ export function KategoriBiayaPage() {
         </div>
       </div>
 
-      <div className="flex-1 px-6 pt-4 pb-5 overflow-auto">
+      <div className="flex flex-col flex-1 min-h-0 px-6 pt-4 pb-5 overflow-hidden">
 
         <div className="flex items-center gap-2 mb-3">
           <div className="relative flex-1 max-w-xs">
@@ -326,9 +326,10 @@ export function KategoriBiayaPage() {
           </div>
         )}
 
-        <div className={T_WRAP}>
+        <div className={T_FILL}>
           <DataTable
             variant="plain"
+                fillHeight
             columns={columns}
             data={filteredRows as unknown as Record<string, unknown>[]}
             selectedRows={selectedRows}

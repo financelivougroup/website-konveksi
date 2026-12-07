@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronDown, RefreshCw, Search, Trash2 } from 'lucide-react';
 import { formatCurrency } from '@/lib/utils';
-import { T_WRAP, T_CODE } from '@/lib/tableStyles';
+import { T_FILL, T_CODE } from '@/lib/tableStyles';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -29,6 +29,8 @@ import { canPermanentlyDelete } from '@/lib/permissions';
 import type { PermanentDeleteResult } from '@/types/permanentDeletion';
 import { ORDER_PRICE_COMPONENTS } from '@/types/pipeline';
 import type { ModuleId, PoJump } from '@/types';
+import { formatDate, formatDateTime } from '@/lib/dateFormat';
+import { formatDateForFilename } from '@/lib/dateFormat';
 
 /**
  * Kolom untuk Filter/Sort/Atur kolom, dalam urutan tampilan.
@@ -55,30 +57,6 @@ const HARGA_FIELDS: FieldOption[] = [
 // `useColumnSettings` tidak perlu memoisasinya ulang.
 const HARGA_COLUMN_KEYS = HARGA_FIELDS.map((c) => c.key);
 
-function formatDate(value: string | null): string {
-  if (!value) return '—';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '—';
-  return date.toLocaleDateString('id-ID', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  });
-}
-
-function formatDateTime(value: string | null): string {
-  if (!value) return '—';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '—';
-  return date.toLocaleString('id-ID', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
-
 /** Penanda nilai kosong, mengikuti pola Register Client. */
 function Empty() {
   return <span className="text-gray-300">—</span>;
@@ -95,7 +73,6 @@ function Empty() {
 const PO_DESTINATIONS: Array<{ id: ModuleId; label: string; hint: string }> = [
   { id: 'production-monitoring', label: 'Lihat di Production Order', hint: 'Work order & progres produksi' },
   { id: 'invoicing', label: 'Lihat di Invoicing', hint: 'Invoice milik PO ini' },
-  { id: 'order-entry', label: 'Lihat di Order Entry', hint: 'Order & harga sumbernya' },
 ];
 
 /**
@@ -366,7 +343,7 @@ export function RegisterHargaPage({
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
     const a = document.createElement('a');
     a.href = url;
-    a.download = `register-harga-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `register-harga-${formatDateForFilename()}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -380,7 +357,7 @@ export function RegisterHargaPage({
   }
 
   return (
-    <main className="flex-1 flex flex-col min-w-0 overflow-auto">
+    <main className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden">
       {canDelete && (
         <PermanentDeleteDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}
           module="register_harga" ids={deleteIds} onDeleted={handleDeleted} />
@@ -402,7 +379,7 @@ export function RegisterHargaPage({
         </div>
       </div>
 
-      <div className="flex-1 px-6 pt-4 pb-5 overflow-auto">
+      <div className="flex flex-col flex-1 min-h-0 px-6 pt-4 pb-5 overflow-hidden">
         <div className="flex items-center gap-2 mb-3">
           <div className="relative flex-1 max-w-xs">
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
@@ -426,9 +403,10 @@ export function RegisterHargaPage({
           <span className="text-[11px] text-slate-400 ml-auto">{rows.length} baris</span>
         </div>
 
-        <div className={T_WRAP}>
+        <div className={T_FILL}>
           <DataTable
             variant="plain"
+                fillHeight
             columns={hargaColumns}
             data={rows as unknown as Record<string, unknown>[]}
             selectedRows={selectedRows}

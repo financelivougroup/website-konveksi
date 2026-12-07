@@ -61,3 +61,29 @@ export async function fetchProfile(userId: string): Promise<{ data: Profile | nu
     error: null,
   }
 }
+
+/**
+ * Dipakai mode pengembangan `VITE_DEV_AUTO_LOGIN=true`: masuk tanpa sesi
+ * Supabase Auth, memakai baris `profiles` yang dipilih lewat username.
+ * Hanya baca data lewat kebijakan `anon`; aksi tulis yang butuh RPC tetap gagal.
+ */
+export async function fetchProfileByUsername(username: string): Promise<{ data: Profile | null; error: Error | null }> {
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('id, username, display_name, role, orang_id')
+    .eq('username', username)
+    .maybeSingle()
+
+  if (error || !data) return { data: null, error }
+
+  return {
+    data: {
+      id: data.id as string,
+      username: data.username as string,
+      displayName: data.display_name as string,
+      role: data.role as AppRole,
+      orangId: (data.orang_id as number | null) ?? null,
+    },
+    error: null,
+  }
+}

@@ -2,8 +2,8 @@ import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import type { ChangeEvent } from 'react';
 import { Plus, RefreshCw, Search, Camera, X, Trash2, Check, ChevronsUpDown } from 'lucide-react';
 import { cn, formatCurrency } from '@/lib/utils';
-import { T_WRAP, T_CODE, softBadgeClass} from '@/lib/tableStyles';
-import { formatDate } from '@/data/pipelineData';
+import { T_FILL, T_CODE, softBadgeClass} from '@/lib/tableStyles';
+import { formatDate } from '@/lib/dateFormat';
 import { DataTable } from '@/components/Table/DataTable';
 import { FilterButton, SortButton, ExportButton } from '@/components/Table/TableTools';
 import { ColumnSettingsButton } from '@/components/Table/ColumnSettings';
@@ -61,6 +61,7 @@ import {
   warnaOptionsOf,
   type ComplainProductionOption,
 } from '@/lib/complainCascade';
+import { formatDateForFilename } from '@/lib/dateFormat';
 import { buildComplainSummary } from '@/lib/complainSummary';
 import { formatMonthYearFromYm } from '@/lib/monthYear';
 import { useAuth } from '@/contexts/AuthContext';
@@ -915,7 +916,7 @@ export function ComplainPenaltiPage() {
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
     const a = document.createElement('a');
     a.href = url;
-    a.download = `complain-penalti-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `complain-penalti-${formatDateForFilename()}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -940,7 +941,7 @@ export function ComplainPenaltiPage() {
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
     const a = document.createElement('a');
     a.href = url;
-    a.download = `complain-penalti-summary-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `complain-penalti-summary-${formatDateForFilename()}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -1031,7 +1032,7 @@ export function ComplainPenaltiPage() {
   const setField = (k: keyof ComplainForm, v: string) => setForm((f) => ({ ...f, [k]: v }));
 
   return (
-    <div className="flex-1 flex flex-col min-w-0 overflow-auto">
+    <div className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden">
       {canDelete && (
         <PermanentDeleteDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}
           module="complain_penalti" ids={deleteIds} onDeleted={handleDeleted} />
@@ -1082,7 +1083,7 @@ export function ComplainPenaltiPage() {
         </div>
       </div>
 
-      <div className="flex-1 px-6 pt-4 pb-5 overflow-auto">
+      <div className="flex flex-col flex-1 min-h-0 px-6 pt-4 pb-5 overflow-hidden">
         {/* ===== Section 1 — tabel complain (isi yang sudah ada) ===== */}
         {tab === 'complain' && (
           <>
@@ -1113,9 +1114,10 @@ export function ComplainPenaltiPage() {
 
             {/* Tabel — DataGrid bersama (variant "plain"): checkbox tetap paling
                 kiri, dan fitur tabel lain (hidden kolom, tinggi baris) ikut aktif. */}
-            <div className={T_WRAP}>
+            <div className={T_FILL}>
               <DataTable
                 variant="plain"
+                fillHeight
                 columns={complainColumns}
                 data={rows as unknown as Record<string, unknown>[]}
                 selectedRows={selectedRows}
@@ -1156,9 +1158,10 @@ export function ComplainPenaltiPage() {
               <span className="text-[11px] text-slate-400 ml-auto">{summaryRows.length} baris ringkasan</span>
             </div>
 
-            <div className={T_WRAP}>
+            <div className={T_FILL}>
               <DataTable
                 variant="plain"
+                fillHeight
                 columns={summaryColumns}
                 data={summaryGridRows as unknown as Record<string, unknown>[]}
                 emptyMessage={

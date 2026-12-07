@@ -145,7 +145,7 @@ function DataGridColumnFilter<TData extends object, TValue>({
                     )}
                     <span>{option.label}</span>
                     {facetCount !== undefined && (
-                      <span className="ms-auto flex h-4 w-4 items-center justify-center font-mono text-xs">
+                      <span className="ms-auto flex h-4 w-4 items-center justify-center font-sans text-xs tabular-nums">
                         {facetCount}
                       </span>
                     )}

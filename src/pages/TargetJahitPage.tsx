@@ -4,7 +4,7 @@ import { cn, formatCurrency } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { formatMonthYearFromYm } from '@/lib/monthYear';
-import { T_WRAP, T_TD, T_TOOLBAR_BTN, T_TOOLBAR_BTN_IDLE, softBadgeClass } from '@/lib/tableStyles';
+import { T_FILL, T_TD, T_TOOLBAR_BTN, T_TOOLBAR_BTN_IDLE, softBadgeClass } from '@/lib/tableStyles';
 import { DataTable } from '@/components/Table/DataTable';
 import { FilterButton, SortButton, ExportButton } from '@/components/Table/TableTools';
 import { ColumnSettingsButton } from '@/components/Table/ColumnSettings';
@@ -29,6 +29,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { PermanentDeleteDialog } from '@/components/Modals/PermanentDeleteDialog';
 import { canPermanentlyDelete, canViewAllStaffMoney } from '@/lib/permissions';
 import type { PermanentDeleteResult } from '@/types/permanentDeletion';
+import { formatDateForFilename } from '@/lib/dateFormat';
 
 // Map live snake_case target_jahit columns to camelCase render keys.
 const TARGET_COLUMN_ALIAS: Record<string, string> = {
@@ -73,7 +74,6 @@ const TARGET_COLUMNS: ColDef[] = [
   { key: 'posisi', label: 'Posisi', badge: true, inv: true },
   { key: 'sisaHari', label: 'Sisa Hari', align: 'right', inv: true },
   { key: 'targetDaily', label: 'Target | Daily', align: 'right' },
-  { key: 'targetNgebutHari', label: 'Target Ngebut | Daily', align: 'right' },
   { key: 'targetMonthly', label: 'Target | Monthly', align: 'right' },
   { key: 'realisasiMonthly', label: 'Realisasi | Monthly', align: 'right', inv: true },
   { key: 'sisaTargetMonthly', label: 'Sisa Target | Monthly', align: 'right' },
@@ -84,7 +84,6 @@ const TARGET_COLUMNS: ColDef[] = [
   { key: 'targetAccum', label: 'Target Akumulasi', align: 'right' },
   { key: 'realisasiAccum', label: 'Realisasi Akumulasi', align: 'right' },
   { key: 'selisihAccum', label: 'Selisih Akumulasi', align: 'right' },
-  { key: 'targetNgebutHariAkumulasi', label: 'Target Ngebut | Akumulasi', align: 'right' },
   { key: 'progressAccum', label: 'Progress Akumulasi', align: 'right', format: 'percent' },
   { key: 'statusFinalAkumulasi', label: 'Status Final | Akumulasi', badge: true },
   { key: 'extraProduction', label: 'Extra Production', align: 'right' },
@@ -384,8 +383,7 @@ export function TargetJahitPage() {
   // benefit memakai `render` supaya tabel bersama tidak perlu tahu soal bentuk
   // target jahit.
   //
-  // Lebar di sini nominal saja: tabel bersama dipakai tanpa `columnsResizable`,
-  // jadi lebarnya `table-auto` dan kolomnya menyerap lebar halaman sendiri.
+  // Lebar awal masih bisa direntangkan oleh tabel atau diubah lewat handle.
   // Kolom tabel target memakai bentuk yang sama dengan tabel lain di aplikasi.
   // Tidak ada lagi editor `benefitRate` inline: tarif benefit adalah milik
   // DESAIN (dari Register Harga), bukan milik penjahit+bulan, jadi tidak bisa
@@ -411,6 +409,8 @@ export function TargetJahitPage() {
         key: 'toggle',
         label: '',
         width: '32px',
+        minSize: 32,
+        enableResizing: false,
         align: 'center' as const,
         render: (row: Record<string, unknown>) => {
           const open = expandedNotes.has(String(row.key));
@@ -576,7 +576,7 @@ export function TargetJahitPage() {
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
     const a = document.createElement('a');
     a.href = url;
-    a.download = `target-jahit-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `target-jahit-${formatDateForFilename()}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -608,7 +608,7 @@ export function TargetJahitPage() {
   const overlayRow = overlayId != null ? enriched.find((r) => r.id === overlayId) ?? null : null;
 
   return (
-    <main className="flex-1 flex flex-col min-w-0 overflow-auto">
+    <main className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden">
       {canDelete && (
         <PermanentDeleteDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}
           module={deleteModule} ids={deleteIds} onDeleted={handleDeleted} />
@@ -669,7 +669,7 @@ export function TargetJahitPage() {
         </div>
       </div>
 
-      <div className="flex-1 px-6 pt-4 pb-5 overflow-auto">
+      <div className="flex flex-col flex-1 min-h-0 px-6 pt-4 pb-5 overflow-hidden">
         {tab === 'target' && (
           <>
             <div className="flex items-center gap-2 mb-3">
@@ -696,9 +696,10 @@ export function TargetJahitPage() {
               <span className="text-[11px] text-slate-400 ml-auto">{normalized.length} target jahit</span>
             </div>
 
-            <div className={T_WRAP}>
+            <div className={T_FILL}>
               <DataTable
                 variant="plain"
+                fillHeight
                 columns={targetColumns}
                 data={normalized as unknown as Record<string, unknown>[]}
                 selectedRows={selectedRows}
@@ -758,9 +759,10 @@ export function TargetJahitPage() {
             ) : visibleBacklogGroups.length === 0 ? (
               <p className="text-slate-400 text-sm">Tidak ada hasil yang cocok dengan pencarian.</p>
             ) : (
-              <div className={T_WRAP}>
+              <div className={T_FILL}>
                 <DataTable
                   variant="plain"
+                fillHeight
                   columns={backlogColumns}
                   data={backlogRows as unknown as Record<string, unknown>[]}
                   onRowClick={(row) => {
@@ -806,9 +808,10 @@ export function TargetJahitPage() {
                   : 'Belum ada utang atas namamu pada riwayat yang dimuat.'}
               </p>
             ) : (
-              <div className={T_WRAP}>
+              <div className={T_FILL}>
                 <DataTable
                   variant="plain"
+                fillHeight
                   columns={debtColumns}
                   data={debtGridRows as unknown as Record<string, unknown>[]}
                   onRowClick={row => setStaffDetailId(Number(row.id))}
@@ -830,9 +833,10 @@ export function TargetJahitPage() {
             ) : benefitRows.length === 0 ? (
               <p className="text-slate-400 text-sm">{moneyError ? 'Saldo belum tersedia.' : 'Belum ada staf yang produksinya melebihi target.'}</p>
             ) : (
-              <div className={T_WRAP}>
+              <div className={T_FILL}>
                 <DataTable
                   variant="plain"
+                fillHeight
                   columns={benefitColumns}
                   data={benefitRows as unknown as Record<string, unknown>[]}
                   onRowClick={(row) => setStaffDetailId(Number(row.id))}

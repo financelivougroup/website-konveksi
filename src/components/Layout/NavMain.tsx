@@ -13,7 +13,7 @@ import {
 } from '@/components/ui/sidebar';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Badge } from '@/components/ui/badge';
-import { Lock, Layers, ClipboardList, Package, Users, Building2, Target, AlertTriangle, BarChart3, Settings, Box, ChevronRight, DollarSign, Scissors, CircleDot, Sparkles, PackageSearch, BarChart, Tags, Receipt, Store, Contact } from 'lucide-react';
+import { FlaskConical, Lock, Layers, ClipboardList, Package, Users, Building2, Target, AlertTriangle, BarChart3, Settings, Box, ChevronRight, DollarSign, Scissors, CircleDot, Sparkles, PackageSearch, BarChart, Tags, Receipt, Store, Contact } from 'lucide-react';
 import type { ModuleId } from '@/types';
 import { navGroups } from '@/data/mockData';
 
@@ -34,6 +34,9 @@ interface NavMainProps {
  * label yang ditampilkan dan disimpan sebagai penanda preferensi buka/tutup.
  */
 const COLLAPSIBLE_GROUP = 'Reports';
+const groupClassName = 'px-2 py-0';
+const menuButtonClassName = 'gap-1.5 px-1.5 text-foreground data-[active=true]:font-semibold group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:!p-0';
+const menuIconClassName = 'flex aspect-square size-5 shrink-0 items-center justify-center group-data-[collapsible=icon]:size-7';
 
 export function NavMain({ currentView, onSwitchView, renames }: NavMainProps) {
   // Preferensi buka/tutup per grup. Default tertutup supaya daftarnya tidak
@@ -43,7 +46,7 @@ export function NavMain({ currentView, onSwitchView, renames }: NavMainProps) {
 
   return (
     <>
-      {navGroups.map((group) => {
+      {navGroups.map((group, index) => {
         const subItems = group.items;
 
         if (group.label === COLLAPSIBLE_GROUP) {
@@ -53,7 +56,7 @@ export function NavMain({ currentView, onSwitchView, renames }: NavMainProps) {
           const containsCurrent = subItems.some((item) => item.id === currentView);
 
           return (
-            <SidebarGroup key={group.label || 'collapsible'}>
+            <SidebarGroup key={group.label || 'collapsible'} className={groupClassName}>
               <SidebarMenu>
                 <Collapsible
                   asChild
@@ -64,15 +67,17 @@ export function NavMain({ currentView, onSwitchView, renames }: NavMainProps) {
                     <CollapsibleTrigger asChild>
                       <SidebarMenuButton
                         tooltip={group.label}
+                        aria-label={group.label}
                         isActive={containsCurrent}
                         aria-expanded={open}
+                        className={menuButtonClassName}
                       >
-                        <div className="flex aspect-square size-5 items-center justify-center rounded-md group-data-[collapsible=icon]:size-7">
+                        <div className={menuIconClassName}>
                           <BarChart className="size-4" />
                         </div>
-                        <span>{group.label}</span>
+                        <span className="group-data-[collapsible=icon]:hidden">{group.label}</span>
                         <ChevronRight
-                          className={cn('ml-auto size-4 transition-transform duration-200', open && 'rotate-90')}
+                          className={cn('ml-auto size-4 transition-transform duration-200 group-data-[collapsible=icon]:hidden', open && 'rotate-90')}
                         />
                       </SidebarMenuButton>
                     </CollapsibleTrigger>
@@ -86,6 +91,7 @@ export function NavMain({ currentView, onSwitchView, renames }: NavMainProps) {
                             <SidebarMenuSubButton
                               asChild
                               isActive={currentView === item.id}
+                              className="h-8 w-full data-[active=true]:font-semibold"
                             >
                               <button type="button" onClick={() => onSwitchView(item.id)}>
                                 <span>{renames[item.id] || item.label}</span>
@@ -103,9 +109,16 @@ export function NavMain({ currentView, onSwitchView, renames }: NavMainProps) {
         }
 
         return (
-          <SidebarGroup key={group.label}>
-            {group.label && <SidebarGroupLabel>{group.label}</SidebarGroupLabel>}
+          <SidebarGroup key={group.label} className={groupClassName}>
+            {group.label && <SidebarGroupLabel className="h-6 text-xs text-muted-foreground group-data-[collapsible=icon]:-mt-6">{group.label}</SidebarGroupLabel>}
             <SidebarMenu>
+              {index === 0 && (
+                <NavMenuItem
+                  item={{ id: 'sampling', label: 'Sampling', icon: 'FlaskConical' }}
+                  currentView={currentView}
+                  onSwitchView={onSwitchView}
+                />
+              )}
               {subItems.map((item) => (
                 <NavMenuItem
                   key={item.id}
@@ -144,11 +157,14 @@ function NavMenuItem({ item, currentView, onSwitchView, rename }: NavMenuItemPro
     <SidebarMenuItem>
       <SidebarMenuButton
         tooltip={displayName}
+        aria-label={item.locked ? `${displayName} · Locked` : displayName}
         isActive={isActive}
         onClick={() => onSwitchView(item.id)}
+        className={menuButtonClassName}
       >
         {item.icon && (
-          <div className="flex aspect-square size-5 items-center justify-center rounded-md group-data-[collapsible=icon]:size-7">
+          <div className={menuIconClassName}>
+            {item.icon === 'FlaskConical' && <FlaskConical aria-hidden="true" className="size-4" />}
             {item.icon === 'Layers' && <Layers className="size-4" />}
             {item.icon === 'ClipboardList' && <ClipboardList className="size-4" />}
             {item.icon === 'Package' && <Package className="size-4" />}
@@ -170,9 +186,9 @@ function NavMenuItem({ item, currentView, onSwitchView, rename }: NavMenuItemPro
             {!item.icon && <Box className="size-4" />}
           </div>
         )}
-        <span>{displayName}</span>
+        <span className="min-w-0 truncate group-data-[collapsible=icon]:hidden">{displayName}</span>
         {item.locked && (
-          <Badge variant="secondary" className="ml-auto flex gap-1 border-sidebar-border/40 bg-sidebar-accent text-sidebar-accent-foreground">
+          <Badge variant="secondary" className="ml-auto flex shrink-0 gap-1 border-sidebar-border/40 bg-sidebar-accent text-sidebar-accent-foreground group-data-[collapsible=icon]:hidden">
             <Lock className="h-3 w-3" />
             <span className="sr-only">Locked</span>
           </Badge>
@@ -180,7 +196,7 @@ function NavMenuItem({ item, currentView, onSwitchView, rename }: NavMenuItemPro
         {item.dot && !item.locked && (
           <span
             className={cn(
-              "ml-auto h-2 w-2 rounded-full",
+              "ml-auto size-2 shrink-0 rounded-full group-data-[collapsible=icon]:hidden",
               item.dot
             )}
             style={{ backgroundColor: item.dot }}

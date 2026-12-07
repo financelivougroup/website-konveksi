@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Loader2, LogOut } from 'lucide-react';
-import { SidebarMenuButton, SidebarMenuItem } from '@/components/ui/sidebar';
+import { ChevronsUpDown, Loader2, LogOut } from 'lucide-react';
+import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '@/components/ui/sidebar';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import {
   DropdownMenu,
@@ -36,13 +36,15 @@ function roleLabel(role: string): string {
  * `AuthGate` mendengarkan `onAuthStateChange`, jadi begitu sesi berakhir halaman
  * login muncul sendiri; komponen ini ikut terlepas saat itu terjadi.
  */
-export function NavUser() {
+export function NavUser({ samplingUnresolved = false }: { samplingUnresolved?: boolean } = {}) {
   const { profile, signOut } = useAuth();
   const [signingOut, setSigningOut] = useState(false);
 
   const displayName = profile.displayName || 'User';
 
   async function handleSignOut() {
+    // Only voluntary logout is guarded; AuthGate still handles session expiration.
+    if (samplingUnresolved && !window.confirm('Operasi Sampling belum terverifikasi. Keluar akan melepaskan action key dan input pemulihan, bukan membatalkan transaksi server. Catat action key dan periksa data sebelum membuat ulang. Tetap keluar?')) return;
     setSigningOut(true);
     try {
       await signOut();
@@ -57,24 +59,29 @@ export function NavUser() {
   }
 
   return (
-    <div className="flex flex-col gap-2 p-2 border-t border-sidebar-border">
+    <SidebarMenu>
       <SidebarMenuItem>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <SidebarMenuButton size="lg" className="data-[state=open]:bg-sidebar-accent">
-              <Avatar className="h-8 w-8 rounded-lg">
-                <AvatarFallback className="rounded-lg bg-slate-100 text-slate-600">
+            <SidebarMenuButton
+              size="lg"
+              aria-label={`${displayName} · ${roleLabel(profile.role)}`}
+              className="h-10 px-1.5 py-1 data-[state=open]:bg-sidebar-accent"
+            >
+              <Avatar className="size-8 rounded-lg">
+                <AvatarFallback className="rounded-lg bg-sidebar-accent text-sidebar-accent-foreground">
                   {displayName.charAt(0).toUpperCase()}
                 </AvatarFallback>
               </Avatar>
-              <div className="grid flex-1 text-left text-sm leading-tight">
+              <div className="grid min-w-0 flex-1 text-left text-sm leading-tight group-data-[collapsible=icon]:hidden">
                 <span className="truncate font-semibold">
                   {displayName}
                 </span>
-                <span className="truncate text-xs text-slate-400">
+                <span className="truncate text-xs text-muted-foreground">
                   {roleLabel(profile.role)}
                 </span>
               </div>
+              <ChevronsUpDown className="ml-auto text-foreground group-data-[collapsible=icon]:hidden" aria-hidden="true" />
             </SidebarMenuButton>
           </DropdownMenuTrigger>
           <DropdownMenuContent
@@ -103,6 +110,6 @@ export function NavUser() {
           </DropdownMenuContent>
         </DropdownMenu>
       </SidebarMenuItem>
-    </div>
+    </SidebarMenu>
   );
 }

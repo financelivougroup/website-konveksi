@@ -1,0 +1,331 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import ts from 'typescript';
+import { z } from 'zod';
+
+// Exercise the actual dialog event boundary; all IO is isolated, never Supabase.
+function dialogHarness() {
+  const source = readFileSync(new URL('../src/components/OrderEntry/OrderEntryDialog.tsx', import.meta.url), 'utf8');
+  const ast = ts.createSourceFile('dialog.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const names = ['submit', 'saveOrder', 'finishSavedOrder', 'retryStart'];
+  const methods: string[] = [];
+  function visit(node: ts.Node) {
+    if (ts.isFunctionDeclaration(node) && node.name && names.includes(node.name.text)) methods.push(node.getText(ast));
+    ts.forEachChild(node, visit);
+  }
+  visit(ast);
+  assert.equal(methods.length, 4);
+  const calls = { saves: [] as unknown[], starts: [] as string[], saved: [] as unknown[], errors: [] as string[], photoCalls: 0, sources: [] as string[], receipts: [] as string[] };
+  let failStart = true;
+  const detail = { id: 'PO-existing', status: 'DRAFT', variations: [] };
+  const context = vm.createContext({
+    Error, readOnly: false, pendingStart: null, detail: null, effectiveMode: 'create', orderId: null, actor: 'Inventory',
+    submitInFlight: { current: false }, sampleSaveIntent: { current: null }, saveUnverified: false, setSaveUnverified: (value: boolean) => { context.saveUnverified = value; }, photoWarning: null, sampleBacked: true, sampleSelection: { clientId: '42', requestId: 'sample', attemptId: 'attempt', bomRevision: 1 },
+    productionOrderSvc: { newSampleOrderActionKey: () => '12345678-1234-4234-8234-123456789abc', save: async (input: unknown) => { calls.saves.push(input); return { data: detail, error: null }; } },
+    onStartProduction: async (saved: { id: string }) => { calls.starts.push(saved.id); if (failStart) throw new Error('Order tersimpan. Coba lagi.'); },
+    onPersisted: undefined,
+    onSaved: (...args: unknown[]) => calls.saved.push(args),
+    setPendingStart: (value: unknown) => { context.pendingStart = value; },
+    setDetail: (value: unknown) => { context.detail = value; },
+    setPhotoWarning: (value: unknown) => { context.photoWarning = value; },
+    setError: (value: string) => calls.errors.push(value), setSaving: () => {}, setUploadingPhoto: () => {},
+    persistPhoto: async () => { calls.photoCalls++; return true; }, persistVariationPhotos: async () => true,
+    persistMaterialSourcing: async (savedId: string) => { calls.sources.push(savedId); return null; },
+    persistMaterialReceipt: async (savedId: string) => { calls.receipts.push(savedId); return null; },
+    setSourcingStage: (value: unknown) => { context.sourcingStage = typeof value === 'function' ? (value as (current: unknown) => unknown)(context.sourcingStage) : value; },
+    orderEntryErrorMessage: (error: Error) => error.message, refreshAsView: async () => {},
+  });
+  vm.runInContext(ts.transpileModule(methods.join('\n'), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, context);
+  const values = { productionCode: 'preview', clientProductionCode: 'client', productId: 'product-id', product: 'Shirt', brand: 'Buyer', variations: [{ color: 'Navy', size: 'M', plannedQuantity: 20 }], components: [{ key: 'jahit', value: 5000 }] };
+  return { context, calls, values, detail, allowStart: () => { failStart = false; } };
+}
+
+test('Request variation schema accepts absent/null plans but rejects malformed supplied plans', () => {
+  const source = readFileSync(new URL('../src/components/OrderEntry/OrderEntryDialog.tsx', import.meta.url), 'utf8');
+  const ast = ts.createSourceFile('dialog.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  let expression = '';
+  function visit(node: ts.Node) {
+    if (ts.isVariableDeclaration(node) && node.name.getText(ast) === 'variationSchema') expression = node.initializer!.getText(ast);
+    ts.forEachChild(node, visit);
+  }
+  visit(ast);
+  assert.ok(expression);
+  const schema = vm.runInNewContext(expression, { z, Number }) as z.ZodType;
+  for (const plannedQuantity of [undefined, null, 1, 20, Number.MAX_SAFE_INTEGER]) {
+    assert.equal(schema.safeParse({ color: 'Navy', size: 'M', plannedQuantity }).success, true);
+  }
+  for (const plannedQuantity of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, NaN, Infinity, '20', '', false, {}]) {
+    assert.equal(schema.safeParse({ color: 'Navy', size: 'M', plannedQuantity }).success, false);
+  }
+});
+
+test('client production code accepts blank input and preserves a supplied reference exactly', async () => {
+  const source = readFileSync(new URL('../src/components/OrderEntry/OrderEntryDialog.tsx', import.meta.url), 'utf8');
+  const ast = ts.createSourceFile('dialog.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  let expression = '';
+  function visit(node: ts.Node) {
+    if (ts.isPropertyAssignment(node) && node.name.getText(ast) === 'clientProductionCode' && node.initializer.getText(ast).startsWith('z.')) expression = node.initializer.getText(ast);
+    ts.forEachChild(node, visit);
+  }
+  visit(ast);
+  const schema = vm.runInNewContext(expression, { z }) as z.ZodType;
+  for (const code of ['', '   ', '  Buyer_REF-01  ']) {
+    assert.deepEqual(schema.parse(code), code);
+    for (const edit of [false, true]) {
+      const h = dialogHarness();
+      h.allowStart();
+      if (edit) { h.context.detail = h.detail; h.context.effectiveMode = 'edit'; }
+      await h.context.submit({ ...h.values, clientProductionCode: code });
+      const payload = JSON.parse(JSON.stringify(h.calls.saves[0]));
+      assert.equal(payload.clientProductionCode, code);
+      assert.deepEqual(payload.sampleSelection, { clientId: '42', requestId: 'sample', attemptId: 'attempt', bomRevision: 1 });
+    }
+  }
+});
+
+test('Sample field keeps its exact label without the descriptive BOM preview', () => {
+  const source = readFileSync(new URL('../src/components/OrderEntry/OrderEntryDialog.tsx', import.meta.url), 'utf8');
+  assert.match(source, /<Field label="Sample" required>/);
+  assert.match(source, /aria-label="Sample"/);
+  assert.doesNotMatch(source, /<Field label="Kode produksi client" required>/);
+  assert.doesNotMatch(source, /BOM per potong|snapshot saat simpan|previewBom/);
+  assert.match(source, /setSampleSelection\(data\.preparation\?\.snapshot\?\.source\)/);
+});
+
+test('Request saves with every plan blank still capture the saved identity', async () => {
+  const h = dialogHarness();
+  h.allowStart();
+  await h.context.submit({ ...h.values, variations: [{ color: 'Navy', size: 'M' }] });
+  assert.equal(h.calls.saves.length, 1);
+  assert.deepEqual(JSON.parse(JSON.stringify(h.calls.saves[0])).variations, [{ color: 'Navy', size: 'M', plannedQuantity: null }]);
+  assert.equal(h.context.detail.id, 'PO-existing');
+  assert.equal(h.calls.saved.length, 1);
+});
+
+test('saving Request retains the saved draft identity without starting execution', async () => {
+  const h = dialogHarness();
+  await h.context.submit(h.values);
+  assert.equal(h.calls.saves.length, 1);
+  assert.equal(h.calls.saved.length, 1);
+  assert.equal(h.context.detail.id, 'PO-existing');
+  assert.equal(h.context.detail.status, 'DRAFT');
+  assert.equal(h.context.pendingStart, null);
+  assert.deepEqual(h.calls.starts, []);
+  await h.context.retryStart();
+  assert.equal(h.calls.saves.length, 1);
+  // Foto produk ikut sample terpilih; Request tidak lagi mengunggah foto sendiri.
+  assert.equal(h.calls.photoCalls, 0);
+  assert.deepEqual(h.calls.starts, []);
+});
+
+test('Request saves blank and mixed plans as explicit null, retaining the original intent on retry', async () => {
+  const h = dialogHarness();
+  h.context.productionOrderSvc.save = async (input: unknown) => { h.calls.saves.push(input); return { data: null, error: new Error('response lost') }; };
+  const values = { ...h.values, variations: [
+    { color: 'Navy', size: 'M' },
+    { color: 'Black', size: 'S', plannedQuantity: null },
+    { color: 'Red', size: 'L', plannedQuantity: 20 },
+  ] };
+  await h.context.submit(values);
+  assert.equal(h.calls.saves.length, 1);
+  const saved = h.calls.saves[0] as { variations: unknown[] };
+  assert.deepEqual(JSON.parse(JSON.stringify(saved.variations)), [
+    { color: 'Navy', size: 'M', plannedQuantity: null },
+    { color: 'Black', size: 'S', plannedQuantity: null },
+    { color: 'Red', size: 'L', plannedQuantity: 20 },
+  ]);
+  values.variations[0].plannedQuantity = 99;
+  values.variations[2].plannedQuantity = 0;
+  h.context.sampleSelection.bomRevision = 99;
+  await h.context.submit(values);
+  assert.equal(h.calls.saves.length, 2);
+  assert.deepEqual(h.calls.saves[1], h.calls.saves[0]);
+  assert.equal(h.context.saveUnverified, true);
+  assert.equal(h.calls.starts.length, 0);
+});
+
+test('ambiguous create retries the same key and original payload, not current form values', async () => {
+  const h = dialogHarness();
+  h.context.productionOrderSvc.save = async (input: unknown) => { h.calls.saves.push(input); return { data: null, error: new Error('Failed to fetch') }; };
+  await h.context.submit(h.values);
+  h.values.product = 'Changed';
+  h.context.sampleSelection.bomRevision = 99;
+  await h.context.submit(h.values);
+  assert.equal(h.calls.saves.length, 2);
+  assert.deepEqual(h.calls.saves[0], h.calls.saves[1]);
+  assert.equal((h.calls.saves[1] as { product: string }).product, 'Shirt');
+  assert.equal((h.calls.saves[1] as { sampleSelection: { bomRevision: number } }).sampleSelection.bomRevision, 1);
+  assert.match(h.calls.errors.at(-1)!, /belum terverifikasi.*periksa/i);
+  assert.equal(h.calls.starts.length, 0);
+});
+
+test('thrown transport failure retains its intent while initial authoritative SQL rejection allows correction', async () => {
+  const thrown = dialogHarness();
+  thrown.context.productionOrderSvc.save = async (input: unknown) => { thrown.calls.saves.push(input); throw new Error('connection lost'); };
+  await thrown.context.submit(thrown.values); await thrown.context.submit(thrown.values);
+  assert.equal(thrown.calls.saves.length, 2);
+  assert.deepEqual(thrown.calls.saves[0], thrown.calls.saves[1]);
+  assert.match(thrown.calls.errors.at(-1)!, /belum terverifikasi/);
+  const rejected = dialogHarness();
+  rejected.context.productionOrderSvc.save = async (input: unknown) => { rejected.calls.saves.push(input); return { data: null, error: Object.assign(new Error('sample stale'), { code: 'P0001' }) }; };
+  await rejected.context.submit(rejected.values); await rejected.context.submit(rejected.values);
+  assert.equal(rejected.calls.saves.length, 2);
+  assert.equal(rejected.calls.errors.at(-1), 'sample stale');
+});
+
+test('lost response then successful replay captures committed Request ID before media without Pull', async () => {
+  const h = dialogHarness();
+  let attempt = 0;
+  h.context.productionOrderSvc.save = async (input: unknown) => {
+    h.calls.saves.push(input);
+    return ++attempt === 1 ? { data: null, error: new Error('response lost') } : { data: h.detail, error: null };
+  };
+  h.context.persistPhoto = async () => {
+    assert.equal(h.context.detail.id, 'PO-existing');
+    assert.equal(h.context.pendingStart, null);
+    return true;
+  };
+  await h.context.submit(h.values);
+  h.context.readOnly = true; // Rendering freezes the unresolved form, but recovery stays available.
+  await h.context.submit(h.values);
+  assert.deepEqual(h.calls.saves[0], h.calls.saves[1]);
+  assert.equal(h.context.sampleSaveIntent.current, null);
+  assert.equal(h.context.saveUnverified, false);
+  h.allowStart();
+  await h.context.retryStart();
+  assert.equal(h.calls.saves.length, 2);
+  assert.deepEqual(h.calls.starts, []);
+  assert.equal(h.calls.saved.length, 1);
+});
+
+test('a rejection during recovery cannot discard an earlier ambiguous intent or rebase revision', async () => {
+  const h = dialogHarness();
+  let attempt = 0;
+  h.context.productionOrderSvc.save = async (input: unknown) => {
+    h.calls.saves.push(input);
+    return { data: null, error: ++attempt === 1 ? new Error('response lost') : Object.assign(new Error('role changed'), { code: '42501' }) };
+  };
+  await h.context.submit(h.values);
+  await h.context.submit(h.values);
+  assert.ok(h.context.sampleSaveIntent.current);
+  assert.equal(h.context.saveUnverified, true);
+  assert.deepEqual(h.calls.saves[0], h.calls.saves[1]);
+});
+
+test('each successfully completed sample-backed edit receives a fresh key for its new intent', async () => {
+  const h = dialogHarness();
+  h.detail.status = 'PULLED';
+  h.context.detail = h.detail;
+  h.context.effectiveMode = 'edit';
+  let sequence = 0;
+  h.context.productionOrderSvc.newSampleOrderActionKey = () => `action-${++sequence}`;
+  await h.context.submit(h.values);
+  h.values.product = 'New edit';
+  await h.context.submit(h.values);
+  assert.equal((h.calls.saves[0] as { actionKey: string }).actionKey, 'action-1');
+  assert.equal((h.calls.saves[1] as { actionKey: string }).actionKey, 'action-2');
+  assert.equal((h.calls.saves[1] as { product: string }).product, 'New edit');
+});
+
+test('double submit and read-only mode do not duplicate save or bypass permissions', async () => {
+  const h = dialogHarness();
+  h.allowStart();
+  await Promise.all([h.context.submit(h.values), h.context.submit(h.values)]);
+  assert.equal(h.calls.saves.length, 1);
+  assert.equal(h.calls.saved.length, 1);
+  h.context.readOnly = true;
+  await h.context.submit(h.values);
+  assert.equal(h.calls.saves.length, 1);
+});
+
+test('Request never uploads a product photo and leaves no photo warning', async () => {
+  const h = dialogHarness();
+  h.allowStart();
+  await h.context.submit(h.values);
+  assert.deepEqual(h.calls.starts, []);
+  assert.equal(h.calls.saved.length, 1);
+  assert.equal(h.calls.photoCalls, 0);
+  assert.equal(h.context.photoWarning, null);
+});
+
+test('new orders require sample and reject supplied invalid plans; legacy edits retain their behavior', async () => {
+  const h = dialogHarness();
+  h.context.sampleSelection = undefined;
+  await h.context.submit(h.values);
+  assert.equal(h.calls.saves.length, 0);
+  assert.match(h.calls.errors.at(-1)!, /Pilih sample/);
+  h.context.sampleSelection = { clientId: '42', requestId: 'sample', attemptId: 'attempt', bomRevision: 1 };
+  for (const plannedQuantity of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, NaN, Infinity]) {
+    h.values.variations[0].plannedQuantity = plannedQuantity;
+    await h.context.submit(h.values);
+    assert.equal(h.calls.saves.length, 0);
+    assert.match(h.calls.errors.at(-1)!, /qty rencana/i);
+    assert.equal(h.context.sampleSaveIntent.current, null);
+  }
+  h.context.detail = h.detail;
+  h.context.effectiveMode = 'edit';
+  h.context.sampleBacked = false;
+  h.context.sampleSelection = undefined;
+  h.detail.status = 'PULLED';
+  // Qty Planning kini selalu dikirim, termasuk untuk order lama/import tanpa sample.
+  h.values.variations[0].plannedQuantity = 12;
+  await h.context.submit(h.values);
+  assert.equal(h.calls.saves.length, 1);
+  assert.equal((h.calls.saves[0] as { variations: { plannedQuantity?: number }[] }).variations[0].plannedQuantity, 12);
+});
+
+test('editing an existing pulled order preserves its ID and does not repeat production start', async () => {
+  const h = dialogHarness();
+  h.detail.status = 'PULLED';
+  h.context.detail = h.detail;
+  h.context.effectiveMode = 'edit';
+  h.context.orderId = h.detail.id;
+  await h.context.submit(h.values);
+  assert.equal((h.calls.saves[0] as { id: string }).id, 'PO-existing');
+  assert.equal(h.calls.starts.length, 0);
+  assert.equal(h.calls.saved.length, 1);
+});
+
+test('submitting Request persists sourcing but never sends a material receipt', async () => {
+  const h = dialogHarness();
+  await h.context.submit(h.values);
+  assert.equal(h.calls.saves.length, 1);
+  assert.deepEqual(h.calls.sources, ['PO-existing']);
+  assert.deepEqual(h.calls.receipts, []);
+  assert.equal(h.context.sourcingStage, 'REQUEST');
+  assert.equal(h.calls.saved.length, 1);
+});
+
+test('a rejected sourcing write stops before onSaved and surfaces the server message', async () => {
+  const h = dialogHarness();
+  h.context.persistMaterialSourcing = async (savedId: string) => {
+    h.calls.sources.push(savedId);
+    return 'INVALID_INPUT: material not provided by client';
+  };
+  await h.context.submit(h.values);
+  assert.equal(h.calls.saves.length, 1);
+  assert.deepEqual(h.calls.receipts, []);
+  assert.equal(h.calls.saved.length, 0);
+  assert.match(h.calls.errors.at(-1)!, /Order tersimpan, tetapi sumber material gagal disimpan: INVALID_INPUT/);
+});
+
+test('the Request step no longer renders a receipt table or proof upload', () => {
+  const source = readFileSync(new URL('../src/components/OrderEntry/OrderEntryDialog.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /Qty diterima/);
+  assert.doesNotMatch(source, /Bukti penerimaan material/);
+  assert.doesNotMatch(source, /persistMaterialReceipt/);
+  assert.doesNotMatch(source, /saveMaterialReceipt/);
+  // Sourcing stays in Request.
+  assert.match(source, /persistMaterialSourcing/);
+  assert.match(source, /title="Sumber material"/);
+});
+
+test('a failed order save never attempts the material receipt', async () => {
+  const h = dialogHarness();
+  h.context.productionOrderSvc.save = async () => ({ data: null, error: Object.assign(new Error('order rejected'), { code: 'P0001' }) });
+  await h.context.submit(h.values);
+  assert.deepEqual(h.calls.receipts, []);
+  assert.equal(h.calls.saved.length, 0);
+});

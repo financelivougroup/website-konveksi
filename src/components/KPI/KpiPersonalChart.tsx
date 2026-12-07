@@ -6,6 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from '@/components/ui/chart';
 import type { buatKpiOrang } from '@/lib/kpiOrang';
 import { formatPcs } from './kpiFormat';
+import { formatDate } from '@/lib/dateFormat';
 
 export function KpiPersonalChart({ rows, finishing }: { rows: ReturnType<typeof buatKpiOrang>['harian']; finishing: boolean }) {
   const [start, setStart] = useState(0);
@@ -26,12 +27,12 @@ export function KpiPersonalChart({ rows, finishing }: { rows: ReturnType<typeof 
         <defs><pattern id="kpi-holiday-hatch" width="6" height="6" patternUnits="userSpaceOnUse"><path d="M0 6L6 0" stroke="hsl(var(--border))" strokeWidth="1" /></pattern></defs>
         <CartesianGrid vertical={false} stroke="hsl(var(--border))" /><XAxis dataKey="hari" tickLine={false} axisLine={false} fontSize={12} /><YAxis width={40} fontSize={12} tickLine={false} axisLine={false} />
         {points.filter((p) => p.libur).map((p) => <ReferenceArea key={p.tanggal} x1={p.hari} x2={p.hari} stroke="hsl(var(--muted-foreground))" strokeWidth={12} strokeOpacity={0.12} fill="url(#kpi-holiday-hatch)" />)}
-        <ChartTooltip content={<ChartTooltipContent labelFormatter={(_,payload) => {const p=payload?.[0]?.payload as (typeof plot)[number] | undefined;return p?`${p.tanggal} · ${p.libur?'Hari libur':'Hari kerja'}`:'';}} formatter={(v) => <span>{formatPcs(Number(v))} pcs</span>} />} />
+        <ChartTooltip content={<ChartTooltipContent labelFormatter={(_,payload) => {const p=payload?.[0]?.payload as (typeof plot)[number] | undefined;return p?`${formatDate(p.tanggal)} · ${p.libur?'Hari libur':'Hari kerja'}`:'';}} formatter={(v) => <span>{formatPcs(Number(v))} pcs</span>} />} />
         <Line dataKey="value" stroke="var(--color-value)" strokeWidth={2} dot={{r:4}} connectNulls={false} isAnimationActive={false}><LabelList dataKey="label" position="top" fill="hsl(var(--foreground))" fontSize={12} /></Line>
         <Brush dataKey="hari" startIndex={start} endIndex={end} height={28} travellerWidth={12} onChange={(r) => { if(r.startIndex!==undefined)setStart(r.startIndex);if(r.endIndex!==undefined)setEnd(r.endIndex); }} />
       </LineChart>
     </ChartContainer>
-    <p className="text-xs text-muted-foreground">Rentang {selected[0]?.tanggal} – {selected.at(-1)?.tanggal}. Label angka hanya pada hari tertinggi dan hari terakhir.</p>
-    <details className="text-xs"><summary className="cursor-pointer">Lihat data harian</summary><ul className="mt-2 grid gap-1 sm:grid-cols-2">{selected.map((p) => <li key={p.tanggal} className="flex justify-between gap-2 border-b py-2"><span>{p.tanggal}{p.libur?' · Libur':''}</span><span className="tabular-nums">{p.value===null?'Belum teramati':`${formatPcs(p.value)} pcs`}</span></li>)}</ul></details>
+    <p className="text-xs text-muted-foreground">Rentang {selected[0] ? formatDate(selected[0].tanggal) : '—'} – {selected.at(-1) ? formatDate(selected.at(-1)!.tanggal) : '—'}. Label angka hanya pada hari tertinggi dan hari terakhir.</p>
+    <details className="text-xs"><summary className="cursor-pointer">Lihat data harian</summary><ul className="mt-2 grid gap-1 sm:grid-cols-2">{selected.map((p) => <li key={p.tanggal} className="flex justify-between gap-2 border-b py-2"><span>{formatDate(p.tanggal)}{p.libur?' · Libur':''}</span><span className="tabular-nums">{p.value===null?'Belum teramati':`${formatPcs(p.value)} pcs`}</span></li>)}</ul></details>
   </CardContent></Card>;
 }

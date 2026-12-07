@@ -38,21 +38,3 @@ export function generateWorkCode(productNote: string, product: string, warna: st
   }
   return `${prefix} | ${product} | ${warna} | ${size}`;
 }
-
-/** Format date for display */
-// Format tanggal seragam: DD-MM-YYYY (mis. 05-09-2026).
-export function formatDate(dateStr: string): string {
-  if (!dateStr) return '—';
-  // 'YYYY-MM-DD' murni (input type="date" / kolom date DB) — split string,
-  // aman dari pergeseran zona waktu.
-  if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
-    const [y, m, d] = dateStr.split('-');
-    return `${d}-${m}-${y}`;
-  }
-  // Timestamp ISO (dengan waktu/zona) — konversi ke waktu lokal browser.
-  const d = new Date(dateStr);
-  if (Number.isNaN(d.getTime())) return '—';
-  const dd = String(d.getDate()).padStart(2, '0');
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  return `${dd}-${mm}-${d.getFullYear()}`;
-}

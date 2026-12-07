@@ -26,6 +26,7 @@ export default function LoginPage() {
     if (error) {
       // Pesan yang sama untuk username tidak ada maupun password salah,
       // supaya tidak membocorkan username mana yang valid.
+      console.error('[login] gagal:', error.message)
       setErrorMsg('Username atau password salah.')
       setSubmitting(false)
     }

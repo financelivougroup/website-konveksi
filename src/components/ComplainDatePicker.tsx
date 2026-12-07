@@ -41,7 +41,7 @@ export function ComplainDatePicker({ id, value, onChange }: ComplainDatePickerPr
         >
           <CalendarIcon className="h-4 w-4 shrink-0 text-muted-foreground" />
           <span className="truncate">
-            {selected ? format(selected, 'd MMM yyyy', { locale: localeId }) : 'Pilih tanggal'}
+            {selected ? format(selected, 'dd/MM/yyyy', { locale: localeId }) : 'Pilih tanggal'}
           </span>
         </Button>
       </PopoverTrigger>

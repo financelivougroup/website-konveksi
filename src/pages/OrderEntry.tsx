@@ -32,7 +32,7 @@ import {
   type OrderDialogMode,
 } from '@/components/OrderEntry/OrderEntryDialog';
 import { useAuth } from '@/contexts/AuthContext';
-import { formatDate } from '@/data/pipelineData';
+import { formatDate } from '@/lib/dateFormat';
 import { orderEntryErrorMessage } from '@/lib/orderEntry';
 import { matchesPoJump } from '@/lib/poJump';
 import { PoFilterBanner } from '@/components/Table/PoFilterBanner';

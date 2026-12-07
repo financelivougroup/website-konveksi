@@ -167,7 +167,7 @@ export function AddCategoryDialog({
           {isEdit ? (
             <div className="space-y-1.5">
               <Label className="text-[12px]">Letak</Label>
-              <p className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-[11px] text-slate-600">
+              <p className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 font-sans text-[11px] tabular-nums text-slate-600">
                 {pathOf(rows, initial.id)}
               </p>
             </div>
@@ -202,7 +202,7 @@ export function AddCategoryDialog({
           {!isEdit && (
             <div className="space-y-1.5">
               <Label className="text-[12px]">Akan tersimpan di</Label>
-              <p className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-[11px] text-slate-600">
+              <p className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 font-sans text-[11px] tabular-nums text-slate-600">
                 {previewPath}
               </p>
             </div>

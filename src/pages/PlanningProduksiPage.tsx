@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useCallback } from 'react';
 import { Plus, RefreshCw, Search, Sparkles, Trash2, Upload } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatMonthYearFromYm } from '@/lib/monthYear';
-import { T_WRAP, T_TOOLBAR_BTN, T_TOOLBAR_BTN_IDLE, T_SOFT_BADGE_TONE, T_CODE } from '@/lib/tableStyles';
+import { T_TOOLBAR_BTN, T_TOOLBAR_BTN_IDLE, T_SOFT_BADGE_TONE, T_CODE } from '@/lib/tableStyles';
 import { DataTable } from '@/components/Table/DataTable';
 import { FilterButton, SortButton, ExportButton } from '@/components/Table/TableTools';
 import { ColumnSettingsButton } from '@/components/Table/ColumnSettings';
@@ -35,6 +35,7 @@ import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { formatDateForFilename } from '@/lib/dateFormat';
 
 function currentMonth(): string {
   return new Date().toISOString().slice(0, 7); // 'YYYY-MM'
@@ -442,7 +443,7 @@ export function PlanningProduksiPage() {
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
     const a = document.createElement('a');
     a.href = url;
-    a.download = `planning-produksi-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `planning-produksi-${formatDateForFilename()}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -544,12 +545,12 @@ export function PlanningProduksiPage() {
   };
 
   return (
-    <main className="flex-1 flex flex-col min-w-0 overflow-auto">
+    <main className="h-full flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden">
       {canDelete && (
         <PermanentDeleteDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}
           module="planning_produksi" ids={deleteIds} onDeleted={handleDeleted} />
       )}
-      <div className="px-6 pt-3 pb-0">
+      <div className="shrink-0 px-6 pt-3 pb-0">
         <div className="flex flex-col gap-3 mb-1">
           <div>
             <h1 className="text-[17px] font-semibold tracking-tight text-slate-900">Planning Produksi</h1>
@@ -577,11 +578,11 @@ export function PlanningProduksiPage() {
             </Button>
           </div>
         </div>
-        {message && <div className="mb-3 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm text-blue-700">{message}</div>}
+        {message && <div className="shrink-0 mb-3 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm text-blue-700">{message}</div>}
       </div>
 
-      <div className="flex-1 px-6 pt-4 pb-5 overflow-auto">
-        <div className="flex items-center gap-2 mb-3">
+      <div className="flex flex-col flex-1 min-h-0 px-6 pt-4 pb-5 overflow-hidden">
+        <div className="shrink-0 flex items-center gap-2 mb-3">
           <div className="relative flex-1 max-w-xs"><Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" /><input type="text" placeholder="Cari planning..." value={search} onChange={e => setSearch(e.target.value)} className="w-full h-8 pl-8 pr-3 text-sm border border-gray-200 rounded-lg outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-200" /></div>
           <FilterButton fields={PLAN_FIELDS} value={filters} onChange={setFilters} />
           <SortButton fields={PLAN_FIELDS} value={sorts} onChange={setSorts} />
@@ -618,9 +619,10 @@ export function PlanningProduksiPage() {
           </div>
         </div>
 
-        <div className={T_WRAP}>
+        <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
           <DataTable
             variant="plain"
+            fillHeight
             columns={planningColumns}
             data={rows as unknown as Record<string, unknown>[]}
             selectedRows={selectedRows}

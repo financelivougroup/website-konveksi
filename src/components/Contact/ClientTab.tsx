@@ -7,7 +7,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { canPermanentlyDelete } from '@/lib/permissions';
 import type { PermanentDeleteResult } from '@/types/permanentDeletion';
 import { AddClientDialog } from '@/components/Modals/AddClientDialog';
-import { T_WRAP, softBadgeClass} from '@/lib/tableStyles';
+import { T_FILL, softBadgeClass} from '@/lib/tableStyles';
 import { DataTable } from '@/components/Table/DataTable';
 import { FilterButton, SortButton, ExportButton } from '@/components/Table/TableTools';
 import { ColumnSettingsButton } from '@/components/Table/ColumnSettings';
@@ -17,6 +17,7 @@ import {
   fetchAll as fetchAllClient,
   type RegisterClientRow,
 } from '@/services/registerClient';
+import { formatDateForFilename } from '@/lib/dateFormat';
 
 // Badge status soft (lihat `softBadgeClass` di '@/lib/tableStyles'). Nilai
 // disimpan sebagai nama warna, bukan kelas penuh, supaya tidak ada kelas
@@ -162,7 +163,7 @@ export function ClientTab({ tabs }: { tabs?: ReactNode } = {}) {
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
     const a = document.createElement('a');
     a.href = url;
-    a.download = `register-client-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `register-client-${formatDateForFilename()}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -213,7 +214,7 @@ export function ClientTab({ tabs }: { tabs?: ReactNode } = {}) {
         {message && <div className="mb-3 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-[12px] text-blue-700">{message}</div>}
       </div>
 
-      <div className="flex-1 px-6 pt-2 pb-5 overflow-auto">
+      <div className="flex flex-col flex-1 min-h-0 px-6 pt-2 pb-5 overflow-hidden">
         <div className="flex items-center gap-2 mb-3">
           <div className="relative flex-1 max-w-xs">
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
@@ -231,9 +232,10 @@ export function ClientTab({ tabs }: { tabs?: ReactNode } = {}) {
           <span className="text-[11px] text-slate-400 ml-auto">{rows.length} client</span>
         </div>
 
-        <div className={T_WRAP}>
+        <div className={T_FILL}>
           <DataTable
             variant="plain"
+                fillHeight
             columns={clientColumns}
             data={rows as unknown as Record<string, unknown>[]}
             selectedRows={selectedRows}

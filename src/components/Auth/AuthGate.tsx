@@ -1,10 +1,15 @@
 import { useState, useEffect, useCallback } from 'react'
 import { Loader2 } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
-import { fetchProfile, signOut as authSignOut } from '@/lib/auth'
+import { fetchProfile, fetchProfileByUsername, signOut as authSignOut } from '@/lib/auth'
 import type { Profile } from '@/lib/auth'
 import { AuthProvider } from '@/contexts/AuthContext'
 import LoginPage from '@/pages/LoginPage'
+
+// Mode pengembangan untuk DB lokal tanpa sesi Supabase Auth.
+// Hanya aktif bila VITE_DEV_AUTO_LOGIN=true; produksi tetap memakai login.
+const DEV_AUTO_LOGIN = import.meta.env.VITE_DEV_AUTO_LOGIN === 'true'
+const DEV_USERNAME = import.meta.env.VITE_DEV_USERNAME || 'jan_chun_siong'
 
 export function AuthGate({ children }: { children: React.ReactNode }) {
   const [checking, setChecking] = useState(true)
@@ -25,6 +30,21 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let active = true
+
+    if (DEV_AUTO_LOGIN) {
+      fetchProfileByUsername(DEV_USERNAME).then(({ data, error }) => {
+        if (!active) return
+        if (data) {
+          setProfile(data)
+        } else {
+          console.error('[auth] dev auto-login gagal memuat profil', DEV_USERNAME, error)
+        }
+        setChecking(false)
+      })
+      return () => {
+        active = false
+      }
+    }
 
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (!active) return
@@ -61,6 +81,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
 
   if (!profile) return <LoginPage />
 
-  const value = { profile, signOut: authSignOut }
+  const signOut = DEV_AUTO_LOGIN ? async () => { window.location.reload() } : authSignOut
+  const value = { profile, signOut }
   return <AuthProvider value={value}>{children}</AuthProvider>
 }

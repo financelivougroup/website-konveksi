@@ -194,7 +194,7 @@ export default function StockMonitoringPage() {
   const filtered = Boolean(filters.search || filters.client);
 
   return (
-    <div className="min-w-0 space-y-5 px-4 pb-6 pt-3 md:px-6">
+    <div className="min-h-full shrink-0 min-w-0 space-y-5 px-4 pb-6 pt-3 md:px-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-[17px] font-semibold tracking-tight">Stock Monitoring</h1>

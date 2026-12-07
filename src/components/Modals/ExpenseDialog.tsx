@@ -318,7 +318,7 @@ export function ExpenseDialog({
           {selection.subId !== null && (
             <div className="space-y-1.5">
               <Label className="text-[12px]">Jalur kategori</Label>
-              <p className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-[11px] text-slate-600">
+              <p className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 font-sans text-[11px] tabular-nums text-slate-600">
                 {pathOf(categories, selection.itemId ?? selection.subId)}
               </p>
             </div>
