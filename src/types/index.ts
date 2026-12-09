@@ -104,6 +104,8 @@ export type ModuleId =
   | 'vendor'
   | 'contact'
   | 'master-product'
+  // Cermin baca-saja data Pancake POS (Stock In + Produk).
+  | 'pancake'
   | 'raw-monitoring'
   | 'master-import'
   | 'order-entry'

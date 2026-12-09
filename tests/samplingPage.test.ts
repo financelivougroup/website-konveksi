@@ -6,6 +6,7 @@ import ts from 'typescript';
 import * as jsx from 'react/jsx-runtime';
 import { z } from 'zod';
 import { formatDate } from '../src/lib/dateFormat.ts';
+import * as samplingFormErrors from '../src/lib/samplingFormErrors.ts';
 
 interface Element { type: unknown; props: Record<string, unknown> }
 function nodes(node: unknown): Element[] {
@@ -47,6 +48,7 @@ function harness(role = 'owner', overrides: Record<string, unknown> = {}, client
         useEffect(effect: () => void) { const index = cursor++; if (!(index in states)) { states[index] = true; effects.push(effect); } },
       };
       if (name === '@/lib/dateFormat') return { formatDate };
+      if (name === '@/lib/samplingFormErrors') return samplingFormErrors;
       if (name === '@/contexts/AuthContext') return { useAuth: () => ({ profile: { role } }) };
       if (name === '@/services/samplingBilling') return {
         get: overrides.billingGet ?? (async (id: string) => { calls.push({ method: 'billingGet', input: id }); return { data: { candidates: [{ attemptId: '22222222-2222-4222-8222-222222222222', requestId: id, sampleCode: request.sampleCode, clientId: request.clientId, amountRupiah: 0, billed: false }], invoices: [] }, error: null }; }),
@@ -320,6 +322,7 @@ test('creating a request inserts the verified request into the list without bill
   (client.props.onValueChange as (value: string) => void)('13');
   const product = nodes(h.render()).find(node => node.type === 'Input' && node.props.id === 'sampling-product'); assert.ok(product);
   (product.props.onChange as (event: unknown) => void)({ target: { value: 'New shirt' } });
+  (nodes(h.render()).find(node => node.type === 'SamplingRequestDetailsForm')!.props.onChange as (value: unknown) => void)(richDetails);
   h.click('Buat Sampling'); await tick();
   h.find('Button', 'Buka SMP-94');
   assert.equal(nodes(h.render()).some(node => node.type === 'SamplingBillingPanel'), false);
@@ -602,6 +605,7 @@ test('unsaved create keeps exact payload and visible recovery while pending or a
   (client.props.onValueChange as (value: string) => void)('12');
   const product = nodes(createDialog(h)).find(node => node.props.id === 'sampling-product'); assert.ok(product);
   (product.props.onChange as (event: unknown) => void)({ target: { value: '  Draft shirt  ' } });
+  (nodes(createDialog(h)).find(node => node.type === 'SamplingRequestDetailsForm')!.props.onChange as (value: unknown) => void)(richDetails);
   h.click('Buat Sampling'); h.click('Buat Sampling'); h.click('Batal');
   (createDialog(h).props.onOpenChange as (value: boolean) => void)(false);
   assert.equal(createDialog(h).props.open, true); assert.equal(inputs.length, 1);
@@ -623,6 +627,9 @@ test('unsaved create keeps exact payload and visible recovery while pending or a
   assert.equal(createDialog(h).props.open, false);
   assert.equal(detailDialog(h).props.open, true);
   assert.equal((h.panel().props.request as typeof request).product, 'Draft shirt');
+  // A verified receipt removes the unresolved-operation alert and its action key automatically.
+  assert.equal(text(h.render()).includes('Operasi belum terselesaikan'), false);
+  assert.equal(text(h.render()).includes('Action key:'), false);
 });
 
 function detailDialog(h: ReturnType<typeof harness>) {
@@ -722,7 +729,7 @@ test('Sampling stepper opens only previous/current content without mutating auth
     const h = harness('owner', { get: async () => ({ data: { ...request, stage }, error: null }) });
     h.render(); await tick(); h.click('Buka SMP-91'); await tick();
     const nav = nodes(detailDialog(h)).find(node => node.props['aria-label'] === 'Tahap Sampling'); assert.ok(nav);
-    assert.match(String(nav.props.className), /mx-auto.*max-w-xl/);
+    assert.match(String(nav.props.className), /flex w-full items-center/);
     const steps = nodes(nav).filter(node => node.props['data-sampling-step']);
     assert.deepEqual(steps.map(node => node.props['data-sampling-step']), stages);
     assert.deepEqual(steps.map(node => node.props['data-step-state']), stages.map((_, index) => index < currentIndex ? 'passed' : index === currentIndex ? 'current' : 'future'));
@@ -984,7 +991,10 @@ test('REQUEST details editor saves through held-operation boundary and historica
   const form = nodes(h.render()).find(node => node.type === 'form' && nodes(node).some(child => child.type === 'SamplingRequestDetailsForm')); assert.ok(form);
   (form.props.onSubmit as (event: unknown) => void)({ preventDefault() {} }); await tick();
   assert.ok(text(h.render()).includes('Operasi belum terselesaikan'));
-  assert.ok(text(h.render()).includes('requestDetails'));
+  // A JSON-shaped service message is replaced with a human fallback, never dumped raw.
+  assert.ok(text(h.render()).includes('Operasi gagal tanpa detail'));
+  assert.equal(text(h.render()).includes('"requestDetails"'), false);
+  assert.equal(text(h.render()).includes('{"actionKey"'), false);
 });
 
 
@@ -1164,3 +1174,121 @@ test('detail overlay keeps all four cells and uses an em dash for a blank size o
   assert.equal(nodes(createAside).some(node => node.props['data-sampling-detail-identity']), false);
 });
 
+
+function fillCreateIdentity(h: ReturnType<typeof harness>, product = 'Draft shirt') {
+  const client = nodes(createDialog(h)).find(node => node.type === 'Select'); assert.ok(client);
+  (client.props.onValueChange as (value: string) => void)('12');
+  const input = nodes(createDialog(h)).find(node => node.props.id === 'sampling-product'); assert.ok(input);
+  (input.props.onChange as (event: unknown) => void)({ target: { value: product } });
+}
+function createEditor(h: ReturnType<typeof harness>) {
+  const editor = nodes(createDialog(h)).find(node => node.type === 'SamplingRequestDetailsForm'); assert.ok(editor);
+  return editor;
+}
+function createForm(h: ReturnType<typeof harness>) {
+  const form = nodes(createDialog(h)).find(node => node.type === 'form' && nodes(node).some(child => child.type === 'SamplingRequestDetailsForm')); assert.ok(form);
+  return form;
+}
+function validationSummary(h: ReturnType<typeof harness>) {
+  return nodes(createDialog(h)).find(node => node.props['data-sampling-validation']);
+}
+
+test('create opens with today ISO and a meter Client row, and stays blocked until pre-flight passes', async () => {
+  const h = harness('owner'); h.render(); await tick();
+  h.click('Create New Sampling');
+  const draft = createEditor(h).props.value as { requestDate: string; materialSource: string; materials: { unit: string }[] };
+  assert.equal(draft.requestDate, samplingFormErrors.todayIso());
+  assert.equal(draft.materialSource, 'CLIENT');
+  assert.equal(draft.materials[0].unit, 'meter');
+  assert.equal(h.find('Button', 'Buat Sampling').props.disabled, true);
+  fillCreateIdentity(h);
+  assert.equal(h.find('Button', 'Buat Sampling').props.disabled, true);
+  const summary = validationSummary(h); assert.ok(summary, 'issue summary');
+  const words = text(summary);
+  for (const expected of ['Size wajib diisi', 'Nama kain baris 1 belum diisi', 'Kategori kain baris 1 belum diisi', 'Jumlah kain baris 1 harus lebih dari 0']) {
+    assert.ok(words.includes(expected), expected);
+  }
+  // The seeded meter unit is valid, so it is not reported.
+  assert.equal(words.includes('Satuan kain baris 1'), false);
+  (createEditor(h).props.onChange as (value: unknown) => void)(richDetails);
+  assert.equal(h.find('Button', 'Buat Sampling').props.disabled, false);
+});
+
+test('pre-flight blocks the service call and lists every missing field in Indonesian', async () => {
+  let creates = 0;
+  const h = harness('owner', { createRequest: async () => { creates++; return { data: null, error: new Error('should not run') }; } });
+  h.render(); await tick(); h.click('Create New Sampling');
+  fillCreateIdentity(h);
+  (createForm(h).props.onSubmit as (event: unknown) => void)({ preventDefault() {} }); await tick();
+  assert.equal(creates, 0);
+  const summary = validationSummary(h); assert.ok(summary);
+  const words = text(summary);
+  assert.ok(words.includes('Size wajib diisi'));
+  assert.ok(words.includes('Nama kain baris 1 belum diisi'));
+  assert.equal(words.includes('invalid_format'), false);
+  assert.equal(words.includes('[{'), false);
+  // Completing the draft enables the action and sends the normalised payload.
+  (createEditor(h).props.onChange as (value: unknown) => void)(richDetails);
+  h.click('Buat Sampling'); await tick();
+  assert.equal(creates, 1);
+});
+
+test('a service ZodError renders human sentences instead of the raw JSON payload', async () => {
+  const issues = [
+    { origin: 'string', code: 'invalid_format', path: ['requestDate'], message: 'Invalid ISO date' },
+    { origin: 'value', code: 'custom', path: ['materials', 0, 'unit'], message: 'Invalid input' },
+  ];
+  const h = harness('owner', { createRequest: async () => ({ data: null, error: new Error(JSON.stringify(issues)) }) });
+  h.render(); await tick(); h.click('Create New Sampling');
+  fillCreateIdentity(h);
+  (createEditor(h).props.onChange as (value: unknown) => void)(richDetails);
+  h.click('Buat Sampling'); await tick();
+  const rendered = text(h.render());
+  assert.ok(rendered.includes('Tanggal request tidak valid (YYYY-MM-DD)'));
+  assert.ok(rendered.includes('Satuan kain baris 1 belum diisi'));
+  assert.equal(rendered.includes('invalid_format'), false);
+  assert.equal(rendered.includes('"path"'), false);
+  assert.ok(rendered.includes('Operasi belum terselesaikan'));
+});
+
+test('releasing an ambiguous operation clears the action key and reloads the board', async () => {
+  let lists = 0;
+  const h = harness('owner', {
+    list: async () => { lists++; return { data: { items: [request], nextRequestId: null }, error: null }; },
+    createRequest: async () => ({ data: null, error: new Error('create response lost') }),
+  });
+  h.render(); await tick(); h.click('Create New Sampling');
+  fillCreateIdentity(h);
+  (createEditor(h).props.onChange as (value: unknown) => void)(richDetails);
+  h.click('Buat Sampling'); await tick();
+  assert.ok(text(h.render()).includes('Operasi belum terselesaikan'));
+  const before = lists;
+  h.click('Lepaskan operasi');
+  (nodes(h.render()).find(node => node.type === 'Button' && text(node).includes('Saya memahami'))!.props.onClick as () => void)();
+  await tick();
+  const rendered = text(h.render());
+  assert.equal(rendered.includes('Operasi belum terselesaikan'), false);
+  assert.equal(rendered.includes('Action key:'), false);
+  const cancel = nodes(h.render()).find(node => node.type === 'Dialog' && text(node).includes('Lepaskan operasi belum terverifikasi?'));
+  assert.ok(cancel); assert.equal(cancel.props.open, false);
+  assert.ok(rendered.includes('Operasi dilepaskan tanpa kepastian hasil'));
+  assert.equal(createDialog(h).props.open, false);
+  assert.ok(lists > before, 'board reloaded after release');
+  // A fresh create is possible again: no held key keeps the page locked.
+  h.click('Create New Sampling');
+  assert.equal(createDialog(h).props.open, true);
+});
+
+test('typed DD/MM/YYYY reaches the service as YYYY-MM-DD', async () => {
+  const inputs: Record<string, unknown>[] = [];
+  const h = harness('owner', { createRequest: async (input: Record<string, unknown>) => { inputs.push(input); return { data: null, error: new Error('stop after capture') }; } });
+  h.render(); await tick(); h.click('Create New Sampling');
+  fillCreateIdentity(h);
+  (createEditor(h).props.onChange as (value: unknown) => void)({ ...richDetails, requestDate: '25/12/2026' });
+  h.click('Buat Sampling'); await tick();
+  assert.equal(inputs.length, 1);
+  assert.equal((inputs[0].requestDetails as { requestDate: string }).requestDate, '2026-12-25');
+  // The remaining fields are copied exactly, and the failure is still human-readable.
+  assert.equal((inputs[0].requestDetails as { materials: { unit: string }[] }).materials[0].unit, 'YARD');
+  assert.ok(text(h.render()).includes('stop after capture'));
+});

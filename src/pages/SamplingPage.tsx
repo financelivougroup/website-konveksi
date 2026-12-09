@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Image as ImageIcon, ImageOff, LockKeyhole, Plus, RefreshCw, Search, X } from 'lucide-react';
 import { formatDate } from '@/lib/dateFormat';
+import {
+  createEmptySamplingRequestDetails, normalizeRequestDetails, samplingErrorMessage,
+  validateSamplingCreate, validateSamplingRequestDetails, type SamplingFormIssue,
+} from '@/lib/samplingFormErrors';
 import { useAuth } from '@/contexts/AuthContext';
 import * as sampling from '@/services/sampling';
 import { fetchAll, type RegisterClientRow } from '@/services/registerClient';
@@ -45,6 +49,14 @@ const photoPlaceholder = <div data-sampling-photo className="relative aspect-[9/
 /** Sampling has no product photo column; the striped FOTO area is deliberately a placeholder. */
 const cardPhotoStyle = { backgroundImage: 'repeating-linear-gradient(135deg, hsl(var(--muted)) 0 8px, hsl(var(--card)) 8px 16px)' };
 
+/** Pre-flight issues rendered above the submit button; never a raw Zod dump. */
+function samplingIssueList(id: string, issues: SamplingFormIssue[]) {
+  return <div id={id} data-sampling-validation role="alert" className="space-y-1 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm">
+    <p className="font-medium text-destructive">Periksa kembali isian berikut:</p>
+    <ul className="list-disc space-y-0.5 pl-5 text-destructive">{issues.map(issue => <li key={issue.path}>{issue.message}</li>)}</ul>
+  </div>;
+}
+
 type Operation = sampling.SamplingOperation & { actionKey: string; send: () => Promise<sampling.SamplingResult<sampling.SamplingMutationReadback>> };
 
 export function SamplingPage({ onUnresolvedChange }: { onUnresolvedChange?: (unresolved: boolean) => void }) {
@@ -58,6 +70,8 @@ export function SamplingPage({ onUnresolvedChange }: { onUnresolvedChange?: (unr
   const [editDetails, setEditDetails] = useState<SamplingRequestDetails>(EMPTY_REQUEST_DETAILS);
   const requestDetailsDirty = useRef(false);
   const [createOpen, setCreateOpen] = useState(false);
+  const [createTouched, setCreateTouched] = useState(false);
+  const [saveTouched, setSaveTouched] = useState(false);
   const [page, setPage] = useState<sampling.SamplingPage | null>(null);
   const [selected, setSelected] = useState<SamplingRequest | null>(null);
   const [viewStage, setViewStage] = useState<SamplingStage>('REQUEST');
@@ -68,6 +82,8 @@ export function SamplingPage({ onUnresolvedChange }: { onUnresolvedChange?: (unr
   const held = useRef<Operation | null>(null);
   const running = useRef(false);
   const reading = useRef(false);
+  /** Bumped when the user releases an ambiguous operation so late responses are ignored. */
+  const operationGeneration = useRef(0);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteCode, setDeleteCode] = useState('');
@@ -87,7 +103,7 @@ export function SamplingPage({ onUnresolvedChange }: { onUnresolvedChange?: (unr
       fetchAll(),
     ]).then(([requests, registered]) => {
       if (!alive) return;
-      if (generation === listGeneration.current) { if (requests.error) setError(requests.error.message); else setPage(requests.data); }
+      if (generation === listGeneration.current) { if (requests.error) setError(samplingErrorMessage(requests.error)); else setPage(requests.data); }
       if (registered.error) { setClientError(registered.error.message); return; }
       const values = registered.data ?? [];
       if (values.some(client => !Number.isSafeInteger(client.id))) {
@@ -95,7 +111,7 @@ export function SamplingPage({ onUnresolvedChange }: { onUnresolvedChange?: (unr
         return;
       }
       setClients(values);
-    }).catch(failure => { if (alive && generation === listGeneration.current) setError(String(failure)); });
+    }).catch(failure => { if (alive && generation === listGeneration.current) setError(samplingErrorMessage(failure)); });
     return () => { alive = false; };
   }, []);
 
@@ -114,7 +130,7 @@ export function SamplingPage({ onUnresolvedChange }: { onUnresolvedChange?: (unr
     try {
       const result = await sampling.list({ clientId: null, stage: null, afterRequestId, limit: 25, ...(activeSearch.current ? { search: activeSearch.current } : {}) });
       if (generation !== listGeneration.current) return;
-      if (result.error) setError(result.error.message);
+      if (result.error) setError(samplingErrorMessage(result.error));
       else setPage(current => {
         if (!afterRequestId || !current) return result.data;
         const items = new Map(current.items.map(item => [item.id, item]));
@@ -124,7 +140,7 @@ export function SamplingPage({ onUnresolvedChange }: { onUnresolvedChange?: (unr
         }
         return { ...result.data, items: [...items.values()] };
       });
-    } catch (failure) { if (generation === listGeneration.current) setError(String(failure)); }
+    } catch (failure) { if (generation === listGeneration.current) setError(samplingErrorMessage(failure)); }
     finally { reading.current = false; setLoading(false); }
   }
 
@@ -142,13 +158,13 @@ export function SamplingPage({ onUnresolvedChange }: { onUnresolvedChange?: (unr
     setLoading(true); setError('');
     try {
       const result = await sampling.get(requestId);
-      if (result.error) setError(result.error.message);
+      if (result.error) setError(samplingErrorMessage(result.error));
       else {
         requestDetailsDirty.current = false;
         setEditDetails(result.data.requestDetails ?? EMPTY_REQUEST_DETAILS);
-        setSelected(result.data); setViewStage(result.data.stage);
+        setSelected(result.data); setViewStage(result.data.stage); setSaveTouched(false);
       }
-    } catch (failure) { setError(String(failure)); }
+    } catch (failure) { setError(samplingErrorMessage(failure)); }
     finally { reading.current = false; setLoading(false); }
   }
 
@@ -156,15 +172,18 @@ export function SamplingPage({ onUnresolvedChange }: { onUnresolvedChange?: (unr
     if (!canWrite || deleteHeld.current || running.current || reading.current || (held.current && held.current !== next)) return;
     held.current = next; setOperation(next);
     running.current = true; setPending(true); setError('');
+    const generation = operationGeneration.current;
     try {
       const result = await next.send();
+      // The user released this operation; a late answer must not resurrect the alert or a detail overlay.
+      if (generation !== operationGeneration.current) return;
       if (result.error) {
         // Includes SamplingReadbackError: keep closure, key, expected revision and all input.
-        setError(`${result.error.message}${result.error instanceof sampling.SamplingReadbackError ? ` · Receipt revisi ${result.error.receipt.appliedRevision} diterima; hasil terkini belum terverifikasi.` : ''}`);
+        setError(`${samplingErrorMessage(result.error)}${result.error instanceof sampling.SamplingReadbackError ? ` · Receipt revisi ${result.error.receipt.appliedRevision} diterima; hasil terkini belum terverifikasi.` : ''}`);
         return;
       }
       complete(result.data);
-    } catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); }
+    } catch (failure) { if (generation === operationGeneration.current) setError(samplingErrorMessage(failure)); }
     finally { running.current = false; setPending(false); }
   }
 
@@ -180,21 +199,29 @@ export function SamplingPage({ onUnresolvedChange }: { onUnresolvedChange?: (unr
     setEditDetails(latest.requestDetails ?? EMPTY_REQUEST_DETAILS);
     setRequestDetails(EMPTY_REQUEST_DETAILS);
     held.current = null; setOperation(null);
-    setCreateOpen(false); setProduct(''); setError('');
+    setCreateOpen(false); setCancelOpen(false); setProduct('');
+    setCreateTouched(false); setSaveTouched(false); setError('');
     if (activeSearch.current) void load(null);
   }
 
   function submitCreate() {
-    if (running.current || reading.current || held.current || deleteHeld.current || !canWrite || !clientId || !product.trim() || clientError) return;
+    if (running.current || reading.current || held.current || deleteHeld.current || !canWrite || clientError) return;
+    // Pre-flight: the service contract is strict, so never call it with an obviously invalid draft.
+    const details = normalizeRequestDetails(requestDetails);
+    const issues = validateSamplingCreate({ product, clientId, details });
+    if (issues.length) { setCreateTouched(true); setError(''); return; }
     try {
-      const input = { actionKey: uuid(), clientId, product: product.trim(), requestDetails: { ...requestDetails, materials: requestDetails.materials.map(line => ({ ...line })) } };
+      const input = { actionKey: uuid(), clientId, product: product.trim(), requestDetails: details };
       void execute({ kind: 'createRequest', input, actionKey: input.actionKey, send: () => sampling.createRequest(input) });
-    } catch (failure) { setError(String(failure)); }
+    } catch (failure) { setError(samplingErrorMessage(failure)); }
   }
 
   function saveRequestDetails() {
     if (!selected || selected.stage !== 'REQUEST' || viewStage !== 'REQUEST' || !canWrite || locked || loading || running.current || reading.current || held.current || deleteHeld.current) return;
-    const input = { actionKey: uuid(), requestId: selected.id, expectedRevision: selected.revision, requestDetails: { ...editDetails, materials: editDetails.materials.map(line => ({ ...line })) } };
+    const details = normalizeRequestDetails(editDetails);
+    const issues = validateSamplingRequestDetails(details);
+    if (issues.length) { setSaveTouched(true); setError(''); return; }
+    const input = { actionKey: uuid(), requestId: selected.id, expectedRevision: selected.revision, requestDetails: details };
     void execute({ kind: 'updateRequestDetails', input, actionKey: input.actionKey, send: () => sampling.updateRequestDetails(input) });
   }
 
@@ -213,12 +240,12 @@ export function SamplingPage({ onUnresolvedChange }: { onUnresolvedChange?: (unr
     let replay = false;
     try {
       const result = await sampling.recoverOperation(original);
-      if (result.error) setError(result.error.message);
+      if (result.error) setError(samplingErrorMessage(result.error));
       else if (result.data) complete(result.data);
       // Null is not proof of failure. Only an authorized same-key replay is allowed.
       else if (canWrite) replay = true;
       else setError('Receipt belum tersedia. Hak tulis diperlukan untuk mengulangi operasi yang sama.');
-    } catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); }
+    } catch (failure) { setError(samplingErrorMessage(failure)); }
     finally { running.current = false; setPending(false); }
     if (replay) await execute(original);
   }
@@ -230,13 +257,13 @@ export function SamplingPage({ onUnresolvedChange }: { onUnresolvedChange?: (unr
     running.current = true; setPending(true); setError('');
     try {
       const result = await sampling.deleteRequest(input);
-      if (result.error) { setError(result.error.message); return; }
+      if (result.error) { setError(samplingErrorMessage(result.error)); return; }
       ++listGeneration.current;
       setSelected(null); setPage(null);
       deleteHeld.current = null; setDeleteOperation(null); setDeleteOpen(false); setDeleteCode('');
       running.current = false;
       await load(null);
-    } catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); }
+    } catch (failure) { setError(samplingErrorMessage(failure)); }
     finally { running.current = false; setPending(false); }
   }
 
@@ -256,23 +283,24 @@ export function SamplingPage({ onUnresolvedChange }: { onUnresolvedChange?: (unr
     return (
             <div className="shrink-0 px-3 py-2 sm:px-4">
               {/* Navigation changes only the viewed stage; saved workflow progress remains server-owned. */}
-              <nav aria-label="Tahap Sampling" className="mx-auto w-full max-w-xl">
-                <ol className="flex w-full items-start">
-                  {lanes.map((lane, index) => {
-                    const currentIndex = lanes.findIndex(step => step.stage === currentStage);
-                    const current = lane.stage === currentStage;
-                    const active = lane.stage === activeStage;
-                    const passed = index < currentIndex;
-                    const future = index > currentIndex;
-                    return <li key={lane.stage} aria-current={active ? 'step' : undefined} data-sampling-step={lane.stage} data-step-state={current ? 'current' : passed ? 'passed' : 'future'} className="relative flex min-w-0 flex-1 flex-col items-center gap-1">
-                      {index > 0 && <span aria-hidden="true" className={`absolute right-1/2 top-4 h-px w-full ${future ? 'bg-border' : 'bg-foreground'}`} />}
-                      <Button type="button" variant={active ? 'default' : 'outline'} size="icon" aria-label={lane.label} aria-current={active ? 'step' : undefined} disabled={future || locked || loading} onClick={() => { if (!future && !locked && !loading && !running.current && !reading.current && !held.current && !deleteHeld.current) onSelect(lane.stage); }} title={future ? 'Tahap ini belum tersedia' : lane.label} className={`relative z-10 flex h-8 w-8 items-center justify-center rounded-full border text-sm ${active ? 'border-foreground bg-foreground text-background ring-2 ring-foreground ring-offset-2' : passed ? 'border-foreground bg-background text-foreground' : 'bg-background text-muted-foreground'}`}>
-                        {future ? <LockKeyhole className="h-3 w-3" /> : passed ? <Check className="h-4 w-4" /> : index + 1}
+              <nav aria-label="Tahap Sampling" className="flex w-full items-center">
+                {lanes.map((lane, index) => {
+                  const currentIndex = lanes.findIndex(step => step.stage === currentStage);
+                  const current = lane.stage === currentStage;
+                  const active = lane.stage === activeStage;
+                  const passed = index < currentIndex;
+                  const future = index > currentIndex;
+                  const tail = index < lanes.length - 1;
+                  return <div key={lane.stage} aria-current={active ? 'step' : undefined} data-sampling-step={lane.stage} data-step-state={current ? 'current' : passed ? 'passed' : 'future'} className={`flex min-w-0 items-center ${tail ? 'flex-1' : ''}`}>
+                    <div className={`flex min-w-0 items-center gap-2 rounded-full px-2.5 py-1 ${active ? 'bg-muted' : ''}`}>
+                      <Button type="button" variant="ghost" size="icon" aria-label={lane.label} aria-current={active ? 'step' : undefined} disabled={future || locked || loading} onClick={() => { if (!future && !locked && !loading && !running.current && !reading.current && !held.current && !deleteHeld.current) onSelect(lane.stage); }} title={future ? 'Tahap ini belum tersedia' : lane.label} className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border p-0 text-[11px] font-semibold ${passed ? 'border-foreground bg-foreground text-background' : 'bg-background text-muted-foreground'} ${active ? 'ring-2 ring-foreground/25 ring-offset-1 ring-offset-background' : ''}`}>
+                        {future ? <LockKeyhole className="h-3 w-3" /> : passed ? <Check className="h-3.5 w-3.5" /> : index + 1}
                       </Button>
-                      <span className={`px-1 text-center text-[11px] ${active ? 'font-semibold text-foreground' : 'text-muted-foreground'}`}>{lane.label}</span>
-                    </li>;
-                  })}
-                </ol>
+                      <span className={`min-w-0 truncate text-[13px] leading-5 ${active || passed ? 'text-foreground' : 'text-muted-foreground'} ${active ? 'font-medium' : ''}`}>{lane.label}</span>
+                    </div>
+                    {tail && <span aria-hidden="true" className={`mx-1 h-px min-w-4 flex-1 ${future ? 'bg-border' : 'bg-foreground/60'}`} />}
+                  </div>;
+                })}
               </nav>
             </div>
     );
@@ -280,6 +308,7 @@ export function SamplingPage({ onUnresolvedChange }: { onUnresolvedChange?: (unr
 
   function closeCreate(open: boolean) {
     if (locked || running.current || reading.current || held.current || deleteHeld.current) return;
+    if (!open) setCreateTouched(false);
     setCreateOpen(open);
   }
 
@@ -290,6 +319,24 @@ export function SamplingPage({ onUnresolvedChange }: { onUnresolvedChange?: (unr
       <div className="flex flex-wrap gap-2"><Button disabled={pending} onClick={() => { void retry(); }}>Periksa / ulangi operasi yang sama</Button><Button variant="outline" disabled={pending} onClick={() => setCancelOpen(true)}>Lepaskan operasi…</Button></div>
     </AlertDescription></Alert>}
   </>;
+
+  /** Pre-flight for the two forms; the submit buttons stay disabled while any issue remains. */
+  const createIssues = validateSamplingCreate({ product, clientId, details: requestDetails });
+  const saveIssues = validateSamplingRequestDetails(editDetails);
+
+  /**
+   * Release is a local acknowledgement, never a server cancellation. Clearing the
+   * held operation removes the action-key alert and the beforeunload guard; the
+   * generation bump makes any late response a no-op instead of a ghost success.
+   */
+  function releaseOperation() {
+    ++operationGeneration.current;
+    held.current = null;
+    setOperation(null); setCancelOpen(false); setCreateOpen(false); setSelected(null);
+    setCreateTouched(false); setSaveTouched(false);
+    void load(null);
+    setError('Operasi dilepaskan tanpa kepastian hasil. Muat ulang dan periksa sebelum membuat tindakan baru.');
+  }
 
   const clientNames = new Map(clients.filter(client => Number.isSafeInteger(client.id)).map(client => [String(client.id), client.namaClient]));
   const selectedAttempt = selected?.attempts.find(attempt => attempt.id === selected.activeAttemptId) ?? null;
@@ -321,7 +368,7 @@ export function SamplingPage({ onUnresolvedChange }: { onUnresolvedChange?: (unr
                 <Badge variant="secondary" aria-label={`${items.length} request ${lane.label} yang dimuat`}>{page ? items.length : '—'}</Badge>
               </CardHeader>
               <CardContent className="min-h-48 space-y-3 p-3 pt-0">
-                {lane.stage === 'REQUEST' && <Button variant="outline" className="w-full justify-start gap-2 text-left" title={!canWrite ? 'Hanya Owner/Inventory/Finance yang dapat membuat request.' : undefined} disabled={!canWrite || locked || loading} onClick={() => { if (canWrite && !locked && !loading && !running.current && !reading.current && !held.current && !deleteHeld.current) { setSelected(null); setError(''); setCreateOpen(true); } }}><Plus className="h-4 w-4" aria-hidden="true" />Create New Sampling</Button>}
+                {lane.stage === 'REQUEST' && <Button variant="outline" className="w-full justify-start gap-2 text-left" title={!canWrite ? 'Hanya Owner/Inventory/Finance yang dapat membuat request.' : undefined} disabled={!canWrite || locked || loading} onClick={() => { if (canWrite && !locked && !loading && !running.current && !reading.current && !held.current && !deleteHeld.current) { setSelected(null); setError(''); setRequestDetails(createEmptySamplingRequestDetails()); setCreateTouched(false); setCreateOpen(true); } }}><Plus className="h-4 w-4" aria-hidden="true" />Create New Sampling</Button>}
                 {items.map(item => {
                   const active = item.attempts.find(attempt => attempt.id === item.activeAttemptId);
                   const attemptSequence = active && Number.isSafeInteger(active.sequence) && active.sequence > 0 ? active.sequence : null;
@@ -415,15 +462,17 @@ export function SamplingPage({ onUnresolvedChange }: { onUnresolvedChange?: (unr
 
             {!selected.requestDetails && <p className="text-sm text-muted-foreground">Detail Request lama belum tercatat. Tidak disimpulkan dari BOM.</p>}
             <form className="space-y-3" onSubmit={event => { event.preventDefault(); saveRequestDetails(); }}>
-              <SamplingRequestDetailsForm key={selected.id} value={editDetails} disabled={locked || loading || !canWrite || selected.stage !== 'REQUEST'} onChange={value => {
+              <SamplingRequestDetailsForm key={selected.id} value={editDetails} disabled={locked || loading || !canWrite || selected.stage !== 'REQUEST'} showFieldErrors={saveTouched} onChange={value => {
                 if (locked || loading || !canWrite || selected.stage !== 'REQUEST' || running.current || reading.current || held.current || deleteHeld.current) return;
                 requestDetailsDirty.current = true;
+                setSaveTouched(true);
                 setEditDetails(value);
               }} sampleCode={selected.sampleCode} clientCode={clients.find(client => String(client.id) === selected.clientId)?.kodeClient} attempt={selected.attempts.find(attempt => attempt.id === selected.activeAttemptId) ?? null}>
                 <div className="space-y-2"><Label htmlFor="sampling-saved-product">Product</Label><Input id="sampling-saved-product" readOnly value={selected.product} /></div>
                 <div className="space-y-2"><Label htmlFor="sampling-saved-client">Client</Label><Input id="sampling-saved-client" readOnly value={clientNames.get(selected.clientId) || 'Tidak tersedia'} /></div>
               </SamplingRequestDetailsForm>
-              {canWrite && selected.stage === 'REQUEST' && <div className="sticky bottom-0 flex flex-wrap justify-end gap-2 border-t bg-background py-3"><Button type="submit" disabled={locked || loading}>Simpan Detail Request</Button>{!selected.activeAttemptId && selected.attempts.length === 0 && <Button type="button" variant="outline" disabled={locked || loading || requestDetailsDirty.current} title={requestDetailsDirty.current ? 'Simpan Detail Request terlebih dahulu' : undefined} onClick={startAttempt}>Lanjut ke Progress</Button>}</div>}
+              {saveTouched && saveIssues.length > 0 && samplingIssueList('sampling-save-issues', saveIssues)}
+              {canWrite && selected.stage === 'REQUEST' && <div className="sticky bottom-0 flex flex-wrap justify-end gap-2 border-t bg-background py-3"><Button type="submit" disabled={locked || loading || saveIssues.length > 0}>Simpan Detail Request</Button>{!selected.activeAttemptId && selected.attempts.length === 0 && <Button type="button" variant="outline" disabled={locked || loading || requestDetailsDirty.current} title={requestDetailsDirty.current ? 'Simpan Detail Request terlebih dahulu' : undefined} onClick={startAttempt}>Lanjut ke Progress</Button>}</div>}
             </form>
           </CardContent></Card>}
     {selected && <SamplingAttemptPanel request={selected} viewStage={viewStage} role={profile.role} pending={locked || loading} onUploadPendingChange={setPending} onStartAttempt={startAttempt} onSaveProgress={(note, mediaRefs, completionDate) => {
@@ -484,11 +533,16 @@ export function SamplingPage({ onUnresolvedChange }: { onUnresolvedChange?: (unr
               <Card className="border-0 shadow-none"><CardContent className="p-0">
                 <form className="space-y-3" onSubmit={event => { event.preventDefault(); submitCreate(); }}>
                   {clientError && <Alert variant="destructive"><AlertDescription>{clientError}</AlertDescription></Alert>}
-                  <SamplingRequestDetailsForm value={requestDetails} disabled={locked || loading || !canWrite} onChange={setRequestDetails} clientCode={clients.find(client => String(client.id) === clientId)?.kodeClient}>
-                  <div className="space-y-2"><Label htmlFor="sampling-product">Product</Label><Input id="sampling-product" disabled={locked || loading || !canWrite} value={product} onChange={event => { if (!locked && !loading && canWrite && !held.current && !deleteHeld.current && !running.current && !reading.current) setProduct(event.target.value); }} /></div>
-                  <div className="space-y-2"><Label htmlFor="sampling-client">Client</Label><Select value={clientId} disabled={locked || loading || !canWrite || !!clientError} onValueChange={value => { if (!locked && !loading && canWrite && !held.current && !deleteHeld.current && !running.current && !reading.current) setClientId(value); }}><SelectTrigger id="sampling-client"><SelectValue placeholder="Pilih client" /></SelectTrigger><SelectContent>{clients.map(client => <SelectItem key={client.id} value={String(client.id)}>{client.namaClient} · {client.kodeClient}</SelectItem>)}</SelectContent></Select></div>
+                  <SamplingRequestDetailsForm value={requestDetails} disabled={locked || loading || !canWrite} showFieldErrors={createTouched} onChange={value => {
+                    if (locked || loading || !canWrite || held.current || deleteHeld.current || running.current || reading.current) return;
+                    setCreateTouched(true);
+                    setRequestDetails(value);
+                  }} clientCode={clients.find(client => String(client.id) === clientId)?.kodeClient}>
+                  <div className="space-y-2"><Label htmlFor="sampling-product">Product</Label><Input id="sampling-product" disabled={locked || loading || !canWrite} aria-invalid={createTouched && !product.trim() || undefined} aria-describedby={createTouched && createIssues.length ? 'sampling-create-issues' : undefined} value={product} onChange={event => { if (!locked && !loading && canWrite && !held.current && !deleteHeld.current && !running.current && !reading.current) { setCreateTouched(true); setProduct(event.target.value); } }} /></div>
+                  <div className="space-y-2"><Label htmlFor="sampling-client">Client</Label><Select value={clientId} disabled={locked || loading || !canWrite || !!clientError} onValueChange={value => { if (!locked && !loading && canWrite && !held.current && !deleteHeld.current && !running.current && !reading.current) { setCreateTouched(true); setClientId(value); } }}><SelectTrigger id="sampling-client" aria-invalid={createTouched && !clientId || undefined} aria-describedby={createTouched && createIssues.length ? 'sampling-create-issues' : undefined}><SelectValue placeholder="Pilih client" /></SelectTrigger><SelectContent>{clients.map(client => <SelectItem key={client.id} value={String(client.id)}>{client.namaClient} · {client.kodeClient}</SelectItem>)}</SelectContent></Select></div>
                   </SamplingRequestDetailsForm>
-                  <div className="sticky bottom-0 flex justify-end gap-2 border-t bg-background py-3"><Button type="button" variant="outline" disabled={locked || loading} onClick={() => closeCreate(false)}>Batal</Button><Button type="submit" disabled={locked || loading || !canWrite || !!clientError || !clientId || !product.trim()} onClick={submitCreate}>Buat Sampling</Button></div>
+                  {createTouched && createIssues.length > 0 && samplingIssueList('sampling-create-issues', createIssues)}
+                  <div className="sticky bottom-0 flex justify-end gap-2 border-t bg-background py-3"><Button type="button" variant="outline" disabled={locked || loading} onClick={() => closeCreate(false)}>Batal</Button><Button type="submit" disabled={locked || loading || !canWrite || !!clientError || createIssues.length > 0} onClick={submitCreate}>Buat Sampling</Button></div>
                   {pending && <p role="status">Memproses request…</p>}
                 </form>
               </CardContent></Card>
@@ -497,6 +551,6 @@ export function SamplingPage({ onUnresolvedChange }: { onUnresolvedChange?: (unr
         </div>
       </DialogContent>
     </Dialog>
-    <Dialog open={cancelOpen} onOpenChange={setCancelOpen}><DialogContent><DialogHeader><DialogTitle>Lepaskan operasi belum terverifikasi?</DialogTitle><DialogDescription>Ini tidak membatalkan transaksi server. Operasi mungkin sudah tersimpan. Catat action key, muat ulang dan periksa data sebelum mencoba tindakan baru; membuat ulang dapat menduplikasi request atau attempt.</DialogDescription></DialogHeader><Button variant="destructive" disabled={pending} onClick={() => { held.current = null; setOperation(null); setCancelOpen(false); setCreateOpen(false); setSelected(null); setPage(null); setError('Operasi dilepaskan tanpa kepastian hasil. Muat ulang dan periksa sebelum membuat tindakan baru.'); }}>Saya memahami; lepaskan tanpa membatalkan server</Button></DialogContent></Dialog>
+    <Dialog open={cancelOpen} onOpenChange={setCancelOpen}><DialogContent><DialogHeader><DialogTitle>Lepaskan operasi belum terverifikasi?</DialogTitle><DialogDescription>Ini tidak membatalkan transaksi server. Operasi mungkin sudah tersimpan. Catat action key, muat ulang dan periksa data sebelum mencoba tindakan baru; membuat ulang dapat menduplikasi request atau attempt.</DialogDescription></DialogHeader><Button variant="destructive" disabled={pending} onClick={releaseOperation}>Saya memahami; lepaskan tanpa membatalkan server</Button></DialogContent></Dialog>
   </main>;
 }

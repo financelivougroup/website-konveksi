@@ -226,6 +226,14 @@ export const viewConfig: Record<ModuleId, ViewConfig> = {
     sync: false,
     columns: [],
   },
+  // Halaman custom: PancakeStockPage membaca pancake_purchases /
+  // pancake_products langsung dari Supabase. Kolom DataTable tidak dipakai.
+  'pancake': {
+    title: 'Pancake',
+    editable: false,
+    sync: true,
+    columns: [],
+  },
   'master-product': {
     title: 'Master Data Product',
     editable: false,
@@ -339,6 +347,9 @@ export const mockData: Record<ModuleId, Record<string, unknown>[]> = {
   // bertab. Datanya tetap dari service masing-masing (registerPenjahit,
   // registerClient, vendors) — tidak ada sumber data baru.
   contact: [],
+  // Live data: PancakeStockPage membaca salinan Pancake POS lewat
+  // src/services/pancake.ts. Fixture kosong ini tidak pernah dipakai halaman.
+  'pancake': [],
   'master-product': [
     { id: 1, brand: 'Cassca', productId: 'CSC-001', product: 'Kaos Polos', category: 'Atasan', statusProduct: 'Aktif', warningStock: '-' },
     { id: 2, brand: 'Livou', productId: 'LVU-002', product: 'Kemeja', category: 'Atasan', statusProduct: 'Aktif', warningStock: 'Stok Menipis' },
@@ -440,43 +451,47 @@ export const navGroups = [
   {
     label: '',
     items: [
-      { id: 'production-monitoring' as const, label: 'Production Order', icon: 'Layers', dot: '#2563EB' },
+      { id: 'production-monitoring' as const, label: 'Production Order', icon: 'Layers' },
+    ],
+  },
+  {
+    label: 'Produksi',
+    items: [
+      { id: 'planning-produksi' as const, label: 'Planning Produksi', icon: 'CalendarRange' },
+      { id: 'target-jahit' as const, label: 'Target Jahit', icon: 'Target' },
     ],
   },
   {
     label: 'Master Data',
     items: [
-      { id: 'master-product' as const, label: 'Master Data Product', icon: 'Package', locked: true },
-      { id: 'raw-monitoring' as const, label: 'Raw Product Monitoring', icon: 'Package', locked: true },
-      { id: 'master-import' as const, label: 'Master Data Import', icon: 'Package', locked: true },
-      { id: 'target-jahit' as const, label: 'Target Jahit', icon: 'Target' },
-      { id: 'planning-produksi' as const, label: 'Planning Produksi', icon: 'Target' },
-      { id: 'contact' as const, label: 'Contact', icon: 'Contact' },
+      { id: 'master-product' as const, label: 'Register Product', icon: 'Shirt' },
+      { id: 'pancake' as const, label: 'Pancake', icon: 'CloudDownload' },
+      { id: 'register-material' as const, label: 'Register Material', icon: 'Boxes' },
       { id: 'register-harga' as const, label: 'Register Harga', icon: 'DollarSign' },
-      { id: 'register-material' as const, label: 'Register Material', icon: 'Package' },
       { id: 'kategori-biaya' as const, label: 'Kategori Biaya', icon: 'Tags' },
+      { id: 'contact' as const, label: 'Contact', icon: 'Contact' },
+    ],
+  },
+  {
+    label: 'Keuangan',
+    items: [
+      { id: 'invoicing' as const, label: 'Invoicing', icon: 'FileText' },
+      { id: 'expense' as const, label: 'Expense', icon: 'Receipt' },
+      { id: 'profit-loss' as const, label: 'Profit & Loss', icon: 'TrendingUp' },
       { id: 'complain-penalti' as const, label: 'Complain & Penalti', icon: 'AlertTriangle' },
     ],
   },
   {
-    label: 'Finance',
+    label: 'Laporan',
     items: [
-      { id: 'invoicing' as const, label: 'Invoicing', icon: 'BarChart3' },
-      { id: 'expense' as const, label: 'Expense', icon: 'Receipt' },
-    ],
-  },
-  {
-    label: 'Reports',
-    items: [
-      { id: 'profit-loss' as const, label: 'Profit & Loss', icon: 'TrendingUp' },
-      { id: 'laporan-target-jahit' as const, label: 'Laporan Target Jahit', icon: 'Target' },
+      { id: 'laporan-target-jahit' as const, label: 'Laporan Target Jahit', icon: 'Crosshair' },
       { id: 'laporan-kinerja-produksi' as const, label: 'Monitor Kinerja Produksi', icon: 'BarChart3' },
       { id: 'stock-monitoring' as const, label: 'Stock Monitoring', icon: 'PackageSearch' },
       { id: 'receive-barang' as const, label: 'Receive Barang', icon: 'ClipboardList' },
     ],
   },
   {
-    label: 'System',
+    label: 'Sistem',
     items: [
       { id: 'settings' as const, label: 'Settings', icon: 'Settings' },
     ],

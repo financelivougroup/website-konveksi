@@ -27,7 +27,7 @@ function renderSidebar(collapsed: boolean, samplingActive: boolean) {
         if (name === './NavMain') return load('NavMain');
         if (name === '@/lib/utils') return { cn: (...values: unknown[]) => values.filter(Boolean).join(' ') };
         if (name === '@/data/mockData') return { navGroups: [
-          { label: '', items: [{ id: 'production-monitoring', label: 'Production Order', icon: 'Layers' }] },
+          { label: 'Produksi', items: [{ id: 'production-monitoring', label: 'Production Order', icon: 'Layers' }] },
           { label: 'Master Data', items: [{ id: 'contact', label: 'Contacts', icon: 'Contact' }] },
         ] };
         if (name === '@/components/ui/sidebar') return new Proxy({ useSidebar: () => ({ state: collapsed ? 'collapsed' : 'expanded' }) }, { get: (target, key) => key in target ? target[key as keyof typeof target] : String(key) });
@@ -54,7 +54,7 @@ for (const collapsed of [false, true]) {
     const [sampling, production] = firstButtons;
     const iconWrapper = (button: Element) => nodes(button).find(node => node.type === 'div')!;
     assert.equal(iconWrapper(sampling).props.className, iconWrapper(production).props.className);
-    assert.match(String(iconWrapper(sampling).props.className), /size-5.*group-data-\[collapsible=icon\]:size-7/);
+    assert.match(String(iconWrapper(sampling).props.className), /size-4.*group-data-\[collapsible=icon\]:size-7/);
     assert.equal(nodes(sampling).find(node => node.type === 'FlaskConical')?.props.className, 'size-4');
     assert.equal(sampling.props.isActive, true);
     assert.equal(production.props.isActive, false);

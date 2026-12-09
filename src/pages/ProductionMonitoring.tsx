@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
+import { lazy, Suspense, useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { PreparationPanel } from '@/components/Production/PreparationPanel';
 import { CuttingEvidenceDialog, type CuttingEvidence } from '@/components/Production/CuttingEvidenceDialog';
 import * as preparationSvc from '@/services/productionPreparation';
@@ -36,7 +36,8 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { LogEntryDialog } from '@/components/Modals/LogEntryDialog';
 
-import { cn } from '@/lib/utils';
+import { cn } from '@/lib/utils'
+import { BrandBadge } from '@/components/BrandBadge';
 import { EDIT_ANY_STAGE } from '@/lib/stageEditing';
 import { useAuth } from '@/contexts/AuthContext';
 import { formatDate } from '@/lib/dateFormat';
@@ -115,6 +116,11 @@ import { applyFilters, applySorts, type FieldOption, type FilterRule, type SortR
 // Tab: Raw Data dan Kanban digabung menjadi satu tab ALL (default Kanban,
 // dengan toggle ke List), sedangkan tiga tab log punya panel dashboard.
 type TabType = 'all' | 'cutting' | 'sewing' | 'finishing' | 'kancing';
+import { isQrLabelAdmin, showQrLabelAdmin } from '@/services/qrLabelAdmin';
+
+const QrCuttingAdmin = lazy(() => import('@/components/Production/QrCuttingAdmin'));
+const QrCuttingLabels = import.meta.env.DEV ? lazy(() => import('@/components/Production/QrProductionDemo').then(module => ({ default: module.QrCuttingLabels }))) : null;
+const QrScanOutput = import.meta.env.DEV ? lazy(() => import('@/components/Production/QrProductionDemo').then(module => ({ default: module.QrScanOutput }))) : null;
 
 // Tab yang punya panel dua-kolom (daftar kode produksi + dashboard).
 const LOG_TABS: LogTab[] = ['sewing', 'kancing', 'finishing'];
@@ -147,25 +153,28 @@ function BoardCardContent({ group, draft }: { group: KanbanGroup; draft?: OrderE
   // The first (oldest) variation supplies recorded creation metadata, not an assignee.
   const source = draft ?? group.workOrders[0];
   const author = source?.createdBy;
+  // Tipografi teks di dalam kartu mengikuti tabel Pancake (12px, teks utama);
+  // tata letak kartu sendiri tidak diubah.
+  const CARD_TEXT = 'text-[12px] leading-[18px] text-foreground';
   return <>
     <div className="flex items-start justify-between gap-3">
-      <span className="min-w-0 text-[14px] font-semibold leading-5 text-foreground break-words">{group.product || '—'}</span>
-      <span className="max-w-[40%] shrink-0 truncate pt-0.5 text-[11px] font-medium text-muted-foreground" title={group.brand}>{group.brand || '—'}</span>
+      <span className={cn(CARD_TEXT, 'min-w-0 font-semibold break-words')}>{group.product || '—'}</span>
+      <BrandBadge brand={group.brand} className="max-w-[40%] self-start text-[12px]" />
     </div>
-    <div className={cn(T_CODE, 'mt-1.5 space-y-0.5 text-[10px] leading-4 text-muted-foreground')}>
+    <div className={cn(T_CODE, CARD_TEXT, 'mt-1.5 space-y-0.5')}>
       <div className="truncate" title={`Kode Produksi Konveksi: ${group.productNote}`}>{group.productNote}</div>
       {group.clientProductionCode && <div className="truncate" title={`Kode Produksi Client: ${group.clientProductionCode}`}>{group.clientProductionCode}</div>}
     </div>
     <div className="my-3 grid grid-cols-2 gap-3">
-      <div><div className="text-[9px] font-medium uppercase tracking-wide text-muted-foreground">Qty planning</div>
-        <div className="mt-1 text-[13px] font-semibold tabular-nums">{group.totalQty > 0 ? <>{group.totalQty.toLocaleString('id-ID')} <span className="text-[10px] font-medium">PCS</span></> : '—'}</div>
+      <div><div className={cn(CARD_TEXT, 'font-medium')}>Qty planning</div>
+        <div className={cn(CARD_TEXT, 'mt-1 font-semibold tabular-nums')}>{group.totalQty > 0 ? <>{group.totalQty.toLocaleString('id-ID')} <span className="font-medium">PCS</span></> : '—'}</div>
       </div>
-      <div><div className="text-[9px] font-medium uppercase tracking-wide text-muted-foreground">Variasi</div>
-        <div className="mt-1 text-[13px] font-semibold tabular-nums">{draft ? draft.variationCount : group.workOrders.length} <span className="text-[10px] font-medium text-muted-foreground">variasi</span></div>
+      <div><div className={cn(CARD_TEXT, 'font-medium')}>Variasi</div>
+        <div className={cn(CARD_TEXT, 'mt-1 font-semibold tabular-nums')}>{draft ? draft.variationCount : group.workOrders.length} <span className="font-medium">variasi</span></div>
       </div>
     </div>
-    {draft && <Badge variant="secondary" className="mb-3 max-w-full rounded-md px-2 py-1 text-[10px] font-medium leading-4 whitespace-normal">Draft · {draft.legacyNeedsReview ? 'Periksa variasi' : !draft.priceComplete ? 'Lengkapi harga' : 'Belum masuk produksi'}</Badge>}
-    <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-2.5 text-[10px] text-muted-foreground">
+    {draft && <Badge variant="secondary" className="mb-3 max-w-full rounded-md px-2 py-1 text-[12px] font-medium leading-[18px] whitespace-normal">Draft · {draft.legacyNeedsReview ? 'Periksa variasi' : !draft.priceComplete ? 'Lengkapi harga' : 'Belum masuk produksi'}</Badge>}
+    <div className={cn(CARD_TEXT, 'flex items-center justify-between gap-2 border-t border-border/60 pt-2.5')}>
       <span className="shrink-0" title="Tanggal dibuat">{source?.createdAt ? formatDate(source.createdAt) : '—'}</span>
       {author && <span className="flex min-w-0 items-center gap-1.5" title={`Dibuat oleh ${author}`}>
         <Avatar className="h-5 w-5 shrink-0"><AvatarFallback className="bg-muted text-[8px]">{author.split(/\s+/).map(part => part[0]).slice(0, 2).join('').toUpperCase()}</AvatarFallback></Avatar>
@@ -190,12 +199,12 @@ function KanbanColumn({ status, label, groups, onOpen, draftCount = 0, children 
   return <section aria-label={`${label} orders`} className="min-w-0 rounded-2xl border border-border/70 bg-muted/45 p-2.5">
     <div className="flex items-center gap-2 px-1 pb-3 pt-1">
       <span className={cn('h-2 w-2 shrink-0 rounded-full', BOARD_DOTS[status])} />
-      <h2 className="text-[13px] font-semibold text-foreground">{label}</h2>
-      <span className="ml-auto text-[11px] font-medium tabular-nums text-muted-foreground">{groups.length + draftCount}</span>
+      <h2 className="text-[12px] font-semibold text-foreground">{label}</h2>
+      <span className="ml-auto text-[12px] font-medium tabular-nums text-muted-foreground">{groups.length + draftCount}</span>
     </div>
     <div className="space-y-2">
       {children}
-      {groups.length + draftCount === 0 ? <div className="py-8 text-center text-[11px] text-muted-foreground">No work orders</div> : groups.map(g => <KanbanCard key={g.productNote} group={g} onOpen={onOpen} />)}
+      {groups.length + draftCount === 0 ? <div className="py-8 text-center text-[12px] text-muted-foreground">No work orders</div> : groups.map(g => <KanbanCard key={g.productNote} group={g} onOpen={onOpen} />)}
     </div>
   </section>;
 }
@@ -278,7 +287,7 @@ const RAW_COLUMNS: ColumnOption[] = (() => {
 })();
 
 // ===== Main Page =====
-export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewingEntry, onOpenFinishingEntry, onOpenKancingEntry, onOpenReceiveBarang }: { poJump?: PoJump | null; onClearPoJump?: () => void; onOpenSewingEntry?: () => void; onOpenFinishingEntry?: () => void; onOpenKancingEntry?: () => void; onOpenReceiveBarang?: (orderId: string) => void }) {
+export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewingEntry, onOpenFinishingEntry, onOpenKancingEntry, onOpenReceiveBarang, qrDemo = false }: { poJump?: PoJump | null; onClearPoJump?: () => void; onOpenSewingEntry?: () => void; onOpenFinishingEntry?: () => void; onOpenKancingEntry?: () => void; onOpenReceiveBarang?: (orderId: string) => void; qrDemo?: boolean }) {
   const [activeTab, setActiveTab] = useState<TabType>('all');
   // Tampilan tab ALL: Kanban (default) atau List. Diingat selama sesi.
   const [allView, setAllView] = useState<AllView>('board');
@@ -617,7 +626,7 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
     },
     {
       key: 'brand', label: 'Client', width: '130px',
-      render: (row: Record<string, unknown>) => <span className="text-gray-700">{String(row.brand ?? '')}</span>,
+      render: (row: Record<string, unknown>) => <BrandBadge brand={String(row.brand ?? '')} />,
     },
     {
       // Judul "Qty Diterima Client" — angka ini qty pesanan/klien, bukan stok
@@ -922,7 +931,7 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
     },
     {
       key: 'brand', label: 'Client', width: '130px',
-      render: (row: Record<string, unknown>) => <span className="text-gray-700">{String(row.brand ?? '')}</span>,
+      render: (row: Record<string, unknown>) => <BrandBadge brand={String(row.brand ?? '')} />,
     },
     {
       key: 'photo', label: 'Foto', width: '70px',
@@ -1041,9 +1050,11 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
   //
   // Tanpa ikon (permintaan user) — cukup tulisannya. Toggle Kanban/List di
   // bawah sengaja TETAP berikon: user hanya menyebut kelima tab ini.
+  // Tab "Cutting" dihapus (permintaan user 2026-12-12): input cutting sudah
+  // ada di dalam kartu produk pada step Cutting, jadi tidak perlu halaman log
+  // terpisah. Kartu tetap memakai handler yang sama.
   const tabs: PillTabItem<TabType>[] = [
     { id: 'all', label: 'ALL' },
-    { id: 'cutting', label: 'Cutting' },
     { id: 'sewing', label: 'Sewing' },
     { id: 'kancing', label: 'Kancing' },
     { id: 'finishing', label: 'Finishing' },
@@ -1264,6 +1275,8 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
               <DataTable
                 variant="plain"
                 fillHeight
+                rowHeight="relaxed"
+                bodyTextClass="text-[12px] text-foreground"
                 columns={rawColumns}
                 data={rawRows as unknown as Record<string, unknown>[]}
                 selectedRows={selectedRows}
@@ -1355,6 +1368,15 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
             <ResizableHandle withHandle />
             <ResizablePanel defaultSize="68%" minSize="40%" className="min-w-0">
               <div className="h-full min-h-0 overflow-y-auto p-4 flex flex-col gap-4">
+                {qrDemo && QrScanOutput && <Suspense fallback={null}><QrScanOutput stage={activeLogTab} selection={selectedKodeNote === null ? null : {
+                  orderCode: selectedKodeNote,
+                  clientCode: selectedKodeGroup?.clientProductionCode ?? null,
+                  product: selectedKodeGroup?.product,
+                }} /></Suspense>}
+                {import.meta.env.DEV && !qrDemo && <Card data-qr-admin-light aria-label="Scan OUTPUT" className="shrink-0 space-y-1 p-3">
+                  <h2 className="text-sm font-semibold">Scan OUTPUT</h2>
+                  <p role="status" className="text-xs text-muted-foreground">Output QR belum tersedia di tabel ini. Catatan manual tetap tampil di bawah.</p>
+                </Card>}
                 <LogDashboardPanel
                   // Filter kini milik halaman (lihat selectKode yang
                   // mengosongkannya saat kode berganti), jadi `key` di sini
@@ -1589,6 +1611,7 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
                 group={selectedGroup}
                 cuttingContent={(() => {
                   const orderId = selectedGroup.sourceOrderId ?? selectedGroup.workOrders[0]?.sourceOrderId;
+                  const hasSingleSource = orderId && selectedGroup.workOrders.every(wo => wo.sourceOrderId === orderId);
                   const preparation = preparations[orderId];
                   const canWriteCutting = PRODUCTION_LIFECYCLE_WRITE_ROLES.includes(profile.role);
                   const rows = selectedGroup.workOrders.map(wo => {
@@ -1669,6 +1692,21 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
                     ]} data={rows} />
                     {cuttingInputError && <p role="alert" className="px-2 pt-1 text-[11px] text-destructive">{cuttingInputError}</p>}
                     </div>
+                    {!qrDemo && orderId && hasSingleSource && showQrLabelAdmin(profile.role) && <Suspense fallback={null}>
+                      <QrCuttingAdmin key={orderId} orderId={isQrLabelAdmin(profile.role) ? orderId : undefined} currentCutting={currentLifecycleStage === 'CUTTING'} />
+                    </Suspense>}
+                    {qrDemo && QrCuttingLabels && <Suspense fallback={null}><QrCuttingLabels
+                      key={selectedGroup.productNote}
+                      orderCode={selectedGroup.productNote}
+                      clientCode={selectedGroup.clientProductionCode}
+                      product={selectedGroup.product}
+                      variations={selectedGroup.workOrders.map(wo => ({
+                        id: wo.sourceVariationId || wo.id,
+                        color: wo.warna,
+                        size: wo.size,
+                        actual: getCuttingForWO(wo.id)?.totalCutting ?? null,
+                      }))}
+                    /></Suspense>}
                     <section aria-label="Material actual Cutting" className="space-y-2">
                       <h4 className="text-sm font-medium">Material actual Cutting</h4>
                       <div className={BOM_TABLE_EMBEDDED}><DataTable variant="plain" columns={[

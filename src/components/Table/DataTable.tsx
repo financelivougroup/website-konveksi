@@ -97,7 +97,7 @@ interface DisplayColumn extends ProjectColumnDef {
  */
 type DataTableVariant = 'app' | 'plain';
 
-type RowHeight = 'short' | 'medium' | 'tall' | 'extra';
+type RowHeight = 'short' | 'medium' | 'relaxed' | 'tall' | 'extra';
 
 interface DataTableProps<TId extends string | number = number> {
   columns: DisplayColumn[];
@@ -113,6 +113,8 @@ interface DataTableProps<TId extends string | number = number> {
    */
   selectedRows?: Set<TId>;
   rowHeight?: RowHeight;
+  /** Ukuran font sel body; default 13px seperti varian app. */
+  bodyTextClass?: string;
   condColors?: CondColorRule[];
   editable?: boolean;
   canDelete?: boolean;
@@ -224,6 +226,7 @@ interface DataTableProps<TId extends string | number = number> {
 const ROW_HEIGHT_CLASSES: Record<RowHeight, string> = {
   short: '[&_td]:py-1 [&_td]:h-[29.5px]',
   medium: '[&_td]:py-1.5 [&_td]:h-[33.5px]',
+  relaxed: '[&_td]:py-2 [&_td]:h-[37px]',
   tall: '[&_td]:py-3.5 [&_td]:h-[49.5px]',
   extra: '[&_td]:py-5 [&_td]:h-[61.5px]',
 };
@@ -582,6 +585,7 @@ export function DataTable<TId extends string | number = number>({
   onSortColumn, onGroupColumn, onSetSource,
   totalCount, page = 1, pageSize = 10, onPageChange, onPageSizeChange,
   variant = 'app', fillHeight = false, rowActions, onRowClick, hiddenColumns, emptyMessage,
+  bodyTextClass = 'text-[13px]',
   expandedRow, isRowExpanded, footer, frozenColumns, headerFrozen = true,
 }: DataTableProps<TId>) {
   // Per-row actions live in a selection toolbar, never in a table column.
@@ -1140,7 +1144,7 @@ export function DataTable<TId extends string | number = number>({
           // wanted 13px, and the plain variant replaced page tables whose
           // `T_TABLE` was 13px too — so both variants override it here rather
           // than letting the grid's default win.
-          base: 'text-[13px]',
+          base: bodyTextClass,
         }}
       >
         <div className="flex min-h-0 flex-1 flex-col gap-2.5">

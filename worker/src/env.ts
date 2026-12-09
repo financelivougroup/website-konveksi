@@ -8,6 +8,13 @@ export interface Env {
   R2_SECRET_ACCESS_KEY: string;
   /** Nama bucket R2, mis. `konveksi-attachments`. */
   R2_BUCKET: string;
+  /** Separate, non-public R2 bucket. Never bind this to the legacy media bucket. */
+  QR_EVIDENCE_VIDEO_BUCKET?: R2Bucket;
+  /** Enable only after the private bucket and service-only RPCs are verified. */
+  QR_EVIDENCE_VIDEO_ENABLED?: string;
+  /** Independent default-off customer surface; never enables evidence writes. */
+  QR_CUSTOMER_ENABLED?: string;
+  QR_CUSTOMER_RATE_LIMIT?: RateLimit;
   /** Masa berlaku URL bertanda tangan (detik), sebagai string dari `[vars]`. */
   SIGN_EXPIRY_SECONDS: string;
   /** Basis project Supabase, dipakai untuk mengambil JWKS. */

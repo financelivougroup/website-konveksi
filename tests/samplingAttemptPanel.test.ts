@@ -8,6 +8,7 @@ import * as React from 'react';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { createSamplingRequest, startSamplingAttempt, recordSamplingDecision, saveSamplingBomDraft, confirmSamplingBom } from '../src/lib/sampling.ts';
+import * as samplingFormErrors from '../src/lib/samplingFormErrors.ts';
 import type { SamplingRequest } from '../src/types/sampling.ts';
 import { renderSamplingMediaField } from './samplingMediaHarness.ts';
 
@@ -118,6 +119,7 @@ test('review and completion fields render exactly the standard Kode Client Input
   const { SamplingRequestDetailsForm } = loadComponent('../src/components/Sampling/SamplingRequestDetailsForm.tsx', {
     react: { useState: (value: unknown) => [value, () => {}], useEffect: () => {} },
     '@/lib/sampling': { samplingAttemptVersion: () => '01' },
+    '@/lib/samplingFormErrors': samplingFormErrors,
     '@/services/materialCatalog': {}, './SamplingMediaField': { SamplingMediaField: renderSamplingMediaField },
   }) as { SamplingRequestDetailsForm: (props: unknown) => Element };
   const reference = elements(SamplingRequestDetailsForm({ value: { materials: [], materialSource: 'CLIENT' }, disabled: true, clientCode: '001-LVU', onChange() {} }))

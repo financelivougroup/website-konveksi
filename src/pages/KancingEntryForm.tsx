@@ -2,9 +2,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { format } from 'date-fns';
 import { EMPTY_ENTRY_SELECTION, isEntryQuantityValid, selectEntryWorkOrder, entryQuantitiesByWorkOrder, eligibleEntryWorkOrders } from '@/lib/productionEntryOptions';
 import { ArrowLeft, CheckCircle } from 'lucide-react';
-import { WorkOrderCardPicker } from '@/components/Production/WorkOrderCardPicker';
+import { ScanProductField } from '@/components/Production/ScanProductField';
 import { Card, CardContent, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
-import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { AppSelect } from '@/components/AppSelect';
 import { DatePickerField } from '@/components/DatePickerField';
 import { NumberField } from '@/components/NumberField';
@@ -19,6 +19,7 @@ import * as upstreamRecordSvc from '@/services/sewingRecords';
 import * as workOrderSvc from '@/services/workOrders';
 import { fetchAll as fetchAllKaryawan, activeKancingNames } from '@/services/registerPenjahit';
 import type { WorkOrder, KancingRecord, SewingRecord } from '@/types/pipeline';
+import type { ScannedProduct } from '@/services/qrProductScan';
 
 interface KancingEntryFormProps {
   onBack?: () => void;
@@ -94,10 +95,15 @@ export default function KancingEntryForm({ onBack, workOrders: externalWorkOrder
   const selectedWO = availableWO.find((w) => w.id === woId);
   const handleWorkOrderSelect = (nextId: string) => {
     if (isSubmitting || success || nextId === woId) return;
-    setSelection(selectEntryWorkOrder(availableWO, nextId));
+    setSelection(nextId ? selectEntryWorkOrder(availableWO, nextId) : EMPTY_ENTRY_SELECTION);
     setPic('');
     setQty('');
     setSubmitError(null);
+  };
+  // Scan-first entry: the QR resolves to its Work Order; ScanProductField has
+  // already refused tokens outside `availableWO`, so this keeps the old contract.
+  const handleScanResolved = (product: ScannedProduct | null) => {
+    handleWorkOrderSelect(product?.workOrderId ?? '');
   };
   const sudahKancing = selectedWO
     ? existingKancingRecords.filter((r) => r.workOrderId === selectedWO.id).reduce((sum, r) => sum + (Number(r.qtyKancing) || 0), 0)
@@ -165,10 +171,22 @@ export default function KancingEntryForm({ onBack, workOrders: externalWorkOrder
         {success && <Alert><CheckCircle /><AlertDescription>Entry berhasil disimpan! Mengalihkan...</AlertDescription></Alert>}
         {submitError && <Alert variant="destructive"><AlertDescription>{submitError}</AlertDescription></Alert>}
 
-        <WorkOrderCardPicker
-          id="kancing-orders" orders={availableWO} selectedId={woId} onSelect={handleWorkOrderSelect}
-          disabled={busy} loading={loading} error={loadError}
-          onRetry={() => { setLoadError(null); setLoading(true); setReloadKey((key) => key + 1); }}
+        {loadError && (
+          <Alert variant="destructive">
+            <AlertTitle>Data produksi gagal dimuat</AlertTitle>
+            <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+              <span className="min-w-0 break-words">{loadError}</span>
+              <Button type="button" variant="outline" size="sm" onClick={() => { setLoadError(null); setLoading(true); setReloadKey((key) => key + 1); }}>Coba lagi</Button>
+            </AlertDescription>
+          </Alert>
+        )}
+
+        <ScanProductField
+          id="kancing-scan"
+          disabled={busy || Boolean(loadError)}
+          loading={loading}
+          eligibleWorkOrderIds={availableWO.map((wo) => wo.id)}
+          onResolved={handleScanResolved}
         />
 
         <Card hidden={!selectedWO}>

@@ -257,7 +257,7 @@ async function readMutationReceipt(name: string, payload: MutationInput, value: 
       if (receipt.requestId !== payload.requestId || receipt.appliedRevision !== payload.expectedRevision + 1
         || ('attemptId' in payload && receipt.request.activeAttemptId !== payload.attemptId)) throw new SamplingContractError('Receipt operation target/revision mismatch');
       if ('requestDetails' in payload) {
-        if (receipt.request.stage !== 'REQUEST' || JSON.stringify(receipt.request.requestDetails) !== JSON.stringify(payload.requestDetails)) throw new SamplingContractError('Request details receipt mismatch');
+        if (receipt.request.stage !== 'REQUEST' || !sameJson(receipt.request.requestDetails, payload.requestDetails)) throw new SamplingContractError('Request details receipt mismatch');
       } else {
       const active = receipt.request.attempts.at(-1);
       if (!active) throw new SamplingContractError('Receipt missing active attempt');
@@ -267,13 +267,13 @@ async function readMutationReceipt(name: string, payload: MutationInput, value: 
       if ('mediaRefs' in payload) {
         if ('allowMissingEvidenceForTesting' in payload && payload.allowMissingEvidenceForTesting && payload.mediaRefs.length === 0 && (!active.evidenceWaivedForTesting || !active.evidenceWaivedBy || !active.evidenceWaivedAt)) throw new SamplingContractError('Testing waiver receipt mismatch');
         if (payload.completionDate !== undefined && active.completionDate !== payload.completionDate) throw new SamplingContractError('Completion date receipt mismatch');
-        if (active.workNote !== payload.note || JSON.stringify(active.mediaRefs) !== JSON.stringify(payload.mediaRefs)
+        if (active.workNote !== payload.note || !sameJson(active.mediaRefs, payload.mediaRefs)
           || !active.progressRecordedBy || !active.progressRecordedAt || active.decision !== null
           || active.stage !== (name === 'sampling_progress_submit' ? 'WAITING_CONFIRMATION' : 'PROGRESS')) throw new SamplingContractError('Progress receipt mismatch');
       }
       if ('lines' in payload) {
         const saved = active.bomRevisions.at(-1);
-        if (!saved || saved.revision !== payload.expectedBomRevision + 1 || saved.confirmation !== null || saved.materialSource !== payload.materialSource || JSON.stringify(saved.lines) !== JSON.stringify(payload.lines)) throw new SamplingContractError('BOM draft receipt mismatch');
+        if (!saved || saved.revision !== payload.expectedBomRevision + 1 || saved.confirmation !== null || saved.materialSource !== payload.materialSource || !sameJson(saved.lines, payload.lines)) throw new SamplingContractError('BOM draft receipt mismatch');
       }
       if ('bomRevision' in payload) {
         const saved = active.bomRevisions.at(-1);
@@ -281,14 +281,14 @@ async function readMutationReceipt(name: string, payload: MutationInput, value: 
       }
       }
     } else if (receipt.appliedRevision !== 0 || receipt.request.clientId !== payload.clientId || receipt.request.product !== payload.product
-      || (payload.requestDetails !== undefined && JSON.stringify(receipt.request.requestDetails) !== JSON.stringify(payload.requestDetails))) {
+      || (payload.requestDetails !== undefined && !sameJson(receipt.request.requestDetails, payload.requestDetails))) {
       throw new SamplingContractError('Create receipt identity mismatch');
     }
     const latest = await get(receipt.requestId);
     if (latest.error) return { data: null, error: new SamplingReadbackError(receipt, latest.error) };
     if (!latest.data || latest.data.revision < receipt.appliedRevision || latest.data.sampleCode !== receipt.request.sampleCode
       || latest.data.clientId !== receipt.request.clientId || latest.data.product !== receipt.request.product
-      || (latest.data.revision === receipt.appliedRevision && JSON.stringify(latest.data) !== JSON.stringify(receipt.request))) {
+      || (latest.data.revision === receipt.appliedRevision && !sameJson(latest.data, receipt.request))) {
       return { data: null, error: new SamplingReadbackError(receipt, new SamplingContractError('Readback regressed or changed immutable identity')) };
     }
     return { data: { receipt, latest: latest.data }, error: null };
@@ -325,6 +325,23 @@ export async function recoverOperation(operation: SamplingOperation): Promise<Sa
     if (result.data === null) return { data: null, error: null };
     return await readMutationReceipt(contract.name, payload, result.data);
   } catch (error) { return failure(error); }
+}
+/** Postgres jsonb returns keys in storage order (shortest first), so receipt comparisons must be
+ * structural, not JSON.stringify order-sensitive. Values still compare exactly.
+ */
+function sameJson(actual: unknown, expected: unknown): boolean {
+  if (actual === expected) return true;
+  if (Array.isArray(actual) || Array.isArray(expected)) {
+    return Array.isArray(actual) && Array.isArray(expected) && actual.length === expected.length
+      && actual.every((value, index) => sameJson(value, expected[index]));
+  }
+  if (actual && expected && typeof actual === 'object' && typeof expected === 'object') {
+    const left = actual as Record<string, unknown>;
+    const right = expected as Record<string, unknown>;
+    const keys = Object.keys(left);
+    return keys.length === Object.keys(right).length && keys.every(key => Object.hasOwn(right, key) && sameJson(left[key], right[key]));
+  }
+  return false;
 }
 function sameAudit(actual: SamplingAudit, expected: SamplingAuditInput): boolean {
   return actual.clientReportedDate === expected.clientReportedDate && actual.note === expected.note && actual.evidenceRef === expected.evidenceRef;

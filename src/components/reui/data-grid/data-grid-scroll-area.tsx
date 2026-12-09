@@ -392,6 +392,25 @@ function DataGridScrollArea({
     scrollToThumbOffset(offsetY)
   }
 
+  // Roda mouse di mana pun di atas tabel ikut menggeser horizontal saat tabel
+  // lebih lebar dari wadahnya dan tidak ada isi yang perlu di-scroll vertikal.
+  // Tanpa ini pengguna harus menyeret scrollbar di dasar tabel.
+  useEffect(() => {
+    const el = viewportRef.current
+    if (!el) return
+    const onWheel = (event: WheelEvent) => {
+      const canScrollY = el.scrollHeight > el.clientHeight + 1
+      const canScrollX = el.scrollWidth > el.clientWidth + 1
+      if (!canScrollX) return
+      if (!event.shiftKey && canScrollY) return
+      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return
+      el.scrollLeft += event.deltaY
+      event.preventDefault()
+    }
+    el.addEventListener("wheel", onWheel, { passive: false })
+    return () => el.removeEventListener("wheel", onWheel)
+  }, [])
+
   return (
     <div ref={containerRef} className="relative h-full min-h-0">
       <ScrollAreaPrimitive.Root

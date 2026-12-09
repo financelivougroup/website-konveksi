@@ -3,12 +3,13 @@ import { ChevronsUpDown, DollarSign } from 'lucide-react';
 
 interface TeamSwitcherProps {
   isCollapsed: boolean;
+  subtitle?: string;
 }
 
-export function TeamSwitcher({ isCollapsed }: TeamSwitcherProps) {
+export function TeamSwitcher({ isCollapsed, subtitle = 'Production Order' }: TeamSwitcherProps) {
   const team = {
     name: 'Konveksi',
-    subtitle: 'Production Order',
+    subtitle,
   };
 
   return (

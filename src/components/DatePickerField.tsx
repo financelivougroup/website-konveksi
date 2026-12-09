@@ -19,6 +19,7 @@ interface DatePickerFieldProps {
   /** Batas bawah tanggal yang boleh dipilih (inklusif). */
   minDate?: Date;
   className?: string;
+  popoverClassName?: string;
 }
 
 /**
@@ -41,6 +42,7 @@ export function DatePickerField({
   maxDate,
   minDate,
   className,
+  popoverClassName,
 }: DatePickerFieldProps) {
   const [open, setOpen] = useState(false);
   const parsed = parseISO(value);
@@ -91,7 +93,7 @@ export function DatePickerField({
       <PopoverContent
         align="start"
         collisionPadding={12}
-        className="w-auto max-w-[calc(100vw-1.5rem)] overflow-y-auto max-h-[var(--radix-popover-content-available-height)] p-0"
+        className={cn("w-auto max-w-[calc(100vw-1.5rem)] overflow-y-auto max-h-[var(--radix-popover-content-available-height)] p-0", popoverClassName)}
         aria-label="Pilih tanggal"
       >
         <Card className="border-0 p-0 shadow-none">

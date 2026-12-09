@@ -25,6 +25,8 @@ for (const [bucket, code] of [
     if (name === './errors') return { HttpError, errorBody: (e: HttpError) => ({ error: { code: e.code, message: e.message } }), json: (body: unknown, status: number) => new Response(JSON.stringify(body), { status }) };
     if (name === './cleanup') return { requireLogicalBucket: (value: string) => value };
     if (name === './sampling') return { uploadSampling: async () => { throw new Error('Unexpected Sampling upload'); } };
+    if (name === './qrEvidenceVideo') return { QR_VIDEO_UPLOAD_PREFIX: '/qr-evidence/video/' };
+    if (name === './qrCustomer') return { QR_CUSTOMER_PREFIX: '/qr-customer' };
     if (name === './sign') return { putObject: async () => { writes++; return { key: 'not-authorized' }; } };
     throw new Error(name);
   } });

@@ -107,3 +107,17 @@ test('selection uses the current snapshot and discards stale or future navigatio
   assert.equal(resolveProductionLifecycleStage('PROGRESS', { current: 'CUTTING', stage: 'REQUEST' }), 'REQUEST');
   assert.equal(resolveProductionLifecycleStage('REQUEST', { current: 'REQUEST', stage: 'CUTTING' }), 'CUTTING');
 });
+
+test('stepper memakai satu baris penuh dengan label di samping bulatan', () => {
+  const all = renderStepper({ lifecycleCurrent: 'CUTTING', lifecycleSelected: 'CUTTING' });
+  const nav = all.find(element => element.type === 'nav');
+  assert.ok(nav, 'nav stepper harus ada');
+  const className = String(nav.props.className);
+  assert.match(className, /flex/);
+  assert.match(className, /w-full/);
+  assert.match(className, /items-center/);
+  assert.doesNotMatch(className, /max-w-/);
+  // Satu garis penghubung di antara setiap pasangan tahap, bukan di ujung.
+  const connectors = all.filter(element => element.props['aria-hidden'] === true);
+  assert.equal(connectors.length, all.filter(element => element.type === 'Button').length - 1);
+});

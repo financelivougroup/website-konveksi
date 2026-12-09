@@ -1,0 +1,160 @@
+import { z } from 'zod';
+import { parseQrLabelPayload, type QrLabelKind } from './qrLabels.ts';
+
+const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+const positiveId = z.int().min(1).max(2_147_483_647);
+const nonblank = z.string().refine(value => value.trim().length > 0);
+const station = z.enum(['sewing', 'kancing', 'finishing']);
+// The RPC wire calls the non-Sewing stage PIC `finishingPicId`, including for Kancing.
+const picId = positiveId.nullable();
+const pairInput = z.strictObject({ station, productToken: uuid, tailorToken: uuid, finishingPicId: picId });
+const pairTarget = z.strictObject({ stage: station, orderId: nonblank, workOrderId: nonblank,
+  variationId: uuid, serial: nonblank, tailorId: positiveId, tailorCode: nonblank, finishingPicId: picId });
+export const QR_MAX_VIDEO_BYTES = 20_971_520;
+const sizeBytes = z.int().min(1).max(QR_MAX_VIDEO_BYTES);
+const contentType = z.enum(['video/mp4', 'video/webm']);
+const reservationSchema = z.strictObject({ reservationId: uuid, contentType, sizeBytes,
+  expiresAt: z.iso.datetime({ offset: true }), state: z.enum(['pending', 'attested']) });
+const attestation = z.strictObject({ reservationId: uuid, verified: z.literal(true), contentType, sizeBytes });
+const finalizeReceipt = pairTarget.extend({ reservationId: uuid, actorId: uuid,
+  recordedAt: z.iso.datetime({ offset: true }), projectionId: nonblank, quantity: z.literal(1) });
+export type QrOperatorFinalizeReceipt = z.infer<typeof finalizeReceipt>;
+export type QrOperatorStation = z.infer<typeof station>;
+export type QrOperatorInput = z.infer<typeof pairInput>;
+export type QrOperatorTarget = z.infer<typeof pairTarget>;
+export type QrVideoAttestation = z.infer<typeof attestation>;
+export type QrOperatorPic = { id: number; name: string };
+type PicStage = Exclude<QrOperatorStation, 'sewing'>;
+type Reservation = z.infer<typeof reservationSchema>;
+type RpcName = 'qr_operator_pair' | 'qr_operator_reserve_video' | 'qr_operator_finalize';
+
+type Dependencies = {
+  enabled: boolean;
+  actorId: string;
+  workerOrigin: string;
+  customerOrigin?: string;
+  session: () => Promise<{ actorId: string; token: string } | null>;
+  rpc: (name: RpcName, args: Record<string, string | number | null>, token: string) => PromiseLike<{ data: unknown; error: { message: string } | null }>;
+  upload: (path: string, options: RequestInit) => Promise<Response>;
+  stagePics?: (station: PicStage, token: string) => Promise<QrOperatorPic[]>;
+};
+
+export function readOperatorScan(payload: string, expected: QrLabelKind, customerOrigin?: string) {
+  const label = parseQrLabelPayload(payload, customerOrigin);
+  return label?.kind === expected ? label.token : null;
+}
+
+function parseResponse<T>(schema: z.ZodType<T>, data: unknown): T {
+  const parsed = schema.safeParse(data);
+  if (!parsed.success) throw new Error('QR_INVALID_RESPONSE');
+  return parsed.data;
+}
+
+function argsFor(input: QrOperatorInput) {
+  return { p_station: input.station, p_product_token: input.productToken, p_tailor_token: input.tailorToken, p_finishing_pic_id: input.finishingPicId };
+}
+
+export function createQrOperatorService(deps: Dependencies) {
+  // Only a pair verified by this actor-bound service can start a draft.
+  const verifiedPairs = new WeakMap<object, QrOperatorInput>();
+  async function sessionToken() {
+    if (!deps.enabled) throw new Error('QR_OPERATOR_NOT_READY');
+    const session = await deps.session();
+    if (!session?.token || session.actorId !== deps.actorId) throw new Error('QR_SESSION_REQUIRED');
+    return session.token;
+  }
+  async function rpc(name: RpcName, args: Parameters<Dependencies['rpc']>[1]) {
+    const { data, error } = await deps.rpc(name, args, await sessionToken());
+    if (error) throw new Error(error.message);
+    return data;
+  }
+  async function pair(input: QrOperatorInput) {
+    const parsed = pairInput.safeParse(input);
+    if (!parsed.success || parsed.data.productToken === parsed.data.tailorToken
+      || (parsed.data.station === 'sewing') !== (parsed.data.finishingPicId === null)) throw new Error('QR_PAIR_INPUT');
+    const requested = parsed.data;
+    const target = parseResponse(pairTarget, await rpc('qr_operator_pair', argsFor(requested)));
+    if (target.stage !== requested.station || target.finishingPicId !== requested.finishingPicId
+      || target.tailorId === target.finishingPicId || target.tailorCode !== `PNJ-${String(target.tailorId).padStart(2, '0')}`) throw new Error('QR_INVALID_RESPONSE');
+    const result = Object.freeze({ target: Object.freeze(target) });
+    verifiedPairs.set(result, requested);
+    return result;
+  }
+  function prepare(pairResult: Awaited<ReturnType<typeof pair>>, blob: Blob) {
+    if (!deps.enabled) throw new Error('QR_OPERATOR_NOT_READY');
+    const verified = verifiedPairs.get(pairResult);
+    if (!verified) throw new Error('QR_PAIR_INPUT');
+    const pairArgs = argsFor(verified);
+    const mime = contentType.safeParse(blob.type.split(';', 1)[0].trim().toLowerCase());
+    const size = blob.size;
+    if (!mime.success || !sizeBytes.safeParse(size).success) throw new Error('QR_INVALID_VIDEO_INPUT');
+    const type = mime.data;
+    let origin: URL;
+    try { origin = new URL(deps.workerOrigin); } catch { throw new Error('QR_OPERATOR_NOT_READY'); }
+    if (origin.protocol !== 'https:' || origin.username || origin.password || origin.pathname !== '/' || origin.search || origin.hash) throw new Error('QR_OPERATOR_NOT_READY');
+    let reserved: Reservation | undefined;
+    let firstReserveStartedAt: number | undefined;
+    let confirmed: QrVideoAttestation | undefined;
+    let inFlight: Promise<QrVideoAttestation> | undefined;
+    let finalized: QrOperatorFinalizeReceipt | undefined;
+    let finalizing: Promise<QrOperatorFinalizeReceipt> | undefined;
+    async function transmit() {
+      const token = await sessionToken();
+      if (confirmed) return confirmed;
+      if (!reserved) {
+        // No ID yet: the same tuple can recover a lost reserve response only while its pending slot still exists.
+        firstReserveStartedAt ??= Date.now();
+        if (Date.now() - firstReserveStartedAt >= 15 * 60_000) throw new Error('QR_RESERVATION_UNCERTAIN');
+        const { data, error } = await deps.rpc('qr_operator_reserve_video', {
+          ...pairArgs, p_content_type: type, p_size_bytes: size,
+        }, token);
+        if (error) throw new Error(error.message);
+        const candidate = parseResponse(reservationSchema, data);
+        if (candidate.contentType !== type || candidate.sizeBytes !== size) throw new Error('QR_INVALID_RESPONSE');
+        reserved = candidate;
+      }
+      const uploadToken = await sessionToken();
+      const response = await deps.upload(`${origin.origin}/qr-evidence/video/${reserved.reservationId}`, {
+        method: 'POST', redirect: 'error', cache: 'no-store', credentials: 'omit',
+        headers: { Authorization: `Bearer ${uploadToken}`, 'Content-Type': reserved.contentType }, body: blob,
+      });
+      if (response.status !== 200) throw new Error(`QR_UPLOAD_${response.status}`);
+      const receipt = parseResponse(attestation, await response.json());
+      if (receipt.reservationId !== reserved.reservationId || receipt.contentType !== reserved.contentType
+        || receipt.sizeBytes !== reserved.sizeBytes) throw new Error('QR_INVALID_RESPONSE');
+      confirmed = Object.freeze(receipt);
+      return confirmed;
+    }
+    async function finalizeConfirmed() {
+      if (!confirmed) throw new Error('QR_ATTESTATION_REQUIRED');
+      if (finalized) { await sessionToken(); return finalized; }
+      const { reservationId } = confirmed;
+      const result = parseResponse(finalizeReceipt, await rpc('qr_operator_finalize', { p_reservation_id: reservationId }));
+      const target = pairResult.target;
+      if (result.reservationId !== reservationId || result.actorId !== deps.actorId
+        || result.projectionId !== `QR-${reservationId}` || result.stage !== target.stage
+        || result.orderId !== target.orderId || result.workOrderId !== target.workOrderId
+        || result.variationId !== target.variationId || result.serial !== target.serial
+        || result.tailorId !== target.tailorId || result.tailorCode !== target.tailorCode
+        || result.finishingPicId !== target.finishingPicId) throw new Error('QR_INVALID_RESPONSE');
+      finalized = Object.freeze(result);
+      return finalized;
+    }
+    return {
+      send: () => inFlight ??= transmit().finally(() => { inFlight = undefined; }),
+      finalize: () => finalizing ??= finalizeConfirmed().finally(() => { finalizing = undefined; }),
+    };
+  }
+  return {
+    readScan: (payload: string, expected: QrLabelKind) => readOperatorScan(payload, expected, deps.customerOrigin),
+    pair, prepare, async requireSession() { await sessionToken(); },
+    async stagePics(station: PicStage) {
+      const token = await sessionToken();
+      return deps.stagePics?.(station, token) ?? [];
+    },
+  };
+}
+
+export type QrOperatorService = ReturnType<typeof createQrOperatorService>;
+export type QrVerifiedPair = Awaited<ReturnType<QrOperatorService['pair']>>;
+export type QrOperatorDraft = ReturnType<QrOperatorService['prepare']>;

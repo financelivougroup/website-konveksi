@@ -13,7 +13,7 @@ import {
 } from '@/components/ui/sidebar';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Badge } from '@/components/ui/badge';
-import { FlaskConical, Lock, Layers, ClipboardList, Package, Users, Building2, Target, AlertTriangle, BarChart3, Settings, Box, ChevronRight, DollarSign, Scissors, CircleDot, Sparkles, PackageSearch, BarChart, Tags, Receipt, Store, Contact } from 'lucide-react';
+import { FlaskConical, ScanLine, Lock, Layers, ClipboardList, Package, Users, Building2, Target, AlertTriangle, BarChart3, Settings, Box, ChevronRight, DollarSign, Scissors, CircleDot, Sparkles, PackageSearch, BarChart, Tags, Receipt, Store, Contact, TrendingUp, CalendarRange, Shirt, Boxes, FileText, Crosshair, CloudDownload } from 'lucide-react';
 import type { ModuleId } from '@/types';
 import { navGroups } from '@/data/mockData';
 
@@ -23,6 +23,8 @@ interface NavMainProps {
   currentView: string;
   onSwitchView: (view: string) => void;
   renames: Renames;
+  qrPrototypeLabel?: string;
+  qrOperatorEnabled?: boolean;
 }
 
 /**
@@ -34,11 +36,15 @@ interface NavMainProps {
  * label yang ditampilkan dan disimpan sebagai penanda preferensi buka/tutup.
  */
 const COLLAPSIBLE_GROUP = 'Reports';
-const groupClassName = 'px-2 py-0';
-const menuButtonClassName = 'gap-1.5 px-1.5 text-foreground data-[active=true]:font-semibold group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:!p-0';
-const menuIconClassName = 'flex aspect-square size-5 shrink-0 items-center justify-center group-data-[collapsible=icon]:size-7';
+const PRODUCTION_GROUP = 'Produksi';
+const groupClassName = 'px-3 py-0';
+const groupLabelClassName =
+  'mb-1 h-auto px-1.5 pb-1 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground/70 group-data-[collapsible=icon]:-mt-6';
+const menuButtonClassName =
+  'h-[34px] gap-2.5 rounded-lg px-2.5 text-[13.5px] font-normal leading-5 text-foreground data-[active=true]:bg-muted data-[active=true]:font-medium group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:!p-0';
+const menuIconClassName = 'flex size-4 shrink-0 items-center justify-center group-data-[collapsible=icon]:size-7';
 
-export function NavMain({ currentView, onSwitchView, renames }: NavMainProps) {
+export function NavMain({ currentView, onSwitchView, renames, qrPrototypeLabel, qrOperatorEnabled }: NavMainProps) {
   // Preferensi buka/tutup per grup. Default tertutup supaya daftarnya tidak
   // langsung memanjang — tetapi begitu user membukanya, pilihannya bertahan
   // selama sesi, termasuk saat berpindah halaman lewat item di dalamnya.
@@ -46,7 +52,7 @@ export function NavMain({ currentView, onSwitchView, renames }: NavMainProps) {
 
   return (
     <>
-      {navGroups.map((group, index) => {
+      {navGroups.map((group) => {
         const subItems = group.items;
 
         if (group.label === COLLAPSIBLE_GROUP) {
@@ -110,9 +116,9 @@ export function NavMain({ currentView, onSwitchView, renames }: NavMainProps) {
 
         return (
           <SidebarGroup key={group.label} className={groupClassName}>
-            {group.label && <SidebarGroupLabel className="h-6 text-xs text-muted-foreground group-data-[collapsible=icon]:-mt-6">{group.label}</SidebarGroupLabel>}
+            {group.label && <SidebarGroupLabel className={groupLabelClassName}>{group.label}</SidebarGroupLabel>}
             <SidebarMenu>
-              {index === 0 && (
+              {group.label === PRODUCTION_GROUP && (
                 <NavMenuItem
                   item={{ id: 'sampling', label: 'Sampling', icon: 'FlaskConical' }}
                   currentView={currentView}
@@ -128,6 +134,20 @@ export function NavMain({ currentView, onSwitchView, renames }: NavMainProps) {
                   rename={renames[item.id]}
                 />
               ))}
+              {group.label === PRODUCTION_GROUP && qrOperatorEnabled && (
+                <NavMenuItem
+                  item={{ id: 'qr-operator', label: 'Stasiun QR', icon: 'ScanLine' }}
+                  currentView={currentView}
+                  onSwitchView={onSwitchView}
+                />
+              )}
+              {group.label === PRODUCTION_GROUP && qrPrototypeLabel && (
+                <NavMenuItem
+                  item={{ id: 'qr-prototype', label: qrPrototypeLabel, icon: 'ScanLine' }}
+                  currentView={currentView}
+                  onSwitchView={onSwitchView}
+                />
+              )}
             </SidebarMenu>
           </SidebarGroup>
         );
@@ -164,6 +184,7 @@ function NavMenuItem({ item, currentView, onSwitchView, rename }: NavMenuItemPro
       >
         {item.icon && (
           <div className={menuIconClassName}>
+            {item.icon === 'ScanLine' && <ScanLine aria-hidden="true" className="size-4" />}
             {item.icon === 'FlaskConical' && <FlaskConical aria-hidden="true" className="size-4" />}
             {item.icon === 'Layers' && <Layers className="size-4" />}
             {item.icon === 'ClipboardList' && <ClipboardList className="size-4" />}
@@ -174,6 +195,13 @@ function NavMenuItem({ item, currentView, onSwitchView, rename }: NavMenuItemPro
             {item.icon === 'Target' && <Target className="size-4" />}
             {item.icon === 'AlertTriangle' && <AlertTriangle className="size-4" />}
             {item.icon === 'BarChart3' && <BarChart3 className="size-4" />}
+            {item.icon === 'TrendingUp' && <TrendingUp className="size-4" />}
+            {item.icon === 'CalendarRange' && <CalendarRange className="size-4" />}
+            {item.icon === 'Shirt' && <Shirt className="size-4" />}
+            {item.icon === 'Boxes' && <Boxes className="size-4" />}
+            {item.icon === 'FileText' && <FileText className="size-4" />}
+            {item.icon === 'Crosshair' && <Crosshair className="size-4" />}
+            {item.icon === 'CloudDownload' && <CloudDownload className="size-4" />}
             {item.icon === 'Settings' && <Settings className="size-4" />}
             {item.icon === 'Scissors' && <Scissors className="size-4" />}
             {item.icon === 'CircleDot' && <CircleDot className="size-4" />}
@@ -192,15 +220,6 @@ function NavMenuItem({ item, currentView, onSwitchView, rename }: NavMenuItemPro
             <Lock className="h-3 w-3" />
             <span className="sr-only">Locked</span>
           </Badge>
-        )}
-        {item.dot && !item.locked && (
-          <span
-            className={cn(
-              "ml-auto size-2 shrink-0 rounded-full group-data-[collapsible=icon]:hidden",
-              item.dot
-            )}
-            style={{ backgroundColor: item.dot }}
-          />
         )}
       </SidebarMenuButton>
     </SidebarMenuItem>

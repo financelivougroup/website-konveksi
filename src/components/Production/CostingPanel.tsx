@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Loader2 } from 'lucide-react';
 import * as service from '@/services/productionOrders';
 import { PRODUCTION_LIFECYCLE_WRITE_ROLES } from '@/lib/productionBoardLifecycle';
+import { friendlyCostingError } from '@/lib/costingErrors';
 import { useAuth } from '@/contexts/AuthContext';
 import { ORDER_PRICE_COMPONENTS } from '@/types/pipeline';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -68,7 +69,7 @@ export function CostingPanel({ orderId, onSaved }: { orderId: string; onSaved?: 
     const result = await service.saveOrderPrice(orderId, rows.map(row => ({ key: row.key, value: row.value })));
     setBusy(false);
     if (result.error) {
-      setSaveError(result.error.message);
+      setSaveError(friendlyCostingError(result.error.message, Object.fromEntries(rows.map(row => [row.key, row.label]))));
       return;
     }
     setSavedAt(new Date().toISOString());
@@ -132,14 +133,16 @@ export function CostingPanel({ orderId, onSaved }: { orderId: string; onSaved?: 
           <div className="relative">
             <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[12px] text-slate-400">Rp</span>
             <Input
-              type="number"
-              min={0}
-              step={1}
+              type="text"
+              inputMode="numeric"
               aria-label={`${row.label} per pcs`}
-              value={row.value ?? ''}
+              value={row.value == null ? '' : row.value.toLocaleString('id-ID')}
               disabled={!canWrite || busy}
               onChange={(event) => {
-                const next = event.target.value === '' ? null : Math.max(0, Number(event.target.value));
+                // Rupiah selalu bilangan bulat: titik/spasi dibuang supaya "26.667"
+                // dibaca 26667, bukan 26,667 yang ditolak server sebagai desimal.
+                const digits = event.target.value.replace(/[^\d]/g, '');
+                const next = digits === '' ? null : Math.min(2147483647, Number(digits));
                 setRows(current => current.map((item, itemIndex) => itemIndex === index ? { ...item, value: next } : item));
               }}
               className="h-8 pl-8 text-right text-[13px] tabular-nums"
