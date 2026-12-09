@@ -6,7 +6,7 @@ const source = (file: string) => readFileSync(new URL(`../${file}`, import.meta.
 
 test('dashboard supplies a bounded dynamic viewport without changing sidebar primitives', () => {
   const app = source('src/App.tsx');
-  assert.match(app, /<SidebarProvider className="h-dvh min-h-0 overflow-hidden">/);
+  assert.match(app, /<SidebarProvider\b[^>]*\bclassName=(?:"h-dvh min-h-0 overflow-hidden"|\{cn\('h-dvh min-h-0 overflow-hidden'[^>]*\})[^>]*>/);
   assert.match(app, /<SidebarInset className="min-h-0 overflow-hidden">/);
   assert.match(app, /flex min-h-0 flex-1 flex-col overflow-auto/);
 });

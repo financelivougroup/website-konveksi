@@ -1,0 +1,19 @@
+[Unit]
+# Triggers the Pancake mirror every 60 seconds (measured start to start).
+#
+# OnUnitActiveSec counts 60s from the previous activation. A full 78k-row refresh
+# takes ~50s, so the drift-free result is one run per minute. If a run ever
+# overruns 60s, systemd's start request lands on an active oneshot unit and is
+# ignored; flock in the service makes an overlapping manual start a no-op too, so
+# runs never stack.
+Description=Run Pancake POS sync every 60 seconds
+Documentation=file:///home/ubuntu/.hermes/profiles/zippy/workspace/website-konveksi/deploy/systemd/pancake-sync.timer
+
+[Timer]
+OnBootSec=20s
+OnUnitActiveSec=60
+AccuracySec=1s
+Unit=pancake-sync.service
+
+[Install]
+WantedBy=timers.target

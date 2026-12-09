@@ -165,6 +165,48 @@ Dependency/script versions follow `package.json` and `package-lock.json`; exact 
 
 ## Latest Progress
 
+### Login untuk edit field Karyawan di dev lokal
+
+- Jalur **`/?login=1`** memakai sesi Supabase sungguhan; URL `/` tetap bisa dipakai untuk preview tanpa kredensial dan memprioritaskan sesi yang sudah sah. Setelah login, buka **Contact → Karyawan → klik baris → edit field biasa → Simpan**.
+- `.env.development.local` mengaktifkan proxy auth Vite ke GoTrue lokal untuk mengatasi preflight CORS; jalur REST, hak akses, kode/cetak QR, dan konfigurasi production tidak diubah. Probe tanpa baris cocok membuktikan anon tetap ditolak (`401/42501`). Halaman login dan proxy tersedia di URL dev; Chromium dengan fixture sesi membuktikan satu PATCH terautentikasi untuk field biasa dan hasil tampil setelah refresh. Simpan ke backend belum bisa diuji dengan akun asli karena dua kredensial uji tersimpan ditolak GoTrue (`invalid_credentials`).
+
+### QR di navigasi dev biasa — cek format tanpa penyimpanan
+
+- Buka `http://100.109.148.58:5173/`, masuk, lalu pilih **Stasiun QR** (`/qr-operator`). Tanpa flag kesiapan, stasiun asli menerima scan kamera atau input scanner untuk cek format produk dan penjahit saja; PIC, verifikasi pasangan, rekaman, dan penyimpanan ke produksi tidak dijalankan.
+- **Contact → Karyawan → Edit Penjahit aktif** dan **Production Order → Cutting → Label produk per batch** menampilkan bagian label dengan penerbitan/cetak tidak tersedia untuk owner/inventory ketika backend QR belum aktif. **Production Order → Sewing / Kancing / Finishing** menampilkan status kosong untuk Scan OUTPUT, terpisah dari log manual. Demo tetap hanya di query terpisah.
+- Chromium dengan auth fixture melewati navigasi biasa, penolakan kamera dan fallback input, decode QR kamera, input salah/benar, label nonaktif, dan tiga tahap tanpa panggilan QR atau write. `tsc -b`, 1.467 unit tests, dan build production flag-off lulus; ESLint area QR lulus, `App.tsx` mempunyai temuan baseline yang sama dengan HEAD. Tidak ada deployment atau perubahan backend.
+
+### QR operasional — Kancing per pcs (belum aktif)
+
+- Implementasi aplikasi `/qr-operator` dan migrasi `2026-12-09-qr-operator-kancing.sql` menyambungkan Selesai Jahit → Kancing → Finishing untuk batch baru yang didaftarkan. PIC Kancing terpisah dari penjahit asal; satu bukti terverifikasi menghasilkan satu catatan qty 1. Riwayat tidak di-backfill; video Kancing tidak dipublikasikan ke customer.
+- Rehearsal PostgreSQL terisolasi dan Chromium dengan transport uji lulus; build dan 1.467 tes aplikasi lulus. Tidak ada pemasangan migrasi di database kerja atau deploy. Tetap nonaktif sampai guard sumber Cutting dan hak akses lama diaudit, akses deploy Worker Cloudflare diotorisasi, dan upload privat R2 serta autentikasi diverifikasi pada target.
+
+### 2026-12-08 — Stasiun Kancing di prototipe QR
+
+- Pada `/?prototype=qr`, jalur scan baru mengikuti Selesai Jahit → Kancing → Finishing. Kancing menyimulasikan scan pasangan, rekam, dan simpan `+1 pcs` per serial. Hasilnya hanya muncul pada **Production Order → Kancing → Scan OUTPUT**, dalam memori tab.
+- Contoh Finishing yang sudah terbit tetap tampil seperti sebelumnya, tanpa menambahkan riwayat Kancing. Rekaman simulasi Kancing tidak tersedia di tampilan pelanggan. Tidak ada perubahan pada alur produksi nyata, database, atau R2.
+- Chromium dengan fixture auth dan data menguji urutan tahap, pasangan salah, duplikasi scan/simpan, satu baris per tahap, UI demo putih, publikasi Finishing tanpa video Kancing, dan pemuatan ulang yang mereset scan demo. Preview: `http://100.109.148.58:5173/?prototype=qr` (login aplikasi tetap diperlukan).
+
+### 2026-12-08 — Worker QR pelanggan privat (belum aktif)
+
+- Lookup dan streaming video pelanggan hanya lewat POST Worker, nonaktif secara default. RPC playback khusus server memeriksa publikasi, tahap, dan batas retensi; Worker mencocokkan metadata dengan objek di bucket bukti privat. Tidak ada URL R2 atau key objek di respons pelanggan.
+- Verifikasi lokal: Miniflare/R2, rate-limit, dan rehearsal PostgreSQL terisolasi. Tidak ada deployment atau perubahan data bisnis. Release gate tetap ditahan; PostgREST legacy tidak boleh dibuka untuk pelanggan. Lihat [kontrak Worker QR pelanggan](worker/QR_CUSTOMER.md).
+
+### 2026-12-08 — UI operator QR dan video (belum aktif)
+
+- `/qr-operator` dan menu **Stasiun QR** terpisah dari demo dan form manual, nonaktif secara default. Setelah scan, verifikasi pasangan, dan perekaman manual, aplikasi hanya menampilkan `+1 pcs` setelah bukti Worker cocok dan receipt `qr_operator_finalize` tervalidasi. Respons finalisasi yang hilang diperiksa ulang melalui reservasi yang sama tanpa mengunggah ulang; draft tetap di tab dan navigasi ditahan.
+- Fixture Chrome menjalankan App dan adapter aktual dengan transport terisolasi: decode dua QR, MediaRecorder, pratinjau, Sewing dan Finishing, respons hilang/tidak valid, pemulihan dan navigasi. Ini bukan verifikasi Supabase/Worker/R2 pada target. Aktivasi produksi tetap ditahan. Lihat [kontrak dan pemeriksaan UI operator](docs/qr-operator-ui.md).
+
+### 2026-12-08 — Frontend label QR internal (default nonaktif)
+
+- `VITE_QR_LABEL_ADMIN_READY` harus tetap `false` sampai kontrak RPC dan guard Cutting diverifikasi pada target. Setelah aktivasi, Owner/Inventory dapat menyimpan avatar dan menerbitkan/mencetak stok QR melalui Contact → Karyawan, serta menerbitkan/mencetak ulang label produk di detail Cutting. Kode penjahit ditetapkan server; tanggal mulai bekerja tetap milik form Karyawan.
+- Cetak ulang membaca ulang seluruh halaman serial dan berhenti bila manifest Cutting berubah. QR berisi payload internal, bukan URL pelanggan. Tautan pelanggan, stasiun scan nyata, dan pencatatan output nyata belum tersedia. Jalur lama dan demo `/?prototype=qr` tetap terpisah.
+
+### 2026-12-07 — Prototipe Stasiun QR di shell aplikasi
+
+- Dev-only: buka `/?prototype=qr`, lalu gunakan **Stasiun QR (Demo)** di sidebar produksi. Operasi Selesai Jahit / Finishing dan halaman pelanggan memakai data simulasi dalam memori. Login dan form produksi reguler tidak diubah; tidak ada perekaman kamera, penyimpanan database, atau R2 dari fitur demo.
+- Dalam mode tersebut, **Contact** memuat daftar penjahit demo dengan pilihan avatar, kode, tanggal bergabung, dan cetak stok langsung. Di **Production Order**, label batch pada detail **Cutting** berasal dari Actual Cutting yang sudah tersimpan (bukan rencana atau draft). **Scan OUTPUT** pada Sewing dan Finishing membaca hasil simpan operator untuk batch demo Soera Top · G0005 sekali per serial per tahap; data bertahan saat berpindah menu dalam tab yang sama dan kembali ke data awal setelah muat ulang. Kancing tetap belum ditentukan. Permukaan admin QR tetap putih terlepas dari pengaturan tema; tidak ada panel contoh hangtag.
+
 ### 2026-12-07 — Deploy Supabase di OpenShip (`Konveksi Supabase`) + migrasi 1:1 dari database lokal
 
 - Menginstal dan men-deploy template resmi Supabase di OpenShip (`proj_DXGlVlw89CUtt5DW`, nama `Konveksi Supabase`, slug `konveksi-supabase`); seluruh 9 container (`db`, `auth`, `rest`, `realtime`, `storage`, `imgproxy`, `meta`, `studio`, `kong` di `127.0.0.1:8000`) berstatus `Up`/`healthy`. Detail koneksi disimpan aman di `/home/ubuntu/.config/konveksi-openship/supabase-connection.json` (`chmod 600`).

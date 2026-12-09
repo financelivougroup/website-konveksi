@@ -11,6 +11,8 @@ import { allowedOrigins, type Env } from './env';
 import { errorBody, HttpError, json } from './errors';
 import { deleteObject, getObject, putObject } from './sign';
 import { uploadSampling } from './sampling';
+import { QR_VIDEO_UPLOAD_PREFIX, uploadQrEvidenceVideo } from './qrEvidenceVideo';
+import { handleQrCustomer, QR_CUSTOMER_PREFIX } from './qrCustomer';
 
 /**
  * Cloudflare Worker penanda tangan R2 — satu-satunya penjaga pintu penyimpanan
@@ -25,6 +27,11 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const origin = resolveOrigin(request, env);
     const url = new URL(request.url);
+    if (url.pathname === QR_CUSTOMER_PREFIX || url.pathname.startsWith(`${QR_CUSTOMER_PREFIX}/`)) {
+      return handleQrCustomer(request, env, url, origin);
+    }
+    const qrVideoUpload = request.method === 'POST' && url.pathname.startsWith(QR_VIDEO_UPLOAD_PREFIX);
+    const qrHeaders: Record<string, string> = qrVideoUpload ? { 'Cache-Control': 'no-store' } : {};
 
     // Preflight CORS.
     if (request.method === 'OPTIONS') {
@@ -34,6 +41,11 @@ export default {
     try {
       if (request.method === 'GET' && url.pathname === '/health') {
         return json({ ok: true }, 200, origin);
+      }
+      if (qrVideoUpload) {
+        const { userId } = await requireUser(request, env);
+        const receipt = await uploadQrEvidenceVideo(request, env, userId, url.pathname.slice(QR_VIDEO_UPLOAD_PREFIX.length));
+        return json(receipt, 200, origin, qrHeaders);
       }
       if (request.method === 'GET' && url.pathname.startsWith(MEDIA_PATH_PREFIX)) {
         return await handleMedia(request, env);
@@ -52,15 +64,17 @@ export default {
       throw new HttpError(404, 'NOT_FOUND', 'Endpoint tidak ditemukan.');
     } catch (error) {
       if (error instanceof HttpError) {
-        return json(errorBody(error), error.status, origin);
+        return json(errorBody(error), error.status, origin, qrHeaders);
       }
       // Detail hanya ke log Worker; balasan tetap generik supaya pesan internal
       // (mis. status R2) tidak bocor ke browser.
-      console.error('worker_unhandled', error instanceof Error ? error.message : String(error));
+      if (qrVideoUpload) console.error('qr_video_unhandled');
+      else console.error('worker_unhandled', error instanceof Error ? error.message : String(error));
       return json(
         errorBody(new HttpError(500, 'INTERNAL', 'Terjadi kesalahan di server.')),
         500,
         origin,
+        qrHeaders,
       );
     }
   },

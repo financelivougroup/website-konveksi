@@ -1,6 +1,5 @@
 import { clsx, type ClassValue } from "clsx"
 import { twMerge } from "tailwind-merge"
-import { supabase } from '@/lib/supabase'
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
@@ -32,6 +31,8 @@ export async function generateId(
   tableName: string,
   idColumn: string = 'id'
 ): Promise<string> {
+  // Keep presentation helpers in this module independent of dashboard auth.
+  const { supabase } = await import('@/lib/supabase')
   // Coba sequential dulu, fallback ke random UUID
   const { data, error } = await supabase
     .from(tableName)

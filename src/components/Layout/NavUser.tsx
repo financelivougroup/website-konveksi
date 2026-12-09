@@ -36,13 +36,14 @@ function roleLabel(role: string): string {
  * `AuthGate` mendengarkan `onAuthStateChange`, jadi begitu sesi berakhir halaman
  * login muncul sendiri; komponen ini ikut terlepas saat itu terjadi.
  */
-export function NavUser({ samplingUnresolved = false }: { samplingUnresolved?: boolean } = {}) {
+export function NavUser({ samplingUnresolved = false, qrUnresolved = false }: { samplingUnresolved?: boolean; qrUnresolved?: boolean } = {}) {
   const { profile, signOut } = useAuth();
   const [signingOut, setSigningOut] = useState(false);
 
   const displayName = profile.displayName || 'User';
 
   async function handleSignOut() {
+    if (qrUnresolved) return;
     // Only voluntary logout is guarded; AuthGate still handles session expiration.
     if (samplingUnresolved && !window.confirm('Operasi Sampling belum terverifikasi. Keluar akan melepaskan action key dan input pemulihan, bukan membatalkan transaksi server. Catat action key dan periksa data sebelum membuat ulang. Tetap keluar?')) return;
     setSigningOut(true);
@@ -92,7 +93,7 @@ export function NavUser({ samplingUnresolved = false }: { samplingUnresolved?: b
           >
             <DropdownMenuItem
               className="text-sm text-rose-600 hover:text-rose-700"
-              disabled={signingOut}
+              disabled={signingOut || qrUnresolved}
               onClick={() => void handleSignOut()}
             >
               {signingOut ? (

@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback, type ReactNode } from 'react';
+import { lazy, Suspense, useState, useEffect, useMemo, useCallback, type ReactNode } from 'react';
 import { Loader2, Plus, RefreshCw, Search, Trash2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { PermanentDeleteDialog } from '@/components/Modals/PermanentDeleteDialog';
@@ -40,6 +40,12 @@ import {
   type RegisterPenjahitRow,
 } from '@/services/registerPenjahit';
 import { formatDateForFilename } from '@/lib/dateFormat';
+import { isQrLabelAdmin, showQrLabelAdmin } from '@/services/qrLabelAdmin';
+import '@/components/Production/qrAdminLight.css';
+
+const QrTailorAdmin = lazy(() => import('./QrTailorAdmin'));
+const eligibleForQr = (employee: { posisi: string | null; status: string }) =>
+  employee.posisi?.toLowerCase() === 'penjahit' && employee.status.toLowerCase() === 'aktif';
 
 // Badge status soft (lihat `softBadgeClass` di '@/lib/tableStyles'). Nilai
 // disimpan sebagai nama warna, bukan kelas penuh, supaya tidak ada kelas
@@ -83,6 +89,8 @@ const EMPTY_CELL = <span className="text-gray-300">—</span>;
  */
 export function KaryawanTab({ tabs }: { tabs?: ReactNode } = {}) {
   const { profile } = useAuth();
+  const qrAdmin = isQrLabelAdmin(profile.role);
+  const qrVisible = showQrLabelAdmin(profile.role);
   const canDelete = canPermanentlyDelete(profile.role);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deleteIds, setDeleteIds] = useState<readonly string[]>([]);
@@ -118,13 +126,13 @@ export function KaryawanTab({ tabs }: { tabs?: ReactNode } = {}) {
     return () => { cancelled = true; };
   }, []);
 
-  const openCreate = useCallback(() => {
+  function openCreate() {
     setEditTarget(null);
     setForm(EMPTY_FORM);
     setModalOpen(true);
-  }, []);
+  }
 
-  const openEdit = useCallback((item: RegisterPenjahitRow) => {
+  function openEdit(item: RegisterPenjahitRow) {
     setEditTarget(item);
     setForm({
       picPenjahit: item.picPenjahit,
@@ -135,11 +143,12 @@ export function KaryawanTab({ tabs }: { tabs?: ReactNode } = {}) {
       tanggalMulaiBekerja: item.tanggalMulaiBekerja ?? '',
     });
     setModalOpen(true);
-  }, []);
+  }
 
   const isValid = form.picPenjahit.trim() && form.posisi && form.tanggalMulaiBekerja;
 
   async function handleSave() {
+    if (saving) return;
     if (!isValid) {
       setMessage('❌ Lengkapi Nama Karyawan, Posisi, dan Tanggal Mulai Bekerja.');
       setTimeout(() => setMessage(null), 3000);
@@ -162,13 +171,20 @@ export function KaryawanTab({ tabs }: { tabs?: ReactNode } = {}) {
         refresh();
       }
     } else {
-      const { error } = await createKaryawan(payload);
-      if (error) {
-        setMessage(`❌ Error: ${error.message}`);
+      const { data, error } = await createKaryawan(payload);
+      if (error || !data) {
+        setMessage(`❌ Error: ${error?.message ?? 'Karyawan belum terverifikasi. Muat ulang sebelum mencoba lagi.'}`);
       } else {
         setMessage(`✅ Karyawan "${form.picPenjahit}" berhasil ditambahkan!`);
-        setModalOpen(false);
-        refresh();
+        if (qrAdmin && eligibleForQr(data)) {
+          setEditTarget(data);
+          // Keep the new employee open for QR setup. Do not repeat the employee insert
+          // if the separate avatar RPC fails.
+          setItems(previous => [...previous.filter(item => item.id !== data.id), data]);
+        } else {
+          setModalOpen(false);
+          refresh();
+        }
       }
     }
     setSaving(false);
@@ -343,11 +359,12 @@ export function KaryawanTab({ tabs }: { tabs?: ReactNode } = {}) {
         key={String(modalOpen)}
         open={modalOpen}
         onOpenChange={(open) => {
+          if (saving) return;
           setModalOpen(open);
           if (!open) setEditTarget(null);
         }}
       >
-        <DialogContent className="sm:max-w-[480px]">
+        <DialogContent data-qr-admin-light={qrVisible || undefined} className={cn("sm:max-w-[480px]", qrVisible && "max-h-[90dvh] overflow-y-auto text-foreground")}>
           <DialogHeader>
             <DialogTitle className="text-[14px]">
               {editTarget ? 'Edit Karyawan' : 'Tambah Karyawan Baru'}
@@ -379,7 +396,7 @@ export function KaryawanTab({ tabs }: { tabs?: ReactNode } = {}) {
                 <SelectTrigger id="karyawan-posisi" className="h-9 text-[13px]">
                   <SelectValue placeholder="— Pilih Posisi —" />
                 </SelectTrigger>
-                <SelectContent>
+                <SelectContent data-qr-admin-light={qrVisible || undefined}>
                   {POSISI_OPTIONS.map((option) => (
                     <SelectItem key={option} value={option} className="text-[13px]">
                       {option}
@@ -399,6 +416,7 @@ export function KaryawanTab({ tabs }: { tabs?: ReactNode } = {}) {
                 id="karyawan-tanggal-mulai"
                 value={form.tanggalMulaiBekerja}
                 onChange={(value) => setField('tanggalMulaiBekerja', value)}
+                popoverClassName={qrVisible ? 'qr-admin-light' : undefined}
                 placeholder="— Pilih Tanggal —"
               />
             </div>
@@ -409,7 +427,7 @@ export function KaryawanTab({ tabs }: { tabs?: ReactNode } = {}) {
                 <SelectTrigger id="karyawan-status" className="h-9 text-[13px]">
                   <SelectValue />
                 </SelectTrigger>
-                <SelectContent>
+                <SelectContent data-qr-admin-light={qrVisible || undefined}>
                   {STATUS_OPTIONS.map((option) => (
                     <SelectItem key={option} value={option} className="text-[13px]">
                       {option}
@@ -419,6 +437,10 @@ export function KaryawanTab({ tabs }: { tabs?: ReactNode } = {}) {
               </Select>
             </div>
           </div>
+
+          {qrVisible && eligibleForQr(form) && (!qrAdmin || (editTarget && eligibleForQr(editTarget))
+            ? <Suspense fallback={<p role="status" className="text-xs">Memuat label penjahit…</p>}><QrTailorAdmin key={editTarget?.id} tailorId={qrAdmin ? editTarget?.id : undefined} /></Suspense>
+            : <p className="text-xs text-muted-foreground">Simpan karyawan dahulu untuk memilih avatar dan membuat kode penjahit otomatis.</p>)}
 
           <DialogFooter>
             <Button

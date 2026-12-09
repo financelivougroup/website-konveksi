@@ -1,8 +1,12 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { PillTabs, type PillTabItem } from '@/components/Production/PillTabs';
 import { KaryawanTab } from '@/components/Contact/KaryawanTab';
 import { ClientTab } from '@/components/Contact/ClientTab';
 import { VendorTab } from '@/components/Contact/VendorTab';
+import { useAuth } from '@/contexts/AuthContext';
+import { showQrLabelAdmin } from '@/services/qrLabelAdmin';
+
+const QrContactDemo = import.meta.env.DEV ? lazy(() => import('@/components/Contact/QrContactDemo')) : null;
 
 /** Tab di halaman Contact. ID-nya memakai id modul lama supaya rujukan yang
  *  sudah ada (mis. `register-client` di App.tsx) tidak perlu berubah. */
@@ -29,8 +33,13 @@ const TABS: PillTabItem<ContactTabId>[] = [
  * `<main>` ada DI SINI, bukan di dalam tab: dua `<main>` bersarang tidak sah,
  * dan tinggi penuh milik halaman, bukan milik satu tab.
  */
-export function ContactPage() {
+export function ContactPage({ qrDemo = false }: { qrDemo?: boolean }) {
+  const { profile } = useAuth();
   const [activeTab, setActiveTab] = useState<ContactTabId>('register-penjahit');
+  if (qrDemo && QrContactDemo) return <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <Suspense fallback={<p className="p-6 text-sm" role="status">Memuat Contact demo…</p>}><QrContactDemo /></Suspense>
+  </main>;
+  const qrEmployeeView = activeTab === 'register-penjahit' && showQrLabelAdmin(profile.role);
   const tabs = (
     <PillTabs
       items={TABS}
@@ -41,7 +50,7 @@ export function ContactPage() {
   );
 
   return (
-    <main className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden">
+    <main data-qr-admin-light={qrEmployeeView || undefined} className={`flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden ${qrEmployeeView ? 'bg-background text-foreground' : ''}`}>
       <div className="px-6 pt-3 pb-0">
         <div className="flex items-center justify-between mb-3">
           <div>

@@ -29,3 +29,12 @@ test('outer cards keep production identifiers verbatim in the shared sans code s
   assert.match(cards, /title=\{`Kode Produksi Client: \$\{group\.clientProductionCode\}`\}>\{group\.clientProductionCode\}/);
   assert.match(cards, /tabular-nums/);
 });
+
+test('kartu kanban memakai 12px, warna teks utama, dan tinggi baris 37px seperti tabel Pancake', () => {
+  const cards = page.slice(page.indexOf('function BoardCardContent'), page.indexOf('// ===== Filter & Sort'));
+  assert.match(cards, /text-\[12px\] leading-\[18px\] text-foreground/, 'konstanta tipografi 12px + foreground');
+  assert.doesNotMatch(cards, /text-\[9px\]|text-\[10px\]|text-\[13px\]|text-\[14px\]/, 'tidak ada ukuran lama di kartu');
+  assert.match(page, /bg-card p-3 shadow-none/, 'padding kartu tetap seperti semula (p-3)');
+  assert.doesNotMatch(cards, /min-h-\[37px\]/, 'tinggi baris tidak dipaksakan di kartu');
+  assert.match(page, /<h2 className="text-\[12px\] font-semibold text-foreground">\{label\}<\/h2>/, 'judul kolom 12px');
+});

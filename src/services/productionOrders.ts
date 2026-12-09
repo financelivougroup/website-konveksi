@@ -910,7 +910,7 @@ export async function saveOrderPrice(
       orderId,
       components: components
         .filter(component => component.value != null && Number.isFinite(component.value))
-        .map(component => ({ key: component.key, value: component.value })),
+        .map(component => ({ key: component.key, value: Math.round(component.value as number) })),
     },
   });
   if (error) return { data: null, error };

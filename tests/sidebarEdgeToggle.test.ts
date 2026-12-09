@@ -8,7 +8,7 @@ test('desktop sidebar uses the edge rail without a header toggle icon', () => {
   const sidebar = read('../src/components/Layout/AppSidebar.tsx');
   assert.doesNotMatch(sidebar, /\bSidebarTrigger\b/);
   assert.match(sidebar, /<SidebarRail\s*\/>/);
-  assert.match(sidebar, /<TeamSwitcher\s+isCollapsed=\{isCollapsed\}\s*\/>/);
+  assert.match(sidebar, /<TeamSwitcher\b[^>]*\bisCollapsed=\{isCollapsed\}[^>]*\/>/);
 });
 
 test('mobile keeps its separate sidebar opener', () => {
