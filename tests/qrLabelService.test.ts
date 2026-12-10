@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import vm from 'node:vm';
+import ts from 'typescript';
+import { z } from 'zod';
 import { createQrLabelService, parseQrLabelPayload, printableQrPayload, qrLabelPayload, qrLabelAdminAvailable } from '../src/services/qrLabels.ts';
 import { readQrCustomerFragment } from '../src/services/qrCustomer.ts';
 import qrcode from 'qrcode-generator';
@@ -26,6 +30,80 @@ test('readiness requires exact opt-in and contract role; gated calls never reach
   await assert.rejects(service.readBatch('PO-X'), /QR_LABEL_ADMIN_NOT_READY/);
   await assert.rejects(service.issueBatch('PO-X'), /QR_LABEL_ADMIN_NOT_READY/);
   await assert.rejects(service.readTailor(23), /QR_LABEL_ADMIN_NOT_READY/);
+});
+
+// Node has no Vite env, so load the admin module in a vm with a stubbed
+// import.meta.env (as the sidebar tests do for navigation) and a recording
+// supabase.rpc. This pins which env combinations enable the service; it does
+// not exercise a live database.
+type QrLabelAdminModule = {
+  isQrLabelAdmin: (role: string) => boolean;
+  showQrLabelAdmin: (role: string) => boolean;
+  qrLabels: { readBatch: (orderId: string) => Promise<unknown> };
+};
+
+function loadQrLabelAdmin(env: Record<string, unknown>, rpc: (name: string, args: Record<string, unknown>) => unknown): QrLabelAdminModule {
+  const transpile = (relative: string) => ts.transpileModule(
+    readFileSync(new URL(relative, import.meta.url), 'utf8'),
+    { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } },
+  ).outputText;
+  const load = (code: string, requireStub: (name: string) => unknown) => {
+    const exports: Record<string, unknown> = {};
+    vm.runInNewContext(code.replaceAll('import.meta.env', 'env'), {
+      exports,
+      module: { exports },
+      env,
+      require: requireStub,
+      console,
+      Error,
+    });
+    return exports as never;
+  };
+  const customer = load(transpile('../src/services/qrCustomer.ts'), () => ({}));
+  const labels = load(transpile('../src/services/qrLabels.ts'), (name: string) => {
+    if (name === 'zod') return { z };
+    if (name.includes('qrCustomer')) return customer;
+    throw new Error(`unexpected require ${name}`);
+  });
+  return load(transpile('../src/services/qrLabelAdmin.ts'), (name: string) => {
+    if (name === '@/lib/supabase') return { supabase: { rpc } };
+    if (name.includes('qrLabels')) return labels;
+    throw new Error(`unexpected require ${name}`);
+  });
+}
+
+test('Vite DEV enables the label admin service without the readiness flag; production still gates on it', async () => {
+  const calls: unknown[][] = [];
+  const rpc = async (name: string, args: Record<string, unknown>) => {
+    calls.push([name, args]);
+    return { data: null, error: null };
+  };
+
+  // DEV: both role helpers pass for owner/inventory and the service reaches RPC
+  // (null batch = no labels issued yet) instead of throwing NOT_READY.
+  const dev = loadQrLabelAdmin({ DEV: true }, rpc);
+  assert.equal(dev.isQrLabelAdmin('owner'), true);
+  assert.equal(dev.showQrLabelAdmin('owner'), true);
+  assert.equal(dev.isQrLabelAdmin('inventory'), true);
+  assert.equal(dev.isQrLabelAdmin('finance'), false);
+  assert.equal(await dev.qrLabels.readBatch('PO-X'), null);
+  // Args come from the vm realm; normalize before deepEqual (same trick as
+  // sidebarRailPanel.test.ts).
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [['qr_product_labels_get', { p_order_id: 'PO-X', p_after_serial_no: 0, p_limit: 250 }]]);
+
+  // Production without the flag: still gated, no RPC.
+  calls.length = 0;
+  const prod = loadQrLabelAdmin({ DEV: false }, rpc);
+  assert.equal(prod.isQrLabelAdmin('owner'), false);
+  assert.equal(prod.showQrLabelAdmin('owner'), false);
+  await assert.rejects(prod.qrLabels.readBatch('PO-X'), /QR_LABEL_ADMIN_NOT_READY/);
+  assert.deepEqual(calls, []);
+
+  // Production with the exact opt-in: enabled again.
+  const prodReady = loadQrLabelAdmin({ DEV: false, VITE_QR_LABEL_ADMIN_READY: 'true' }, rpc);
+  assert.equal(prodReady.isQrLabelAdmin('owner'), true);
+  assert.equal(await prodReady.qrLabels.readBatch('PO-X'), null);
+  assert.equal(calls.length, 1);
 });
 
 test('issue calls only the explicit RPC, then checks all authoritative serials with exact keyset cursors', async () => {

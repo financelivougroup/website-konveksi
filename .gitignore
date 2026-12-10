@@ -64,6 +64,8 @@ __pycache__/
 .mcp.json.*
 
 # One-off verification harnesses and evidence/rollback artifacts
+# qr-dummy-test/ encodes local-IP dummy token URLs — never commit
+qr-dummy-test/
 verify-grid-layout/
 verify-sampling-board/
 vite.sampling-board-verify.config.ts

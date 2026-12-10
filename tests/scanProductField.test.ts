@@ -36,3 +36,23 @@ test('scan field reports processing, success, failure, and offers Scan ulang', (
   assert.match(field, /product\.kodeClient/);
   assert.match(field, /Lembar \{product\.serialNo\}/);
 });
+
+test('scan field offers an in-app camera scan reusing the operator camera utilities', () => {
+  assert.match(field, /Scan pakai kamera/);
+  assert.match(field, /onClick=\{\(\) => void startCamera\(\)\}/);
+  assert.match(field, /openOperatorCamera\(\)/);
+  assert.match(field, /qrFrameReader\(\)/);
+  assert.match(field, /releaseOperatorCamera\(cameraStream\.current\)/);
+  assert.match(field, /<video ref=\{cameraVideo\}[^>]*aria-label="Pratinjau kamera scan label produk"/);
+  assert.match(field, /Tutup kamera/);
+  assert.match(field, /onClick=\{stopCamera\}/);
+  // A decoded frame goes through the exact same submit/resolve path as typing.
+  assert.match(field, /void submit\(payload\)/);
+  assert.match(field, /\(payloadOverride \?\? value\)\.trim\(\)/);
+});
+
+test('scan field explains an unavailable camera in Indonesian instead of failing silently', () => {
+  assert.match(field, /QR_CAMERA_UNAVAILABLE/);
+  assert.match(field, /Kamera tidak tersedia\. Buka halaman ini lewat HTTPS atau pakai scanner Bluetooth\./);
+  assert.match(field, /CAMERA_UNAVAILABLE_TEXT/);
+});

@@ -447,55 +447,11 @@ export function generateWorkCode(productNote: string, product: string, warna: st
 export const penjahitList = ['Budi Santoso', 'Ani Wulandari', 'Caca', 'Dedi Kurniawan'];
 export const bulanList = ['Januari 2026', 'Februari 2026', 'Maret 2026', 'April 2026', 'Mei 2026', 'Juni 2026'];
 
-export const navGroups = [
-  {
-    label: '',
-    items: [
-      { id: 'production-monitoring' as const, label: 'Production Order', icon: 'Layers' },
-    ],
-  },
-  {
-    label: 'Produksi',
-    items: [
-      { id: 'planning-produksi' as const, label: 'Planning Produksi', icon: 'CalendarRange' },
-      { id: 'target-jahit' as const, label: 'Target Jahit', icon: 'Target' },
-    ],
-  },
-  {
-    label: 'Master Data',
-    items: [
-      { id: 'master-product' as const, label: 'Register Product', icon: 'Shirt' },
-      { id: 'pancake' as const, label: 'Pancake', icon: 'CloudDownload' },
-      { id: 'register-material' as const, label: 'Register Material', icon: 'Boxes' },
-      { id: 'register-harga' as const, label: 'Register Harga', icon: 'DollarSign' },
-      { id: 'kategori-biaya' as const, label: 'Kategori Biaya', icon: 'Tags' },
-      { id: 'contact' as const, label: 'Contact', icon: 'Contact' },
-    ],
-  },
-  {
-    label: 'Keuangan',
-    items: [
-      { id: 'invoicing' as const, label: 'Invoicing', icon: 'FileText' },
-      { id: 'expense' as const, label: 'Expense', icon: 'Receipt' },
-      { id: 'profit-loss' as const, label: 'Profit & Loss', icon: 'TrendingUp' },
-      { id: 'complain-penalti' as const, label: 'Complain & Penalti', icon: 'AlertTriangle' },
-    ],
-  },
-  {
-    label: 'Laporan',
-    items: [
-      { id: 'laporan-target-jahit' as const, label: 'Laporan Target Jahit', icon: 'Crosshair' },
-      { id: 'laporan-kinerja-produksi' as const, label: 'Monitor Kinerja Produksi', icon: 'BarChart3' },
-      { id: 'stock-monitoring' as const, label: 'Stock Monitoring', icon: 'PackageSearch' },
-      { id: 'receive-barang' as const, label: 'Receive Barang', icon: 'ClipboardList' },
-    ],
-  },
-  {
-    label: 'Sistem',
-    items: [
-      { id: 'settings' as const, label: 'Settings', icon: 'Settings' },
-    ],
-  },
-];
+/**
+ * Navigasi sidebar sekarang dua bagian: rail ikon modul + panel satu kolom.
+ * Datanya tinggal di `@/data/navigation` supaya rail, panel, dan breadcrumb
+ * membaca daftar yang sama.
+ */
+export { navGroups } from '@/data/navigation';
 
 // ===== Supabase-powered: data now fetched from Supabase via services. =====

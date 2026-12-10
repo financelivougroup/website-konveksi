@@ -31,6 +31,25 @@ export function qrLabelAdminAvailable(readiness: unknown, role: string) {
   return readiness === 'true' && (role === 'owner' || role === 'inventory');
 }
 
+// register_penjahit has no gender column, so the printed honorific (Pak/Bu) is
+// a small manually maintained map keyed by tailor id until such a field exists.
+// Unknown ids print the plain first name only.
+const TAILOR_HONORIFICS: Readonly<Record<number, string>> = {
+  1: 'Pak', 2: 'Bu', 3: 'Bu', 4: 'Pak', 6: 'Bu', 7: 'Pak',
+};
+
+export function tailorLabelDisplayName(tailorId: number, name: string): string {
+  const first = name.trim().split(/\s+/)[0] ?? '';
+  if (!first) return name.trim();
+  const honorific = TAILOR_HONORIFICS[tailorId];
+  return honorific ? `${honorific} ${first}` : first;
+}
+
+export function productLabelBottomText(product: string, color?: string | null, size?: string | null): string {
+  const variation = [color?.trim(), size?.trim()].filter(Boolean).join(' ');
+  return [product.trim(), variation].filter(Boolean).join(' ');
+}
+
 // Reserved internal scanner format. No web route is implied and the human serial is not a token.
 export function qrLabelPayload(kind: QrLabelKind, token: string) {
   if (!uuid.safeParse(token).success || (kind !== 'product' && kind !== 'tailor')) throw new Error('QR_INVALID_INPUT');
@@ -63,6 +82,13 @@ export function parseQrLabelPayload(payload: string, configuredOrigin?: unknown)
   const match = /^KONVEKSI:QR:1:(PRODUCT|TAILOR):([0-9A-F-]{36})$/.exec(payload);
   if (match?.[0] === payload && uuid.safeParse(match[2].toLowerCase()).success) {
     return { kind: match[1] === 'PRODUCT' ? 'product' : 'tailor', token: match[2].toLowerCase() };
+  }
+  // Native-camera public scan URL (`{origin}/scan/{uuid}`): the printed label
+  // carries the runtime origin of whatever host served the app, so any origin
+  // is accepted here. Exact full match only — no query/fragment/path suffix.
+  const publicScan = /^https?:\/\/[^/]+\/scan\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$/.exec(payload);
+  if (publicScan?.[0] === payload) {
+    return { kind: 'product', token: publicScan[1].toLowerCase() };
   }
   const origin = publicQrOrigin(configuredOrigin);
   if (!origin) return null;

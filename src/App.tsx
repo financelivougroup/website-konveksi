@@ -55,6 +55,7 @@ import * as daftarLiburSvc from '@/services/daftarLibur';
 import { supabase } from '@/lib/supabase';
 import { isQrOperatorAvailable } from '@/services/qrOperatorApp';
 import { QR_CUSTOMER_PATH, QrCustomerRoute } from '@/pages/qrCustomerRoute';
+import { PublicScanRoute, publicScanTokenFromPath } from '@/pages/publicScanRoute';
 import type { ModuleId, PoJump, ViewTabSettings, ModuleViews } from '@/types';
 
 const DEFAULT_PAGE_SIZE = 10;
@@ -87,6 +88,9 @@ export default function App() {
   const [qrUnresolved, setQrUnresolved] = useState(false);
   if (!qrUnresolved && QrCustomerRoute && pathname === QR_CUSTOMER_PATH) {
     return <Suspense fallback={null}><QrCustomerRoute /></Suspense>;
+  }
+  if (!qrUnresolved && PublicScanRoute && publicScanTokenFromPath(pathname) !== null) {
+    return <Suspense fallback={null}><PublicScanRoute /></Suspense>;
   }
   if (!qrUnresolved && pathname.startsWith('/terima/')) {
     return <PublicReceiveForm token={decodeURIComponent(pathname.split('/')[2] ?? '')} />;
@@ -686,9 +690,9 @@ function AuthenticatedApp({ qrUnresolved, setQrUnresolved }: {
 
                   SidebarTrigger TIDAK ikut dihapus di mobile: di sana sidebar
                   dirender sebagai `Sheet` dan tombol ini satu-satunya pembukanya.
-                  Di desktop sidebar ditoggle lewat `SidebarRail` (strip tipis di
-                  tepi sidebar) dan pintasan keyboard `b`, jadi tidak perlu bilah
-                  sama sekali — karena itu bar-nya `md:hidden`. */}
+                  Di desktop sidebar adalah rail ikon tetap 64px tanpa panel
+                  menetap dan tanpa toggle, jadi tidak perlu bilah sama sekali —
+                  karena itu bar-nya `md:hidden`. */}
               <header className="flex h-11 shrink-0 items-center border-b px-1 md:hidden">
                 <SidebarTrigger />
               </header>

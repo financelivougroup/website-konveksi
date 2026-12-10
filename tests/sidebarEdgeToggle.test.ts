@@ -4,11 +4,40 @@ import { readFileSync } from 'node:fs';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 
-test('desktop sidebar uses the edge rail without a header toggle icon', () => {
+test('desktop sidebar is rail-only: no collapse toggle, no permanent panel', () => {
   const sidebar = read('../src/components/Layout/AppSidebar.tsx');
   assert.doesNotMatch(sidebar, /\bSidebarTrigger\b/);
-  assert.match(sidebar, /<SidebarRail\s*\/>/);
-  assert.match(sidebar, /<TeamSwitcher\b[^>]*\bisCollapsed=\{isCollapsed\}[^>]*\/>/);
+  assert.doesNotMatch(sidebar, /\bSidebarRail\b/);
+  assert.doesNotMatch(sidebar, /data-module-panel-shell/);
+  assert.doesNotMatch(sidebar, /group-data-\[collapsible=icon\]:hidden/);
+  // Panel hanya dirender di Sheet mobile, bukan menetap di desktop.
+  assert.match(sidebar, /\{isMobile && \(/);
+});
+
+test('rail keeps its 64px width and hosts the team switcher + user block', () => {
+  const rail = read('../src/components/Layout/NavRail.tsx');
+  assert.match(rail, /className="flex w-16 shrink-0 flex-col items-center gap-1 border-r/);
+  const sidebar = read('../src/components/Layout/AppSidebar.tsx');
+  assert.match(sidebar, /<TeamSwitcher isCollapsed\b/);
+  assert.match(sidebar, /<NavUser samplingUnresolved=\{samplingUnresolved\}[^>]*\bcompact\b/);
+});
+
+test('sidebar width is the rail width, so main content uses the full remaining width', () => {
+  const primitives = read('../src/components/ui/sidebar.tsx');
+  assert.match(primitives, /const SIDEBAR_WIDTH = "64px"/);
+  assert.match(primitives, /const SIDEBAR_WIDTH_ICON = "64px"/);
+});
+
+test('module items live in a floating popover primitive, not a sidebar panel', () => {
+  const popover = read('../src/components/Layout/ModulePopover.tsx');
+  assert.match(popover, /from '@\/components\/ui\/popover'/);
+  assert.match(popover, /<PopoverContent/);
+  assert.match(popover, /side="right"/);
+  assert.match(popover, /POPOVER_CLOSE_DELAY = 150/);
+  const navMain = read('../src/components/Layout/NavMain.tsx');
+  assert.doesNotMatch(navMain, /data-module-panel/);
+  assert.match(navMain, /h-\[34px\]/);
+  assert.match(navMain, /text-\[13px\]/);
 });
 
 test('mobile keeps its separate sidebar opener', () => {

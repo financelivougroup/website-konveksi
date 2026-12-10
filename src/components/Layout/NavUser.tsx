@@ -36,11 +36,18 @@ function roleLabel(role: string): string {
  * `AuthGate` mendengarkan `onAuthStateChange`, jadi begitu sesi berakhir halaman
  * login muncul sendiri; komponen ini ikut terlepas saat itu terjadi.
  */
-export function NavUser({ samplingUnresolved = false, qrUnresolved = false }: { samplingUnresolved?: boolean; qrUnresolved?: boolean } = {}) {
+export function NavUser({
+  samplingUnresolved = false,
+  qrUnresolved = false,
+  compact = false,
+}: { samplingUnresolved?: boolean; qrUnresolved?: boolean; compact?: boolean } = {}) {
   const { profile, signOut } = useAuth();
   const [signingOut, setSigningOut] = useState(false);
 
   const displayName = profile.displayName || 'User';
+  // Di rail 64px hanya avatar yang tampil; nama/peran hidup di tooltip dan
+  // menu, bukan di samping avatar yang tidak punya ruang.
+  const showText = !compact;
 
   async function handleSignOut() {
     if (qrUnresolved) return;
@@ -75,14 +82,20 @@ export function NavUser({ samplingUnresolved = false, qrUnresolved = false }: { 
                 </AvatarFallback>
               </Avatar>
               <div className="grid min-w-0 flex-1 text-left text-sm leading-tight group-data-[collapsible=icon]:hidden">
-                <span className="truncate font-semibold">
-                  {displayName}
-                </span>
-                <span className="truncate text-xs text-muted-foreground">
-                  {roleLabel(profile.role)}
-                </span>
+                {showText && (
+                  <>
+                    <span className="truncate font-semibold">
+                      {displayName}
+                    </span>
+                    <span className="truncate text-xs text-muted-foreground">
+                      {roleLabel(profile.role)}
+                    </span>
+                  </>
+                )}
               </div>
-              <ChevronsUpDown className="ml-auto text-foreground group-data-[collapsible=icon]:hidden" aria-hidden="true" />
+              {showText && (
+                <ChevronsUpDown className="ml-auto text-foreground group-data-[collapsible=icon]:hidden" aria-hidden="true" />
+              )}
             </SidebarMenuButton>
           </DropdownMenuTrigger>
           <DropdownMenuContent

@@ -4,7 +4,9 @@ import { createQrOperatorService } from './qrOperator';
 
 // Separate from the demo and label-print gates. SQL authorization and activation
 // still govern actual writes even in an explicitly opted-in frontend build.
-export const isQrOperatorAvailable = () => import.meta.env.VITE_QR_OPERATOR_READY === 'true';
+// In Vite development the operator station is available (App.tsx already
+// lazy-loads it in DEV); production still requires VITE_QR_OPERATOR_READY==='true'.
+export const isQrOperatorAvailable = () => import.meta.env.DEV || import.meta.env.VITE_QR_OPERATOR_READY === 'true';
 
 export function connectQrOperator(actorId: string) {
   // Pin every request to the same checked session. Do not let a shared client

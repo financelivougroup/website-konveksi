@@ -15,7 +15,8 @@ test('label generator lives only in the Cutting step card', () => {
   assert.match(cutting, /<QrCuttingAdmin key=\{orderId\} orderId=\{isQrLabelAdmin\(profile\.role\) \? orderId : undefined\} currentCutting=\{currentLifecycleStage === 'CUTTING'\} \/>/);
 });
 
-test('the batch label button is the component moved with the card content', () => {
-  assert.match(admin, /Label produk per batch/);
-  assert.match(admin, /qrLabels\.(issueBatch|readBatch)/);
+test('first issuance is not blocked by lifecycle stage (existing Completed orders can issue)', () => {
+  assert.doesNotMatch(admin, /Penerbitan pertama hanya tersedia/);
+  assert.match(admin, /const canIssue = true/);
+  assert.match(admin, /issueBatch/);
 });
