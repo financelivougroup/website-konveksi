@@ -70,6 +70,6 @@ test('the view is registered for master-product and the nav lock is removed', ()
   assert.match(app, /currentView === 'master-product' && <RegisterProductPage \/>/);
   assert.match(app, /'register-material', 'master-product', 'pancake', 'kategori-biaya'/);
 
-  const mock = read('data/mockData.ts');
-  assert.match(mock, /\{ id: 'master-product' as const, label: 'Register Product', icon: 'Shirt' \}/);
+  const navigation = read('data/navigation.ts');
+  assert.match(navigation, /\{ id: 'master-product', label: 'Register Product', icon: 'Shirt' \}/);
 });

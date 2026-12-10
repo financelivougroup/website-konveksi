@@ -19,9 +19,17 @@ type DetectorConstructor = {
 
 export async function qrFrameReader() {
   const Detector = (window as Window & { BarcodeDetector?: DetectorConstructor }).BarcodeDetector;
+  const wanted = ['qr_code', 'code_128'];
   let native: NativeDetector | undefined;
   try {
-    if (Detector && (!Detector.getSupportedFormats || (await Detector.getSupportedFormats()).includes('qr_code'))) native = new Detector({ formats: ['qr_code'] });
+    if (Detector) {
+      const supported = Detector.getSupportedFormats ? await Detector.getSupportedFormats() : undefined;
+      const formats = supported ? wanted.filter(format => supported.includes(format)) : wanted;
+      if (formats.length) {
+        try { native = new Detector({ formats }); }
+        catch { /* The format constructor may reject even if listed as supported. */ }
+      }
+    }
   } catch { /* Native detection is optional. */ }
   let fallback: ((video: HTMLVideoElement) => string[]) | undefined;
   return async (video: HTMLVideoElement): Promise<string[]> => {

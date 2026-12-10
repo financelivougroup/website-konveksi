@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { qrLabels } from '@/services/qrLabelAdmin';
-import { QR_AVATARS, type QrAvatar, type QrTailor } from '@/services/qrLabels';
+import { QR_AVATARS, tailorLabelDisplayName, type QrAvatar, type QrTailor } from '@/services/qrLabels';
 import { QrPrintButton, QrPrintableLabel } from '@/components/Production/QrPrintableLabel';
 import { ContactAvatar } from './ContactAvatar';
 import '@/components/Production/qrAdminLight.css';
@@ -55,7 +55,7 @@ function QrTailorAdminConnected({ tailorId }: { tailorId: number }) {
 
   const count = Number(quantity);
   const validCount = /^\d+$/.test(quantity) && count >= 1 && count <= 1000;
-  const item = identity?.token && identity.tailorCode ? { kind: 'tailor' as const, title: identity.name, code: identity.tailorCode, token: identity.token } : null;
+  const item = identity?.token && identity.tailorCode ? { kind: 'tailor' as const, title: 'Penjahit', bottom: tailorLabelDisplayName(identity.tailorId, identity.name), code: identity.tailorCode, token: identity.token } : null;
   const dirty = avatar !== (identity?.avatarKey ?? '');
 
   return <Card data-qr-admin-light className="space-y-3 p-3" aria-label="Label Penjahit">
@@ -63,10 +63,6 @@ function QrTailorAdminConnected({ tailorId }: { tailorId: number }) {
     {error && <div className="space-y-2"><p role="alert" className="text-xs text-destructive">{error}</p><Button type="button" size="sm" variant="outline" onClick={() => void run(() => qrLabels.readTailor(tailorId))}>Muat ulang label</Button></div>}
     {(!identity && !error || working) && <p role="status" className="text-xs text-muted-foreground">Memeriksa label penjahit…</p>}
     {identity && <>
-      <div className="grid gap-1.5">
-        <Label htmlFor="qr-tailor-code" className="text-xs">Kode penjahit</Label>
-        <Input id="qr-tailor-code" readOnly value={identity.tailorCode ?? ''} placeholder="Dibuat otomatis saat avatar disimpan" className="h-9 bg-white text-slate-950" />
-      </div>
       <div className="space-y-2">
         <Label id="qr-tailor-avatar" className="text-xs">Avatar</Label>
         <RadioGroup value={avatar} disabled={working} onValueChange={value => setAvatar(value as QrAvatar)} aria-labelledby="qr-tailor-avatar" className="grid-cols-4 gap-2">
@@ -78,16 +74,15 @@ function QrTailorAdminConnected({ tailorId }: { tailorId: number }) {
       </div>
       {!item && identity.tailorCode && <Button type="button" variant="outline" size="sm" disabled={working || dirty} onClick={() => void run(() => qrLabels.issueTailor(tailorId))}>Terbitkan QR penjahit</Button>}
       {item && <>
-        <p className="text-xs text-muted-foreground">Label dibuat {new Date(identity.issuedAt!).toLocaleString('id-ID')}</p>
         <div className="flex flex-wrap items-end gap-3">
           <div className="min-w-24 flex-1 space-y-1.5"><Label htmlFor="qr-tailor-quantity" className="text-xs">Jumlah stiker</Label><Input id="qr-tailor-quantity" type="number" min={1} max={1000} step={1} value={quantity} onChange={event => setQuantity(event.target.value)} className="h-9" /></div>
           <QrPrintButton disabled={!validCount || working || dirty} onError={report} prepare={async () => {
             const latest = await qrLabels.readTailor(tailorId);
             if (latest.token !== item.token || latest.tailorCode !== item.code || latest.avatarKey !== identity.avatarKey) throw new Error('QR_TAILOR_CHANGED');
-            return Array.from({ length: count }, () => ({ ...item, title: latest.name }));
+            return Array.from({ length: count }, () => ({ ...item, title: 'Penjahit', bottom: tailorLabelDisplayName(latest.tailorId, latest.name) }));
           }}>Cetak stiker QR</QrPrintButton>
         </div>
-        <div className="max-w-48"><QrPrintableLabel item={item} /></div>
+        <div className="max-w-60"><QrPrintableLabel item={item} /></div>
       </>}
     </>}
   </Card>;

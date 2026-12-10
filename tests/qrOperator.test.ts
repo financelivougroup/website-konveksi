@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import vm from 'node:vm';
+import ts from 'typescript';
 import { createQrOperatorService, readOperatorScan } from '../src/services/qrOperator.ts';
 
 const productToken = '00000000-0000-4000-8000-000000000001';
@@ -128,6 +131,67 @@ test('disabled and changed-session services cannot access the RPC', async () => 
   await assert.rejects(createQrOperatorService({ ...deps, enabled: false }).pair(input), /QR_OPERATOR_NOT_READY/);
   assert.equal(sessionReads, 0);
   await assert.rejects(createQrOperatorService({ ...deps, enabled: true }).pair(input), /QR_SESSION_REQUIRED/);
+});
+
+// Node has no Vite env, so load qrOperatorApp in a vm with a stubbed
+// import.meta.env (same pattern as the label-admin and sidebar tests) and a
+// capturing createQrOperatorService. This pins which env combinations enable
+// the station; SQL actor/activation checks still govern real writes.
+type QrOperatorAppModule = {
+  isQrOperatorAvailable: () => boolean;
+  connectQrOperator: (actorId: string) => unknown;
+};
+
+function loadQrOperatorApp(env: Record<string, unknown>, captured: { deps?: { enabled: boolean } }) {
+  const exports: Record<string, unknown> = {};
+  vm.runInNewContext(
+    ts.transpileModule(readFileSync(new URL('../src/services/qrOperatorApp.ts', import.meta.url), 'utf8'), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    }).outputText.replaceAll('import.meta.env', 'env'),
+    {
+      exports,
+      module: { exports },
+      env,
+      console,
+      Error,
+      fetch,
+      require(name: string) {
+        if (name === '@supabase/supabase-js') {
+          return { createClient: () => { throw new Error('createClient must not run in this harness'); } };
+        }
+        if (name === '@/lib/supabase') {
+          return { supabase: { auth: { getSession: async () => ({ data: { session: null }, error: null }) } } };
+        }
+        if (name.includes('qrOperator')) {
+          return { createQrOperatorService: (deps: { enabled: boolean }) => { captured.deps = deps; return deps; } };
+        }
+        throw new Error(`unexpected require ${name}`);
+      },
+    },
+  );
+  return exports as unknown as QrOperatorAppModule;
+}
+
+test('Vite DEV makes the operator available without the readiness flag; production still gates on it', () => {
+  const devCaptured: { deps?: { enabled: boolean } } = {};
+  const dev = loadQrOperatorApp({ DEV: true }, devCaptured);
+  assert.equal(dev.isQrOperatorAvailable(), true);
+  dev.connectQrOperator(actorId);
+  // enabled=true is what drives QrOperatorPage scanOnly=false.
+  assert.equal(devCaptured.deps?.enabled, true);
+  assert.equal(!dev.isQrOperatorAvailable(), false);
+
+  const prodCaptured: { deps?: { enabled: boolean } } = {};
+  const prod = loadQrOperatorApp({ DEV: false }, prodCaptured);
+  assert.equal(prod.isQrOperatorAvailable(), false);
+  prod.connectQrOperator(actorId);
+  assert.equal(prodCaptured.deps?.enabled, false);
+
+  const prodReadyCaptured: { deps?: { enabled: boolean } } = {};
+  const prodReady = loadQrOperatorApp({ DEV: false, VITE_QR_OPERATOR_READY: 'true' }, prodReadyCaptured);
+  assert.equal(prodReady.isQrOperatorAvailable(), true);
+  prodReady.connectQrOperator(actorId);
+  assert.equal(prodReadyCaptured.deps?.enabled, true);
 });
 
 test('validates returned pair, clip and Worker identity without treating attestation as finalization', async () => {

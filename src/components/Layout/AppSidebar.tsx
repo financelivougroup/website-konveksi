@@ -1,14 +1,10 @@
-import {
-  Sidebar,
-  SidebarContent,
-  SidebarFooter,
-  SidebarHeader,
-  SidebarRail,
-  useSidebar,
-} from '@/components/ui/sidebar';
+import { useEffect, useRef } from 'react';
+import { Sidebar, useSidebar } from '@/components/ui/sidebar';
 import { TeamSwitcher } from './TeamSwitcher';
 import { NavMain } from './NavMain';
+import { NavRail } from './NavRail';
 import { NavUser } from './NavUser';
+import { entryForModule, findModule, moduleForView, type SidebarModuleId } from '@/data/navigation';
 import type { ModuleId } from '@/types';
 
 interface AppSidebarProps {
@@ -23,6 +19,18 @@ interface AppSidebarProps {
   subtitle?: string;
 }
 
+/**
+ * Sidebar rail-only.
+ *
+ * Yang selalu terlihat hanya rail ikon 64px (lebar sidebar = lebar rail). Tidak
+ * ada panel 300px yang menetap: daftar item sebuah modul muncul sebagai popover
+ * melayang di samping ikon saat ikon di-hover, difokuskan, atau diklik. Karena
+ * itu konten utama otomatis memakai lebar penuh.
+ *
+ * Mobile tetap memakai Sheet bawaan `Sidebar` (tombol pembukanya ada di
+ * header App). Di dalam Sheet hover tidak ada, jadi rail ditemani daftar modul
+ * aktif yang bisa di-tap, dan klik ikon langsung berpindah modul.
+ */
 export function AppSidebar({
   currentView,
   onSwitchView,
@@ -34,35 +42,65 @@ export function AppSidebar({
   qrUnresolved = false,
   subtitle,
 }: AppSidebarProps) {
-  // Keadaan sidebar dibaca dari context supaya TeamSwitcher benar-benar
-  // menyembunyikan teksnya saat mengecil — bukan sekadar terpotong
-  // `overflow-hidden` milik SidebarMenuButton.
   const { state, isMobile } = useSidebar();
-  const isCollapsed = !isMobile && state === 'collapsed';
+
+  const activeView = samplingActive ? 'sampling' : currentView;
+  const activeModule = moduleForView(activeView);
+  const activeModuleDef = findModule(activeModule);
+
+  // View terakhir yang dipakai tiap modul, supaya mengklik rail kembali ke
+  // halaman yang terakhir dibuka di modul itu — bukan selalu item pertama.
+  const lastViewByModule = useRef<Partial<Record<SidebarModuleId, string>>>({});
+  useEffect(() => {
+    const module = findModule(moduleForView(activeView));
+    if (module.items.some((item) => item.id === activeView)) {
+      lastViewByModule.current[module.id] = activeView;
+    }
+  }, [activeView]);
+
+  const handleSelectModule = (moduleId: SidebarModuleId) => {
+    const module = findModule(moduleId);
+    const target = entryForModule(module, { qrOperatorEnabled, qrPrototypeLabel }, lastViewByModule.current[moduleId]);
+    if (target) onSwitchView(target);
+  };
 
   return (
     <Sidebar
-      variant="floating"
+      variant="sidebar"
       collapsible="icon"
-      className="px-2.5 pb-2 pt-4 antialiased group-data-[collapsible=icon]:px-2 [&>[data-sidebar=sidebar]]:!rounded-xl [&>[data-sidebar=sidebar]]:!shadow-sm"
+      className="!border-r-0 [&>[data-sidebar=sidebar]]:bg-sidebar"
     >
-      <SidebarHeader>
-        <TeamSwitcher isCollapsed={isCollapsed} subtitle={subtitle} />
-      </SidebarHeader>
-      <SidebarContent className="gap-[18px] py-2 group-data-[collapsible=icon]:gap-2">
-        <NavMain
+      <div className="flex h-full min-h-0 w-full" data-sidebar-state={state}>
+        <NavRail
+          activeModule={activeModule}
           currentView={samplingActive ? 'sampling' : currentView}
-          qrPrototypeLabel={qrPrototypeLabel}
-          qrOperatorEnabled={qrOperatorEnabled}
+          onSelectModule={handleSelectModule}
           onSwitchView={onSwitchView}
           renames={renames}
+          qrPrototypeLabel={qrPrototypeLabel}
+          qrOperatorEnabled={qrOperatorEnabled}
+          popoverEnabled={!isMobile}
+          header={<TeamSwitcher isCollapsed subtitle={subtitle} />}
+          footer={<NavUser samplingUnresolved={samplingUnresolved} qrUnresolved={qrUnresolved} compact />}
         />
-      </SidebarContent>
-      <SidebarFooter>
-        <NavUser samplingUnresolved={samplingUnresolved} qrUnresolved={qrUnresolved} />
-      </SidebarFooter>
-      {/* Desktop: klik tepi sidebar untuk buka/tutup. Mobile memakai trigger di App. */}
-      <SidebarRail />
+        {/* Mobile Sheet: tanpa hover, daftar modul aktif ditampilkan langsung
+            di samping rail. Desktop tidak merender panel apa pun di sini. */}
+        {isMobile && (
+          <div
+            data-mobile-module-panel={activeModule}
+            className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto border-l border-sidebar-border p-1.5"
+          >
+            <NavMain
+              module={activeModuleDef}
+              currentView={samplingActive ? 'sampling' : currentView}
+              qrPrototypeLabel={qrPrototypeLabel}
+              qrOperatorEnabled={qrOperatorEnabled}
+              onSwitchView={onSwitchView}
+              renames={renames}
+            />
+          </div>
+        )}
+      </div>
     </Sidebar>
   );
 }

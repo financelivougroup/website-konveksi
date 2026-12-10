@@ -6,6 +6,7 @@ import ts from 'typescript';
 import * as jsx from 'react/jsx-runtime';
 
 type Element = { type: unknown; props: Record<string, unknown> };
+
 function nodes(node: unknown): Element[] {
   if (Array.isArray(node)) return node.flatMap(nodes);
   if (!node || typeof node !== 'object' || !('props' in node)) return [];
@@ -13,61 +14,114 @@ function nodes(node: unknown): Element[] {
   if (typeof element.type === 'function') return nodes(element.type(element.props));
   return [element, ...nodes(element.props.children)];
 }
-function renderSidebar(collapsed: boolean, samplingActive: boolean) {
-  const switches: string[] = [];
-  function load(file: string): Record<string, (props: object) => Element> {
-    const exports = {};
-    vm.runInNewContext(ts.transpileModule(readFileSync(new URL(`../src/components/Layout/${file}.tsx`, import.meta.url), 'utf8'), {
+
+function loadNavigation() {
+  const exports: Record<string, unknown> = {};
+  vm.runInNewContext(
+    ts.transpileModule(readFileSync(new URL('../src/data/navigation.ts', import.meta.url), 'utf8'), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    }).outputText,
+    { exports, module: { exports } },
+  );
+  return exports as any;
+}
+
+const nav = loadNavigation();
+const produksi = nav.sidebarModules.find((module: { id: string }) => module.id === 'produksi');
+
+function loadNavMain(): Record<string, (props: Record<string, unknown>) => Element> {
+  const exports: Record<string, unknown> = {};
+  const component = (name: string) => (props: Record<string, unknown>) => jsx.jsx(name, props);
+  const stub = (names: string[]) => Object.fromEntries(names.map((name) => [name, component(name)]));
+  vm.runInNewContext(
+    ts.transpileModule(readFileSync(new URL('../src/components/Layout/NavMain.tsx', import.meta.url), 'utf8'), {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
-    }).outputText, {
+    }).outputText,
+    {
       exports,
+      module: { exports },
       require(name: string) {
         if (name === 'react/jsx-runtime') return jsx;
-        if (name === 'react') return { useState: () => [{}, () => {}] };
-        if (name === './NavMain') return load('NavMain');
+        if (name === 'react') return { useState: (initial: unknown) => [initial, () => {}], useRef: (initial: unknown) => ({ current: initial }), useEffect: () => {} };
+        if (name === '@/data/navigation') return nav;
         if (name === '@/lib/utils') return { cn: (...values: unknown[]) => values.filter(Boolean).join(' ') };
-        if (name === '@/data/mockData') return { navGroups: [
-          { label: 'Produksi', items: [{ id: 'production-monitoring', label: 'Production Order', icon: 'Layers' }] },
-          { label: 'Master Data', items: [{ id: 'contact', label: 'Contacts', icon: 'Contact' }] },
-        ] };
-        if (name === '@/components/ui/sidebar') return new Proxy({ useSidebar: () => ({ state: collapsed ? 'collapsed' : 'expanded' }) }, { get: (target, key) => key in target ? target[key as keyof typeof target] : String(key) });
-        return new Proxy({}, { get: (_, key) => String(key) });
+        if (name === '@/components/ui/badge') return stub(['Badge']);
+        if (name === 'lucide-react') return new Proxy({}, { get: (_t, key) => (typeof key === 'string' ? component(`Icon:${key}`) : undefined) });
+        return new Proxy({}, { get: (_t, key) => component(String(key)) });
       },
-    });
-    return exports;
-  }
-  return {
-    tree: nodes(load('AppSidebar').AppSidebar({ currentView: 'production-monitoring', samplingActive, samplingUnresolved: true, onSwitchView: (view: string) => switches.push(view) })),
-    switches,
-  };
+    },
+  );
+  return exports as never;
 }
 
-for (const collapsed of [false, true]) {
-  test(`Sampling shares Production Order menu and icon alignment when ${collapsed ? 'collapsed' : 'expanded'}`, () => {
-    const { tree, switches } = renderSidebar(collapsed, true);
-    const menus = tree.filter(node => node.type === 'SidebarMenu');
-    const firstButtons = nodes(menus[0]).filter(node => node.type === 'SidebarMenuButton');
-    assert.deepEqual(firstButtons.map(node => node.props.tooltip), ['Sampling', 'Production Order']);
-    const allButtons = tree.filter(node => node.type === 'SidebarMenuButton');
-    assert.equal(allButtons.filter(node => node.props.tooltip === 'Sampling').length, 1);
-    assert.equal(tree.filter(node => node.type === 'SidebarGroup').length, 2);
-    const [sampling, production] = firstButtons;
-    const iconWrapper = (button: Element) => nodes(button).find(node => node.type === 'div')!;
-    assert.equal(iconWrapper(sampling).props.className, iconWrapper(production).props.className);
-    assert.match(String(iconWrapper(sampling).props.className), /size-4.*group-data-\[collapsible=icon\]:size-7/);
-    assert.equal(nodes(sampling).find(node => node.type === 'FlaskConical')?.props.className, 'size-4');
-    assert.equal(sampling.props.isActive, true);
-    assert.equal(production.props.isActive, false);
-    (sampling.props.onClick as () => void)();
-    (production.props.onClick as () => void)();
-    assert.deepEqual(switches, ['sampling', 'production-monitoring']);
-    assert.equal(tree.find(node => node.type === 'NavUser')?.props.samplingUnresolved, true);
-  });
+/** Isi popover modul Produksi dirender langsung lewat NavMain. */
+function renderMenu(props: Record<string, unknown>) {
+  const switches: string[] = [];
+  const navigated: string[] = [];
+  const tree = nodes(
+    loadNavMain().NavMain({
+      module: produksi,
+      currentView: 'production-monitoring',
+      onSwitchView: (view: string) => switches.push(view),
+      onNavigate: (view: string) => navigated.push(view),
+      renames: {},
+      ...props,
+    }),
+  );
+  const buttons = tree.filter((node) => node.type === 'button' && typeof node.props['data-nav-item'] === 'string');
+  return { tree, switches, navigated, buttons };
 }
 
-test('Production Order is active instead of Sampling after leaving Sampling', () => {
-  const { tree } = renderSidebar(false, false);
-  const buttons = tree.filter(node => node.type === 'SidebarMenuButton');
-  assert.equal(buttons.find(node => node.props.tooltip === 'Sampling')?.props.isActive, false);
-  assert.equal(buttons.find(node => node.props.tooltip === 'Production Order')?.props.isActive, true);
+const labels = (buttons: Element[]) => buttons.map((node) => String(node.props['aria-label']));
+
+test('Sampling sits in the Produksi popover exactly once, behind Production Order', () => {
+  const { buttons, tree } = renderMenu({ samplingActive: false });
+  assert.deepEqual(labels(buttons), [
+    'Production Order',
+    'Sampling',
+    'Planning Produksi',
+    'Target Jahit',
+    'Receive Material',
+  ]);
+  assert.equal(tree.find((node) => node.props['data-module-menu-title'])?.props.children, 'Produksi');
+});
+
+test('samplingActive highlights Sampling instead of Production Order', () => {
+  const { buttons, switches, navigated } = renderMenu({ currentView: 'sampling' });
+  assert.equal(buttons.filter((node) => node.props['data-active'] === 'true').length, 1);
+  assert.equal(buttons.find((node) => node.props['data-nav-item'] === 'sampling')?.props['data-active'], 'true');
+  assert.equal(buttons.find((node) => node.props['data-nav-item'] === 'production-monitoring')?.props['data-active'], 'false');
+  const sampling = buttons.find((node) => node.props['data-nav-item'] === 'sampling')!;
+  (sampling.props.onClick as () => void)();
+  assert.deepEqual(switches, ['sampling']);
+  assert.deepEqual(navigated, ['sampling']);
+});
+
+test('Production Order is active again after leaving Sampling', () => {
+  const { buttons } = renderMenu({ currentView: 'production-monitoring' });
+  assert.equal(buttons.find((node) => node.props['data-nav-item'] === 'sampling')?.props['data-active'], 'false');
+  assert.equal(buttons.find((node) => node.props['data-nav-item'] === 'production-monitoring')?.props['data-active'], 'true');
+});
+
+test('Stasiun QR follows the old enable rule, demo label included when provided', () => {
+  const disabled = renderMenu({ qrOperatorEnabled: false });
+  assert.ok(!labels(disabled.buttons).includes('Stasiun QR'));
+
+  const enabled = renderMenu({ qrOperatorEnabled: true, qrPrototypeLabel: 'Stasiun QR (Demo)' });
+  assert.deepEqual(labels(enabled.buttons), [
+    'Production Order',
+    'Sampling',
+    'Planning Produksi',
+    'Target Jahit',
+    'Stasiun QR',
+    'Stasiun QR (Demo)',
+    'Receive Material',
+  ]);
+});
+
+test('samplingUnresolved still reaches the user block for the logout guard', () => {
+  const sidebar = readFileSync(new URL('../src/components/Layout/AppSidebar.tsx', import.meta.url), 'utf8');
+  assert.match(sidebar, /<NavUser samplingUnresolved=\{samplingUnresolved\}/);
+  const navUser = readFileSync(new URL('../src/components/Layout/NavUser.tsx', import.meta.url), 'utf8');
+  assert.match(navUser, /samplingUnresolved = false/);
 });

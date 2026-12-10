@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 const read = (path: string) => readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8');
 
 test('standalone Order Entry is absent from navigation, page composition, and price-register jumps', () => {
-  const nav = read('data/mockData.ts').split('export const navGroups')[1];
+  const nav = read('data/navigation.ts').split('export const sidebarModules')[1];
   assert.ok(nav);
   assert.doesNotMatch(nav, /id: 'order-entry'/);
   assert.doesNotMatch(read('App.tsx'), /<OrderEntry\s|import OrderEntry from/);
