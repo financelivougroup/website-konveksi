@@ -71,3 +71,57 @@ test('operator-facing scan errors are Indonesian and never blank', () => {
   assert.match(scanIssueText(new Error('SOMETHING_ELSE')), /SOMETHING_ELSE/);
   assert.match(scanIssueText('not an error'), /Coba lagi/);
 });
+
+test('a /scan/ URL carrying a tailor token surfaces the tailor-label error via the probe', async () => {
+  const probed: string[] = [];
+  const service = createQrProductScanService(
+    async () => ({ data: null, error: { message: 'QR_PRODUCT_NOT_FOUND' } }),
+    origin,
+    async (t) => { probed.push(t); return true; },
+  );
+  await assert.rejects(
+    service.resolve(`http://192.168.1.10:5173/scan/${token}`),
+    /QR_SCAN_TAILOR_LABEL/,
+  );
+  assert.deepEqual(probed, [token]);
+});
+
+test('/scan/ unknown token with probe false stays QR_PRODUCT_NOT_FOUND', async () => {
+  const service = createQrProductScanService(
+    async () => ({ data: null, error: { message: 'QR_PRODUCT_NOT_FOUND' } }),
+    origin,
+    async () => false,
+  );
+  await assert.rejects(service.resolve(`http://host:5173/scan/${token}`), /QR_PRODUCT_NOT_FOUND/);
+});
+
+test('without a probe, /scan/ not-found behaviour is unchanged', async () => {
+  const service = createQrProductScanService(
+    async () => ({ data: null, error: { message: 'QR_PRODUCT_NOT_FOUND' } }),
+    origin,
+  );
+  await assert.rejects(service.resolve(`http://host:5173/scan/${token}`), /QR_PRODUCT_NOT_FOUND/);
+});
+
+test('probe is never consulted for internal payloads or successful resolves', async () => {
+  let probeCalls = 0;
+  const probe = async () => { probeCalls++; return true; };
+  const missing = createQrProductScanService(
+    async () => ({ data: null, error: { message: 'QR_PRODUCT_NOT_FOUND' } }),
+    origin,
+    probe,
+  );
+  await assert.rejects(missing.resolve(`KONVEKSI:QR:1:PRODUCT:${token.toUpperCase()}`), /QR_PRODUCT_NOT_FOUND/);
+  const found = createQrProductScanService(async () => ({ data: product, error: null }), origin, probe);
+  assert.deepEqual(await found.resolve(`http://host:5173/scan/${token}`), product);
+  assert.equal(probeCalls, 0);
+});
+
+test('probe errors propagate verbatim', async () => {
+  const service = createQrProductScanService(
+    async () => ({ data: null, error: { message: 'QR_PRODUCT_NOT_FOUND' } }),
+    origin,
+    async () => { throw new Error('PGRST202'); },
+  );
+  await assert.rejects(service.resolve(`http://host:5173/scan/${token}`), /PGRST202/);
+});
