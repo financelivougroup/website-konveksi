@@ -203,6 +203,21 @@ try {
     await scanPair();
     await see('Pasangan QR tidak diizinkan');
     assert.doesNotMatch(await text(), /Mulai rekam|\+1 pcs/);
+    // Pair failure auto-reopens the tailor camera for an immediate retry,
+    // with the failure alert rendered inside the scan block (above the
+    // camera frame), not only at the bottom of the card.
+    await see('Tutup kamera scan'); // pair failure auto-reopens the tailor camera
+    const scanAlert = await js(`(() => {
+      const alert = document.querySelector('section[aria-label="Stasiun QR"] [role="alert"]');
+      const video = document.querySelector('section[aria-label="Stasiun QR"] video[aria-label="Pratinjau kamera scan"]');
+      return alert && video ? {
+        text: alert.textContent,
+        nearCamera: alert.getBoundingClientRect().top < video.getBoundingClientRect().bottom,
+      } : null;
+    })()`);
+    assert.ok(scanAlert?.text.includes('Pasangan QR tidak diizinkan'), JSON.stringify(scanAlert));
+    assert.equal(scanAlert?.nearCamera, true);
+    assert.equal((await js(`[...document.querySelectorAll('section[aria-label="Stasiun QR"] [role="alert"]')].length`)), 1);
     await button('Kembali ke pilih form');
   };
   await choosePic('Kancing', 'TEST Kancing PIC');

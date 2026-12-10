@@ -40,7 +40,12 @@ type Dependencies = {
 };
 
 export function readOperatorScan(payload: string, expected: QrLabelKind, customerOrigin?: string) {
-  const label = parseQrLabelPayload(payload, customerOrigin);
+  // Pass the step's expected kind so a public `/scan/{uuid}` URL (which carries
+  // no kind of its own) reads as that step's token. Kinded payloads — internal
+  // KONVEKSI:QR:1:* and customer #p=/#t= links — are unaffected: a mismatch
+  // still returns null here, and any foreign token is rejected by the server
+  // pair RPC before a draft can start.
+  const label = parseQrLabelPayload(payload, customerOrigin, expected);
   return label?.kind === expected ? label.token : null;
 }
 

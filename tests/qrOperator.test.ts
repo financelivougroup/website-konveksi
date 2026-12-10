@@ -22,6 +22,24 @@ test('reads only correctly typed internal QR payloads, not serials or URLs', () 
   assert.equal(readOperatorScan(value, 'tailor'), null);
 });
 
+test('public /scan/ URLs read as the current station step token; kinded payloads keep strict typing', () => {
+  const scanUrl = `http://100.109.148.58:5173/scan/${tailorToken}`;
+  // /scan/ on the tailor step is accepted as the tailor token, and on the
+  // product step as the product token (the URL carries no kind of its own).
+  assert.equal(readOperatorScan(scanUrl, 'tailor'), tailorToken);
+  assert.equal(readOperatorScan(scanUrl, 'product'), tailorToken);
+  assert.equal(readOperatorScan(`https://labels.example.com/scan/${tailorToken.toUpperCase()}`, 'tailor'), tailorToken);
+  // Internal kinded payloads stay strict in both directions.
+  assert.equal(readOperatorScan(`KONVEKSI:QR:1:PRODUCT:${productToken.toUpperCase()}`, 'tailor'), null);
+  assert.equal(readOperatorScan(`KONVEKSI:QR:1:TAILOR:${tailorToken.toUpperCase()}`, 'tailor'), tailorToken);
+  assert.equal(readOperatorScan(`KONVEKSI:QR:1:TAILOR:${tailorToken.toUpperCase()}`, 'product'), null);
+  // Malformed /scan/ shapes and junk are still rejected on the tailor step.
+  for (const invalid of [scanUrl + '/', scanUrl + '?x=1', scanUrl + '#frag', scanUrl + '/extra',
+    `http://host/scan/not-a-uuid`, `ftp://host/scan/${tailorToken}`, 'ngawur-total', '']) {
+    assert.equal(readOperatorScan(invalid, 'tailor'), null, invalid);
+  }
+});
+
 test('configured operator decodes both label formats locally and rejects non-exact customer links', () => {
   const origin = 'https://labels.example.com';
   const service = createQrOperatorService({
@@ -123,6 +141,77 @@ test('Kancing uses its own stage and PIC in both RPCs and rejects a different st
   await assert.rejects(draft.finalize(), /QR_INVALID_RESPONSE/);
   result = accepted;
   assert.deepEqual(await draft.finalize(), accepted);
+});
+
+// --- QrOperatorStation pair-failure UX wiring ------------------------------
+// Source-level pins (jsdom-rendered component tests exist for the
+// entry-scan field, but this station drives camera streams and is covered
+// here by wiring assertions, matching the qrPublicScanDetail precedent).
+// They lock the fix for the iPhone-Safari report: a rejected tailor scan
+// used to close the camera and leave only a bottom-of-card alert, so the
+// operator saw the camera shut with the Penjahit chip still unscanned.
+const stationSrc = readFileSync(
+  new URL('../src/components/Production/QrOperatorStation.tsx', import.meta.url), 'utf8',
+);
+
+test('station: pair failure reopens the tailor camera (same step, epoch/locked guards intact)', () => {
+  // accept() still stops the camera first, but the pair catch now reopens
+  // it for the same expected step instead of only setting the issue.
+  assert.match(stationSrc, /catch \(error\) \{[\s\S]*rejectedTailorToken\.current = token;[\s\S]*void startScan\(expected, true\);/);
+  assert.match(stationSrc, /async function accept\(token: string, expected: 'product' \| 'tailor'\) \{/);
+  assert.match(stationSrc, /if \(routedStep\.current !== expected \|\| locked\.current\) return;/);
+  // The reopen only fires when the operation epoch is still current.
+  assert.match(stationSrc, /catch \(error\) \{\s*\n\s*if \(operation\.current === epoch\) \{/);
+  // startScan keeps its guards and stops the previous stream first (no
+  // double streams); the automatic reopen keeps the failure message via
+  // the currentIssue mirror instead of clearing it.
+  assert.match(stationSrc, /async function startScan\(expected: 'product' \| 'tailor', resumeAfterPairFailure = false\) \{/);
+  assert.match(stationSrc, /if \(locked\.current \|\| routedStep\.current !== expected\) return;/);
+  assert.match(stationSrc, /setIssue\(resumeAfterPairFailure \? currentIssue\.current : ''\);/);
+  // The reopened loop ignores the just-rejected token while it is alone in
+  // view, so it cannot instantly re-pair the same sticker; a manual reopen
+  // clears the held token.
+  assert.match(stationSrc, /if \(rejected && tokens\.length === 1 && tokens\[0\] === rejected\)/);
+  assert.match(stationSrc, /if \(!resumeAfterPairFailure\) rejectedTailorToken\.current = undefined;/);
+});
+
+test('station: pair failure message renders inside the scan block, never duplicated at card bottom', () => {
+  const scanStart = stationSrc.indexOf('{isScan && <>');
+  const frameAt = stationSrc.indexOf('<div className={cn(frame', scanStart);
+  const alertAt = stationSrc.indexOf('role="alert"', scanStart);
+  assert.ok(scanStart >= 0 && alertAt > scanStart && alertAt < frameAt,
+    'scan-block alert sits after the instruction text and before the camera frame');
+  // Exactly one of the two alert renders carries the issue on scan steps:
+  // the in-block alert has no !isScan guard, the card-bottom one now does.
+  assert.match(stationSrc, /\{!isScan && issue && <p role="alert"/);
+  assert.equal((stationSrc.match(/role="alert"/g) ?? []).length, 2);
+  // The message itself explains both what failed and the retry options,
+  // and stays reachable from the scan block.
+  assert.match(stationSrc, /QR_PAIR_DENIED: 'Pasangan QR tidak diizinkan untuk stasiun ini\. Periksa label produk dan stiker penjahit sesuai, lalu scan penjahit lagi atau coba penjahit lain\.'/);
+  assert.match(stationSrc, /\{issue\}/);
+});
+
+test('station: successful paths unchanged (product success waits closed on tailor, pair success goes ready)', () => {
+  // Product success: straight to tailor, no camera auto-open added there.
+  assert.match(stationSrc, /if \(expected === 'product'\) \{ setProduct\(token\); go\('tailor'\); return; \}/);
+  // Pair success: unchanged route to ready.
+  assert.match(stationSrc, /if \(operation\.current === epoch\) \{ setPair\(result\); go\('ready'\); \}/);
+  // The auto-reopen lives only in the pair catch (product path never pairs).
+  assert.equal((stationSrc.match(/startScan\(expected, true\)/g) ?? []).length, 1);
+});
+
+// Browser-rehearsal pin (scripts/check-qr-operator-browser.mjs): the blocked
+// pair flow must prove the camera auto-reopens for the tailor step and the
+// failure alert renders inside the scan block, not only at card bottom.
+test('station: browser rehearsal asserts auto-reopened camera + in-block pairing alert', () => {
+  const rehearsal = readFileSync(
+    new URL('../scripts/check-qr-operator-browser.mjs', import.meta.url), 'utf8',
+  );
+  assert.match(rehearsal, /see\('Tutup kamera scan'\); \/\/ pair failure auto-reopens the tailor camera/);
+  assert.match(rehearsal, /const scanAlert = await js\(`\(\(\) => \{\s*const alert = document\.querySelector\('section\[aria-label="Stasiun QR"\] \[role="alert"\]'\);/);
+  assert.match(rehearsal, /scanAlert\?\.text\.includes\('Pasangan QR tidak diizinkan'\)/);
+  assert.match(rehearsal, /alert\.getBoundingClientRect\(\)\.top < video\.getBoundingClientRect\(\)\.bottom/);
+  assert.match(rehearsal, /assert\.equal\(\(await js\(`\[\.\.\.document\.querySelectorAll\('section\[aria-label="Stasiun QR"\] \[role="alert"\]'\)\]\.length`\)\), 1\);/);
 });
 
 test('disabled and changed-session services cannot access the RPC', async () => {

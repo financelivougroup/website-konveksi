@@ -78,7 +78,7 @@ export function printableQrPayload(kind: QrLabelKind, token: string, customerRea
     : { text: legacy, mode: 'Alphanumeric' as const };
 }
 
-export function parseQrLabelPayload(payload: string, configuredOrigin?: unknown): { kind: QrLabelKind; token: string } | null {
+export function parseQrLabelPayload(payload: string, configuredOrigin?: unknown, expectedKind?: QrLabelKind): { kind: QrLabelKind; token: string } | null {
   const match = /^KONVEKSI:QR:1:(PRODUCT|TAILOR):([0-9A-F-]{36})$/.exec(payload);
   if (match?.[0] === payload && uuid.safeParse(match[2].toLowerCase()).success) {
     return { kind: match[1] === 'PRODUCT' ? 'product' : 'tailor', token: match[2].toLowerCase() };
@@ -86,9 +86,13 @@ export function parseQrLabelPayload(payload: string, configuredOrigin?: unknown)
   // Native-camera public scan URL (`{origin}/scan/{uuid}`): the printed label
   // carries the runtime origin of whatever host served the app, so any origin
   // is accepted here. Exact full match only — no query/fragment/path suffix.
+  // The URL itself does not encode the label kind. Without a caller-supplied
+  // expectedKind it stays `product` for the public page; the operator station
+  // passes the step it is on, so a `/scan/` scan in the tailor step is read as
+  // a tailor token (the server pair RPC still rejects foreign tokens).
   const publicScan = /^https?:\/\/[^/]+\/scan\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$/.exec(payload);
   if (publicScan?.[0] === payload) {
-    return { kind: 'product', token: publicScan[1].toLowerCase() };
+    return { kind: expectedKind ?? 'product', token: publicScan[1].toLowerCase() };
   }
   const origin = publicQrOrigin(configuredOrigin);
   if (!origin) return null;

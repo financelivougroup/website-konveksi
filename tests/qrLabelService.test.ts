@@ -222,3 +222,18 @@ test('non-canonical or local configured origins fall back to internal labels and
     assert.equal(parseQrLabelPayload(`${origin}/qr-customer#p=${token}`, origin), null, origin);
   }
 });
+
+test('/scan/ URLs default to product without a caller context; customer kinds stay typed', () => {
+  const scanUrl = `http://192.168.1.10:5173/scan/${token}`;
+  // Public-page default unchanged: no expected kind => product.
+  assert.deepEqual(parseQrLabelPayload(scanUrl), { kind: 'product', token });
+  assert.deepEqual(parseQrLabelPayload(scanUrl, publicOrigin), { kind: 'product', token });
+  // Station context: the same URL reads as the step's kind.
+  assert.deepEqual(parseQrLabelPayload(scanUrl, undefined, 'tailor'), { kind: 'tailor', token });
+  assert.deepEqual(parseQrLabelPayload(scanUrl, undefined, 'product'), { kind: 'product', token });
+  // Kinded payloads are never re-typed by the context argument.
+  assert.deepEqual(parseQrLabelPayload(qrLabelPayload('product', token), undefined, 'tailor'), { kind: 'product', token });
+  assert.deepEqual(parseQrLabelPayload(qrLabelPayload('tailor', token), undefined, 'product'), { kind: 'tailor', token });
+  assert.deepEqual(parseQrLabelPayload(`${publicOrigin}/qr-customer#p=${token}`, publicOrigin, 'tailor'), { kind: 'product', token });
+  assert.deepEqual(parseQrLabelPayload(`${publicOrigin}/qr-customer#t=${token}`, publicOrigin, 'product'), { kind: 'tailor', token });
+});

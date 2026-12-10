@@ -8,11 +8,36 @@ import { z } from 'zod';
  * `qr_public_tailor_scan(p_token uuid)`, both granted to anon and both gated by
  * the SQL switch `qr_public_scan_ready`. The frontend is only additionally
  * gated in production builds.
+ *
+ * Product detail (tailor + video metadata) comes from the additive
+ * `qr_public_scan_detail(p_token uuid)` RPC. The product schema is a loose
+ * object with OPTIONAL detail fields so payloads from the older RPC (identity
+ * only, no detail keys) still parse, and extra keys from a newer RPC are
+ * stripped rather than rejected. Detail fields must never make a valid
+ * identity payload fail: bad/absent detail degrades to null tailor fields and
+ * unavailable videos.
  */
 const text = z.string().trim().min(1);
 const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
 
-export const publicScannedProduct = z.strictObject({
+// Detail-only fields are parsed tolerantly: anything unexpected collapses to
+// the honest "absent" value instead of rejecting the whole product identity.
+const detailAvatarKey = z.enum(['jingga', 'hijau', 'biru', 'ungu']).nullable().catch(null);
+const detailJoinDate = z.iso.date().nullable().catch(null);
+const videoMetaStd = z.object({
+  state: z.enum(['available', 'unavailable']).catch('unavailable'),
+  expiresAt: z.string().nullable().optional().catch(null),
+  recordedAt: z.string().nullable().optional().catch(null),
+}).catch({ state: 'unavailable' as const, expiresAt: null, recordedAt: null });
+const videosMeta = z.object({
+  sewing: videoMetaStd.optional().catch(undefined),
+  finishing: videoMetaStd.optional().catch(undefined),
+}).catch({});
+
+export const publicVideoMeta = videoMetaStd;
+export type PublicVideoMeta = z.infer<typeof publicVideoMeta>;
+
+export const publicScannedProduct = z.object({
   workOrderId: text,
   orderId: text,
   variationId: uuid,
@@ -23,11 +48,20 @@ export const publicScannedProduct = z.strictObject({
   warna: text.nullable(),
   size: text.nullable(),
   brand: text.nullable(),
+  // Optional detail fields (qr_public_scan_detail). Absent on the old RPC.
+  tailorId: z.number().int().positive().nullable().optional().catch(null),
+  tailorCode: text.nullable().optional().catch(null),
+  tailorName: text.nullable().optional().catch(null),
+  avatarKey: detailAvatarKey.optional(),
+  joinDate: detailJoinDate.optional(),
+  videos: videosMeta.optional(),
 });
 
-export type PublicScannedProduct = z.infer<typeof publicScannedProduct>;
+export type PublicScannedProduct = Omit<z.infer<typeof publicScannedProduct>, 'videos'> & {
+  videos?: { sewing?: PublicVideoMeta; finishing?: PublicVideoMeta };
+};
 
-export const publicScannedTailor = z.strictObject({
+export const publicScannedTailor = z.object({
   kind: z.literal('tailor'),
   tailorId: z.number().int().positive(),
   tailorCode: text.nullable(),
@@ -41,7 +75,7 @@ export type PublicScannedTailor = z.infer<typeof publicScannedTailor>;
 export type PublicScanResult = PublicScannedProduct | PublicScannedTailor;
 
 export type PublicScanRpc = (
-  name: 'qr_public_scan' | 'qr_public_tailor_scan',
+  name: 'qr_public_scan' | 'qr_public_tailor_scan' | 'qr_public_scan_detail',
   args: { p_token: string },
 ) => PromiseLike<{ data: unknown; error: { message: string } | null }>;
 
@@ -66,11 +100,17 @@ function knownCode(message: string): string | null {
 
 function invalid(): never { throw new Error('QR_SCAN_INVALID_RESPONSE'); }
 
+// The detail RPC may not be deployed yet. PostgREST reports a missing
+// function as PGRST202 / "Could not find the function" (404-style). Only those
+// signals fall back silently; real scan errors (disabled/not-found/invalid
+// input) and malformed payloads keep their meaning.
+function isMissingFunction(message: string): boolean {
+  return /PGRST202|Could not find the function|function .* does not exist|404/i.test(message);
+}
+
 export function createQrPublicScanService(rpc: PublicScanRpc) {
-  async function resolvePublicScan(token: string): Promise<PublicScannedProduct> {
-    const normalized = normalizePublicScanToken(token);
-    if (!normalized) throw new Error('QR_SCAN_INVALID_INPUT');
-    const { data, error } = await rpc('qr_public_scan', { p_token: normalized });
+  async function resolveProductWith(rpcName: 'qr_public_scan' | 'qr_public_scan_detail', normalized: string): Promise<PublicScannedProduct> {
+    const { data, error } = await rpc(rpcName, { p_token: normalized });
     if (error) {
       // RPC messages may carry extra context; surface only the known code.
       throw new Error(knownCode(error.message) ?? error.message);
@@ -78,6 +118,35 @@ export function createQrPublicScanService(rpc: PublicScanRpc) {
     const parsed = publicScannedProduct.safeParse(data);
     if (!parsed.success) invalid();
     return parsed.data;
+  }
+
+  async function resolvePublicScan(token: string): Promise<PublicScannedProduct> {
+    const normalized = normalizePublicScanToken(token);
+    if (!normalized) throw new Error('QR_SCAN_INVALID_INPUT');
+    return resolveProductWith('qr_public_scan', normalized);
+  }
+
+  // Product detail (tailor + video metadata) via qr_public_scan_detail. When
+  // that RPC is not deployed yet, fall back silently to the identity-only
+  // qr_public_scan so the page still resolves. Genuine scan errors
+  // (disabled / not-found / invalid input) propagate unchanged.
+  async function resolvePublicScanDetail(token: string): Promise<PublicScannedProduct> {
+    const normalized = normalizePublicScanToken(token);
+    if (!normalized) throw new Error('QR_SCAN_INVALID_INPUT');
+    try {
+      const { data, error } = await rpc('qr_public_scan_detail', { p_token: normalized });
+      if (error) {
+        if (isMissingFunction(error.message)) return resolvePublicScan(token);
+        throw new Error(knownCode(error.message) ?? error.message);
+      }
+      const parsed = publicScannedProduct.safeParse(data);
+      if (!parsed.success) invalid();
+      return parsed.data;
+    } catch (error) {
+      const code = error instanceof Error ? error.message : '';
+      if (isMissingFunction(code)) return resolvePublicScan(token);
+      throw error;
+    }
   }
 
   async function resolvePublicScanAny(token: string): Promise<PublicScanResult> {
@@ -102,5 +171,5 @@ export function createQrPublicScanService(rpc: PublicScanRpc) {
     return parsed.data;
   }
 
-  return { resolvePublicScan, resolvePublicScanAny };
+  return { resolvePublicScan, resolvePublicScanAny, resolvePublicScanDetail };
 }
