@@ -7,6 +7,7 @@ import {
   createQrPublicScanService,
   normalizePublicScanToken,
   type PublicScannedProduct,
+  type PublicScannedTailor,
 } from '../src/services/qrPublicScan.ts';
 import { parseQrLabelPayload, qrLabelPayload } from '../src/services/qrLabels.ts';
 import { publicScanTokenFromPath, QR_PUBLIC_SCAN_PREFIX } from '../src/pages/publicScanRoute.ts';
@@ -18,6 +19,11 @@ const product: PublicScannedProduct = {
   workOrderId: 'WO-1', orderId: 'ORD-1', variationId: token, serialNo: 7,
   productName: 'Petal Top', kodeKonveksi: 'PDFF_CSC-TOP-20_B-00_PRDN',
   kodeClient: 'PO/02-CSC/2609/P032/B01/G0027', warna: 'Ivory', size: 'M', brand: 'Cassca',
+};
+
+const tailor: PublicScannedTailor = {
+  kind: 'tailor', tailorId: 1, tailorCode: 'PNJ-01', name: 'Arief Budiman',
+  avatarKey: 'biru', joinDate: '2025-10-06',
 };
 
 test('publicScanTokenFromPath extracts the segment after /scan/ only', () => {
@@ -91,6 +97,72 @@ test('malformed RPC payloads become QR_SCAN_INVALID_RESPONSE', async () => {
   assert.equal((await lean.resolvePublicScan(token)).brand, null);
 });
 
+test('resolvePublicScanAny returns the product without probing the tailor RPC', async () => {
+  const calls: unknown[] = [];
+  const service = createQrPublicScanService(async (name, args) => {
+    calls.push([name, args]);
+    return { data: product, error: null };
+  });
+  assert.deepEqual(await service.resolvePublicScanAny(token), product);
+  assert.deepEqual(calls, [['qr_public_scan', { p_token: token }]]);
+});
+
+test('resolvePublicScanAny falls back to qr_public_tailor_scan on product not-found', async () => {
+  const calls: unknown[] = [];
+  const service = createQrPublicScanService(async (name, args) => {
+    calls.push([name, args]);
+    if (name === 'qr_public_scan') return { data: null, error: { message: 'QR_PRODUCT_NOT_FOUND' } };
+    return { data: tailor, error: null };
+  });
+  assert.deepEqual(await service.resolvePublicScanAny(token.toUpperCase()), tailor);
+  assert.deepEqual(calls, [
+    ['qr_public_scan', { p_token: token }],
+    ['qr_public_tailor_scan', { p_token: token }],
+  ]);
+});
+
+test('resolvePublicScanAny maps tailor-not-found back to QR_PRODUCT_NOT_FOUND', async () => {
+  const service = createQrPublicScanService(async (name) => ({
+    data: null,
+    error: { message: name === 'qr_public_scan' ? 'QR_PRODUCT_NOT_FOUND' : 'QR_TAILOR_NOT_FOUND' },
+  }));
+  await assert.rejects(service.resolvePublicScanAny(token), /^Error: QR_PRODUCT_NOT_FOUND$/);
+});
+
+test('resolvePublicScanAny propagates disabled and invalid-input without probing tailor', async () => {
+  for (const code of ['QR_PUBLIC_SCAN_DISABLED', 'QR_SCAN_INVALID_INPUT']) {
+    const calls: unknown[] = [];
+    const service = createQrPublicScanService(async (name, args) => {
+      calls.push([name, args]);
+      return { data: null, error: { message: code } };
+    });
+    await assert.rejects(service.resolvePublicScanAny(token), new RegExp(code));
+    assert.deepEqual(calls, [['qr_public_scan', { p_token: token }]]);
+  }
+});
+
+test('resolvePublicScanAny rejects malformed tailor payloads as QR_SCAN_INVALID_RESPONSE', async () => {
+  for (const patch of [
+    { kind: 'product' }, { tailorId: 0 }, { tailorId: '1' }, { name: '' },
+    { avatarKey: 'merah' }, { joinDate: '06/10/2025' }, { unexpectedField: true },
+  ]) {
+    const service = createQrPublicScanService(async (name) => (name === 'qr_public_scan'
+      ? { data: null, error: { message: 'QR_PRODUCT_NOT_FOUND' } }
+      : { data: { ...tailor, ...patch }, error: null }));
+    await assert.rejects(service.resolvePublicScanAny(token), /QR_SCAN_INVALID_RESPONSE/);
+  }
+});
+
+test('resolvePublicScan stays product-only (no tailor probing)', async () => {
+  const calls: unknown[] = [];
+  const service = createQrPublicScanService(async (name, args) => {
+    calls.push([name, args]);
+    return { data: null, error: { message: 'QR_PRODUCT_NOT_FOUND' } };
+  });
+  await assert.rejects(service.resolvePublicScan(token), /QR_PRODUCT_NOT_FOUND/);
+  assert.deepEqual(calls, [['qr_public_scan', { p_token: token }]]);
+});
+
 test('parseQrLabelPayload accepts bare /scan/{uuid} URLs from any origin as product', () => {
   for (const origin of ['http://192.168.1.10:5173', 'http://100.109.148.58:5173', 'https://labels.example.com', 'http://localhost:5173']) {
     assert.deepEqual(parseQrLabelPayload(`${origin}/scan/${token}`), { kind: 'product', token }, origin);
@@ -157,11 +229,11 @@ test('printed label encodes the runtime-origin /scan URL as a scannable QR', () 
     graphic: 'barcode',
     internalPayload: qrLabelPayload('tailor', token),
   });
-  // Tailor labels still print a /scan URL (accepted limitation: the public
-  // page shows not-found because qr_public_scan only resolves product tokens).
-  const tailor = printedLabelEncoding('tailor', token, origin);
-  assert.equal(tailor.graphic, 'qr');
-  if (tailor.graphic === 'qr') assert.equal(tailor.url, `${origin}/scan/${token}`);
+  // Tailor labels also print a /scan/ URL; qr_public_tailor_scan resolves
+  // those tokens on the public page (see resolvePublicScanAny tests below).
+  const tailorEncoding = printedLabelEncoding('tailor', token, origin);
+  assert.equal(tailorEncoding.graphic, 'qr');
+  if (tailorEncoding.graphic === 'qr') assert.equal(tailorEncoding.url, `${origin}/scan/${token}`);
 });
 
 test('encodeQrMatrix builds a run-length SVG path with a 4-module quiet zone', () => {
@@ -187,8 +259,11 @@ test('route wiring: main/App special-case /scan/, page is read-only, no login wa
   assert.match(page, /Label tidak ditemukan/);
   assert.match(page, /Scan publik sedang tidak aktif/);
   assert.match(page, /Pencatatan produksi dilakukan di aplikasi/);
-  assert.match(page, /qrPublicScan\.resolvePublicScan/);
+  assert.match(page, /qrPublicScan\.resolvePublicScanAny/);
+  assert.match(page, /Kode penjahit/);
+  assert.match(page, /tailorLabelDisplayName/);
   assert.doesNotMatch(page, /useAuth|AuthGate|VITE_R2_SIGN_ENDPOINT/);
+  assert.doesNotMatch(page, /not resolvable|accepted.*limitation/i);
   const route = readFileSync(new URL('../src/pages/publicScanRoute.ts', import.meta.url), 'utf8');
   assert.match(route, /env\?\.DEV === true \|\| env\?\.VITE_QR_PUBLIC_SCAN_READY === 'true'/);
   assert.match(route, /qr_public_scan_ready/);

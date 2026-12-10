@@ -8,8 +8,8 @@ import { qrLabelPayload, type QrLabelKind } from './qrLabels.ts';
  * Tailscale name, or public domain). The token is the lowercase UUID piece
  * token for product labels and the tailor token for tailor labels — the same
  * token the internal KONVEKSI payload carries. `/scan/` is resolved by the
- * public `qr_public_scan` RPC (product tokens only; see PublicScanPage for the
- * accepted tailor-token limitation).
+ * public `qr_public_scan` RPC (product tokens) and `qr_public_tailor_scan`
+ * (tailor tokens) behind the switch `qr_public_scan_ready` — see PublicScanPage.
  */
 export function publicScanUrl(origin: string, token: string): string {
   // qrLabelPayload validates the UUID shape; it only accepts lowercase, so

@@ -56,13 +56,29 @@ export function scanTokenFromPayload(payload: string, configuredOrigin?: unknown
 
 function invalid(): never { throw new Error('QR_SCAN_INVALID_RESPONSE'); }
 
-export function createQrProductScanService(rpc: ScanRpc, configuredOrigin?: unknown) {
+export function createQrProductScanService(
+  rpc: ScanRpc,
+  configuredOrigin?: unknown,
+  probeTailor?: (token: string) => Promise<boolean>,
+) {
   return {
     async resolve(payload: string): Promise<ScannedProduct> {
       const token = scanTokenFromPayload(payload, configuredOrigin);
       const { data, error } = await rpc('qr_product_scan_resolve', { p_input: { token } });
       if (error) {
-        throw new Error(error.message.includes('QR_PRODUCT_NOT_FOUND') ? 'QR_PRODUCT_NOT_FOUND' : error.message);
+        if (error.message.includes('QR_PRODUCT_NOT_FOUND')) {
+          // A printed tailor label points at a /scan/ URL, which
+          // parseQrLabelPayload classifies as product. Probe the public
+          // tailor identity so the operator sees the tailor-label message
+          // instead of product-not-found. Without a probe (tests / old
+          // callers) the behaviour is unchanged.
+          const isScanUrl = payload.trim().includes('/scan/');
+          if (isScanUrl && probeTailor && await probeTailor(token)) {
+            throw new Error('QR_SCAN_TAILOR_LABEL');
+          }
+          throw new Error('QR_PRODUCT_NOT_FOUND');
+        }
+        throw new Error(error.message);
       }
       const parsed = scannedProduct.safeParse(data);
       if (!parsed.success) invalid();

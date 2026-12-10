@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'react';
 import { qrPublicScan } from '@/services/qrPublicScanClient';
-import { normalizePublicScanToken, type PublicScannedProduct } from '@/services/qrPublicScan';
+import {
+  normalizePublicScanToken,
+  type PublicScannedProduct,
+  type PublicScannedTailor,
+} from '@/services/qrPublicScan';
+import { tailorLabelDisplayName } from '@/services/qrLabels';
 import { publicScanTokenFromPath } from './publicScanRoute';
 
 type State =
@@ -8,7 +13,8 @@ type State =
   | { status: 'not-found' }
   | { status: 'disabled' }
   | { status: 'unavailable' }
-  | { status: 'ok'; product: PublicScannedProduct };
+  | { status: 'ok'; product: PublicScannedProduct }
+  | { status: 'ok'; tailor: PublicScannedTailor };
 
 function messageFor(error: unknown): State {
   const code = error instanceof Error ? error.message : '';
@@ -20,9 +26,9 @@ function messageFor(error: unknown): State {
 /**
  * Public no-login page opened by the phone's native camera app from a printed
  * label QR (`/scan/{token}`). Read-only identity display only — production
- * recording happens in the app. Tailor tokens are not resolvable by
- * `qr_public_scan` (it joins product pieces), so a tailor label lands on the
- * not-found state; that limitation is accepted and documented.
+ * recording happens in the app. Both kinds resolve here: product tokens via
+ * `qr_public_scan`, tailor tokens via `qr_public_tailor_scan` (see
+ * resolvePublicScanAny), so a printed tailor label shows the Penjahit card.
  */
 export default function PublicScanPage() {
   const token = normalizePublicScanToken(publicScanTokenFromPath(window.location.pathname) ?? '');
@@ -31,8 +37,13 @@ export default function PublicScanPage() {
   useEffect(() => {
     if (!token) return;
     let cancelled = false;
-    qrPublicScan.resolvePublicScan(token).then(
-      product => { if (!cancelled) setState({ status: 'ok', product }); },
+    qrPublicScan.resolvePublicScanAny(token).then(
+      result => {
+        if (cancelled) return;
+        setState('kind' in result
+          ? { status: 'ok', tailor: result }
+          : { status: 'ok', product: result });
+      },
       (error: unknown) => { if (!cancelled) setState(messageFor(error)); },
     );
     return () => { cancelled = true; };
@@ -50,11 +61,39 @@ export default function PublicScanPage() {
           {state.status === 'not-found' && <p role="status" className="text-sm text-slate-700">Label tidak ditemukan. Pastikan QR ini adalah label produksi Konveksi.</p>}
           {state.status === 'disabled' && <p role="status" className="text-sm text-slate-700">Scan publik sedang tidak aktif.</p>}
           {state.status === 'unavailable' && <p role="status" className="text-sm text-slate-700">Tidak bisa memeriksa label. Periksa koneksi lalu muat ulang.</p>}
-          {state.status === 'ok' && <ScanResult product={state.product} />}
+          {state.status === 'ok' && 'product' in state && <ScanResult product={state.product} />}
+          {state.status === 'ok' && 'tailor' in state && <TailorResult tailor={state.tailor} />}
         </div>
       </section>
     </div>
   </main>;
+}
+
+function formatJoinDate(iso: string): string {
+  const [y, m, d] = iso.split('-');
+  return `${d}/${m}/${y}`;
+}
+
+function TailorResult({ tailor }: { tailor: PublicScannedTailor }) {
+  return <>
+    <div className="space-y-1 break-words">
+      <h2 className="text-xl font-black">{tailorLabelDisplayName(tailor.tailorId, tailor.name)}</h2>
+      <p className="text-xs text-slate-700">Penjahit</p>
+    </div>
+    <dl className="space-y-2 text-sm">
+      <div className="flex justify-between gap-3">
+        <dt className="text-slate-600">Kode penjahit</dt>
+        <dd className="break-words text-right font-semibold">{tailor.tailorCode ?? '—'}</dd>
+      </div>
+      {tailor.joinDate && (
+        <div className="flex justify-between gap-3">
+          <dt className="text-slate-600">Mulai bekerja</dt>
+          <dd className="text-right font-semibold">{formatJoinDate(tailor.joinDate)}</dd>
+        </div>
+      )}
+    </dl>
+    <p className="text-xs text-slate-600">Label produksi Konveksi — halaman ini hanya menampilkan informasi label. Pencatatan produksi dilakukan di aplikasi.</p>
+  </>;
 }
 
 function ScanResult({ product }: { product: PublicScannedProduct }) {
