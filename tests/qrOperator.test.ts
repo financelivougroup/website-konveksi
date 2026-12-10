@@ -220,6 +220,18 @@ test('station: pair failure reopens the tailor camera (same step, epoch/locked g
   assert.match(stationSrc, /if \(!resumeAfterPairFailure\) rejectedTailorToken\.current = undefined;/);
 });
 
+test('station: manual Bluetooth/paste QR panel removed; camera scan path intact', () => {
+  // The owner removed the manual text-input panel (label, help text, input
+  // and submit button) below the camera button. Camera scanning — frame
+  // tap, the Buka/Tutup kamera scan button, and the status chips — stays.
+  assert.doesNotMatch(stationSrc, /Scanner Bluetooth \/ isi QR/);
+  assert.doesNotMatch(stationSrc, /Fokuskan kolom ini/);
+  assert.doesNotMatch(stationSrc, /Periksa QR/);
+  assert.doesNotMatch(stationSrc, /tempel isi QR lengkap/);
+  assert.match(stationSrc, /Buka kamera scan/);
+  assert.match(stationSrc, /Tutup kamera scan/);
+});
+
 test('station: pair failure message renders inside the scan block, never duplicated at card bottom', () => {
   const scanStart = stationSrc.indexOf('{isScan && <>');
   const frameAt = stationSrc.indexOf('<div className={cn(frame', scanStart);

@@ -1,7 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Camera, Check, ScanLine, Square } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { openOperatorCamera, operatorRecorder, QR_MAX_RECORD_MS, qrFrameReader, releaseOperatorCamera } from '@/lib/qrOperatorMedia';
@@ -50,7 +49,6 @@ export function QrOperatorStation({ service, scanOnly = false, onUnresolvedChang
   const [picId, setPicId] = useState<number | null>(null);
   const [product, setProduct] = useState<string>();
   const [pair, setPair] = useState<QrVerifiedPair>();
-  const [value, setValue] = useState('');
   const [issue, setIssue] = useState('');
   const [busy, setBusy] = useState(false);
   const [scanning, setScanning] = useState(false);
@@ -145,7 +143,7 @@ export function QrOperatorStation({ service, scanOnly = false, onUnresolvedChang
   async function accept(token: string, expected: 'product' | 'tailor') {
     if (routedStep.current !== expected || locked.current) return;
     stopScan();
-    setValue(''); reportIssue('');
+    reportIssue('');
     if (expected === 'product') { setProduct(token); go('tailor'); return; }
     if (!product) return;
     if (scanOnly) { setProduct(undefined); go('local-check'); return; }
@@ -221,7 +219,7 @@ export function QrOperatorStation({ service, scanOnly = false, onUnresolvedChang
     } catch (error) { unavailable(error); }
     function unavailable(error: unknown) {
       if (epoch !== mediaEpoch.current) return;
-      stopScan(); reportIssue(errorText(error, 'Kamera scan tidak tersedia. Gunakan scanner Bluetooth atau tempel isi QR.'));
+      stopScan(); reportIssue(errorText(error, 'Kamera scan tidak tersedia. Periksa izin kamera lalu coba tap frame lagi.'));
     }
   }
 
@@ -308,7 +306,7 @@ export function QrOperatorStation({ service, scanOnly = false, onUnresolvedChang
     endMedia();
     if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
     previewUrl.current = undefined; draft.current = undefined; submitted.current = false;
-    setScanning(false); reportIssue(''); setValue(''); setProduct(undefined); setPair(undefined);
+    setScanning(false); reportIssue(''); setProduct(undefined); setPair(undefined);
     setPreview(undefined); setAttempted(false); setAttested(false); setReceipt(undefined);
     onUnresolvedChange(false);
     if (next === 'forms') setPicId(null);
@@ -323,7 +321,7 @@ export function QrOperatorStation({ service, scanOnly = false, onUnresolvedChang
     endMedia();
     if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
     previewUrl.current = undefined; draft.current = undefined; submitted.current = false;
-    setScanning(false); reportIssue(''); setValue(''); setProduct(undefined); setPair(undefined);
+    setScanning(false); reportIssue(''); setProduct(undefined); setPair(undefined);
     setPreview(undefined); setAttempted(false); setAttested(false); setReceipt(undefined);
     onUnresolvedChange(false);
     go('product');
@@ -401,17 +399,6 @@ export function QrOperatorStation({ service, scanOnly = false, onUnresolvedChang
         </div>
         {chips}
         <Button variant="ghost" disabled={busy} className={cn(white, primary)} onClick={() => scanning ? stopScan() : void startScan(step)}><Camera />{scanning ? 'Tutup kamera scan' : 'Buka kamera scan'}</Button>
-        <form className="space-y-2 rounded-xl border border-slate-200 p-3" onSubmit={event => {
-          event.preventDefault();
-          const token = service.readScan(value, step);
-          if (token) void accept(token, step);
-          else reportIssue(step === 'product' ? 'Isi QR produk tidak valid.' : 'Isi QR penjahit tidak valid.');
-        }}>
-          <Label htmlFor={inputId}>Scanner Bluetooth / isi QR</Label>
-          <p className="text-xs text-slate-600">Fokuskan kolom ini, scan dengan mode keyboard lalu tekan Enter, atau tempel isi QR lengkap.</p>
-          <Input key={step} id={inputId} disabled={busy} autoComplete="off" autoCapitalize="off" spellCheck={false} maxLength={80} value={value} onChange={event => setValue(event.target.value)} className="border-slate-300 bg-white" />
-          <Button type="submit" variant="ghost" disabled={busy || !value} className={cn(white, 'w-full')}>Periksa QR</Button>
-        </form>
       </>}
       {(step === 'tailor' || step === 'ready' || step === 'recording') && <p className="flex items-center gap-1 text-xs font-semibold text-slate-950"><Check className="size-4" />{step === 'tailor' ? 'QR produk terbaca' : 'Pasangan QR terverifikasi'}</p>}
       {step === 'local-check' && <>
