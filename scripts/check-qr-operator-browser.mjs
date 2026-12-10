@@ -225,7 +225,7 @@ try {
   assert.equal((await js('fixture.snapshots()')).reservations.length, 0);
   await button('SELESAI JAHIT');
   await button('Buka kamera scan');
-  await see('Sekarang arahkan kamera ke stiker QR penjahit.');
+  await see('QR produk terbaca'); // teks instruksi scan sudah dihapus; chip/overline ini penanda langkah penjahit
   assert.deepEqual((await js('fixture.snapshots()')).live, [false]);
   await js(`fixture.chooseCamera('tailor')`);
   await button('Buka kamera scan');

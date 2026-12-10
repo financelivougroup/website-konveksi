@@ -225,7 +225,7 @@ test('station: pair failure message renders inside the scan block, never duplica
   const frameAt = stationSrc.indexOf('<div className={cn(frame', scanStart);
   const alertAt = stationSrc.indexOf('role="alert"', scanStart);
   assert.ok(scanStart >= 0 && alertAt > scanStart && alertAt < frameAt,
-    'scan-block alert sits after the instruction text and before the camera frame');
+    'scan-block alert sits before the camera frame');
   // Exactly one of the two alert renders carries the issue on scan steps:
   // the in-block alert has no !isScan guard, the card-bottom one now does.
   assert.match(stationSrc, /\{!isScan && issue && <p role="alert"/);
@@ -234,6 +234,22 @@ test('station: pair failure message renders inside the scan block, never duplica
   // and stays reachable from the scan block.
   assert.match(stationSrc, /QR_PAIR_DENIED: 'Pasangan QR tidak diizinkan untuk stasiun ini\. Periksa label produk dan stiker penjahit sesuai, lalu scan penjahit lagi atau coba penjahit lain\.'/);
   assert.match(stationSrc, /\{issue\}/);
+});
+
+test('station: in-scan guidance gone, section shrink-0, empty frame tap starts scan', () => {
+  // The above-frame instruction text was removed so the scan frame sits at
+  // the top of the block; the status chips already show the active step.
+  assert.doesNotMatch(stationSrc, /Arahkan kamera ke QR produk di hangtag/);
+  assert.doesNotMatch(stationSrc, /Sekarang arahkan kamera ke stiker QR penjahit/);
+  // The root cause of the dead scroll on phones: the section is a flex item
+  // of the overflow-auto container in App.tsx, and overflow-hidden made its
+  // automatic minimum size zero, so it shrank to the container height and
+  // permanently clipped the chips and the camera button below. shrink-0
+  // gives it its full content height so the shell container scrolls.
+  assert.match(stationSrc, /<section aria-label="Stasiun QR" className="[^"]*max-w-\[484px\] shrink-0 overflow-hidden/);
+  // Tapping the empty frame starts the scan (guarded; the dedicated button
+  // below the chips stays and the frame click never stops an active scan).
+  assert.match(stationSrc, /cn\(frame, 'grid place-items-center', !scanning && 'cursor-pointer'\)\} onClick=\{\(\) => \{ if \(!scanning && !busy\) void startScan\(step\); \}\}/);
 });
 
 test('station: successful paths unchanged (product success waits closed on tailor, pair success goes ready)', () => {

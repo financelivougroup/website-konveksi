@@ -381,7 +381,7 @@ export function QrOperatorStation({ service, scanOnly = false, onUnresolvedChang
         : <span className="truncate">Penjahit · belum discan</span>}
     </span>
   </div>;
-  return <section aria-label="Stasiun QR" className="mx-auto w-full max-w-[484px] overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-950">
+  return <section aria-label="Stasiun QR" className="mx-auto w-full max-w-[484px] shrink-0 overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-950">
     <header className="border-b border-slate-200 bg-white px-5 py-5">
       <p className="text-sm font-medium text-slate-600">{step === 'forms' ? 'Stasiun QR' : 'Anda sedang mengisi form'}</p>
       <h2 className="mt-1 text-[clamp(1.7rem,7vw,2.35rem)] font-black leading-none tracking-tight">{step === 'forms' ? 'Pilih form' : stages[station].toUpperCase()}</h2>
@@ -394,9 +394,8 @@ export function QrOperatorStation({ service, scanOnly = false, onUnresolvedChang
         <SelectContent className="border-slate-300 bg-white text-slate-950">{pics.map(person => <SelectItem value={String(person.id)} key={person.id}>{person.name}</SelectItem>)}</SelectContent>
       </Select><Button variant="ghost" className={cn(white, primary)} disabled={picId === null} onClick={() => go('product')}>Lanjut ke scan produk</Button></div>}
       {isScan && <>
-        <p className="text-sm text-slate-700">{step === 'product' ? 'Arahkan kamera ke QR produk di hangtag.' : 'Sekarang arahkan kamera ke stiker QR penjahit.'}</p>
         {issue && <p role="alert" className="rounded-lg border border-red-600 bg-white p-2.5 text-sm text-red-800">{issue}</p>}
-        <div className={cn(frame, 'grid place-items-center')}>
+        <div className={cn(frame, 'grid place-items-center', !scanning && 'cursor-pointer')} onClick={() => { if (!scanning && !busy) void startScan(step); }}>
           <video ref={video} autoPlay muted playsInline aria-label="Pratinjau kamera scan" className={cn('size-full object-contain', !scanning && 'hidden')} />
           {!scanning && <ScanLine aria-hidden="true" className="size-16 text-slate-600" />}
         </div>
