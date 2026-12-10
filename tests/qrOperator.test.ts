@@ -143,6 +143,51 @@ test('Kancing uses its own stage and PIC in both RPCs and rejects a different st
   assert.deepEqual(await draft.finalize(), accepted);
 });
 
+test('legacy pair response without display fields still parses; new fields pass through', async () => {
+  const richTarget = { ...target, productName: 'Rue Top', productColor: 'Black', productSize: 'S', tailorName: 'Arief Budiman' };
+  let next: unknown = target; // old shape: no display fields at all
+  const service = createQrOperatorService({
+    enabled: true, actorId, workerOrigin: 'https://worker.example',
+    session: async () => ({ actorId, token: 'fixture-token' }),
+    rpc: async (name) => {
+      if (name === 'qr_operator_pair') return { data: next, error: null };
+      return { data: reservation, error: null };
+    },
+    upload: async () => Response.json(receipt),
+  });
+  // Pre-migration DB: fields absent -> parse ok, values stay undefined.
+  const legacy = await service.pair(input);
+  assert.equal(legacy.target.productName, undefined);
+  assert.equal(legacy.target.tailorName, undefined);
+  // Null display values (empty join) parse too.
+  next = { ...richTarget, productName: null, productColor: null, productSize: null, tailorName: null };
+  const nulled = await service.pair(input);
+  assert.equal(nulled.target.productName, null);
+  assert.equal(nulled.target.tailorName, null);
+  // Migrated DB: display values pass through untouched.
+  next = richTarget;
+  const rich = await service.pair(input);
+  assert.equal(rich.target.productName, 'Rue Top');
+  assert.equal(rich.target.productColor, 'Black');
+  assert.equal(rich.target.productSize, 'S');
+  assert.equal(rich.target.tailorName, 'Arief Budiman');
+  // Finalize reconciliation: absent and null both mean no display data, but
+  // a receipt that drops the pair's values must still be rejected.
+  const receiptService = createQrOperatorService({
+    enabled: true, actorId, workerOrigin: 'https://worker.example',
+    session: async () => ({ actorId, token: 'fixture-token' }),
+    rpc: async (name) => {
+      if (name === 'qr_operator_pair') return { data: richTarget, error: null };
+      if (name === 'qr_operator_reserve_video') return { data: reservation, error: null };
+      return { data: { ...finalized, productName: null, productColor: null, productSize: null, tailorName: null }, error: null };
+    },
+    upload: async () => Response.json(receipt),
+  });
+  const mixedDraft = receiptService.prepare(await receiptService.pair(input), new Blob(['abc'], { type: 'video/webm' }));
+  await mixedDraft.send();
+  await assert.rejects(mixedDraft.finalize(), /QR_INVALID_RESPONSE/);
+});
+
 // --- QrOperatorStation pair-failure UX wiring ------------------------------
 // Source-level pins (jsdom-rendered component tests exist for the
 // entry-scan field, but this station drives camera streams and is covered
@@ -212,6 +257,24 @@ test('station: browser rehearsal asserts auto-reopened camera + in-block pairing
   assert.match(rehearsal, /scanAlert\?\.text\.includes\('Pasangan QR tidak diizinkan'\)/);
   assert.match(rehearsal, /alert\.getBoundingClientRect\(\)\.top < video\.getBoundingClientRect\(\)\.bottom/);
   assert.match(rehearsal, /assert\.equal\(\(await js\(`\[\.\.\.document\.querySelectorAll\('section\[aria-label="Stasiun QR"\] \[role="alert"\]'\)\]\.length`\)\), 1\);/);
+});
+
+test('station: summary + chips show product/tailor display names, soft-emerald done chips, portrait frame', () => {
+  // Display helpers are used for the summary lines and the done chips.
+  assert.match(stationSrc, /productLabelBottomText\(pair\.target\.productName, pair\.target\.productColor, pair\.target\.productSize\)/);
+  assert.match(stationSrc, /tailorLabelDisplayName\(pair\.target\.tailorId, pair\.target\.tailorName\)/);
+  // Summary identity lines share one text class; the serial no longer leads
+  // the summary (it only feeds the saved-screen pcsHeading fallback).
+  assert.match(stationSrc, /<p className="text-base font-bold">\{summaryProduct\}<\/p><p className="text-base font-bold">\{summaryTailor\}<\/p>/);
+  // Done chips are soft emerald by explicit request; pending stays neutral.
+  assert.match(stationSrc, /const chipDone = 'border-emerald-200 bg-emerald-50 font-bold text-emerald-800';/);
+  assert.match(stationSrc, /text-emerald-600/);
+  assert.match(stationSrc, /const chipPending = 'border-slate-200 bg-white text-slate-600';/);
+  // Portrait frame replaces the old landscape strip everywhere.
+  assert.doesNotMatch(stationSrc, /aspect-video/);
+  assert.match(stationSrc, /aspect-\[3\/4\]/);
+  // The PIC line still shows the picked person's real name.
+  assert.match(stationSrc, /PIC \{stages\[pair\.target\.stage\]\} · \{pics\.find\(person => person\.id === pair\.target\.finishingPicId\)\?\.name\}/);
 });
 
 test('disabled and changed-session services cannot access the RPC', async () => {

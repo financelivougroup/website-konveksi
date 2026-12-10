@@ -129,8 +129,13 @@ test('operator station: no station colour accents, saved flow + chips present', 
   const station = readFileSync(
     new URL('../src/components/Production/QrOperatorStation.tsx', import.meta.url), 'utf8',
   );
-  assert.doesNotMatch(station, /orange-|violet-|emerald-/);
+  // Legacy station colour accents (per-stage orange/violet/peach) stay gone.
+  // Emerald is allowed only as the explicit soft-green on completed scan
+  // chips (emerald-50/200/800 + check) — never as a station accent.
+  assert.doesNotMatch(station, /orange-|violet-|peach-/);
   assert.doesNotMatch(station, /const accent/);
+  assert.match(station, /bg-emerald-50/);
+  assert.match(station, /border-emerald-200/);
   assert.match(station, /Scan produk berikutnya/);
   assert.match(station, /Kembali ke pilih form/);
   assert.match(station, /pcsHeading/);

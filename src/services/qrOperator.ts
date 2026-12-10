@@ -8,8 +8,13 @@ const station = z.enum(['sewing', 'kancing', 'finishing']);
 // The RPC wire calls the non-Sewing stage PIC `finishingPicId`, including for Kancing.
 const picId = positiveId.nullable();
 const pairInput = z.strictObject({ station, productToken: uuid, tailorToken: uuid, finishingPicId: picId });
+// Display-only fields (product/variation/tailor names for the station UI).
+// Optional + nullable so pair/finalize responses from a not-yet-migrated DB
+// (and joins that come back empty) still parse instead of failing strict.
+const displayText = z.string().nullable().optional();
 const pairTarget = z.strictObject({ stage: station, orderId: nonblank, workOrderId: nonblank,
-  variationId: uuid, serial: nonblank, tailorId: positiveId, tailorCode: nonblank, finishingPicId: picId });
+  variationId: uuid, serial: nonblank, tailorId: positiveId, tailorCode: nonblank, finishingPicId: picId,
+  productName: displayText, productColor: displayText, productSize: displayText, tailorName: displayText });
 export const QR_MAX_VIDEO_BYTES = 20_971_520;
 const sizeBytes = z.int().min(1).max(QR_MAX_VIDEO_BYTES);
 const contentType = z.enum(['video/mp4', 'video/webm']);
@@ -141,7 +146,13 @@ export function createQrOperatorService(deps: Dependencies) {
         || result.orderId !== target.orderId || result.workOrderId !== target.workOrderId
         || result.variationId !== target.variationId || result.serial !== target.serial
         || result.tailorId !== target.tailorId || result.tailorCode !== target.tailorCode
-        || result.finishingPicId !== target.finishingPicId) throw new Error('QR_INVALID_RESPONSE');
+        || result.finishingPicId !== target.finishingPicId
+        // Absent and null both mean "no display data yet" (pre-migration DB),
+        // so normalize before reconciling the receipt against the pair.
+        || (result.productName ?? null) !== (target.productName ?? null)
+        || (result.productColor ?? null) !== (target.productColor ?? null)
+        || (result.productSize ?? null) !== (target.productSize ?? null)
+        || (result.tailorName ?? null) !== (target.tailorName ?? null)) throw new Error('QR_INVALID_RESPONSE');
       finalized = Object.freeze(result);
       return finalized;
     }

@@ -8,11 +8,14 @@ import { openOperatorCamera, operatorRecorder, QR_MAX_RECORD_MS, qrFrameReader, 
 import { cn } from '@/lib/utils';
 import type { QrOperatorPic, QrOperatorFinalizeReceipt, QrOperatorDraft, QrOperatorService,
   QrOperatorStation as Station, QrVerifiedPair } from '@/services/qrOperator';
+import { productLabelBottomText, tailorLabelDisplayName } from '@/services/qrLabels';
 
 const stages = { sewing: 'Selesai Jahit', kancing: 'Kancing', finishing: 'Finishing' } as const;
 const white = 'border border-slate-300 bg-white text-slate-950 hover:border-slate-500 hover:bg-white focus-visible:ring-slate-600 disabled:opacity-60';
 const primary = 'min-h-12 w-full whitespace-normal rounded-xl text-base font-bold';
-const frame = 'relative aspect-video w-full overflow-hidden rounded-xl border border-slate-200 bg-white';
+// Portrait 3:4 fills the card width instead of the old short landscape
+// strip, matching how the phone cameras actually frame the product.
+const frame = 'relative aspect-[3/4] w-full overflow-hidden rounded-xl border border-slate-200 bg-white';
 type Step = 'forms' | 'pic' | 'product' | 'tailor' | 'local-check' | 'ready' | 'recording' | 'clip' | 'saved';
 
 // Piece number shown on the saved screen: trailing integer of the display
@@ -333,29 +336,48 @@ export function QrOperatorStation({ service, scanOnly = false, onUnresolvedChang
 
   const isScan = step === 'product' || step === 'tailor';
   const mayReset = step !== 'forms' && step !== 'saved' && !busy && (!attempted || receipt);
+  // Screen-shared summary: product name + variation and the tailor are the
+  // two identity lines, same size/weight; the serial never shows here.
+  // Missing display fields (not-yet-migrated DB / empty join) fall back to
+  // the code, so the old response shape still reads sensibly.
+  const summaryProduct = pair ? (pair.target.productName
+    ? productLabelBottomText(pair.target.productName, pair.target.productColor, pair.target.productSize)
+    : pair.target.serial) : null;
+  const summaryTailor = pair ? (pair.target.tailorName?.trim()
+    ? tailorLabelDisplayName(pair.target.tailorId, pair.target.tailorName)
+    : `Penjahit · ${pair.target.tailorCode}`) : null;
   const summary = pair && <div className="space-y-1 rounded-xl border border-slate-200 bg-white p-4 text-center">
-    <p className="text-lg font-bold">{pair.target.serial}</p><p className="text-sm">Penjahit · {pair.target.tailorCode}</p>
+    <p className="text-base font-bold">{summaryProduct}</p><p className="text-base font-bold">{summaryTailor}</p>
     {pair.target.finishingPicId !== null && <p className="text-sm">PIC {stages[pair.target.stage]} · {pics.find(person => person.id === pair.target.finishingPicId)?.name}</p>}
   </div>;
-  // Two status chips under the camera (Produk / Penjahit), neutral only:
-  // completed chips carry a check + the scanned identity, pending chips say
-  // "belum discan". Product step: product pending, tailor pending. Tailor
-  // step: product checked (serial suffix from the display serial is not yet
-  // known — product token only, so just "terbaca"), tailor pending.
-  // Ready/recording/saved: both checked with serial + tailor code.
+  // Two status chips under the camera (Produk / Penjahit): a scanned chip is
+  // soft emerald with a check, a pending chip stays neutral white/slate.
+  // Product step: product pending, tailor pending. Tailor step: product
+  // checked with only the token read so far ("terbaca" — the product name
+  // is only known after the pair), tailor pending.
+  // Ready/recording: both checked, product name + tailor display name shown
+  // when the server sent them, code fallbacks otherwise.
+  const chipDone = 'border-emerald-200 bg-emerald-50 font-bold text-emerald-800';
+  const chipPending = 'border-slate-200 bg-white text-slate-600';
   const productChipSerial = pair ? pcsHeading(pair.target.serial).replace(' tersimpan', '') : null;
+  const productChipLabel = pair && pair.target.productName
+    ? productLabelBottomText(pair.target.productName, pair.target.productColor, pair.target.productSize)
+    : productChipSerial ? `Produk · ${productChipSerial}` : 'Produk terbaca';
+  const tailorChipLabel = pair ? (pair.target.tailorName?.trim()
+    ? tailorLabelDisplayName(pair.target.tailorId, pair.target.tailorName)
+    : `Penjahit · ${pair.target.tailorCode}`) : null;
   const productChipDone = step !== 'product' && (Boolean(product) || Boolean(pair));
   const tailorChipDone = step === 'ready' || step === 'recording' || step === 'clip' || step === 'saved';
   const showChips = isScan || step === 'ready' || step === 'recording';
   const chips = showChips && <div className="grid grid-cols-2 gap-2" aria-label="Status scan">
-    <span className={cn('flex min-w-0 items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-2 text-xs', productChipDone ? 'bg-slate-100 font-bold text-slate-950' : 'bg-white text-slate-600')}>
+    <span className={cn('flex min-w-0 items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs', productChipDone ? chipDone : chipPending)}>
       {productChipDone
-        ? <><Check className="size-4 shrink-0" aria-hidden="true" /><span className="truncate">Produk{productChipSerial ? ` · ${productChipSerial}` : ' terbaca'}</span></>
+        ? <><Check className="size-4 shrink-0 text-emerald-600" aria-hidden="true" /><span className="truncate">{productChipLabel}</span></>
         : <span className="truncate">Produk · belum discan</span>}
     </span>
-    <span className={cn('flex min-w-0 items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-2 text-xs', tailorChipDone ? 'bg-slate-100 font-bold text-slate-950' : 'bg-white text-slate-600')}>
+    <span className={cn('flex min-w-0 items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs', tailorChipDone ? chipDone : chipPending)}>
       {tailorChipDone && pair
-        ? <><Check className="size-4 shrink-0" aria-hidden="true" /><span className="truncate">Penjahit · {pair.target.tailorCode}</span></>
+        ? <><Check className="size-4 shrink-0 text-emerald-600" aria-hidden="true" /><span className="truncate">{tailorChipLabel}</span></>
         : <span className="truncate">Penjahit · belum discan</span>}
     </span>
   </div>;
