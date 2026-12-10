@@ -82,10 +82,13 @@ test('malformed RPC payloads become QR_SCAN_INVALID_RESPONSE', async () => {
     createQrPublicScanService(async () => ({ data: { ...product, ...patch }, error: null }));
   for (const patch of [
     { workOrderId: '' }, { workOrderId: null }, { variationId: 'not-a-uuid' },
-    { serialNo: 0 }, { serialNo: '7' }, { productName: 42 }, { unexpectedField: true },
+    { serialNo: 0 }, { serialNo: '7' }, { productName: 42 },
   ]) {
     await assert.rejects(sparse(patch).resolvePublicScan(token), /QR_SCAN_INVALID_RESPONSE/);
   }
+  // Unknown extra keys are now stripped (loose object) so a newer RPC shape
+  // never breaks identity resolution; detail fields degrade tolerantly.
+  assert.equal((await sparse({ unexpectedField: true }).resolvePublicScan(token)).productName, 'Petal Top');
   for (const data of [{}, null]) {
     const service = createQrPublicScanService(async () => ({ data, error: null }));
     await assert.rejects(service.resolvePublicScan(token), /QR_SCAN_INVALID_RESPONSE/);
@@ -144,13 +147,18 @@ test('resolvePublicScanAny propagates disabled and invalid-input without probing
 test('resolvePublicScanAny rejects malformed tailor payloads as QR_SCAN_INVALID_RESPONSE', async () => {
   for (const patch of [
     { kind: 'product' }, { tailorId: 0 }, { tailorId: '1' }, { name: '' },
-    { avatarKey: 'merah' }, { joinDate: '06/10/2025' }, { unexpectedField: true },
+    { avatarKey: 'merah' }, { joinDate: '06/10/2025' },
   ]) {
     const service = createQrPublicScanService(async (name) => (name === 'qr_public_scan'
       ? { data: null, error: { message: 'QR_PRODUCT_NOT_FOUND' } }
       : { data: { ...tailor, ...patch }, error: null }));
     await assert.rejects(service.resolvePublicScanAny(token), /QR_SCAN_INVALID_RESPONSE/);
   }
+  // Unknown extra keys are stripped rather than rejected (loose object).
+  const loose = createQrPublicScanService(async (name) => (name === 'qr_public_scan'
+    ? { data: null, error: { message: 'QR_PRODUCT_NOT_FOUND' } }
+    : { data: { ...tailor, unexpectedField: true }, error: null }));
+  assert.deepEqual(await loose.resolvePublicScanAny(token), tailor);
 });
 
 test('resolvePublicScan stays product-only (no tailor probing)', async () => {
@@ -259,10 +267,15 @@ test('route wiring: main/App special-case /scan/, page is read-only, no login wa
   assert.match(page, /Label tidak ditemukan/);
   assert.match(page, /Scan publik sedang tidak aktif/);
   assert.match(page, /Pencatatan produksi dilakukan di aplikasi/);
-  assert.match(page, /qrPublicScan\.resolvePublicScanAny/);
+  assert.match(page, /qrPublicScan\.(resolvePublicScanAny|resolvePublicScanDetail)/);
   assert.match(page, /Kode penjahit/);
   assert.match(page, /tailorLabelDisplayName/);
-  assert.doesNotMatch(page, /useAuth|AuthGate|VITE_R2_SIGN_ENDPOINT/);
+  assert.doesNotMatch(page, /useAuth|AuthGate/);
+  // Worker video playback is attempted via the shared qrCustomer service (the
+  // same VITE_R2_SIGN_ENDPOINT wiring as QrCustomerPage); a null result shows
+  // the honest "Video belum dapat diputar." state instead of fake playback.
+  assert.match(page, /createQrCustomerService/);
+  assert.match(page, /VITE_R2_SIGN_ENDPOINT/);
   assert.doesNotMatch(page, /not resolvable|accepted.*limitation/i);
   const route = readFileSync(new URL('../src/pages/publicScanRoute.ts', import.meta.url), 'utf8');
   assert.match(route, /env\?\.DEV === true \|\| env\?\.VITE_QR_PUBLIC_SCAN_READY === 'true'/);

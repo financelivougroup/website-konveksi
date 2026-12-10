@@ -1,0 +1,144 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { createQrPublicScanService } from '../src/services/qrPublicScan.ts';
+
+const token = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+const identity = {
+  workOrderId: 'WO-1', orderId: 'ORD-1', variationId: token, serialNo: 7,
+  productName: 'Petal Top', kodeKonveksi: 'PDFF_CSC-TOP-20_B-00_PRDN',
+  kodeClient: 'PO/02-CSC/2609/P032/B01/G0027', warna: 'Ivory', size: 'M', brand: 'Cassca',
+};
+
+const detail = {
+  ...identity,
+  tailorId: 1, tailorCode: 'PNJ-01', tailorName: 'Arief Budiman', avatarKey: 'biru', joinDate: '2025-10-06',
+  videos: {
+    sewing: { state: 'available', expiresAt: '2026-09-01T00:00:00Z', recordedAt: '2026-06-01T00:00:00Z' },
+    finishing: { state: 'unavailable', expiresAt: null, recordedAt: null },
+  },
+};
+
+test('detail schema parses the new RPC shape (tailor + video metadata)', async () => {
+  const service = createQrPublicScanService(async (name, args) => {
+    assert.equal(name, 'qr_public_scan_detail');
+    assert.deepEqual(args, { p_token: token });
+    return { data: detail, error: null };
+  });
+  const result = await service.resolvePublicScanDetail(token);
+  assert.equal(result.tailorName, 'Arief Budiman');
+  assert.equal(result.tailorCode, 'PNJ-01');
+  assert.equal(result.avatarKey, 'biru');
+  assert.equal(result.joinDate, '2025-10-06');
+  assert.equal(result.videos?.sewing?.state, 'available');
+  assert.equal(result.videos?.sewing?.expiresAt, '2026-09-01T00:00:00Z');
+  assert.equal(result.videos?.finishing?.state, 'unavailable');
+});
+
+test('old RPC identity shape (no detail keys) still parses via resolvePublicScanDetail', async () => {
+  const service = createQrPublicScanService(async () => ({ data: identity, error: null }));
+  const result = await service.resolvePublicScanDetail(token);
+  assert.equal(result.productName, 'Petal Top');
+  assert.equal(result.tailorName ?? null, null);
+  assert.equal(result.videos?.sewing?.state ?? 'unavailable', 'unavailable');
+});
+
+test('extra unknown keys from a newer RPC are stripped, not rejected', async () => {
+  const service = createQrPublicScanService(async () => ({
+    data: { ...detail, futureField: 'x', another: { deep: true } }, error: null,
+  }));
+  const result = await service.resolvePublicScanDetail(token);
+  assert.equal(result.tailorName, 'Arief Budiman');
+  assert.equal('futureField' in result, false);
+});
+
+test('malformed detail fields degrade to honest absent values, identity still resolves', async () => {
+  const service = createQrPublicScanService(async () => ({
+    data: {
+      ...identity, tailorId: 'one', tailorName: 42, avatarKey: 'merah', joinDate: '06/10/2025',
+      videos: { sewing: { state: 'weird' }, finishing: 'nope' },
+    },
+    error: null,
+  }));
+  const result = await service.resolvePublicScanDetail(token);
+  assert.equal(result.productName, 'Petal Top');
+  assert.equal(result.tailorName ?? null, null);
+  assert.equal(result.avatarKey ?? null, null);
+  assert.equal(result.videos?.sewing?.state ?? 'unavailable', 'unavailable');
+});
+
+test('missing detail RPC (PGRST202 / function-absent) falls back silently to identity RPC', async () => {
+  for (const message of [
+    'PGRST202: Could not find the function public.qr_public_scan_detail(uuid) in the schema cache',
+    'Could not find the function public.qr_public_scan_detail(uuid) in the schema cache',
+    'function public.qr_public_scan_detail(uuid) does not exist',
+  ]) {
+    const calls: string[] = [];
+    const service = createQrPublicScanService(async (name) => {
+      calls.push(name);
+      if (name === 'qr_public_scan_detail') return { data: null, error: { message } };
+      return { data: identity, error: null };
+    });
+    const result = await service.resolvePublicScanDetail(token);
+    assert.equal(result.productName, 'Petal Top', message);
+    assert.deepEqual(calls, ['qr_public_scan_detail', 'qr_public_scan'], message);
+  }
+});
+
+test('genuine detail errors propagate (disabled / not-found / invalid input stay typed)', async () => {
+  for (const code of ['QR_PUBLIC_SCAN_DISABLED', 'QR_PRODUCT_NOT_FOUND', 'QR_SCAN_INVALID_INPUT']) {
+    const calls: string[] = [];
+    const service = createQrPublicScanService(async (name) => {
+      calls.push(name);
+      return { data: null, error: { message: code } };
+    });
+    await assert.rejects(service.resolvePublicScanDetail(token), new RegExp(code));
+    assert.deepEqual(calls, ['qr_public_scan_detail'], code);
+  }
+});
+
+test('resolvePublicScanDetail never calls RPC for a non-UUID token', async () => {
+  const service = createQrPublicScanService(async () => assert.fail('RPC called for invalid token'));
+  await assert.rejects(service.resolvePublicScanDetail('PNJ-23'), /QR_SCAN_INVALID_INPUT/);
+});
+
+test('customer page order: header -> tailor -> product -> Video selesai jahit -> Video finishing', () => {
+  const page = readFileSync(new URL('../src/pages/PublicScanPage.tsx', import.meta.url), 'utf8');
+  const header = page.indexOf('Dicek dan dijahit dengan teliti');
+  const tailor = page.indexOf('Dijahit oleh');
+  // Render order in ScanResult: tailor card, product name, then the video
+  // sections mapped in sewing->finishing order (titles live in a top map).
+  const product = page.indexOf('product.productName');
+  const videosMap = page.indexOf('videoStages.map');
+  const sewingFirst = page.indexOf("['sewing', 'finishing']");
+  assert.ok(header >= 0 && tailor > header, 'tailor after header');
+  assert.ok(product > tailor, 'product after tailor');
+  assert.ok(videosMap > product, 'video sections rendered after product');
+  assert.ok(sewingFirst >= 0 && sewingFirst < videosMap, 'sewing before finishing in stage order');
+  assert.match(page, /'Video selesai jahit'/);
+  assert.match(page, /'Video finishing'/);
+  assert.match(page, /Penjahit belum tercatat\./);
+  assert.match(page, /Video belum tersedia\./);
+  assert.match(page, /Video belum dapat diputar\./);
+  assert.match(page, /Putar video selesai jahit|Putar video \$\{/);
+  assert.match(page, /createQrCustomerService/);
+  assert.doesNotMatch(page, /emerald|orange|violet/);
+});
+
+test('operator station: no station colour accents, saved flow + chips present', () => {
+  const station = readFileSync(
+    new URL('../src/components/Production/QrOperatorStation.tsx', import.meta.url), 'utf8',
+  );
+  assert.doesNotMatch(station, /orange-|violet-|emerald-/);
+  assert.doesNotMatch(station, /const accent/);
+  assert.match(station, /Scan produk berikutnya/);
+  assert.match(station, /Kembali ke pilih form/);
+  assert.match(station, /pcsHeading/);
+  assert.match(station, /Pcs #/);
+  assert.match(station, /belum discan/);
+  assert.match(station, /Produk/);
+  assert.match(station, /Penjahit/);
+  assert.match(station, /Stop &amp; simpan/);
+  // Stop button must not be red-filled anymore.
+  assert.doesNotMatch(station, /border-red-600 text-red-800/);
+});

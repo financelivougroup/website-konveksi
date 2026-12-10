@@ -11,9 +11,9 @@ compatibility_date = "2025-01-01"
 #   https://<account>.r2.cloudflarestorage.com/konveksi
 R2_BUCKET = "konveksi"
 SIGN_EXPIRY_SECONDS = "900"
-QR_EVIDENCE_VIDEO_ENABLED = "false"
-QR_CUSTOMER_ENABLED = "false"
-SUPABASE_URL = "https://ihmhxacmvvsqtnylnwrs.supabase.co"
+QR_EVIDENCE_VIDEO_ENABLED = "true"
+QR_CUSTOMER_ENABLED = "true"
+SUPABASE_URL = "https://supabase-konveksi.livougroup.com"
 # Origin aplikasi yang diizinkan memanggil Worker, dipisah koma.
 # Izinkan kedua hostname lokal dan origin produksi secara eksplisit, bukan wildcard.
 ALLOWED_ORIGINS = "http://localhost:3000,http://127.0.0.1:3000,http://127.0.0.1:5173,http://localhost:5173,https://konveksi.livougroup.com"
@@ -25,16 +25,13 @@ ALLOWED_ORIGINS = "http://localhost:3000,http://127.0.0.1:3000,http://127.0.0.1:
 #
 # Untuk `wrangler dev` lokal, taruh nilainya di worker/.dev.vars (gitignored).
 
-# QR evidence: keep disabled until the service-only RPCs and private R2 bucket are verified.
-# Do not bind this to the legacy/public bucket above. Keep r2.dev/custom domains disabled.
-# Expire prefix qr-evidence-video/v1/ after 91 days; see QR_EVIDENCE_VIDEO.md.
-# [[r2_buckets]]
-# binding = "QR_EVIDENCE_VIDEO_BUCKET"
-# bucket_name = "<separate-private-bucket>"
+# QR evidence: private bucket binding active (task activation 2026-12-10).
+[[r2_buckets]]
+binding = "QR_EVIDENCE_VIDEO_BUCKET"
+bucket_name = "konveksi-qr-evidence"
 
-# Customer QR requires the same private R2 binding, Worker-only SQL and a
-# rate limit. Keep disabled pending the release and isolation gates.
-# [[ratelimits]]
-# name = "QR_CUSTOMER_RATE_LIMIT"
-# namespace_id = "<dedicated numeric namespace>"
-# simple = { limit = 10, period = 60 }
+# Customer QR rate limit active (task activation 2026-12-10).
+[[ratelimits]]
+name = "QR_CUSTOMER_RATE_LIMIT"
+namespace_id = "20261210"
+simple = { limit = 10, period = 60 }
