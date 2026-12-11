@@ -22,6 +22,8 @@ export interface MarkerOutputRow {
   readonly color: string;
   readonly size: string;
   readonly pcs: number;
+  readonly metresPerPiece: number;
+  readonly yardsPerPiece: number;
   readonly metres: number;
   readonly yards: number;
 }
@@ -29,6 +31,7 @@ export interface MarkerOutputRow {
 export interface MarkerOutputTotals {
   readonly pcs: number;
   readonly metres: number;
+  readonly yards: number;
 }
 
 /** Bulatkan ke 2 desimal tanpa jebakan floating point (mis. 1.005). */
@@ -47,6 +50,8 @@ export function markerOutputRows(
 ): MarkerOutputRow[] {
   if (!Array.isArray(plans) || typeof metresPerPiece !== 'number'
     || !Number.isFinite(metresPerPiece) || metresPerPiece <= 0) return [];
+  const metresPerPieceRounded = roundTo2(metresPerPiece);
+  const yardsPerPiece = roundTo2(metresPerPieceRounded * METRES_PER_YARD);
   const rows: MarkerOutputRow[] = [];
   for (const plan of plans) {
     const pcs = plan?.plannedQuantity;
@@ -57,6 +62,8 @@ export function markerOutputRows(
       color: plan.color?.trim() || '—',
       size: plan.size?.trim() || '—',
       pcs,
+      metresPerPiece: metresPerPieceRounded,
+      yardsPerPiece,
       metres,
       yards: roundTo2(metres * METRES_PER_YARD),
     });
@@ -64,11 +71,15 @@ export function markerOutputRows(
   return rows;
 }
 
-/** Footer tabel: total pcs dan total meter (dijumlah dari baris yang tampil). */
+/** Footer tabel: total pcs, meter, dan yard (dijumlah dari baris yang tampil). */
 export function markerOutputTotals(rows: readonly MarkerOutputRow[]): MarkerOutputTotals {
   return rows.reduce<MarkerOutputTotals>(
-    (total, row) => ({ pcs: total.pcs + row.pcs, metres: roundTo2(total.metres + row.metres) }),
-    { pcs: 0, metres: 0 },
+    (total, row) => ({
+      pcs: total.pcs + row.pcs,
+      metres: roundTo2(total.metres + row.metres),
+      yards: roundTo2(total.yards + row.yards),
+    }),
+    { pcs: 0, metres: 0, yards: 0 },
   );
 }
 

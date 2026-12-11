@@ -29,7 +29,7 @@ export function MarkerPhotoCard({ id, title, path, alt, locked, busy = false, on
     <CardContent className="space-y-2">
       <div className="flex min-h-[120px] items-center justify-center overflow-hidden rounded-md border border-dashed border-neutral-300 bg-slate-50">
         {url
-          ? <img src={url} alt={alt} className="max-h-[280px] w-full object-contain" />
+          ? <img src={url} alt={alt} className="max-h-[520px] h-auto w-full object-contain" />
           : <span className="px-3 py-8 text-[12px] text-slate-500">Belum ada foto</span>}
       </div>
       <div className="flex flex-wrap items-center gap-2">
@@ -38,7 +38,6 @@ export function MarkerPhotoCard({ id, title, path, alt, locked, busy = false, on
             const file = event.target.files?.[0];
             if (file) onSelect(file);
           }} />
-        <span className="text-[11px] text-muted-foreground">Tambah / ganti foto</span>
         {url && <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-[11px]" disabled={locked || busy}
           onClick={onRemove}>Hapus foto</Button>}
       </div>

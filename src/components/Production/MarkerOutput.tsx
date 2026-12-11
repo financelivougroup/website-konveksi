@@ -147,6 +147,8 @@ export function MarkerOutput({ orderId, plans, metresPerPiece, locked = false, o
               <TableHead>Warna</TableHead>
               <TableHead>Size</TableHead>
               <TableHead className="!text-right">Pcs</TableHead>
+              <TableHead className="!text-right">Konsumsi kain / pcs (meter)</TableHead>
+              <TableHead className="!text-right">Konsumsi kain / pcs (yard)</TableHead>
               <TableHead className="!text-right">Konsumsi kain (meter)</TableHead>
               <TableHead className="!text-right">Konsumsi kain (yard)</TableHead>
               <TableHead>Notes</TableHead>
@@ -156,6 +158,8 @@ export function MarkerOutput({ orderId, plans, metresPerPiece, locked = false, o
                 <TableCell className="text-[13px]">{row.color}</TableCell>
                 <TableCell className="text-[13px]">{row.size}</TableCell>
                 <TableCell className="text-right tabular-nums text-[12px]">{row.pcs}</TableCell>
+                <TableCell className="text-right tabular-nums text-[12px]">{decimal(row.metresPerPiece)}</TableCell>
+                <TableCell className="text-right tabular-nums text-[12px]">{decimal(row.yardsPerPiece)}</TableCell>
                 <TableCell className="text-right tabular-nums text-[12px]">{decimal(row.metres)}</TableCell>
                 <TableCell className="text-right tabular-nums text-[12px]">{decimal(row.yards)}</TableCell>
                 <TableCell className="text-[12px] text-slate-400">—</TableCell>
@@ -164,8 +168,10 @@ export function MarkerOutput({ orderId, plans, metresPerPiece, locked = false, o
             {hasGelar && <tfoot><TableRow>
               <TableCell colSpan={2} className="text-[12px] font-semibold">Total</TableCell>
               <TableCell className="text-right font-semibold tabular-nums text-[12px]">{totals.pcs}</TableCell>
-              <TableCell className="text-right font-semibold tabular-nums text-[12px]">{decimal(totals.metres)}</TableCell>
               <TableCell colSpan={2} />
+              <TableCell className="text-right font-semibold tabular-nums text-[12px]">{decimal(totals.metres)}</TableCell>
+              <TableCell className="text-right font-semibold tabular-nums text-[12px]">{decimal(totals.yards)}</TableCell>
+              <TableCell />
             </TableRow></tfoot>}
           </Table>
         </CardContent></Card>
@@ -181,9 +187,9 @@ export function MarkerOutput({ orderId, plans, metresPerPiece, locked = false, o
             const entry = draft[color];
             const preview = productPhotoUrl(entry?.photoPath ?? null);
             return <div key={color} className="space-y-1.5 rounded-md border p-2">
-              <div className="flex aspect-[4/3] items-center justify-center overflow-hidden rounded bg-slate-100">
+              <div className="flex min-h-[160px] items-center justify-center overflow-hidden rounded bg-slate-100">
                 {preview
-                  ? <img src={preview} alt={`Sisa kain ${color}`} className="h-full w-full object-cover" />
+                  ? <img src={preview} alt={`Sisa kain ${color}`} className="max-h-[320px] h-auto w-full object-contain" />
                   : <span className="text-[11px] text-slate-500">Belum ada foto</span>}
               </div>
               <p className="text-[13px] font-semibold leading-5 text-slate-800">{color}</p>

@@ -211,7 +211,6 @@ export function PreparationPanel({ value, role, people, onRemnantsSaved, readOnl
         <Button disabled={busy || photoBusy !== null} onClick={() => { void saveGelar(); }}>
           {busy ? 'Menyimpan…' : 'Simpan gelar'}
         </Button>
-        <span className="text-[11px] text-muted-foreground">Foto ikut tersimpan saat gelar disimpan.</span>
         {savedNote && <span className="text-xs text-muted-foreground">Gelar kain tersimpan.</span>}
       </div>}
     </div>

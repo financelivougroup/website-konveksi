@@ -31,34 +31,16 @@ const lines = [
   { id: 'button', materialId: 'Button B', quantity: 6, unit: 'PCS' },
 ];
 
-test('actual material rows cover each variation × frozen BOM line and retain units/identity', () => {
-  const before = structuredClone({ orders, lines });
-  const result = materialRows(orders, lines, [{ workOrderId: 'red-s', totalCutting: 12 }]);
-  assert.deepEqual(result, [
-    { id: 'red-s-fabric', variation: 'Red', size: 'S', actual: 12, perPiece: 'Cotton A · 1.25 YARD/pcs', totalMaterial: '15 YARD' },
-    { id: 'red-s-button', variation: 'Red', size: 'S', actual: 12, perPiece: 'Button B · 6 PCS/pcs', totalMaterial: '72 PCS' },
-    { id: 'blue-m-fabric', variation: 'Blue', size: 'M', actual: '—', perPiece: 'Cotton A · 1.25 YARD/pcs', totalMaterial: '—' },
-    { id: 'blue-m-button', variation: 'Blue', size: 'M', actual: '—', perPiece: 'Button B · 6 PCS/pcs', totalMaterial: '—' },
-  ]);
-  assert.deepEqual({ orders, lines }, before);
+test('materialRows sudah tidak diturunkan di halaman (section Material actual Cutting dihapus)', () => {
+  assert.doesNotMatch(page, /const materialRows =/);
+  assert.doesNotMatch(page, /data=\{materialRows\}/);
 });
 
-test('missing snapshot stays empty; explicit zero is distinct from missing actuals', () => {
-  assert.deepEqual(materialRows(orders, null, []), []);
-  assert.deepEqual(materialRows(orders, [], []), []);
-  const result = materialRows(orders, lines, [{ workOrderId: 'red-s', totalCutting: 0 }]);
-  assert.equal(result[0].actual, 0);
-  assert.equal(result[0].totalMaterial, '0 YARD');
-  assert.equal(result[2].actual, '—');
-  assert.equal(result[2].totalMaterial, '—');
-});
-
-test('Cutting keeps the material table read only while Actual Cutting is editable with a live delta', () => {
-  const table = page.split('<section aria-label="Material actual Cutting"')[1].split('</section>')[0];
-  for (const label of ['Variation', 'Size', 'Qty Cutting', 'Material / Pcs', 'Total Material']) {
-    assert.ok(table.includes(`label: '${label}'`));
-  }
-  assert.doesNotMatch(table, /<Input|onChange|onSave|onClick/);
+test('Cutting tidak lagi menampilkan tabel Material actual Cutting maupun caption legacy', () => {
+  assert.doesNotMatch(page, /Material actual Cutting/);
+  assert.doesNotMatch(page, /Detail legacy hanya baca/);
+  assert.doesNotMatch(page, /Snapshot BOM tidak tersedia untuk order ini/);
+  assert.doesNotMatch(page, /const materialRows =/);
   // Actual Cutting kini bisa diisi langsung di tabel Cutting, dan Selisih ikut draft.
   assert.match(page, /aria-label=\{`Actual cutting \$\{String\(row\.variation\)\}`\}/);
   assert.match(page, /saveCuttingActual\(wo, planValue\)/);
@@ -187,6 +169,44 @@ test('saving a Request stays in Request and never pulls production', () => {
   assert.doesNotMatch(finish, /onStartProduction|startSavedProductionOrder|pull/i);
   assert.match(finish, /onSaved\(saved, warning\)/);
   assert.match(orderDialog, /Simpan perubahan/);
+});
+
+
+// ===== Production Order list: newest-first, removals, pagination =====
+
+test('work order terbaru selalu di atas: komparator decoratedWO menurun, versi menaik hilang', () => {
+  assert.match(page, /return db\.localeCompare\(da\); \/\/ newest first/);
+  assert.doesNotMatch(page, /return da\.localeCompare\(db\)/);
+  assert.doesNotMatch(page, /oldest first/);
+  // Kanban dan List mewarisi urutan yang sama dari decoratedWO.
+  assert.match(page, /buildKanbanGroups\(decoratedWO\)/);
+  assert.match(page, /applySorts\(applyFilters\(flatRows, rawFilters\), rawSorts\)/);
+});
+
+test('section Material actual Cutting dan caption legacy sudah dihapus dari sumber', () => {
+  assert.doesNotMatch(page, /Material actual Cutting/);
+  assert.doesNotMatch(page, /Detail legacy hanya baca/);
+  assert.doesNotMatch(page, /Snapshot BOM tidak tersedia untuk order ini/);
+  assert.doesNotMatch(page, /const materialRows =/);
+});
+
+test('List ALL berpaginasi client-side 50/100/200 dengan footer ala Pancake', () => {
+  assert.match(page, /const \[listPage, setListPage\] = useState\(1\)/);
+  assert.match(page, /const \[listPageSize, setListPageSize\] = useState\(50\)/);
+  assert.match(page, /\[50, 100, 200\]\.map\(size/);
+  assert.match(page, /\{size\} \/ page/);
+  assert.match(page, /rawRows\.slice\(\(listPage - 1\) \* listPageSize, listPage \* listPageSize\)/);
+  assert.match(page, /useEffect\(\(\) => \{ setListPage\(1\); \}, \[rawFilters, rawSorts, searchQuery, decoratedWO\]\)/);
+  assert.match(page, /Menampilkan .*dari .* work orders/);
+  assert.match(page, /aria-label="Halaman sebelumnya"/);
+  assert.match(page, /aria-label="Halaman berikutnya"/);
+  assert.match(page, /aria-label="Baris per halaman"/);
+  assert.match(page, /ChevronLeft/);
+  assert.match(page, /ChevronRight/);
+});
+
+test('tabel log panel diurutkan terbaru di atas di halaman ini', () => {
+  assert.match(page, /a\.tanggal < b\.tanggal \? 1 : -1/);
 });
 
 test('KanbanCardDetail scopes its log filter to the opened card so no selection leaks between cards', () => {

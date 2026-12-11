@@ -67,19 +67,23 @@ function mapRow(row: Record<string, unknown>): RegisterHargaAliased {
 /**
  * Seluruh isi Register Harga untuk halaman baca-saja.
  *
- * Diurutkan KRONOLOGIS: tanggal terlama dulu, yang terbaru di PALING BAWAH.
+ * Diurutkan TERbaru DULU: tanggal terbaru di PALING ATAS.
  *
- * Permintaan user (verbatim): *"register harga juga tolong urutannya diganti,
- * semakin baru tanggalnya, semakin kebawah"* — sengaja dibalik dari sebelumnya
- * (dulu terbaru di atas), mengikuti urutan yang sama dengan halaman Expense.
+ * Mengikuti aturan global user (verbatim): *"yang paling baru itu yang paling
+ * atas. TRANSAKSI MANAPUN JUGA GITU YA BIAR GAPERLU REPOT2 SCROLL."* Aturan ini
+ * MENIMPA keputusan historis halaman ini yang semula kronologis terlama-di-atas
+ * (*"semakin baru tanggalnya, semakin kebawah"*, dulu menyamakan diri dengan
+ * halaman Expense) — keputusan itu dicabut demi konsistensi seluruh daftar
+ * transaksi, dan Expense juga kini terbaru-di-atas.
  *
  * Konsekuensi yang disadari: halaman ini pada dasarnya riwayat harga, dan harga
- * yang BERLAKU adalah baris terbaru — yang kini berada di paling bawah, bukan
- * paling atas. Bila kelak harga terakhir perlu terlihat lebih dulu, yang diubah
- * cukup dua baris `.order()` di sini.
+ * yang BERLAKU adalah baris terbaru — kini berada di paling atas, langsung
+ * terlihat tanpa scroll.
  *
- * `id` menaik sebagai pemecah seri supaya baris dengan `saved_at` sama tetap
- * stabil menurut urutan input, bukan bertukar tempat antar-pemuatan.
+ * `id` menurun sebagai pemecah seri supaya baris dengan `saved_at` yang sama
+ * tetap stabil menurut urutan input terbaru, bukan bertukar tempat
+ * antar-pemuatan. (Untuk waktu simpan yang sama, id terbesar = yang paling
+ * baru ditulis, jadi ia tampil lebih dulu.)
  *
  * Halaman ini TIDAK berhalaman (tidak mengirim `onPageChange`), jadi tidak ada
  * lompatan halaman yang perlu diurus setelah menyimpan seperti di Expense.
@@ -88,8 +92,8 @@ export async function fetchAll(): Promise<{ data: RegisterHargaAliased[] | null;
   const { data, error } = await supabase
     .from(TABLE)
     .select('*')
-    .order('saved_at', { ascending: true })
-    .order('id', { ascending: true });
+    .order('saved_at', { ascending: false })
+    .order('id', { ascending: false });
 
   if (error) return { data: null, error };
   return { data: (data as Record<string, unknown>[] | null)?.map(mapRow) ?? null, error: null };

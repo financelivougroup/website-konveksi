@@ -63,32 +63,33 @@ function mapRow(row: Record<string, unknown>): ExpenseEntry {
 }
 
 /**
- * Seluruh catatan biaya, KRONOLOGIS: tanggal terlama dulu.
+ * Seluruh catatan biaya, TERbaru DULU: tanggal terbaru di atas.
  *
- * Permintaan user (verbatim): *"urutan baris di expense itu, semakin tanggalnya
- * terbaru. nambahnya ya kebawah bukan keatas"* — dengan urutan kronologis,
- * catatan baru bertanggal hari ini selalu muncul di PALING BAWAH, bukan
- * menyisip di atas.
+ * Mengikuti aturan global user (verbatim): *"yang paling baru itu yang paling
+ * atas. TRANSAKSI MANAPUN JUGA GITU YA BIAR GAPERLU REPOT2 SCROLL."* Aturan ini
+ * MENIMPA keputusan historis untuk halaman Expense saja yang semula kronologis
+ * terlama-di-atas (*"nambahnya ya kebawah bukan keatas"*) — keputusan lama itu
+ * kini dicabut demi konsistensi seluruh daftar transaksi.
  *
- * Sengaja BERBEDA dari halaman lain (Invoicing, Log, dll. semuanya terbaru di
- * atas) — ini permintaan eksplisit untuk halaman Expense saja, bukan
- * ketidakkonsistenan yang tak disadari. Pengurutan terjadi di sini, di satu
- * tempat, karena halaman tidak punya sort bawaan: `applySorts` mengembalikan
- * baris apa adanya selama user belum menyetel Sort.
+ * Pengurutan terjadi di sini, di satu tempat, karena halaman tidak punya sort
+ * bawaan: `applySorts` mengembalikan baris apa adanya selama user belum
+ * menyetel Sort. `ExpensePage` karenanya TIDAK lagi melompat ke halaman
+ * terakhir setelah menyimpan: baris baru kini berada di halaman pertama.
  *
- * `id` menaik sebagai pemecah seri supaya dua catatan bertanggal sama tetap
- * stabil menurut urutan input — tanpa itu, baris kembar bisa bertukar tempat
- * antar-pemuatan.
+ * `id` menurun sebagai pemecah seri supaya catatan dengan `entry_date` yang
+ * sama tetap stabil menurut urutan input terbaru — tanpa itu, baris kembar
+ * bisa bertukar tempat antar-pemuatan. (Untuk tanggal yang sama, id terbesar
+ * = yang paling baru diinput, jadi ia tampil lebih dulu.)
  *
  * Catatan: catatan yang di-backdate (tanggalnya diisi mundur) masuk ke posisi
- * kronologisnya, bukan ke paling bawah. Itu memang arti urutan tanggal.
+ * tanggalnya, bukan ke paling atas. Itu memang arti urutan tanggal.
  */
 export async function fetchAll(): Promise<{ data: ExpenseEntry[] | null; error: Error | null }> {
   const { data, error } = await supabase
     .from(TABLE)
     .select('*')
-    .order('entry_date', { ascending: true })
-    .order('id', { ascending: true })
+    .order('entry_date', { ascending: false })
+    .order('id', { ascending: false })
   if (error) return { data: null, error }
   return { data: (data as Record<string, unknown>[] | null)?.map(mapRow) ?? null, error: null }
 }

@@ -42,7 +42,7 @@ import type { PermanentDeleteResult } from '@/types/permanentDeletion';
 import { formatDate } from '@/lib/dateFormat';
 import { formatCurrency } from '@/lib/utils';
 import { formatRupiahRingkas } from '@/lib/targetJahitReport';
-import { LAST_PAGE, LOG_PAGE_SIZE, clampPage } from '@/lib/pagination';
+import { LOG_PAGE_SIZE, clampPage } from '@/lib/pagination';
 import {
   buildMonthlyTrend,
   expensesToCsv,
@@ -765,17 +765,20 @@ export function ExpensePage() {
           setEditTarget(null);
           setErrorMessage(null);
           setMessage(savedMessage);
-          // Tabel ini kronologis (terlama di atas), jadi baris yang baru
-          // disimpan — bertanggal hari ini — ada di halaman TERAKHIR, bukan
-          // halaman 1. Tanpa lompat ini user menyimpan lalu tidak melihat apa
-          // pun berubah. Hanya untuk PEMBUATAN BARU: menyunting baris di tengah
-          // daftar tidak boleh melempar user ke halaman terakhir.
+          // Tabel ini terbaru-di-atas, jadi baris yang baru disimpan —
+          // bertanggal hari ini — ada di halaman PERTAMA, bukan halaman
+          // terakhir. Tanpa lompat ini user yang berada di halaman 3 lalu
+          // menyimpan tidak melihat baris barunya. Hanya untuk PEMBUATAN
+          // BARU: menyunting baris di tengah daftar tidak boleh melempar
+          // user ke halaman pertama.
           //
           // Catatan jujur: bila user sengaja memilih tanggal mundur, barisnya
-          // masuk ke posisi kronologisnya, bukan ke paling bawah — jadi lompatan
+          // masuk ke posisi tanggalnya, bukan ke paling atas — jadi lompatan
           // ini bisa berhenti di halaman yang tidak memuatnya. Perilaku itu
-          // memang konsekuensi urutan tanggal, dan user tetap bisa menavigasi.
-          if (isNew) setPage(LAST_PAGE);
+          // memang konsekuensi urutan tanggal, dan user tetap bisa
+          // menavigasi. (Dulu halaman terakhir — kini dibalik mengikuti
+          // aturan global terbaru-di-atas.)
+          if (isNew) setPage(1);
           void refresh();
         }}
       />

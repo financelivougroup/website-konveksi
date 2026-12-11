@@ -13,6 +13,8 @@ import {
   Pencil,
   MessageCircleMore,
   Loader2,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 
 import {
@@ -150,7 +152,7 @@ const BOARD_DOTS: Record<ProductionLifecycleStage, string> = {
 };
 
 function BoardCardContent({ group, draft }: { group: KanbanGroup; draft?: OrderEntryOverview }) {
-  // The first (oldest) variation supplies recorded creation metadata, not an assignee.
+  // The first (newest) variation supplies recorded creation metadata, not an assignee.
   const source = draft ?? group.workOrders[0];
   const author = source?.createdBy;
   // Tipografi teks di dalam kartu mengikuti tabel Pancake (12px, teks utama);
@@ -308,6 +310,10 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
   // direset setiap kali tab atau kata kunci pencarian berubah, supaya user
   // tidak berakhir di halaman 5 yang tiba-tiba kosong.
   const [logPage, setLogPage] = useState(1);
+  // Pagination tampilan List ALL — client-side, hanya di halaman ini (DataTable
+  // bersama tidak diubah). Default 50 baris; opsi 50/100/200.
+  const [listPage, setListPage] = useState(1);
+  const [listPageSize, setListPageSize] = useState(50);
   const [cuttingInputs, setCuttingInputs] = useState<Record<string, string>>({});
   const [cuttingMessage, setCuttingMessage] = useState<string | null>(null);
   const [selectedRows, setSelectedRows] = useState<Set<string>>(new Set());
@@ -516,7 +522,8 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
 
   // Decorate each WO with cutting/sewing totals and derived status so filters + Kanban
   // reflect actual production progress even when prod_status in DB is stale.
-  // Sort oldest first → newest at bottom (natural reading order)
+  // Sort newest first → oldest at bottom, so the most recent transaction is
+  // always at the top in both List and Kanban.
   const decoratedWO = useMemo(() => {
     return filteredWO
       .map((wo) => {
@@ -535,7 +542,7 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
       .sort((a, b) => {
         const da = a.createdAt || a.pulledAt || '';
         const db = b.createdAt || b.pulledAt || '';
-        return da.localeCompare(db); // oldest first → newest at bottom
+        return db.localeCompare(da); // newest first → oldest at bottom
       });
   }, [filteredWO, getCuttingForWO, getSewingTotalLocal, getFinishingTotalLocal, getKancingTotalLocal]);
 
@@ -896,6 +903,17 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
   })), [decoratedWO]);
   const rawRows = useMemo(() => applySorts(applyFilters(flatRows, rawFilters), rawSorts), [flatRows, rawFilters, rawSorts]);
 
+  // Pagination client-side khusus List ALL: halaman direset setiap kali
+  // filter/sort/pencarian/data berubah, dan diklem bila total menyusut.
+  useEffect(() => { setListPage(1); }, [rawFilters, rawSorts, searchQuery, decoratedWO]);
+  const listTotalPages = Math.max(1, Math.ceil(rawRows.length / listPageSize));
+  useEffect(() => {
+    if (listPage > listTotalPages) setListPage(listTotalPages);
+  }, [listPage, listTotalPages]);
+  const listFrom = rawRows.length === 0 ? 0 : (listPage - 1) * listPageSize + 1;
+  const listTo = Math.min(rawRows.length, listPage * listPageSize);
+  const listPageRows = rawRows.slice((listPage - 1) * listPageSize, listPage * listPageSize);
+
   // Bentuk kolom untuk DataTable (variant "plain") — sama seperti tabel lain di
   // aplikasi. Sel yang butuh foto, badge, atau warna angka memakai `render`
   // supaya tabel bersama tidak perlu tahu soal bentuk work order.
@@ -1111,10 +1129,18 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
     [activeLogTab, activeLogRecords, workOrders, selectedKodeGroup],
   );
   const panelFilters = activeLogTab ? logFilters[activeLogTab] ?? EMPTY_FILTERS : EMPTY_FILTERS;
-  const panelTableRows = useMemo(
-    () => applyLaporanFilters(panelScopedRows, panelFilters),
-    [panelScopedRows, panelFilters],
-  );
+  const panelTableRows = useMemo(() => {
+    const rows = applyLaporanFilters(panelScopedRows, panelFilters);
+    // `buildLaporanRows` (lib bersama, di luar scope file ini) mengurutkan
+    // tanggal menaik; di sini urutannya dibalik agar transaksi terbaru selalu
+    // di atas — sama seperti `buildLogRows` yang sudah menurun. Baris tanpa
+    // tanggal tetap di bawah; seri tanggal dipecah id menurun supaya stabil.
+    return [...rows].sort((a, b) => {
+      if (!a.tanggal !== !b.tanggal) return a.tanggal ? -1 : 1;
+      if (a.tanggal !== b.tanggal) return a.tanggal < b.tanggal ? 1 : -1;
+      return a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
+    });
+  }, [panelScopedRows, panelFilters]);
 
 
 
@@ -1278,7 +1304,7 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
                 rowHeight="relaxed"
                 bodyTextClass="text-[12px] text-foreground"
                 columns={rawColumns}
-                data={rawRows as unknown as Record<string, unknown>[]}
+                data={listPageRows as unknown as Record<string, unknown>[]}
                 selectedRows={selectedRows}
                 onToggleRow={handleToggleRow}
                 hiddenColumns={hiddenCols}
@@ -1290,6 +1316,56 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
                   </div>
                 }
               />
+            </div>
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-b-md border border-t-0 bg-background px-2 py-1.5">
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="text-[11px] text-muted-foreground" role="status">
+                  {rawRows.length === 0
+                    ? 'Tidak ada work orders'
+                    : `Menampilkan ${listFrom.toLocaleString('id-ID')}–${listTo.toLocaleString('id-ID')} dari ${rawRows.length.toLocaleString('id-ID')} work orders`}
+                </span>
+                <div className="flex items-center gap-1">
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    className="size-7"
+                    aria-label="Halaman sebelumnya"
+                    disabled={listPage <= 1}
+                    onClick={() => setListPage(listPage - 1)}
+                  >
+                    <ChevronLeft className="size-3.5" aria-hidden="true" />
+                  </Button>
+                  <span
+                    aria-label={`Halaman ${listPage} dari ${listTotalPages}`}
+                    className="flex h-7 min-w-8 items-center justify-center rounded-md border border-input bg-background px-2 text-[12px] tabular-nums"
+                  >
+                    {listPage}
+                  </span>
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    className="size-7"
+                    aria-label="Halaman berikutnya"
+                    disabled={listPage >= listTotalPages}
+                    onClick={() => setListPage(listPage + 1)}
+                  >
+                    <ChevronRight className="size-3.5" aria-hidden="true" />
+                  </Button>
+                </div>
+              </div>
+              <label className="flex items-center gap-1.5">
+                <span className="sr-only">Baris per halaman</span>
+                <select
+                  aria-label="Baris per halaman"
+                  value={listPageSize}
+                  onChange={(event) => { setListPageSize(Number(event.target.value)); setListPage(1); }}
+                  className="h-7 rounded-md border border-input bg-background px-1.5 text-[11px] text-foreground"
+                >
+                  {[50, 100, 200].map(size => (
+                    <option key={size} value={size}>{size} / page</option>
+                  ))}
+                </select>
+              </label>
             </div>
           </div>
         )}
@@ -1625,16 +1701,6 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
                       actualValue: actual,
                     };
                   });
-                  const materialRows = selectedGroup.workOrders.flatMap(wo => {
-                    const actual = cuttingRecords.find(record => record.workOrderId === wo.id)?.totalCutting;
-                    return (preparation?.snapshot?.lines ?? []).map(line => ({
-                      id: `${wo.id}-${line.id}`,
-                      variation: wo.warna || '—', size: wo.size || '—',
-                      actual: actual ?? '—',
-                      perPiece: `${line.materialId} · ${line.quantity} ${line.unit}/pcs`,
-                      totalMaterial: actual == null ? '—' : `${line.quantity * actual} ${line.unit}`,
-                    }));
-                  });
                   return <section aria-label="Cutting tersimpan" className="space-y-4">
                     <h3 className="text-sm font-semibold">Cutting</h3>
                     {canWriteCutting && <div className="mb-2">
@@ -1707,17 +1773,6 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
                         actual: getCuttingForWO(wo.id)?.totalCutting ?? null,
                       }))}
                     /></Suspense>}
-                    <section aria-label="Material actual Cutting" className="space-y-2">
-                      <h4 className="text-sm font-medium">Material actual Cutting</h4>
-                      <div className={BOM_TABLE_EMBEDDED}><DataTable variant="plain" columns={[
-                        { key: 'variation', label: 'Variation', width: '140px' },
-                        { key: 'size', label: 'Size', width: '80px' },
-                        { key: 'actual', label: 'Qty Cutting', width: '120px' },
-                        { key: 'perPiece', label: 'Material / Pcs', width: '240px' },
-                        { key: 'totalMaterial', label: 'Total Material', width: '160px' },
-                      ]} data={materialRows} emptyMessage={<p className="p-3 text-xs text-muted-foreground">Snapshot BOM tidak tersedia untuk order ini.</p>} /></div>
-                    </section>
-                    <p className="text-xs text-muted-foreground">Detail legacy hanya baca. Catatan shortfall dan penyelesaian seluruh variasi memerlukan server lifecycle; tidak ada perpindahan tahap dari tampilan ini.</p>
                   </section>;
                 })()}
                 costingContent={(() => {

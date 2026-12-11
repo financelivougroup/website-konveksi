@@ -93,6 +93,5 @@ export default function QrCuttingAdmin({ orderId, currentCutting = false }: { or
         </>}
       </DialogContent>
     </Dialog>
-    <span className="text-xs text-muted-foreground">QR internal · tautan pelanggan belum tersedia</span>
   </div>;
 }
