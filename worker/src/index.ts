@@ -57,9 +57,9 @@ export default {
         return await handleDelete(request, env, origin);
       }
       if (request.method === 'POST' && url.pathname === '/cleanup') {
-        const { userId } = await requireUser(request, env);
+        const { userId, token } = await requireUser(request, env);
         const ids = requireJobIds(await readJson(request));
-        return json(await cleanupJobs(env, userId, ids), 200, origin);
+        return json(await cleanupJobs(env, userId, ids, token), 200, origin);
       }
       throw new HttpError(404, 'NOT_FOUND', 'Endpoint tidak ditemukan.');
     } catch (error) {
@@ -219,7 +219,7 @@ async function handleUpload(request: Request, env: Env, origin: string | null): 
 }
 
 async function handleDelete(request: Request, env: Env, origin: string | null): Promise<Response> {
-  const { userId } = await requireUser(request, env);
+  const { userId, token } = await requireUser(request, env);
   const body = await readJson(request);
 
   const logicalBucket = requireLogicalBucket(body.logicalBucket);
@@ -231,7 +231,7 @@ async function handleDelete(request: Request, env: Env, origin: string | null): 
     throw new HttpError(400, 'TOO_MANY_PATHS', `Maksimal ${MAX_DELETE_PATHS} path per permintaan.`);
   }
   const paths = rawPaths.map(requirePath);
-  await authorizeMediaDelete(env, userId, logicalBucket, paths);
+  await authorizeMediaDelete(env, userId, logicalBucket, paths, token);
 
   // Best-effort, seperti `storage.remove`: sebagian boleh gagal tanpa
   // menggagalkan keseluruhan, dan kegagalannya dilaporkan per path.

@@ -47,7 +47,7 @@ function serverConfig(env: Env): { base: string; key: string } {
 }
 
 /** Only fixed RPC names on the configured Supabase instance; never relay upstream bodies. */
-async function rpc(env: Env, name: string, body: Record<string, unknown>): Promise<unknown> {
+async function rpc(env: Env, name: string, body: Record<string, unknown>, userToken?: string): Promise<unknown> {
   const { base, key } = serverConfig(env);
   let response: Response;
   try {
@@ -56,7 +56,11 @@ async function rpc(env: Env, name: string, body: Record<string, unknown>): Promi
       // Workers tidak mendukung `redirect: 'error'`; `manual` menahan redirect
       // agar respons 3xx tidak diikuti ke host lain lalu terbaca sebagai sukses.
       redirect: 'manual',
-      headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      // The permanent-delete RPCs are granted to `authenticated`, not the
+      // service role (see missing-rpc tranche grants). Forwarding the verified
+      // caller JWT makes PostgREST execute as that user; the service key stays
+      // in `apikey`, and `requireUser` has already authenticated the token.
+      headers: { apikey: key, Authorization: `Bearer ${userToken ?? key}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
   } catch {
@@ -75,10 +79,10 @@ async function rpc(env: Env, name: string, body: Record<string, unknown>): Promi
   }
 }
 
-export async function authorizeMediaDelete(env: Env, userId: string, bucket: R2LogicalBucket, paths: string[]): Promise<void> {
+export async function authorizeMediaDelete(env: Env, userId: string, bucket: R2LogicalBucket, paths: string[], userToken?: string): Promise<void> {
   const allowed = await rpc(env, 'permanent_delete_authorize_media', {
     p_user_id: userId, p_bucket: bucket, p_paths: paths,
-  });
+  }, userToken);
   if (allowed !== true) {
     throw new HttpError(403, 'DELETE_FORBIDDEN', 'Lampiran masih digunakan atau penghapusan tidak diizinkan.');
   }
@@ -136,10 +140,10 @@ async function deleteLegacyObject(env: Env, file: CleanupFile): Promise<void> {
  * jobs >100 files. Ack once per job so its lease stays held across every chunk.
  * A crash before ack is safe: retries delete already-missing objects successfully.
  */
-export async function cleanupJobs(env: Env, userId: string, ids: string[]): Promise<CleanupResult> {
+export async function cleanupJobs(env: Env, userId: string, ids: string[], userToken?: string): Promise<CleanupResult> {
   const jobs = claimManifest(await rpc(env, 'permanent_delete_claim_cleanup', {
     p_job_ids: ids, p_user_id: userId,
-  }), ids);
+  }, userToken), ids);
   const result: CleanupResult = { completed: [], pending: [...ids], errors: [] };
   for (const job of jobs) {
     const deleted: CleanupFile[] = [];
@@ -160,7 +164,7 @@ export async function cleanupJobs(env: Env, userId: string, ids: string[]): Prom
     try {
       const accepted = await rpc(env, 'permanent_delete_ack_cleanup', {
         p_job_id: job.id, p_lease_token: job.leaseToken, p_deleted_files: deleted, p_error: message,
-      });
+      }, userToken);
       if (accepted !== true) throw new Error('Lease rejected');
       if (!failed) {
         result.completed.push(job.id);

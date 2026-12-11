@@ -79,7 +79,7 @@ async function userIdFromGoTrue(token: string, env: Env): Promise<string | null>
  * Fallback: id dari respons GoTrue. Keduanya tidak pernah mengambil identitas
  * dari nilai yang dikirim klien selain token itu sendiri.
  */
-export async function requireUser(request: Request, env: Env): Promise<{ userId: string }> {
+export async function requireUser(request: Request, env: Env): Promise<{ userId: string; token: string }> {
   const header = request.headers.get('Authorization') ?? '';
   const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
   if (!token) {
@@ -95,12 +95,12 @@ export async function requireUser(request: Request, env: Env): Promise<{ userId:
       // tanpa fallback — jangan longgarkan jalur ES256.
       throw new HttpError(401, 'INVALID_TOKEN', 'Sesi tidak valid atau sudah kedaluwarsa.');
     }
-    return { userId: payload.sub.toLowerCase() };
+    return { userId: payload.sub.toLowerCase(), token };
   } catch (error) {
     if (error instanceof HttpError) throw error;
     // jwtVerify gagal (mis. JWKS kosong pada stack HS256): coba GoTrue.
   }
   const userId = await userIdFromGoTrue(token, env);
-  if (userId) return { userId };
+  if (userId) return { userId, token };
   throw new HttpError(401, 'INVALID_TOKEN', 'Sesi tidak valid atau sudah kedaluwarsa.');
 }
