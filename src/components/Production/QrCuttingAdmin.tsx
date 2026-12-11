@@ -10,8 +10,8 @@ import './qrAdminLight.css';
 
 const PAGE_SIZE = 12;
 function printable(batch: QrBatch, piece: QrProductLabel): PrintableQrLabel {
-  // Product/color/size on bottom; serial token stays in the barcode payload.
-  return { title: 'Produk', bottom: productLabelBottomText(batch.product, piece.color, piece.size), code: piece.serial, token: piece.token, kind: 'product' };
+  // No printed title on product labels (user redesign); bottom = product/color/size. Token stays in the QR payload.
+  return { bottom: productLabelBottomText(batch.product, piece.color, piece.size), code: piece.serial, token: piece.token, kind: 'product' };
 }
 
 export default function QrCuttingAdmin({ orderId, currentCutting = false }: { orderId?: string; currentCutting?: boolean }) {

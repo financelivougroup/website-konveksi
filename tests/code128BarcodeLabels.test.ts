@@ -38,27 +38,31 @@ test('tailor honorific map: Pak Arief (1), Bu Suwati (2), plain Ince (5), unknow
   assert.equal(tailorLabelDisplayName(1, '  Arief   Budiman '), 'Pak Arief');
 });
 
-test('label titles and bottom text builders (Penjahit/Produk)', () => {
+test('label titles and bottom text builders (Penjahit kept, Produk title removed)', () => {
   const tailorSource = readFileSync(new URL('../src/components/Contact/QrTailorAdmin.tsx', import.meta.url), 'utf8');
   const productSource = readFileSync(new URL('../src/components/Production/QrCuttingAdmin.tsx', import.meta.url), 'utf8');
   assert.match(tailorSource, /title: 'Penjahit'/);
   assert.match(tailorSource, /tailorLabelDisplayName/);
-  assert.match(productSource, /title: 'Produk'/);
+  assert.doesNotMatch(productSource, /title: 'Produk'/);
+  assert.doesNotMatch(productSource, /'Produk'/);
   assert.match(productSource, /productLabelBottomText/);
   assert.equal(productLabelBottomText('Gena Pants', 'Hitam', 'XL'), 'Gena Pants Hitam XL');
   assert.equal(productLabelBottomText('Gena Pants', null, null), 'Gena Pants');
   assert.equal(productLabelBottomText('Gena Pants', 'Hitam', null), 'Gena Pants Hitam');
 });
 
-test('printed label uses the internal KONVEKSI payload only via the Code-128 fallback (browser prints the /scan QR)', () => {
+test('printed label renders QR only; internal KONVEKSI payload stays in the parser (no bar render, code128 service kept)', () => {
   const printable = readFileSync(new URL('../src/components/Production/QrPrintableLabel.tsx', import.meta.url), 'utf8');
-  // Code-128 encoder kept exported for compatibility/tests.
-  assert.match(printable, /export function encodeBarcodeLabel/);
-  assert.match(printable, /qrLabelPayload\(item\.kind, item\.token\)/);
-  assert.match(printable, /code128Widths/);
-  // Browser path renders the native-camera QR from the runtime origin.
+  // No Code-128 rendering path remains in the printable label component.
+  assert.doesNotMatch(printable, /code128Widths/);
+  assert.doesNotMatch(printable, /data-label-code128/);
+  assert.doesNotMatch(printable, /encodeBarcodeLabel/);
+  assert.doesNotMatch(printable, /function BarcodeGraphic/);
+  // QR-only renders: browser /scan QR via runtime origin, no-window QR fallback of internal payload.
+  assert.match(printable, /function QrOnlyGraphic/);
   assert.match(printable, /printedLabelEncoding/);
   assert.match(printable, /window\.location\.origin/);
+  assert.match(printable, /qrLabelPayload\(item\.kind, item\.token\)/);
   assert.match(printable, /aria-label=\{`QR \$\{item\.code\}`\}/);
   assert.doesNotMatch(printable, /client_production|batchCode|product_note/);
 });
@@ -94,34 +98,36 @@ test('user removals: helper texts gone, product small code gone, bottom matches 
   assert.match(tailor, /Avatar/);
 });
 
-test('browser label prototype: Code-128 left + square QR right, both encoding the same /scan URL, title above, bottom below', () => {
+test('redesign: square QR only (no bar strip), conditional title, bottom below — product has no title, tailor keeps Penjahit', () => {
   const printable = readFileSync(new URL('../src/components/Production/QrPrintableLabel.tsx', import.meta.url), 'utf8');
-  // Both graphics present with their data hooks and aria-labels.
-  assert.match(printable, /data-label-code128/);
+  const cutting = readFileSync(new URL('../src/components/Production/QrCuttingAdmin.tsx', import.meta.url), 'utf8');
+  const tailor = readFileSync(new URL('../src/components/Contact/QrTailorAdmin.tsx', import.meta.url), 'utf8');
+  // No strip/bar graphic anywhere in the printable label or its print CSS.
+  assert.doesNotMatch(printable, /data-label-code128/);
+  assert.doesNotMatch(printable, /preserveAspectRatio="none"/);
+  assert.doesNotMatch(printable, /Barcode \$\{item\.code\}/);
+  // Square QR present, never stretched (its tag carries no preserveAspectRatio).
   assert.match(printable, /data-label-qr/);
-  assert.match(printable, /aria-label=\{`Barcode \$\{item\.code\}`\}/);
   assert.match(printable, /aria-label=\{`QR \$\{item\.code\}`\}/);
   assert.match(printable, /size-20 shrink-0/);
-  assert.match(printable, /h-16 w-full min-w-0/);
-  // QR svg never stretches: its tag slice must not carry preserveAspectRatio.
   const qrTag = printable.slice(printable.indexOf('data-label-qr'));
   const qrTagEnd = qrTag.indexOf('>');
   assert.ok(qrTagEnd > 0);
   assert.doesNotMatch(qrTag.slice(0, qrTagEnd), /preserveAspectRatio/);
-  // Order in the dual-code component: title, code row, bottom.
-  const dual = printable.slice(printable.indexOf('function DualCodeGraphic'));
-  const dualEnd = dual.indexOf('function BarcodeGraphic');
-  const chunk = dual.slice(0, dualEnd);
+  // Conditional title + order in QrOnlyGraphic: [title], QR, bottom.
+  const chunk = printable.slice(printable.indexOf('function QrOnlyGraphic'), printable.indexOf('function LabelGraphic'));
+  assert.match(chunk, /item\.title && <p/);
   const titleIdx = chunk.indexOf('{item.title}');
-  const code128Idx = chunk.indexOf('data-label-code128');
   const qrIdx = chunk.indexOf('data-label-qr');
   const bottomIdx = chunk.indexOf('{bottom}');
-  assert.ok(titleIdx >= 0 && code128Idx > titleIdx && qrIdx > code128Idx && bottomIdx > qrIdx,
-    'title above code row (Code-128 left, QR right), bottom below');
-  // No-window fallback still renders the old single BarcodeGraphic untouched.
-  assert.match(printable, /function BarcodeGraphic/);
-  assert.match(printable, /return <BarcodeGraphic item=\{item\} encoded=\{encoded\} \/>/);
-  // Both encoders receive the identical /scan URL string.
+  assert.ok(titleIdx >= 0 && qrIdx > titleIdx && bottomIdx > qrIdx,
+    'optional title above square QR, bottom below');
+  // QR centered in the landscape card.
+  assert.match(chunk, /items-center justify-center/);
+  // Product: no printed title at all. Tailor: title Penjahit kept.
+  assert.doesNotMatch(cutting, /title: 'Produk'/);
+  assert.match(tailor, /title: 'Penjahit'/);
+  // Shared URL / matrix + old internal payload still parse (printed old labels stay scannable).
   const origin = 'http://100.109.148.58:5173';
   const token = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
   const url = publicScanUrl(origin, token);
@@ -129,12 +135,10 @@ test('browser label prototype: Code-128 left + square QR right, both encoding th
   assert.equal(encoding.graphic, 'qr');
   if (encoding.graphic !== 'qr') assert.fail('expected qr graphic');
   assert.equal(encoding.url, url);
-  // QR matrix derives from the same string; barcode widths derive from it too.
   const matrix = encodeQrMatrix(url);
   assert.deepEqual(matrix, encoding.matrix);
-  assert.equal(code128Widths(url).reduce((a, b) => a + b, 0) + 20 > 0, true);
-  // The shared URL parses back as a product label.
   assert.deepEqual(parseQrLabelPayload(url), { kind: 'product', token });
+  assert.deepEqual(parseQrLabelPayload(qrLabelPayload('product', token)), { kind: 'product', token });
 });
 
 test('qrFrameReader requests qr_code and code_128', () => {
