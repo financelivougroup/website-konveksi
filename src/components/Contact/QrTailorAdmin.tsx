@@ -55,7 +55,7 @@ function QrTailorAdminConnected({ tailorId }: { tailorId: number }) {
 
   const count = Number(quantity);
   const validCount = /^\d+$/.test(quantity) && count >= 1 && count <= 1000;
-  const item = identity?.token && identity.tailorCode ? { kind: 'tailor' as const, title: 'Penjahit', bottom: tailorLabelDisplayName(identity.tailorId, identity.name), code: identity.tailorCode, token: identity.token } : null;
+  const item = identity?.token && identity.tailorCode ? { kind: 'tailor' as const, bottom: tailorLabelDisplayName(identity.tailorId, identity.name), code: identity.tailorCode, token: identity.token } : null;
   const dirty = avatar !== (identity?.avatarKey ?? '');
 
   return <Card data-qr-admin-light className="space-y-3 p-3" aria-label="Label Penjahit">
@@ -79,7 +79,7 @@ function QrTailorAdminConnected({ tailorId }: { tailorId: number }) {
           <QrPrintButton disabled={!validCount || working || dirty} onError={report} prepare={async () => {
             const latest = await qrLabels.readTailor(tailorId);
             if (latest.token !== item.token || latest.tailorCode !== item.code || latest.avatarKey !== identity.avatarKey) throw new Error('QR_TAILOR_CHANGED');
-            return Array.from({ length: count }, () => ({ ...item, title: 'Penjahit', bottom: tailorLabelDisplayName(latest.tailorId, latest.name) }));
+            return Array.from({ length: count }, () => ({ ...item, bottom: tailorLabelDisplayName(latest.tailorId, latest.name) }));
           }}>Cetak stiker QR</QrPrintButton>
         </div>
         <div className="max-w-60"><QrPrintableLabel item={item} /></div>

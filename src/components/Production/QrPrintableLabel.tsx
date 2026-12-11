@@ -6,7 +6,6 @@ import { encodeQrMatrix, printedLabelEncoding, QR_QUIET_MODULES, type QrMatrix }
 import { qrLabelPayload, type QrLabelKind } from '@/services/qrLabels';
 
 export type PrintableQrLabel = {
-  title?: string;      // optional top printed line (e.g. 'Penjahit'); product labels omit it
   bottom?: string;     // second line below the QR (name/product+variation); falls back to code
   code: string;        // human code — bottom fallback + QR aria-label
   token: string;
@@ -26,7 +25,6 @@ export function encodeQrLabel(item: PrintableQrLabel): QrMatrix {
 function QrOnlyGraphic({ item, matrix }: { item: PrintableQrLabel; matrix: QrMatrix }) {
   const bottom = item.bottom ?? item.code;
   return <div data-barcode-label className="flex min-w-0 break-inside-avoid flex-col items-center justify-center gap-1.5 rounded-md border border-slate-200 bg-white p-2 text-center text-slate-950">
-    {item.title && <p className="max-w-full break-words text-xs font-bold leading-tight">{item.title}</p>}
     <svg data-label-qr role="img" aria-label={`QR ${item.code}`} viewBox={`0 0 ${matrix.extent} ${matrix.extent}`} shapeRendering="crispEdges" className="size-20 shrink-0 bg-white">
       <rect width="100%" height="100%" fill="white" />
       <path d={matrix.path} fill="black" />

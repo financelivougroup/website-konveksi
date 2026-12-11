@@ -38,11 +38,16 @@ test('tailor honorific map: Pak Arief (1), Bu Suwati (2), plain Ince (5), unknow
   assert.equal(tailorLabelDisplayName(1, '  Arief   Budiman '), 'Pak Arief');
 });
 
-test('label titles and bottom text builders (Penjahit kept, Produk title removed)', () => {
+test('label bottom text builders (no printed title on tailor or product labels)', () => {
   const tailorSource = readFileSync(new URL('../src/components/Contact/QrTailorAdmin.tsx', import.meta.url), 'utf8');
   const productSource = readFileSync(new URL('../src/components/Production/QrCuttingAdmin.tsx', import.meta.url), 'utf8');
-  assert.match(tailorSource, /title: 'Penjahit'/);
+  // Tailor labels are QR + bottom name only: no top title is installed.
+  assert.doesNotMatch(tailorSource, /title: 'Penjahit'/);
   assert.match(tailorSource, /tailorLabelDisplayName/);
+  assert.match(tailorSource, /bottom: tailorLabelDisplayName\(identity\.tailorId, identity\.name\)/);
+  assert.match(tailorSource, /bottom: tailorLabelDisplayName\(latest\.tailorId, latest\.name\)/);
+  // Honorific bottom-name fixture for the printed tailor label.
+  assert.equal(tailorLabelDisplayName(1, 'Arief Budiman'), 'Pak Arief');
   assert.doesNotMatch(productSource, /title: 'Produk'/);
   assert.doesNotMatch(productSource, /'Produk'/);
   assert.match(productSource, /productLabelBottomText/);
@@ -67,7 +72,7 @@ test('printed label renders QR only; internal KONVEKSI payload stays in the pars
   assert.doesNotMatch(printable, /client_production|batchCode|product_note/);
 });
 
-test('user removals: helper texts gone, product small code gone, bottom matches title typography', () => {
+test('user removals: helper texts gone, product small code gone, bottom typography', () => {
   const printable = readFileSync(new URL('../src/components/Production/QrPrintableLabel.tsx', import.meta.url), 'utf8');
   const cutting = readFileSync(new URL('../src/components/Production/QrCuttingAdmin.tsx', import.meta.url), 'utf8');
   const tailor = readFileSync(new URL('../src/components/Contact/QrTailorAdmin.tsx', import.meta.url), 'utf8');
@@ -83,12 +88,9 @@ test('user removals: helper texts gone, product small code gone, bottom matches 
   assert.doesNotMatch(printable, /text-\[9px\]/);
   assert.doesNotMatch(printable, /kind === 'product' && <p/);
   assert.doesNotMatch(printable, /text-\[11px\] font-medium/);
-  // Equal typography + vertical centering kept.
+  // Equal typography + vertical centering kept (bottom-only text line).
   assert.match(printable, /justify-center/);
-  const titleClass = /className="([^"]*text-xs font-bold leading-tight[^"]*)"/.exec(printable)?.[1];
-  assert.ok(titleClass);
-  const bottomClass = /className="([^"]*text-xs font-bold leading-tight[^"]*)">\{bottom\}</.exec(printable)?.[1];
-  assert.equal(bottomClass, titleClass);
+  assert.match(printable, /className="max-w-full break-words text-xs font-bold leading-tight">\{bottom\}</);
   // Tailor fallback (bottom = code when bottom absent) kept.
   assert.match(printable, /item\.bottom \?\? item\.code/);
   // Kept positives.
@@ -98,7 +100,7 @@ test('user removals: helper texts gone, product small code gone, bottom matches 
   assert.match(tailor, /Avatar/);
 });
 
-test('redesign: square QR only (no bar strip), conditional title, bottom below — product has no title, tailor keeps Penjahit', () => {
+test('redesign: square QR only (no bar strip, no top title), bottom below — tailor and product labels have no title', () => {
   const printable = readFileSync(new URL('../src/components/Production/QrPrintableLabel.tsx', import.meta.url), 'utf8');
   const cutting = readFileSync(new URL('../src/components/Production/QrCuttingAdmin.tsx', import.meta.url), 'utf8');
   const tailor = readFileSync(new URL('../src/components/Contact/QrTailorAdmin.tsx', import.meta.url), 'utf8');
@@ -114,19 +116,23 @@ test('redesign: square QR only (no bar strip), conditional title, bottom below �
   const qrTagEnd = qrTag.indexOf('>');
   assert.ok(qrTagEnd > 0);
   assert.doesNotMatch(qrTag.slice(0, qrTagEnd), /preserveAspectRatio/);
-  // Conditional title + order in QrOnlyGraphic: [title], QR, bottom.
+  // No top title render at all in QrOnlyGraphic: QR first, bottom below.
   const chunk = printable.slice(printable.indexOf('function QrOnlyGraphic'), printable.indexOf('function LabelGraphic'));
-  assert.match(chunk, /item\.title && <p/);
-  const titleIdx = chunk.indexOf('{item.title}');
+  assert.doesNotMatch(chunk, /item\.title/);
+  assert.doesNotMatch(chunk, /\{item\.title\}/);
+  assert.doesNotMatch(printable, /title\?: string/);
   const qrIdx = chunk.indexOf('data-label-qr');
   const bottomIdx = chunk.indexOf('{bottom}');
-  assert.ok(titleIdx >= 0 && qrIdx > titleIdx && bottomIdx > qrIdx,
-    'optional title above square QR, bottom below');
+  assert.ok(qrIdx >= 0 && bottomIdx > qrIdx,
+    'square QR, bottom name below, no top title');
   // QR centered in the landscape card.
   assert.match(chunk, /items-center justify-center/);
-  // Product: no printed title at all. Tailor: title Penjahit kept.
+  // Tailor: no printed title at all, bottom honorific name kept. Product: no printed title.
+  assert.doesNotMatch(tailor, /title: 'Penjahit'/);
+  assert.match(tailor, /bottom: tailorLabelDisplayName\(identity\.tailorId, identity\.name\)/);
+  assert.equal(tailorLabelDisplayName(1, 'Arief Budiman'), 'Pak Arief');
   assert.doesNotMatch(cutting, /title: 'Produk'/);
-  assert.match(tailor, /title: 'Penjahit'/);
+  assert.match(cutting, /productLabelBottomText/);
   // Shared URL / matrix + old internal payload still parse (printed old labels stay scannable).
   const origin = 'http://100.109.148.58:5173';
   const token = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
