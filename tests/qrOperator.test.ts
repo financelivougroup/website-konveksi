@@ -287,10 +287,75 @@ test('station: pair failure message renders inside the scan block, never duplica
   // the in-block alert has no !isScan guard, the card-bottom one now does.
   assert.match(stationSrc, /\{!isScan && issue && <p role="alert"/);
   assert.equal((stationSrc.match(/role="alert"/g) ?? []).length, 2);
-  // The message itself explains both what failed and the retry options,
+  // QR_PAIR_DENIED has no single generic issueText entry anymore: the
+  // station maps it per stage (sewing keeps the old pairing text;
+  // kancing/finishing name the missing predecessor and PIC == penjahit).
+  // The mapped text itself explains what failed and the retry options,
   // and stays reachable from the scan block.
-  assert.match(stationSrc, /QR_PAIR_DENIED: 'Pasangan QR tidak diizinkan untuk stasiun ini\. Periksa label produk dan stiker penjahit sesuai, lalu scan penjahit lagi atau coba penjahit lain\.'/);
+  assert.match(stationSrc, /sewing: 'Pasangan QR tidak diizinkan untuk stasiun ini\. Periksa label produk dan stiker penjahit sesuai, lalu scan penjahit lagi atau coba penjahit lain\.'/);
   assert.match(stationSrc, /\{issue\}/);
+});
+
+// Finishing regression ("pas finishing rekam masih gabisa ke save"): domain
+// sequence is sewing -> kancing -> finishing, and qr_operator_target
+// (existing branch, supabase/migrations/2026-12-16-qr-existing-pair-relax.sql
+// lines 55-60 + predecessor EXISTS at lines 192-202) requires a finalized
+// kancing event for the same piece + tailor before finishing can pair.
+// Live read-only check: the user's sewing-only piece
+// PDFF_CSC-TOP-17_B-02_PRDN-001 (order xl2-1712e499b4, tailor PNJ-01)
+// returns NULL for qr_operator_target(finishing, PIC 9 Selvi) but a full
+// target for kancing — so finishing correctly fails closed at pair time
+// (QR_PAIR_DENIED, never reaching reserve/upload/finalize). The generic
+// "coba penjahit lain" text could not fix that; the station now names the
+// missing predecessor (and PIC == penjahit) for kancing/finishing.
+test('station: pair denied names the missing predecessor per stage (finishing needs Kancing first)', () => {
+  assert.match(stationSrc, /finishing: 'Pasangan QR tidak diizinkan untuk stasiun ini\. Finishing butuh Kancing selesai untuk pcs ini dengan penjahit yang sama — rekam Kancing dulu \(form Kancing, PIC Kancing, scan produk dan penjahit yang sama\), lalu kembali ke Finishing\. PIC Finishing juga tidak boleh orang yang sama dengan penjahit yang discan; pilih PIC lain bila itu penyebabnya\.'/);
+  assert.match(stationSrc, /kancing: 'Pasangan QR tidak diizinkan untuk stasiun ini\. Kancing butuh Jahit selesai untuk pcs ini dengan penjahit yang sama — rekam Selesai Jahit dulu, lalu ulangi Kancing\. PIC Kancing juga tidak boleh orang yang sama dengan penjahit yang discan; pilih PIC lain bila itu penyebabnya\.'/);
+  // The mapping is what the pair catch (and the send/finalize catch, where
+  // a rechecked QR_PAIR_DENIED from reserve also lands) actually reports.
+  assert.match(stationSrc, /const stationErrorText = \(error: unknown, fallback: string, st: Station\) =>/);
+  assert.match(stationSrc, /error\.message === 'QR_PAIR_DENIED' \? pairDeniedText\[st\] : errorText\(error, fallback\)/);
+  assert.match(stationSrc, /reportIssue\(stationErrorText\(error, 'Pasangan QR belum dapat diperiksa\. Coba scan kembali\.', station\)\);/);
+  // The old generic entry is gone: it stays only as the sewing-stage text.
+  assert.doesNotMatch(stationSrc, /^\s+QR_PAIR_DENIED:/m);
+  assert.equal((stationSrc.match(/Pasangan QR tidak diizinkan untuk stasiun ini\. Periksa label produk/g) ?? []).length, 1);
+});
+
+test('finishing: valid finishing receipt accepted; wrong finishingPicId/serial still rejected', async () => {
+  const finishing = { ...input, station: 'finishing', finishingPicId: 9 } as const;
+  const finishingTarget = { ...target, stage: 'finishing', finishingPicId: 9 };
+  const accepted = { ...finalized, ...finishingTarget };
+  const argsForPair = { p_station: 'finishing', p_product_token: productToken, p_tailor_token: tailorToken, p_finishing_pic_id: 9 };
+  let result: unknown = accepted;
+  const service = createQrOperatorService({
+    enabled: true, actorId, workerOrigin: 'https://worker.example',
+    session: async () => ({ actorId, token: 'fixture-token' }),
+    rpc: async (name, args) => {
+      if (name === 'qr_operator_pair') { assert.deepEqual(args, argsForPair); return { data: finishingTarget, error: null }; }
+      if (name === 'qr_operator_reserve_video') { assert.deepEqual(args, { ...argsForPair, p_content_type: 'video/webm', p_size_bytes: 3 }); return { data: reservation, error: null }; }
+      assert.deepEqual(args, { p_reservation_id: reservationId });
+      return { data: result, error: null };
+    },
+    upload: async (path) => { assert.equal(path, `https://worker.example/qr-evidence/video/${reservationId}`); return Response.json(receipt); },
+  });
+  // Sewing must carry a null PIC; finishing must carry one (QR_PAIR_INPUT
+  // before any RPC — the wire `finishingPicId` is the station PIC here).
+  await assert.rejects(service.pair({ ...finishing, finishingPicId: null }), /QR_PAIR_INPUT/);
+  const draft = service.prepare(await service.pair(finishing), new Blob(['abc'], { type: 'video/webm' }));
+  await draft.send();
+  // Wrong PIC or wrong serial on an otherwise valid receipt still rejects.
+  // (Fresh drafts on the same instance: finalize caches its accepted
+  // receipt per draft, and prepare() only accepts pairs it verified.)
+  result = { ...accepted, finishingPicId: 8 };
+  const wrongPicDraft = service.prepare(await service.pair(finishing), new Blob(['abc'], { type: 'video/webm' }));
+  await wrongPicDraft.send();
+  await assert.rejects(wrongPicDraft.finalize(), /QR_INVALID_RESPONSE/);
+  result = { ...accepted, serial: 'PDFF_LAIN-999' };
+  const wrongSerialDraft = service.prepare(await service.pair(finishing), new Blob(['abc'], { type: 'video/webm' }));
+  await wrongSerialDraft.send();
+  await assert.rejects(wrongSerialDraft.finalize(), /QR_INVALID_RESPONSE/);
+  result = accepted;
+  assert.deepEqual(await draft.finalize(), accepted);
 });
 
 test('station: in-scan guidance gone, section shrink-0, empty frame tap starts scan', () => {

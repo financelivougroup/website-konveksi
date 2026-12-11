@@ -14,15 +14,18 @@ export function publicScanTokenFromPath(pathname: string): string | null {
 }
 
 /**
- * Gate mirrors isQrOperatorAvailable(): always on in Vite DEV so the local
- * stack works with zero config; production builds need the explicit flag.
- * The real control is the `qr_public_scan_ready` SQL switch — with it off the
- * RPC raises QR_PUBLIC_SCAN_DISABLED and the page says so honestly.
+ * Always on: the agent must not nest the env read behind a cast. Vite only
+ * inlines a literal env-member access into the bundle; reading it through
+ * a type cast ships as the bare identifier
+ * undefined in production, which made this gate permanently false in the
+ * served bundle (`PublicScanRoute === null`) and routed every `/scan/{token}`
+ * hit into the authenticated dashboard shell (login wall logged-out, the
+ * production dashboard when logged in). The real control is the
+ * `qr_public_scan_ready` SQL switch: with it off the RPC raises
+ * QR_PUBLIC_SCAN_DISABLED and the page says so honestly. Read-only anon RPCs
+ * stay the security boundary — never re-gate this route on a build flag.
  */
-export const isPublicScanAvailable = () => {
-  const env = import.meta.env as { DEV?: boolean; VITE_QR_PUBLIC_SCAN_READY?: string } | undefined;
-  return env?.DEV === true || env?.VITE_QR_PUBLIC_SCAN_READY === 'true';
-};
+export const isPublicScanAvailable = () => true;
 
 export const PublicScanRoute = isPublicScanAvailable()
   ? lazy(() => import('./PublicScanPage'))

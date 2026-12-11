@@ -268,6 +268,28 @@ test('route wiring: main/App special-case /scan/, page is read-only, no login wa
   assert.match(page, /Scan publik sedang tidak aktif/);
   assert.match(page, /Pencatatan produksi dilakukan di aplikasi/);
   assert.match(page, /qrPublicScan\.(resolvePublicScanAny|resolvePublicScanDetail)/);
+  // Customer-page composition + order: header Konveksi -> tailor -> product -> both videos.
+  assert.match(page, /Dicek dan dijahit dengan teliti/);
+  assert.match(page, /Dijahit oleh/);
+  assert.match(page, /Penjahit belum tercatat\./);
+  assert.match(page, /Kode Konveksi/);
+  assert.match(page, /Kode Client/);
+  assert.match(page, /Nomor label/);
+  assert.match(page, /Video selesai jahit/);
+  assert.match(page, /Video finishing/);
+  const orderOf = (needle: string) => page.indexOf(needle);
+  assert.ok(orderOf('Dicek dan dijahit dengan teliti') > -1);
+  assert.ok(orderOf('Dijahit oleh') > orderOf('Dicek dan dijahit dengan teliti'), 'tailor identity after header');
+  assert.ok(orderOf('Nomor label') > orderOf('Dijahit oleh'), 'product identity after tailor identity');
+  // Video titles live in the map at the top; the RENDER order is videoStages
+  // (sewing -> finishing) mapped after the product identity block.
+  assert.ok(orderOf('videoStages.map') > orderOf('Nomor label'), 'videos rendered after product identity');
+  assert.match(page, /videoTitles: Record<CustomerProofStage, string> = \{ sewing: 'Video selesai jahit', finishing: 'Video finishing' \}/);
+  assert.match(page, /videoStages: CustomerProofStage\[\] = \['sewing', 'finishing'\]/);
+  // The /scan render target is the customer page, never the production dashboard.
+  assert.doesNotMatch(page, /ProductionMonitoring/);
+  assert.match(main, /PublicScanPage|PublicScanRoute/);
+  assert.doesNotMatch(main, /ProductionMonitoring/);
   assert.match(page, /Kode penjahit/);
   assert.match(page, /tailorLabelDisplayName/);
   assert.doesNotMatch(page, /useAuth|AuthGate/);
@@ -278,6 +300,13 @@ test('route wiring: main/App special-case /scan/, page is read-only, no login wa
   assert.match(page, /VITE_R2_SIGN_ENDPOINT/);
   assert.doesNotMatch(page, /not resolvable|accepted.*limitation/i);
   const route = readFileSync(new URL('../src/pages/publicScanRoute.ts', import.meta.url), 'utf8');
-  assert.match(route, /env\?\.DEV === true \|\| env\?\.VITE_QR_PUBLIC_SCAN_READY === 'true'/);
+  // The gate is ALWAYS on (no build flag): the SQL switch qr_public_scan_ready
+  // is the real control (RPC raises QR_PUBLIC_SCAN_DISABLED, page says so).
+  // A literal env read behind a cast never inlines in production bundles —
+  // the served bundle shipped `PublicScanRoute === null`, so every /scan hit
+  // fell through to the authenticated dashboard (login wall / ProductionMonitoring).
+  assert.match(route, /export const isPublicScanAvailable = \(\) => true/);
   assert.match(route, /qr_public_scan_ready/);
+  assert.doesNotMatch(route, /import\.meta\.env as/);
+  assert.doesNotMatch(route, /VITE_QR_PUBLIC_SCAN_READY/);
 });

@@ -29,7 +29,6 @@ function pcsHeading(serial: string): string {
 
 const issueText: Record<string, string> = {
   QR_SESSION_REQUIRED: 'Sesi akun tidak tersedia atau berubah. Masuk kembali dengan akun operator yang sama.',
-  QR_PAIR_DENIED: 'Pasangan QR tidak diizinkan untuk stasiun ini. Periksa label produk dan stiker penjahit sesuai, lalu scan penjahit lagi atau coba penjahit lain.',
   QR_INVALID_VIDEO_INPUT: 'Video harus berupa MP4 atau WebM dan tidak boleh kosong atau melebihi 20 MiB.',
   QR_RESERVATION_CONFLICT: 'Sudah ada reservasi lain untuk tahap ini. Hubungi admin; jangan rekam ulang.',
   QR_RESERVATION_UNCERTAIN: 'Reservasi belum dapat dipastikan dan masa coba ulang telah lewat. Hubungi admin.',
@@ -37,6 +36,20 @@ const issueText: Record<string, string> = {
   QR_UPLOAD_403: 'Reservasi tidak lagi diizinkan. Hubungi admin sebelum melanjutkan.',
 };
 const errorText = (error: unknown, fallback: string) => error instanceof Error ? issueText[error.message] ?? fallback : fallback;
+// QR_PAIR_DENIED is the server's single fail-closed answer for every pair
+// guard (qr_operator_target returned NULL): wrong pairing, PIC sama dengan
+// penjahit, PIC tidak eligible, tahap ini sudah tercatat, atau tahap
+// sebelumnya belum selesai untuk pcs + penjahit yang sama. The RPC does not
+// say which, so the station names the concrete next steps for its own stage
+// instead of a generic "coba penjahit lain" that cannot fix a missing
+// predecessor. Urutan tahap selalu Jahit -> Kancing -> Finishing.
+const pairDeniedText: Record<Station, string> = {
+  sewing: 'Pasangan QR tidak diizinkan untuk stasiun ini. Periksa label produk dan stiker penjahit sesuai, lalu scan penjahit lagi atau coba penjahit lain.',
+  kancing: 'Pasangan QR tidak diizinkan untuk stasiun ini. Kancing butuh Jahit selesai untuk pcs ini dengan penjahit yang sama — rekam Selesai Jahit dulu, lalu ulangi Kancing. PIC Kancing juga tidak boleh orang yang sama dengan penjahit yang discan; pilih PIC lain bila itu penyebabnya.',
+  finishing: 'Pasangan QR tidak diizinkan untuk stasiun ini. Finishing butuh Kancing selesai untuk pcs ini dengan penjahit yang sama — rekam Kancing dulu (form Kancing, PIC Kancing, scan produk dan penjahit yang sama), lalu kembali ke Finishing. PIC Finishing juga tidak boleh orang yang sama dengan penjahit yang discan; pilih PIC lain bila itu penyebabnya.',
+};
+const stationErrorText = (error: unknown, fallback: string, st: Station) =>
+  error instanceof Error && error.message === 'QR_PAIR_DENIED' ? pairDeniedText[st] : errorText(error, fallback);
 
 export function QrOperatorStation({ service, scanOnly = false, onUnresolvedChange }: {
   service: QrOperatorService;
@@ -162,7 +175,10 @@ export function QrOperatorStation({ service, scanOnly = false, onUnresolvedChang
         // reopen is done before startScan so its locked guard passes.
         rejectedTailorToken.current = token;
         locked.current = false; setBusy(false);
-        reportIssue(errorText(error, 'Pasangan QR belum dapat diperiksa. Coba scan kembali.'));
+        // Station-specific denial reason: a missing predecessor (record
+        // Kancing first for Finishing) or PIC == penjahit must be named
+        // here, where the operator is looking; sewing keeps the old text.
+        reportIssue(stationErrorText(error, 'Pasangan QR belum dapat diperiksa. Coba scan kembali.', station));
         void startScan(expected, true);
       }
     } finally {
@@ -239,9 +255,9 @@ export function QrOperatorStation({ service, scanOnly = false, onUnresolvedChang
         go('saved');
       }
     } catch (error) {
-      if (operation.current === epoch) reportIssue(errorText(error, uploaded
+      if (operation.current === epoch) reportIssue(stationErrorText(error, uploaded
         ? 'Pencatatan produksi belum terkonfirmasi. Coba periksa lagi dengan reservasi yang sama.'
-        : 'Unggahan belum terkonfirmasi. Coba lagi dengan video dan reservasi yang sama.'));
+        : 'Unggahan belum terkonfirmasi. Coba lagi dengan video dan reservasi yang sama.', station));
     } finally {
       if (operation.current === epoch) { locked.current = false; setBusy(false); }
     }

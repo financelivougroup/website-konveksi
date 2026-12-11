@@ -47,7 +47,7 @@ export function tailorLabelDisplayName(tailorId: number, name: string): string {
 
 export function productLabelBottomText(product: string, color?: string | null, size?: string | null): string {
   const variation = [color?.trim(), size?.trim()].filter(Boolean).join(' ');
-  return [product.trim(), variation].filter(Boolean).join(' ');
+  return [product.trim(), variation].filter(Boolean).join(' | ');
 }
 
 // Reserved internal scanner format. No web route is implied and the human serial is not a token.

@@ -51,9 +51,11 @@ test('label bottom text builders (no printed title on tailor or product labels)'
   assert.doesNotMatch(productSource, /title: 'Produk'/);
   assert.doesNotMatch(productSource, /'Produk'/);
   assert.match(productSource, /productLabelBottomText/);
-  assert.equal(productLabelBottomText('Gena Pants', 'Hitam', 'XL'), 'Gena Pants Hitam XL');
+  assert.equal(productLabelBottomText('Gena Pants', 'Hitam', 'XL'), 'Gena Pants | Hitam XL');
   assert.equal(productLabelBottomText('Gena Pants', null, null), 'Gena Pants');
-  assert.equal(productLabelBottomText('Gena Pants', 'Hitam', null), 'Gena Pants Hitam');
+  assert.equal(productLabelBottomText('Gena Pants', 'Hitam', null), 'Gena Pants | Hitam');
+  assert.equal(productLabelBottomText('Gena Pants', null, 'XL'), 'Gena Pants | XL');
+  assert.equal(productLabelBottomText('Rhea Top', 'Midnight Black', 'S/M'), 'Rhea Top | Midnight Black S/M');
 });
 
 test('printed label renders QR only; internal KONVEKSI payload stays in the parser (no bar render, code128 service kept)', () => {
