@@ -174,8 +174,25 @@ test('saving a Request stays in Request and never pulls production', () => {
 
 // ===== Production Order list: newest-first, removals, pagination =====
 
-test('work order terbaru selalu di atas: komparator decoratedWO menurun, versi menaik hilang', () => {
-  assert.match(page, /return db\.localeCompare\(da\); \/\/ newest first/);
+test('work order terbaru selalu di atas: tanggal WO lalu rantai tie-break nyata, versi menaik hilang', () => {
+  assert.match(page, /const byWoDate = db\.localeCompare\(da\); \/\/ newest first → oldest at bottom/);
+  assert.match(page, /if \(byWoDate !== 0\) return byWoDate;/);
+  assert.match(page, /const poBySourceOrderId = new Map\(intakeOrders\.map\(order => \[order\.id, order\]\)\);/);
+  assert.match(page, /const byPoDate = \(poB\?\.\s*createdAt \|\| poB\?\.pulledAt \|\| ''\)\.localeCompare\(poA\?\.createdAt \|\| poA\?\.pulledAt \|\| ''\);/);
+  assert.match(page, /if \(byPoDate !== 0\) return byPoDate;/);
+  assert.match(page, /const byPulledAt = \(b\.pulledAt \|\| ''\)\.localeCompare\(a\.pulledAt \|\| ''\);/);
+  assert.match(page, /if \(byPulledAt !== 0\) return byPulledAt;/);
+  assert.match(page, /noteActivity\(record\.workOrderId, record\.executionDate\);/);
+  assert.match(page, /noteActivity\(record\.workOrderId, record\.inputAt\);/);
+  assert.match(page, /noteActivity\(record\.workOrderId, record\.tanggalLaporan\);/);
+  assert.match(page, /noteActivity\(record\.workOrderId, record\.tanggalImport\);/);
+  assert.match(page, /noteActivity\(record\.workOrderId, record\.syncedAt\);/);
+  assert.match(page, /const byActivity = \(latestActivityAtByWO\.get\(b\.id\) \|\| ''\)\.localeCompare\(latestActivityAtByWO\.get\(a\.id\) \|\| ''\);/);
+  assert.match(page, /if \(byActivity !== 0\) return byActivity;/);
+  assert.match(page, /return b\.id\.localeCompare\(a\.id\);/);
+  assert.match(page, /\.sort\(byNewestFirst\);/);
+  assert.doesNotMatch(page, /return db\.localeCompare\(da\); \/\/ newest first → oldest at bottom/);
+  assert.doesNotMatch(page, /if \(db !== da\) return db\.localeCompare\(da\);/);
   assert.doesNotMatch(page, /return da\.localeCompare\(db\)/);
   assert.doesNotMatch(page, /oldest first/);
   // Kanban dan List mewarisi urutan yang sama dari decoratedWO.

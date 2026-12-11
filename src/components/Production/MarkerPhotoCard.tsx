@@ -27,9 +27,9 @@ export function MarkerPhotoCard({ id, title, path, alt, locked, busy = false, on
   return <Card aria-label={title}>
     <CardHeader className="pb-2"><CardTitle className="text-[13px]">{title}</CardTitle></CardHeader>
     <CardContent className="space-y-2">
-      <div className="flex min-h-[120px] items-center justify-center overflow-hidden rounded-md border border-dashed border-neutral-300 bg-slate-50">
+      <div className="flex min-h-[120px] items-center justify-center rounded-md border border-dashed border-neutral-300 bg-slate-50">
         {url
-          ? <img src={url} alt={alt} className="max-h-[520px] h-auto w-full object-contain" />
+          ? <img src={url} alt={alt} className="max-h-[80vh] max-w-full h-auto object-contain" />
           : <span className="px-3 py-8 text-[12px] text-slate-500">Belum ada foto</span>}
       </div>
       <div className="flex flex-wrap items-center gap-2">

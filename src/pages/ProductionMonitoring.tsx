@@ -524,7 +524,50 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
   // reflect actual production progress even when prod_status in DB is stale.
   // Sort newest first → oldest at bottom, so the most recent transaction is
   // always at the top in both List and Kanban.
+  // Data live saat ini membuat created_at seluruh WO identik dan pulled_at
+  // kosong, jadi tanggal WO saja selalu seri. Rantai tie-break memakai sinyal
+  // nyata yang sudah dimuat halaman: production order asal (intakeOrders via
+  // sourceOrderId), pulledAt WO, lalu aktivitas produksi terakhir per WO.
+  // Id hanya penentu terakhir yang deterministik.
   const decoratedWO = useMemo(() => {
+    const poBySourceOrderId = new Map(intakeOrders.map(order => [order.id, order]));
+    const latestActivityAtByWO = new Map<string, string>();
+    const noteActivity = (woId: string, value: string | null | undefined) => {
+      if (!value) return;
+      const current = latestActivityAtByWO.get(woId);
+      if (!current || value > current) latestActivityAtByWO.set(woId, value);
+    };
+    for (const record of cuttingRecords) {
+      noteActivity(record.workOrderId, record.executionDate);
+      noteActivity(record.workOrderId, record.inputAt);
+    }
+    for (const record of sewingRecords) {
+      noteActivity(record.workOrderId, record.tanggalLaporan);
+      noteActivity(record.workOrderId, record.inputAt);
+    }
+    for (const record of finishingRecords) {
+      noteActivity(record.workOrderId, record.tanggalImport);
+      noteActivity(record.workOrderId, record.syncedAt);
+    }
+    for (const record of kancingRecords) {
+      noteActivity(record.workOrderId, record.tanggalLaporan);
+      noteActivity(record.workOrderId, record.inputAt);
+    }
+    const byNewestFirst = (a: (typeof filteredWO)[number], b: (typeof filteredWO)[number]) => {
+      const da = a.createdAt || a.pulledAt || '';
+      const db = b.createdAt || b.pulledAt || '';
+      const byWoDate = db.localeCompare(da); // newest first → oldest at bottom
+      if (byWoDate !== 0) return byWoDate;
+      const poA = poBySourceOrderId.get(a.sourceOrderId);
+      const poB = poBySourceOrderId.get(b.sourceOrderId);
+      const byPoDate = (poB?.createdAt || poB?.pulledAt || '').localeCompare(poA?.createdAt || poA?.pulledAt || '');
+      if (byPoDate !== 0) return byPoDate;
+      const byPulledAt = (b.pulledAt || '').localeCompare(a.pulledAt || '');
+      if (byPulledAt !== 0) return byPulledAt;
+      const byActivity = (latestActivityAtByWO.get(b.id) || '').localeCompare(latestActivityAtByWO.get(a.id) || '');
+      if (byActivity !== 0) return byActivity;
+      return b.id.localeCompare(a.id);
+    };
     return filteredWO
       .map((wo) => {
         const cuttingTotal = getCuttingForWO(wo.id)?.totalCutting ?? 0;
@@ -539,12 +582,8 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
         const upPos = upPosLabel === NEED_UP_POS_LABEL;
         return { ...wo, cuttingTotal, sewingTotal, finishingTotal, kancingTotal, derivedStatus: status, variasiStatuses, upPos, upPosLabel };
       })
-      .sort((a, b) => {
-        const da = a.createdAt || a.pulledAt || '';
-        const db = b.createdAt || b.pulledAt || '';
-        return db.localeCompare(da); // newest first → oldest at bottom
-      });
-  }, [filteredWO, getCuttingForWO, getSewingTotalLocal, getFinishingTotalLocal, getKancingTotalLocal]);
+      .sort(byNewestFirst);
+  }, [filteredWO, intakeOrders, cuttingRecords, sewingRecords, finishingRecords, kancingRecords, getCuttingForWO, getSewingTotalLocal, getFinishingTotalLocal, getKancingTotalLocal]);
 
   // Group decorated WOs by Kode Produksi Konveksi for the Kanban.
   // Aturan status kartu (status TERENDAH, bukan tertinggi) beserta alasannya

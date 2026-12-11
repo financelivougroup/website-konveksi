@@ -187,9 +187,9 @@ export function MarkerOutput({ orderId, plans, metresPerPiece, locked = false, o
             const entry = draft[color];
             const preview = productPhotoUrl(entry?.photoPath ?? null);
             return <div key={color} className="space-y-1.5 rounded-md border p-2">
-              <div className="flex min-h-[160px] items-center justify-center overflow-hidden rounded bg-slate-100">
+              <div className="flex min-h-[160px] items-center justify-center rounded bg-slate-100">
                 {preview
-                  ? <img src={preview} alt={`Sisa kain ${color}`} className="max-h-[320px] h-auto w-full object-contain" />
+                  ? <img src={preview} alt={`Sisa kain ${color}`} className="max-h-[80vh] max-w-full h-auto object-contain" />
                   : <span className="text-[11px] text-slate-500">Belum ada foto</span>}
               </div>
               <p className="text-[13px] font-semibold leading-5 text-slate-800">{color}</p>

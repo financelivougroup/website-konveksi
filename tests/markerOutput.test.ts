@@ -137,23 +137,33 @@ test('Prepare mounts the marker output below the photos and above the BOM', () =
   assert.doesNotMatch(panel, /MarkerEditor|marker=\{value\.marker\}/);
 });
 
-test('marker photo card shows the whole photo: no 280px clamp, object-contain, tall allowance', () => {
+test('marker photo card shows the whole photo at natural size: max-w-full, no w-full, tall allowance', () => {
   const img = photoCard.match(/<img src=\{url\} alt=\{alt\} className="([^"]+)"/)?.[1] ?? '';
   assert.ok(img, 'MarkerPhotoCard harus me-render satu <img> foto');
   assert.doesNotMatch(img, /max-h-\[280px\]/, 'clamp 280px membuat foto potrait terlihat terpotong');
+  assert.doesNotMatch(img, /max-h-\[520px\]/, 'pagu 520px diganti allowance viewport agar tidak mengecilkan foto portrait');
+  assert.doesNotMatch(img, /(^|\s)w-full(\s|$)/, 'w-full memaksa lebar 100% lalu max-h mengecilkan foto portrait');
+  assert.doesNotMatch(img, /object-cover/, 'object-cover meng-crop foto marker');
   assert.match(img, /object-contain/, 'object-contain wajib agar foto tidak di-crop');
-  const maxH = /max-h-\[(\d+)px\]/.exec(img)?.[1];
-  assert.ok(maxH && Number(maxH) >= 480, `allowance tinggi foto marker harus >= 480px, dapat: ${maxH ?? '(tidak ada)'}`);
+  assert.match(img, /max-w-full/, 'max-w-full membatasi lebar kartu tanpa memaksa foto selebar kartu');
+  assert.match(img, /h-auto/, 'tinggi mengikuti rasio alami foto');
+  assert.match(img, /max-h-\[80vh\]/, 'allowance tinggi memakai viewport, bukan pagu piksel kecil');
+  assert.doesNotMatch(photoCard, /overflow-hidden/, 'container tidak boleh meng-crop dengan overflow');
   assert.match(photoCard, /Belum ada foto/, 'empty state tetap ada');
   assert.match(photoCard, /<SamplingMediaField/, 'tombol upload tetap ada');
   assert.doesNotMatch(photoCard, /Tambah \/ ganti foto/, 'caption "Tambah / ganti foto" dihapus atas permintaan user');
 });
 
-test('remnant photo shows the whole photo: no object-cover, no fixed aspect crop', () => {
+test('remnant photo shows the whole photo at natural size: max-w-full, no w-full, no fixed aspect crop', () => {
   const img = component.match(/<img src=\{preview\} alt=\{`Sisa kain \$\{color\}`\} className="([^"]+)"/)?.[1] ?? '';
   assert.ok(img, 'MarkerOutput harus me-render <img> foto sisa kain');
   assert.doesNotMatch(component, /object-cover/, 'object-cover meng-crop foto sisa kain');
   assert.doesNotMatch(component, /aspect-\[4\/3\]/, 'kotak aspect-[4/3] tetap meng-crop foto sisa kain');
+  assert.doesNotMatch(component, /overflow-hidden/, 'container sisa kain tidak boleh meng-crop dengan overflow');
+  assert.doesNotMatch(img, /(^|\s)w-full(\s|$)/, 'w-full memaksa lebar kartu pada foto sisa kain');
+  assert.doesNotMatch(img, /max-h-\[(280|320|520)px\]/, 'pagu piksel kecil pada foto sisa kain diganti allowance viewport');
   assert.match(img, /object-contain/, 'foto sisa kain harus object-contain agar tampil utuh');
-  assert.match(img, /max-h-\[320px\]/, 'foto sisa kain diberi allowance tinggi 320px');
+  assert.match(img, /max-w-full/, 'foto sisa kain alami dibatasi max-w-full');
+  assert.match(img, /h-auto/, 'foto sisa kain mengikuti rasio alami');
+  assert.match(img, /max-h-\[80vh\]/, 'foto sisa kain memakai allowance viewport');
 });

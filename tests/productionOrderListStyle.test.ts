@@ -21,6 +21,29 @@ test('roda mouse di atas tabel menggeser horizontal tanpa menyeret scrollbar', (
   assert.match(scrollArea, /if \(!event\.shiftKey && canScrollY\) return/, 'scroll vertikal normal tidak diambil alih');
 });
 
+test('wheel vertikal tetap jalan di mode scrollbar kustom (header beku)', () => {
+  const scrollArea = read('src/components/reui/data-grid/data-grid-scroll-area.tsx');
+  // Akar masalah: Radix memberi viewport overflow-y:hidden selama tidak ada
+  // Scrollbar vertikalnya yang ter-mount; mode kustom memang tidak pernah
+  // me-mount-nya, jadi wheel/touchpad mati dan hanya drag thumb yang jalan.
+  // Viewport wajib di-override ke overflowY scroll persis saat mode kustom
+  // aktif — style dari props disebar Radix terakhir sehingga menang.
+  assert.match(
+    scrollArea,
+    /usesCustomVerticalScrollbar \? \{ overflowY: "scroll" \} : undefined/,
+    'viewport mode kustom di-override overflowY scroll agar wheel vertikal native jalan'
+  );
+  // Handler wheel tidak boleh menelan deltaY vertikal saat bisa scroll Y:
+  // satu-satunya preventDefault ada di jalur horizontal, setelah guard
+  // canScrollY di atasnya.
+  const onWheel = scrollArea.slice(scrollArea.indexOf('const onWheel'), scrollArea.indexOf('el.addEventListener("wheel"'));
+  assert.match(onWheel, /if \(!event\.shiftKey && canScrollY\) return/, 'guard canScrollY sebelum jalur horizontal');
+  assert.doesNotMatch(onWheel, /scrollTop/, 'handler tidak menulis scrollTop — vertikal diserahkan ke scroll native viewport');
+  const guardIndex = onWheel.indexOf('canScrollY) return');
+  const preventIndex = onWheel.indexOf('event.preventDefault()');
+  assert.ok(guardIndex > -1 && preventIndex > guardIndex, 'preventDefault hanya tercapai setelah guard canScrollY');
+});
+
 test('tab Cutting di halaman Production Order sudah dihapus dari daftar tab', () => {
   const page = read('src/pages/ProductionMonitoring.tsx');
   const tabs = page.slice(page.indexOf('const tabs: PillTabItem<TabType>[]'), page.indexOf('const activeLogTab'));

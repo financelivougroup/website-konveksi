@@ -395,6 +395,11 @@ function DataGridScrollArea({
   // Roda mouse di mana pun di atas tabel ikut menggeser horizontal saat tabel
   // lebih lebar dari wadahnya dan tidak ada isi yang perlu di-scroll vertikal.
   // Tanpa ini pengguna harus menyeret scrollbar di dasar tabel.
+  //
+  // Wheel VERTIKAL tidak ditangani di sini: saat canScrollY handler return
+  // tanpa preventDefault dan browser menggeser viewport secara native. Itu
+  // hanya bekerja bila viewport benar-benar bisa di-scroll — lihat style
+  // overflowY pada Viewport di bawah untuk mode scrollbar kustom.
   useEffect(() => {
     const el = viewportRef.current
     if (!el) return
@@ -426,6 +431,22 @@ function DataGridScrollArea({
           ref={viewportRef}
           data-slot="scroll-area-viewport"
           className="size-full rounded-[inherit] outline-none"
+          // Radix memberi `overflow-y: hidden` pada viewport selama tidak ada
+          // Scrollbar vertikalnya yang ter-mount (scrollbarYEnabled). Di mode
+          // kustom scrollbar Radix itu memang tidak pernah dirender — overlay
+          // di bawah yang menggantikannya — jadi viewport-nya mati total
+          // terhadap wheel/touchpad: hanya drag thumb overlay (yang menulis
+          // scrollTop secara programatik) yang menggeser tabel. Style dari
+          // props disebar Radix TERAKHIR, jadi override ini menang dan
+          // mengembalikan scroll native: wheel vertikal di atas badan tabel
+          // menggeser scrollTop, dengan momentum dan scroll chaining native.
+          // overflow-x dibiarkan dari Radix (scroll bila ada Scrollbar
+          // horizontal, hidden bila tidak) — tidak ada scrollbar vertikal
+          // native yang muncul karena CSS Radix menyembunyikan semua native
+          // scrollbar pada viewport ini.
+          style={
+            usesCustomVerticalScrollbar ? { overflowY: "scroll" } : undefined
+          }
         >
           {children}
         </ScrollAreaPrimitive.Viewport>
