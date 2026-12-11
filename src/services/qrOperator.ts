@@ -60,6 +60,15 @@ function parseResponse<T>(schema: z.ZodType<T>, data: unknown): T {
   return parsed.data;
 }
 
+// Display fields are UI-only joins: qr_operator_pair emits them, but
+// qr_operator_finalize never does (its receipt is built from the
+// reservation alone), so an absent/null value on either side means
+// "no display data", never an identity mismatch. Only two present,
+// different strings conflict.
+function displayMismatch(receiptValue: string | null | undefined, targetValue: string | null | undefined) {
+  return receiptValue != null && targetValue != null && receiptValue !== targetValue;
+}
+
 function argsFor(input: QrOperatorInput) {
   return { p_station: input.station, p_product_token: input.productToken, p_tailor_token: input.tailorToken, p_finishing_pic_id: input.finishingPicId };
 }
@@ -147,13 +156,21 @@ export function createQrOperatorService(deps: Dependencies) {
         || result.variationId !== target.variationId || result.serial !== target.serial
         || result.tailorId !== target.tailorId || result.tailorCode !== target.tailorCode
         || result.finishingPicId !== target.finishingPicId
-        // Absent and null both mean "no display data yet" (pre-migration DB),
-        // so normalize before reconciling the receipt against the pair.
-        || (result.productName ?? null) !== (target.productName ?? null)
-        || (result.productColor ?? null) !== (target.productColor ?? null)
-        || (result.productSize ?? null) !== (target.productSize ?? null)
-        || (result.tailorName ?? null) !== (target.tailorName ?? null)) throw new Error('QR_INVALID_RESPONSE');
-      finalized = Object.freeze(result);
+        // Display fields never decide identity: finalize receipts carry
+        // none of them, so absent/null on either side passes; only two
+        // present-but-different strings conflict (see displayMismatch).
+        || displayMismatch(result.productName, target.productName)
+        || displayMismatch(result.productColor, target.productColor)
+        || displayMismatch(result.productSize, target.productSize)
+        || displayMismatch(result.tailorName, target.tailorName)) throw new Error('QR_INVALID_RESPONSE');
+      const accepted = { ...result };
+      // Enrich absent/null display values from the pair target (same
+      // identity) so the saved screen keeps the human-readable labels.
+      if (accepted.productName == null && target.productName !== undefined) accepted.productName = target.productName;
+      if (accepted.productColor == null && target.productColor !== undefined) accepted.productColor = target.productColor;
+      if (accepted.productSize == null && target.productSize !== undefined) accepted.productSize = target.productSize;
+      if (accepted.tailorName == null && target.tailorName !== undefined) accepted.tailorName = target.tailorName;
+      finalized = Object.freeze(accepted);
       return finalized;
     }
     return {

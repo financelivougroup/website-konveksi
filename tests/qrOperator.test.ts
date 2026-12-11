@@ -171,21 +171,66 @@ test('legacy pair response without display fields still parses; new fields pass 
   assert.equal(rich.target.productColor, 'Black');
   assert.equal(rich.target.productSize, 'S');
   assert.equal(rich.target.tailorName, 'Arief Budiman');
-  // Finalize reconciliation: absent and null both mean no display data, but
-  // a receipt that drops the pair's values must still be rejected.
+  // Finalize reconciliation: the finalize RPC receipt carries no display
+  // fields at all, so absent/null on either side means "no display data"
+  // and must pass; only two present-but-different strings conflict.
+  let finalizeData: unknown = { ...finalized, productName: null, productColor: null, productSize: null, tailorName: null };
   const receiptService = createQrOperatorService({
     enabled: true, actorId, workerOrigin: 'https://worker.example',
     session: async () => ({ actorId, token: 'fixture-token' }),
     rpc: async (name) => {
       if (name === 'qr_operator_pair') return { data: richTarget, error: null };
       if (name === 'qr_operator_reserve_video') return { data: reservation, error: null };
-      return { data: { ...finalized, productName: null, productColor: null, productSize: null, tailorName: null }, error: null };
+      return { data: finalizeData, error: null };
     },
     upload: async () => Response.json(receipt),
   });
   const mixedDraft = receiptService.prepare(await receiptService.pair(input), new Blob(['abc'], { type: 'video/webm' }));
   await mixedDraft.send();
-  await assert.rejects(mixedDraft.finalize(), /QR_INVALID_RESPONSE/);
+  // Receipt drops the pair's display values (null) -> accepted, and the
+  // stored receipt is enriched from the pair target (same identity).
+  const nullReceiptAccepted = { ...(finalizeData as object), productName: 'Rue Top', productColor: 'Black', productSize: 'S', tailorName: 'Arief Budiman' };
+  assert.deepEqual(await mixedDraft.finalize(), nullReceiptAccepted);
+  // Receipt omits the display fields entirely (real qr_operator_finalize
+  // shape) -> accepted too; the parent repro case (attested + retry
+  // finalize returns 200 but the station stayed on "belum terkonfirmasi").
+  const noDisplayReceipt = { ...finalized };
+  const noDisplayService = createQrOperatorService({
+    enabled: true, actorId, workerOrigin: 'https://worker.example',
+    session: async () => ({ actorId, token: 'fixture-token' }),
+    rpc: async (name) => {
+      if (name === 'qr_operator_pair') return { data: richTarget, error: null };
+      if (name === 'qr_operator_reserve_video') return { data: reservation, error: null };
+      return { data: noDisplayReceipt, error: null };
+    },
+    upload: async () => Response.json(receipt),
+  });
+  const noDisplayDraft = noDisplayService.prepare(await noDisplayService.pair(input), new Blob(['abc'], { type: 'video/webm' }));
+  await noDisplayDraft.send();
+  const acceptedRealShape = { ...noDisplayReceipt, productName: 'Rue Top', productColor: 'Black', productSize: 'S', tailorName: 'Arief Budiman' };
+  assert.deepEqual(await noDisplayDraft.finalize(), acceptedRealShape);
+  // Identity fields still gate hard: a wrong serial/orderId on an otherwise
+  // valid receipt must be rejected even with no display fields at all.
+  for (const wrong of [{ serial: 'PDFF_LAIN-999' }, { orderId: 'PO-LAIN' }]) {
+    const wrongService = createQrOperatorService({
+      enabled: true, actorId, workerOrigin: 'https://worker.example',
+      session: async () => ({ actorId, token: 'fixture-token' }),
+      rpc: async (name) => {
+        if (name === 'qr_operator_pair') return { data: richTarget, error: null };
+        if (name === 'qr_operator_reserve_video') return { data: reservation, error: null };
+        return { data: { ...noDisplayReceipt, ...wrong }, error: null };
+      },
+      upload: async () => Response.json(receipt),
+    });
+    const wrongDraft = wrongService.prepare(await wrongService.pair(input), new Blob(['abc'], { type: 'video/webm' }));
+    await wrongDraft.send();
+    await assert.rejects(wrongDraft.finalize(), /QR_INVALID_RESPONSE/, JSON.stringify(wrong));
+  }
+  // But a receipt that contradicts the pair's values is still rejected.
+  const conflictDraft = receiptService.prepare(await receiptService.pair(input), new Blob(['abc'], { type: 'video/webm' }));
+  await conflictDraft.send();
+  finalizeData = { ...finalized, productName: 'Produk Lain' };
+  await assert.rejects(conflictDraft.finalize(), /QR_INVALID_RESPONSE/);
 });
 
 // --- QrOperatorStation pair-failure UX wiring ------------------------------
