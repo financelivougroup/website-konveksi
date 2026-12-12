@@ -42,6 +42,77 @@ export async function uploadProductPhoto(
   return { filePath, error: null };
 }
 
+/**
+ * Unggah bukti marker ke R2 (bucket foto produksi, prefix `marker/`).
+ * Mengembalikan path yang disimpan di readiness.marker.evidenceRef.
+ */
+export async function uploadMarkerProof(orderId: string, file: File): Promise<UploadProductPhotoResult> {
+  const filePath = `marker/${orderId}/${Date.now()}-${file.name.replace(/[^A-Za-z0-9._-]/g, '_')}`;
+  const { error } = await uploadToR2({ logicalBucket: 'product-photos', path: filePath, file });
+  return { filePath, error };
+}
+
+/**
+ * Unggah foto sisa kain per warna ke R2 (bucket foto produksi, prefix
+ * `marker-remnants/<orderId>/`). Path inilah yang disimpan di
+ * `marker_remnants.rows[].photoPath`, bukan URL.
+ */
+export async function uploadMarkerRemnantPhoto(
+  orderId: string,
+  color: string,
+  file: File,
+): Promise<UploadProductPhotoResult> {
+  const safeColor = color.trim().replace(/[^A-Za-z0-9._-]/g, '_') || 'warna';
+  const safeName = file.name.replace(/[^A-Za-z0-9._-]/g, '_');
+  const filePath = `marker-remnants/${orderId.trim()}/${safeColor}-${Date.now()}-${safeName}`;
+  const { error } = await uploadToR2({ logicalBucket: 'product-photos', path: filePath, file });
+  return { filePath, error };
+}
+
+/** Tiga foto stage Prepare, sesuai urutan blok di sheet. */
+export type MarkerGelarPhotoKind = 'marker' | 'onFabric' | 'cutResult';
+
+/**
+ * Unggah satu foto Prepare (marker / marker di atas kain / selesai potong)
+ * ke R2 dengan prefix `marker/<orderId>/`.
+ *
+ * Ketiga jenis memakai folder order yang sama supaya satu order mudah
+ * ditelusuri; nama file diawali jenisnya agar tidak saling menimpa walau
+ * diunggah pada detik yang sama. Path inilah yang dikirim ke
+ * `production_marker_gelar_save` (`photos.marker|onFabric|cutResult`).
+ */
+export async function uploadMarkerGelarPhoto(
+  orderId: string,
+  kind: MarkerGelarPhotoKind,
+  file: File,
+): Promise<UploadProductPhotoResult> {
+  const id = orderId.trim();
+  const safeName = file.name.replace(/[^A-Za-z0-9._-]/g, '_');
+  const filePath = `marker/${id}/${kind}-${Date.now()}-${safeName}`;
+  const { error } = await uploadToR2({ logicalBucket: 'product-photos', path: filePath, file });
+  return { filePath, error };
+}
+
+/**
+ * Unggah satu foto aksesoris untuk tabel BOM Prepare ke R2.
+ *
+ * Path memuat `materialId` supaya dua aksesoris dalam order yang sama tidak
+ * saling menimpa walau nama filenya sama. Path inilah yang dikirim ke
+ * `production_accessory_photos_save` (`photos[materialId]`), bukan URL.
+ */
+export async function uploadAccessoryPhoto(
+  orderId: string,
+  materialId: string,
+  file: File,
+): Promise<UploadProductPhotoResult> {
+  const id = orderId.trim();
+  const safeMaterial = materialId.trim().replace(/[^A-Za-z0-9._-]/g, '_') || 'material';
+  const safeName = file.name.replace(/[^A-Za-z0-9._-]/g, '_');
+  const filePath = `accessory-photos/${id}/${safeMaterial}-${Date.now()}-${safeName}`;
+  const { error } = await uploadToR2({ logicalBucket: 'product-photos', path: filePath, file });
+  return { filePath, error };
+}
+
 export interface UploadVariationPhotoInput {
   orderId: string;
   variationId: string;

@@ -4,7 +4,7 @@
  * This renders the real component tree (DataTable + ReUI data-grid + TanStack
  * v9) to HTML and asserts the structural contract the App depends on:
  *   - the select checkbox is the FIRST header/body cell
- *   - the action column is LAST
+ *   - row actions render in the selection toolbar
  *   - conditional row colours and the 4 row heights land on <tr>
  *   - badge / currency / percent formatting survives
  *   - the pagination footer renders
@@ -382,9 +382,8 @@ check('plain: built-in empty illustration is not used', !/No Data Available/i.te
 // The select cell holds a single 16px control, so the grid's normal `px-3` on
 // BOTH sides leaves 12px of dead space after the box before the next column's
 // own padding even starts (measured at 24px from the checkbox edge to the
-// neighbouring text). `pe-0` drops the trailing half, and `w-0` keeps the
-// column from absorbing spare width under `table-auto` — without it the column
-// measured 150px in a 2-column table against 40px on a 23-column one.
+// neighbouring text). `pe-0` drops the trailing half; the resize layout
+// keeps the header at the same fixed width as the checkbox body cell.
 const selSpacingHtml = renderToStaticMarkup(
   createElement(DataTable, {
     variant: 'plain',
@@ -402,7 +401,7 @@ check(
 );
 check(
   'select column: the header cell is not left free to absorb spare width',
-  /w-0/.test(selTh),
+  /--header-__select-size:28/.test(selSpacingHtml) && /width:calc\(var\(--header-__select-size\)/.test(selTh),
   selTh.slice(0, 200),
 );
 
@@ -467,7 +466,7 @@ check(
   'expandedRow: the panel spans every column',
   // React emits the attribute as `colSpan`; the value must cover all visible
   // cells so the panel is not confined to the first column.
-  new RegExp(`colSpan="${plainColumns.length}"`).test(expandHtml),
+  new RegExp(`colSpan="${plainColumns.length + 1}"`).test(expandHtml),
   (expandHtml.match(/colSpan="\d+"/) ?? ['(none)'])[0],
 );
 
@@ -635,7 +634,7 @@ check(
 //     really is `table-fixed` (the offsets are declared sizes, so an auto-layout
 //     table would let a column render wider than its declared size and slide
 //     under its frozen neighbour)
-//   - the freeze-off table is untouched: no pinning style, still `table-auto`
+//   - freeze off removes pinning, but fixed widths still support resizing
 
 const frozenHtml = renderToStaticMarkup(
   createElement(DataTable, {
@@ -746,12 +745,18 @@ check(
   pinnedBodyCells.map((c) => (c.match(/z-index:\d+/) ?? ['none'])[0]).join(' '),
 );
 
-// The freeze-off table must be byte-for-byte the layout it always was.
 check(
-  'freeze off: no pinning styles and still table-auto',
+  'freeze off: no pinning styles, with fixed layout for actual drag widths',
   !/data-pinned="start"/.test(plainSelHtml) &&
-    /table-auto/.test(plainSelHtml) &&
-    !/table-fixed/.test(plainSelHtml),
+    /table-fixed/.test(plainSelHtml) &&
+    !/table-auto/.test(plainSelHtml),
+);
+check(
+  'plain: each visible data column has a resize handle, but selection does not',
+  (plainSelHtml.match(/data-slot="data-grid-table-resize-handle"/g) ?? []).length === plainColumns.length &&
+    !/data-grid-table-resize-handle/.test(
+      plainSelHtml.match(/<th[^>]*data-col-id="__select"[\s\S]*?<\/th>/)?.[0] ?? '',
+    ),
 );
 // A dnd-sortable body cell with nothing frozen must keep its own offset, or the
 // drag transform would be relative to the wrong box.

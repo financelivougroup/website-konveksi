@@ -34,12 +34,12 @@ import {
 import { useColumnSettings } from '@/lib/columnSettings';
 import { useAuth } from '@/contexts/AuthContext';
 import { applyFilters, applySorts, type FieldOption, type FilterRule, type SortRule } from '@/lib/tableQuery';
-import { T_WRAP, T_ROW_BTN, T_SOFT_BADGE } from '@/lib/tableStyles';
+import { T_FILL, T_ROW_BTN, T_SOFT_BADGE } from '@/lib/tableStyles';
 import { canEditSalary, canPermanentlyDelete, SALARY_EDIT_HINT } from '@/lib/permissions';
 import { PermanentDeleteDialog } from '@/components/Modals/PermanentDeleteDialog';
 import { Button } from '@/components/ui/button';
 import type { PermanentDeleteResult } from '@/types/permanentDeletion';
-import { formatDate } from '@/data/pipelineData';
+import { formatDate } from '@/lib/dateFormat';
 import { formatCurrency } from '@/lib/utils';
 import { formatRupiahRingkas } from '@/lib/targetJahitReport';
 import { LAST_PAGE, LOG_PAGE_SIZE, clampPage } from '@/lib/pagination';
@@ -57,6 +57,7 @@ import { fetchAll as fetchCategories } from '@/services/expenseCategories';
 import { fetchActive as fetchActiveVendors, type VendorRow } from '@/services/vendors';
 import { fetchAll as fetchStaff, type RegisterPenjahitRow } from '@/services/registerPenjahit';
 import * as expenseSvc from '@/services/expenseEntries';
+import { formatDateForFilename } from '@/lib/dateFormat';
 
 // Urutan kolom mengikuti daftar yang ditulis user, apa adanya:
 // Date Invoice → Main Category → Sub Category → Item → Nama Barang → Vendor →
@@ -525,7 +526,7 @@ export function ExpensePage() {
   }
 
   return (
-    <main className="flex-1 flex flex-col min-w-0 overflow-auto">
+    <main className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden">
       <div className="px-6 pt-3 pb-0">
         <div className="flex flex-col gap-3 mb-1">
           <div>
@@ -550,7 +551,7 @@ export function ExpensePage() {
         </div>
       </div>
 
-      <div className="flex-1 px-6 pt-4 pb-5 overflow-auto">
+      <div className="flex flex-col flex-1 min-h-0 px-6 pt-4 pb-5 overflow-hidden">
         {/* Kartu ringkasan. Angka mengikuti slicer + pencarian supaya yang
             terbaca di kartu selalu sama dengan yang terlihat di tabel. */}
         <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -640,7 +641,7 @@ export function ExpensePage() {
               const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
               const link = document.createElement('a');
               link.href = url;
-              link.download = `expense-${new Date().toISOString().slice(0, 10)}.csv`;
+              link.download = `expense-${formatDateForFilename()}.csv`;
               link.click();
               URL.revokeObjectURL(url);
             }}
@@ -661,9 +662,10 @@ export function ExpensePage() {
           </div>
         )}
 
-        <div className={T_WRAP}>
+        <div className={T_FILL}>
           <DataTable
             variant="plain"
+                fillHeight
             columns={expenseColumns}
             data={pagedRows as unknown as Record<string, unknown>[]}
             selectedRows={selectedRows}

@@ -19,6 +19,8 @@ export interface KanbanWorkOrder extends WorkOrder {
  */
 export interface KanbanGroup {
   productNote: string;
+  /** Drafts have an order identity but no Work Orders until production starts. */
+  sourceOrderId?: string;
   /** Kode produksi milik client, ditampilkan di dalam kartu — bukan judulnya. */
   clientProductionCode: string | null;
   product: string;

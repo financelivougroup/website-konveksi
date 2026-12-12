@@ -55,3 +55,4 @@ patch2.mjs
 
 # Konfigurasi editor agent lain
 opencode.json
+scripts/__pycache__/

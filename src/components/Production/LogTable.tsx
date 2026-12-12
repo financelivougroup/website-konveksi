@@ -1,11 +1,11 @@
 import { useMemo } from 'react';
 import { Image } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { T_TD, T_WRAP } from '@/lib/tableStyles';
+import { T_TD, T_WRAP, T_FILL } from '@/lib/tableStyles';
 import { DataTable } from '@/components/Table/DataTable';
 import { Pagination } from '@/components/Table/Pagination';
 import { LOG_PAGE_SIZE, clampPage, paginate } from '@/lib/pagination';
-import { formatDate } from '@/data/pipelineData';
+import { formatDate } from '@/lib/dateFormat';
 import {
   EM_DASH,
   warnaButuhBorder,
@@ -41,6 +41,7 @@ interface Props {
   onPageChange: (page: number) => void;
   /** Tinggi maksimum narah gulir tabel. */
   maxHeightClass?: string;
+  fillHeight?: boolean;
   /** Selected-row actions; the caller retains all role checks. */
   rowActions?: (row: LaporanRow) => React.ReactNode;
 }
@@ -53,6 +54,7 @@ export function LogTable({
   page,
   onPageChange,
   maxHeightClass = 'max-h-[calc(100vh-380px)]',
+  fillHeight = false,
   rowActions,
 }: Props) {
   const pageRows = paginate(rows, page);
@@ -135,10 +137,11 @@ export function LogTable({
   ], [picLabel, photoTone]);
 
   return (
-    <div>
-      <div className={cn(T_WRAP, maxHeightClass, 'rounded-b-none border-b-0')}>
+    <div className={cn(fillHeight && 'flex flex-1 min-h-[240px] flex-col')}>
+      <div className={cn(fillHeight ? T_FILL : T_WRAP, !fillHeight && maxHeightClass, 'rounded-b-none border-b-0')}>
         <DataTable
           variant="plain"
+          fillHeight={fillHeight}
           columns={columns}
           data={pageRows as unknown as Record<string, unknown>[]}
           rowActions={

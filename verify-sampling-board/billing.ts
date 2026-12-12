@@ -1,0 +1,1 @@
+export const get = async () => ({ data: { candidates: [], invoices: [] }, error: null }); export const issue = async () => { throw new Error('TEST writes blocked'); };

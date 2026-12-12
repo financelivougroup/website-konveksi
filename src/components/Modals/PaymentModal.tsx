@@ -66,7 +66,8 @@ interface DraftRow {
 }
 
 const newDraftRow = (): DraftRow => ({
-  localId: crypto.randomUUID(),
+  // Draft-only identity; getRandomValues is available on HTTP origins too.
+  localId: Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join(''),
   paymentId: null,
   paymentDate: new Date().toISOString().slice(0, 10),
   amount: '',
@@ -152,7 +153,7 @@ export function PaymentModal({ open, invoice, onClose, onSaved, onError, onSucce
       list.length === 0
         ? [newDraftRow()]
         : list.map((p) => ({
-            localId: crypto.randomUUID(),
+            localId: newDraftRow().localId,
             paymentId: p.id,
             paymentDate: p.paymentDate,
             amount: String(p.amount),

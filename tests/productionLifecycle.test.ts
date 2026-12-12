@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import ts from 'typescript';
+import * as jsxRuntime from 'react/jsx-runtime';
+import * as productionLifecycle from '../src/lib/productionLifecycle.ts';
+import * as legacyLifecycle from '../src/lib/kanbanLifecycle.ts';
+import { productionLifecycleSteps, canViewProductionLifecycleStep, resolveProductionLifecycleStage } from '../src/lib/productionLifecycle.ts';
+
+interface Element { type: unknown; props: Record<string, unknown> }
+function elements(node: unknown): Element[] {
+  if (Array.isArray(node)) return node.flatMap(elements);
+  if (!node || typeof node !== 'object' || !('props' in node)) return [];
+  const element = node as Element;
+  if (typeof element.type === 'function') return elements(element.type(element.props));
+  return [element, ...elements(element.props.children)];
+}
+function renderStepper(props: Record<string, unknown>): Element[] {
+  const exports: { LifecycleStepper?: (props: unknown) => unknown } = {};
+  vm.runInNewContext(ts.transpileModule(readFileSync(new URL('../src/components/Production/LifecycleStepper.tsx', import.meta.url), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+  }).outputText, { exports, require: (name: string) => {
+    if (name === 'react/jsx-runtime') return jsxRuntime;
+    if (name === 'lucide-react') return { Check: 'Check', LockKeyhole: 'LockKeyhole' };
+    if (name === '@/components/ui/button') return { Button: 'Button' };
+    if (name === '@/lib/utils') return { cn: (...values: unknown[]) => values.filter(Boolean).join(' ') };
+    if (name === '@/lib/productionLifecycle') return productionLifecycle;
+    if (name === '@/lib/kanbanLifecycle') return legacyLifecycle;
+    if (name === '@/lib/stageEditing') return { EDIT_ANY_STAGE: true };
+    throw new Error(`Unexpected import ${name}`);
+  } });
+  assert.ok(exports.LifecycleStepper);
+  return elements(exports.LifecycleStepper(props));
+}
+function buttons(props: Record<string, unknown>) {
+  return renderStepper(props).filter(element => element.type === 'Button');
+}
+
+test('explicit lifecycle renders seven stages with history selection and no future locks', () => {
+  const calls: unknown[] = [];
+  const props = { lifecycleCurrent: 'RECEIVE', lifecycleSelected: 'COSTING', onLifecycleSelect: (stage: unknown) => calls.push(stage) };
+  const steps = buttons(props);
+  assert.deepEqual(steps.map(step => step.props['aria-label']), ['Request', 'Costing', 'Receive', 'Prepare', 'Cutting', 'Progress', 'Completed']);
+  assert.deepEqual(steps.map(step => step.props.disabled), [false, false, false, false, false, false, false]);
+  assert.deepEqual(steps.filter(step => step.props['aria-current']).map(step => step.props['aria-label']), ['Costing']);
+  for (const step of steps) (step.props.onClick as () => void)();
+  assert.deepEqual(calls, ['REQUEST', 'COSTING', 'RECEIVE', 'PREPARE', 'CUTTING', 'PROGRESS', 'COMPLETED']);
+});
+
+test('busy navigation disables all buttons and callback guards also block forced clicks', () => {
+  let calls = 0;
+  for (const props of [
+    { lifecycleCurrent: 'COMPLETED', onLifecycleSelect: () => calls++ },
+    { current: 'INVOICED', selected: 'NEW', onSelect: () => calls++ },
+  ]) {
+    const steps = buttons({ ...props, busy: true });
+    assert.ok(steps.every(step => step.props.disabled === true));
+    for (const step of steps) (step.props.onClick as () => void)();
+  }
+  assert.equal(calls, 0);
+});
+
+test('explicit lifecycle never derives from financial legacy status or calls legacy selection', () => {
+  let legacyCalls = 0;
+  const steps = buttons({ current: 'INVOICED', selected: 'INVOICED', onSelect: () => legacyCalls++, lifecycleCurrent: 'REQUEST', lifecycleSelected: 'COMPLETED' });
+  assert.deepEqual(steps.filter(step => step.props['aria-current']).map(step => step.props['aria-label']), ['Request']);
+  assert.deepEqual(steps.map(step => step.props.disabled), [false, false, false, false, false, false, false]);
+  (steps[0].props.onClick as () => void)();
+  assert.equal(legacyCalls, 0);
+});
+
+test('legacy callers retain four status steps and legacy callbacks', () => {
+  const calls: unknown[] = [];
+  const steps = buttons({ current: 'FINISHED', selected: 'NEW', onSelect: (stage: unknown) => calls.push(stage) });
+  assert.deepEqual(steps.map(step => step.props['aria-label']), ['New', 'Progress', 'Completed', 'Invoiced']);
+  assert.deepEqual(steps.map(step => step.props.disabled), [false, false, false, false]);
+  for (const step of steps) (step.props.onClick as () => void)();
+  assert.deepEqual(calls, ['NEW', 'PROGRESS', 'FINISHED', 'INVOICED']);
+});
+
+test('Production has seven physical stages and no financial invoice stage', () => {
+  assert.deepEqual(productionLifecycleSteps.map(step => [step.status, step.label]), [
+    ['REQUEST', 'Request'], ['COSTING', 'Costing'], ['RECEIVE', 'Receive'], ['PREPARE', 'Prepare'],
+    ['CUTTING', 'Cutting'], ['PROGRESS', 'Progress'], ['COMPLETED', 'Completed'],
+  ]);
+});
+
+for (const [index, current] of ['REQUEST', 'COSTING', 'RECEIVE', 'PREPARE', 'CUTTING', 'PROGRESS', 'COMPLETED'].entries()) {
+  test(`${current} allows viewing only current and previous stages`, () => {
+    assert.deepEqual(productionLifecycleSteps.map(step => canViewProductionLifecycleStep(current, step.status)),
+      [0, 1, 2, 3, 4, 5, 6].map(target => target <= index));
+  });
+}
+
+test('unknown and financial statuses fail closed', () => {
+  for (const invalid of ['', 'NEW', 'FINISHED', 'INVOICED', 'request', 'UNKNOWN']) {
+    assert.equal(canViewProductionLifecycleStep(invalid, 'REQUEST'), false);
+    assert.equal(canViewProductionLifecycleStep('COMPLETED', invalid), false);
+  }
+});
+
+test('selection uses the current snapshot and discards stale or future navigation', () => {
+  assert.equal(resolveProductionLifecycleStage('CUTTING', null), 'CUTTING');
+  assert.equal(resolveProductionLifecycleStage('CUTTING', { current: 'CUTTING', stage: 'RECEIVE' }), 'RECEIVE');
+  // EDIT_ANY_STAGE aktif: pilihan tahap tidak lagi dibatasi tahap berjalan.
+  assert.equal(resolveProductionLifecycleStage('PROGRESS', { current: 'CUTTING', stage: 'REQUEST' }), 'REQUEST');
+  assert.equal(resolveProductionLifecycleStage('REQUEST', { current: 'REQUEST', stage: 'CUTTING' }), 'CUTTING');
+});

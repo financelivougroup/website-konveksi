@@ -21,7 +21,7 @@ export function KpiTeamPage({ scope }: { scope: KpiScope }) {
   const fromMonth=mode==='bulan'?bulan:tersedia.filter(b=>b<=bulan).sort()[0]??bulan;
   const refresh = useCallback(() => { muatUlang(); muatBulan(); }, [muatUlang, muatBulan]);
   if (!scope.bisaTim) return <KpiEmptyState judul="Tidak ada akses tim" deskripsi="Halaman tim hanya tersedia untuk Owner dan Finance." />;
-  return <div className={cn('min-w-0 px-4 pb-5 pt-4 sm:px-6', mode === 'bulan' ? 'kpi-mode-bulan' : 'kpi-mode-akumulasi')}><div className="min-w-0 space-y-3">
+  return <div className={cn('min-h-full shrink-0 min-w-0 px-4 pb-5 pt-4 sm:px-6', mode === 'bulan' ? 'kpi-mode-bulan' : 'kpi-mode-akumulasi')}><div className="min-w-0 space-y-3">
     <KpiHeader mode={mode} onModeChange={setMode} onRefresh={refresh} refreshing={loading || memuatBulan}
       subjudul={mode === 'bulan' ? `Ringkasan seluruh tim — ${formatMonthYearFromYm(bulan)}` : `Akumulasi sejak pencatatan pertama sampai ${formatMonthYearFromYm(bulan)}`}
       aksi={<>{data && <Badge variant="outline" className="hidden sm:inline-flex">{data.orang.filter((o) => o.aktif).length} orang aktif</Badge>}<Button asChild variant="outline" size="sm"><Link to="/laporan/pengaturan">Pengaturan</Link></Button></>} />

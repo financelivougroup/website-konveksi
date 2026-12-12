@@ -22,9 +22,29 @@ _Avoid_: Kode Produksi Client, Work Code; “Product Note” adalah nama lama un
 Kode produksi dari pihak Client yang dicatat sebagai referensi pasangannya di konveksi; berbeda dari kode internal konveksi.
 _Avoid_: Kode Client, Kode Produksi Konveksi.
 
-**Batch Produksi**:
-Urutan produksi ulang produk yang dinyatakan dalam kode Client; repeat 00 berarti batch pertama dan repeat 01 berarti batch kedua.
-_Avoid_: Jumlah variasi, jumlah setoran, nomor urut order internal.
+**Produk Terdaftar**:
+Identitas produk milik satu Client yang dikenali dengan Product ID milik Client tersebut; produk yang sama dapat mempunyai beberapa sample dan BOM serta dipesan berulang kali.
+_Avoid_: Order Produksi, satu sample, satu BOM, variasi warna/size.
+
+**Product ID**:
+Pengenal produk yang sudah digunakan dalam lingkup satu Client; berbeda dari nomor urut produk dalam Kode Produksi Konveksi.
+_Avoid_: Kode Produksi Konveksi, nomor urut produk, nama produk.
+
+**Nomor Urut Produk**:
+Nomor otomatis Produk Terdaftar dalam lingkup satu Client, ditandai P pada Kode Produksi Konveksi dan tetap sama saat produk dipesan ulang.
+_Avoid_: Product ID, nomor sample, nomor BOM.
+
+**Batch Produksi Client** (juga disebut Batch Produksi pada kode Client):
+Urutan produksi ulang produk yang dinyatakan dalam Kode Produksi Client; repeat 00 berarti batch pertama dan repeat 01 berarti batch kedua.
+_Avoid_: Batch Produksi Internal, jumlah variasi, jumlah setoran.
+
+**Batch Produksi Internal**:
+Urutan Order Produksi untuk satu Produk Terdaftar, ditandai B pada Kode Produksi Konveksi; dimulai B01 dan tidak dimulai ulang saat bulan atau tahun berganti.
+_Avoid_: Batch Produksi Client yang dimulai 00, jumlah variasi, nomor setoran.
+
+**Nomor Urut Produksi Client**:
+Urutan seluruh Order Produksi milik satu Client lintas produknya, ditandai G pada Kode Produksi Konveksi; dimulai G0001 dan tidak dimulai ulang saat bulan atau tahun berganti.
+_Avoid_: Batch Produksi Internal, Kode Produksi Client, Work Code.
 
 **Kode Client**:
 Kode pengenal Client, bukan kode untuk satu pesanan atau satu variasi.

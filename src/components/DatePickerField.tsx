@@ -84,7 +84,7 @@ export function DatePickerField({
         >
           <CalendarIcon className="h-4 w-4 shrink-0 text-slate-400" />
           <span className="truncate">
-            {selected ? format(selected, 'd MMM yyyy', { locale: localeId }) : placeholder}
+            {selected ? format(selected, 'dd/MM/yyyy', { locale: localeId }) : placeholder}
           </span>
         </Button>
       </PopoverTrigger>

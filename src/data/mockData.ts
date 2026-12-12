@@ -1,6 +1,7 @@
 import type { ViewConfig, ModuleId } from '@/types';
 
 export const viewConfig: Record<ModuleId, ViewConfig> = {
+  'register-material': { title: 'Register Material', editable: false, sync: false, columns: [] },
   'production-monitoring': { title: 'Production Order', editable: false, sync: false, columns: [] },
   'sewing-entry': { title: 'Sewing Entry', editable: false, sync: false, columns: [] },
   'finishing-entry': { title: 'Finishing Entry', editable: false, sync: false, columns: [] },
@@ -8,6 +9,8 @@ export const viewConfig: Record<ModuleId, ViewConfig> = {
   // Halaman ini memuat sendiri snapshot stok + produksinya, jadi tidak memakai
   // tabel generik: kolom dikosongkan dan modulnya dikecualikan di App.tsx.
   'stock-monitoring': { title: 'Stock Monitoring', editable: false, sync: false, columns: [] },
+  // Halaman input gudang: form + antrean sendiri, bukan tabel generik.
+  'receive-barang': { title: 'Receive Barang', editable: false, sync: false, columns: [] },
   'invoicing': {
     title: 'Invoicing',
     editable: true,
@@ -61,7 +64,6 @@ export const viewConfig: Record<ModuleId, ViewConfig> = {
       { key: 'posisi', label: 'Posisi', width: '90px', badge: true, icon: 'Briefcase' },
       { key: 'sisaHari', label: 'Sisa Hari', width: '80px', align: 'right', icon: 'Hourglass' },
       { key: 'targetDaily', label: 'Target | Daily', width: '90px', align: 'right', icon: 'Target' },
-      { key: 'targetNgebutHari', label: 'Target Ngebut | Daily', width: '130px', align: 'right', icon: 'Zap' },
       { key: 'targetMonthly', label: 'Target | Monthly', width: '110px', align: 'right', icon: 'TrendingUp' },
       { key: 'realisasiMonthly', label: 'Realisasi | Monthly', width: '130px', align: 'right', icon: 'CheckCircle' },
       { key: 'sisaTargetMonthly', label: 'Sisa Target | Monthly', width: '140px', align: 'right', icon: 'MinusCircle' },
@@ -72,7 +74,6 @@ export const viewConfig: Record<ModuleId, ViewConfig> = {
       { key: 'targetAccum', label: 'Target Akumulasi', width: '120px', align: 'right', icon: 'TrendingUp' },
       { key: 'realisasiAccum', label: 'Realisasi Akumulasi', width: '130px', align: 'right', icon: 'CheckCircle' },
       { key: 'selisihAccum', label: 'Selisih Akumulasi', width: '120px', align: 'right', icon: 'MinusCircle' },
-      { key: 'targetNgebutHariAkumulasi', label: 'Target Ngebut | Akumulasi', width: '150px', align: 'right', icon: 'Zap' },
       { key: 'progressAccum', label: 'Progress Akumulasi', width: '120px', align: 'right', format: 'percent', icon: 'Percent' },
       { key: 'statusFinalAkumulasi', label: 'Status Final | Akumulasi', width: '150px', badge: true, icon: 'Award' },
       { key: 'extraProduction', label: 'Extra Production', width: '90px', align: 'right', icon: 'TrendingUp' },
@@ -292,6 +293,7 @@ export const viewConfig: Record<ModuleId, ViewConfig> = {
 };
 
 export const mockData: Record<ModuleId, Record<string, unknown>[]> = {
+  'register-material': [],
   'selesai-jahit': [
     { id: 1, workCode: 'CSC-001-Black-M', product: 'Kaos Polos', warna: 'Black', size: 'M', brand: 'Cassca', totalSelesaiJahit: 25, picPenjahit: 'Budi Santoso', tanggalLaporan: '2026-06-05', bulanTahun: 'Juni 2026', tanggal: '05 Jun', buktiBarang: 'img1.jpg' },
     { id: 2, workCode: 'LVU-002-White-L', product: 'Kemeja', warna: 'White', size: 'L', brand: 'Livou', totalSelesaiJahit: 15, picPenjahit: 'Ani Wulandari', tanggalLaporan: '2026-06-05', bulanTahun: 'Juni 2026', tanggal: '05 Jun', buktiBarang: 'img2.jpg' },
@@ -378,6 +380,9 @@ export const mockData: Record<ModuleId, Record<string, unknown>[]> = {
   // Live data: snapshot stok + produksi dibaca lewat src/services/lowStock.ts.
   // Fixture kosong ini bukan sumber persistent dan tidak pernah dipakai halaman.
   'stock-monitoring': [],
+  // Live data: antrean order tahap Receive, sourcing material, dan receipt
+  // dibaca lewat src/services/productionOrders.ts. Tidak ada fixture.
+  'receive-barang': [],
   // Live data: Profit & Loss menggabungkan invoices + expense_entries lewat
   // src/services/profitLoss.ts dan diagregasi baca-saja di src/lib/profitLoss.ts.
   'profit-loss': [],
@@ -436,7 +441,6 @@ export const navGroups = [
     label: '',
     items: [
       { id: 'production-monitoring' as const, label: 'Production Order', icon: 'Layers', dot: '#2563EB' },
-      { id: 'order-entry' as const, label: 'Order Entry', icon: 'ClipboardList' },
     ],
   },
   {
@@ -449,6 +453,7 @@ export const navGroups = [
       { id: 'planning-produksi' as const, label: 'Planning Produksi', icon: 'Target' },
       { id: 'contact' as const, label: 'Contact', icon: 'Contact' },
       { id: 'register-harga' as const, label: 'Register Harga', icon: 'DollarSign' },
+      { id: 'register-material' as const, label: 'Register Material', icon: 'Package' },
       { id: 'kategori-biaya' as const, label: 'Kategori Biaya', icon: 'Tags' },
       { id: 'complain-penalti' as const, label: 'Complain & Penalti', icon: 'AlertTriangle' },
     ],
@@ -467,6 +472,7 @@ export const navGroups = [
       { id: 'laporan-target-jahit' as const, label: 'Laporan Target Jahit', icon: 'Target' },
       { id: 'laporan-kinerja-produksi' as const, label: 'Monitor Kinerja Produksi', icon: 'BarChart3' },
       { id: 'stock-monitoring' as const, label: 'Stock Monitoring', icon: 'PackageSearch' },
+      { id: 'receive-barang' as const, label: 'Receive Barang', icon: 'ClipboardList' },
     ],
   },
   {

@@ -1,0 +1,99 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import type { SamplingAttempt, SamplingRequestDetails } from '@/types/sampling';
+import { samplingAttemptVersion } from '@/lib/sampling';
+import * as catalog from '@/services/materialCatalog';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Separator } from '@/components/ui/separator';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
+import { SamplingMediaField } from './SamplingMediaField';
+
+const EMPTY_REQUEST_DETAILS: SamplingRequestDetails = { size: '', requestDate: '', materialSource: 'CLIENT', materials: [{ materialId: '', name: '', category: '', quantity: 0, unit: '' }], additionalItems: '' };
+
+interface Props {
+  value: SamplingRequestDetails;
+  disabled: boolean;
+  onChange: (value: SamplingRequestDetails) => void;
+  /** Product and Client controls stay owned by the page's existing guarded handlers. */
+  children?: ReactNode[];
+  sampleCode?: string;
+  clientCode?: string;
+  attempt?: Pick<SamplingAttempt, 'sequence'> | null;
+}
+
+/** Shared ordered create/edit Request fields; no frontend identifier allocator or upload simulation. */
+export function SamplingRequestDetailsForm({ value, disabled, onChange, children, sampleCode, clientCode, attempt = null }: Props) {
+  // Freeze saved identities; newly added/manual rows use the exact client-entered detail.
+  const [savedMaterialIds] = useState(value.materials.map(line => line.materialId).filter(Boolean));
+  const [materials, setMaterials] = useState<catalog.MaterialCatalogRow[]>([]);
+  const [error, setError] = useState('');
+  const [changeSource, setChangeSource] = useState<SamplingRequestDetails['materialSource'] | null>(null);
+  useEffect(() => {
+    if (value.materialSource !== 'KONVEKSI' || disabled) return;
+    let alive = true;
+    void catalog.list({ includeInactive: false }).then(result => {
+      if (!alive) return;
+      if (result.error) { setMaterials([]); setError(result.error.message); }
+      else { setMaterials(result.data); setError(''); }
+    });
+    return () => { alive = false; };
+  }, [value.materialSource, disabled]);
+  function patch(next: Partial<SamplingRequestDetails>) { if (!disabled) onChange({ ...value, ...next }); }
+  function source(next: SamplingRequestDetails['materialSource']) {
+    if (disabled || next === value.materialSource) return;
+    if (value.materials.some(line => line.materialId || line.name || line.category || line.unit || line.quantity)) setChangeSource(next);
+    else patch({ materialSource: next, materials: EMPTY_REQUEST_DETAILS.materials });
+  }
+  function update(index: number, next: Partial<SamplingRequestDetails['materials'][number]>) {
+    patch({ materials: value.materials.map((entry, position) => position === index ? { ...entry, ...next } : entry) });
+  }
+  return <fieldset disabled={disabled} className="space-y-3">
+    <div data-request-row="product-size" className="grid gap-3 sm:grid-cols-2">
+      {children?.[0]}
+      <div className="space-y-2"><Label htmlFor="sampling-size">Size</Label><Input id="sampling-size" required value={value.size} onChange={event => patch({ size: event.target.value })} /></div>
+    </div>
+    <div data-request-row="attempt-code" className="grid gap-3 sm:grid-cols-2">
+      <div className="space-y-2"><Label htmlFor="sampling-attempt">Attempt</Label><Input id="sampling-attempt" readOnly value={attempt ? `Attempt #${attempt.sequence}` : 'Belum ada attempt'} /></div>
+      <div className="space-y-2"><Label htmlFor="sampling-code">Code</Label><Input id="sampling-code" readOnly value={sampleCode || 'Belum disimpan'} /></div>
+    </div>
+    <Separator orientation="horizontal" />
+    <div data-request-row="version-date" className="grid gap-3 sm:grid-cols-2">
+      <div className="space-y-2"><Label htmlFor="sampling-version">Version</Label><Input id="sampling-version" readOnly value={samplingAttemptVersion(attempt)} /></div>
+      <div className="space-y-2"><Label htmlFor="sampling-request-date">Tanggal</Label><Input id="sampling-request-date" required type="date" value={value.requestDate} onChange={event => patch({ requestDate: event.target.value })} /></div>
+    </div>
+    <div data-request-row="fabric-details" className="grid gap-3 sm:grid-cols-2">
+      <div className="min-w-0 space-y-3">
+      <div className="space-y-2"><Label htmlFor="sampling-request-source">Sumber material Request</Label><Select disabled={disabled} value={value.materialSource} onValueChange={next => source(next as SamplingRequestDetails['materialSource'])}><SelectTrigger id="sampling-request-source"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="CLIENT">Client</SelectItem><SelectItem value="KONVEKSI">Konveksi</SelectItem></SelectContent></Select></div>
+      {changeSource && <div role="alert" className="space-y-2 rounded border p-3 text-sm"><p>Ganti sumber dan kosongkan semua material Request?</p><Button type="button" disabled={disabled} onClick={() => { if (!disabled) { patch({ materialSource: changeSource, materials: EMPTY_REQUEST_DETAILS.materials }); setChangeSource(null); } }}>Ganti dan kosongkan</Button><Button type="button" variant="outline" disabled={disabled} onClick={() => setChangeSource(null)}>Pertahankan material</Button></div>}
+      {error && value.materialSource === 'KONVEKSI' && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      </div>
+      <div className="min-w-0 space-y-3">
+      {value.materials.map((line, index) => <div key={index} className="space-y-2" aria-label={`Material Request ${index + 1}`}>
+        {value.materialSource === 'KONVEKSI' ? <><Label htmlFor={`request-material-${index}`}>Material katalog aktif {index + 1}</Label><Select disabled={disabled} value={line.materialId} onValueChange={id => { const selected = materials.find(row => row.materialId === id && row.active); if (selected) update(index, { materialId: selected.materialId, name: selected.name, category: selected.category, unit: selected.unit }); }}><SelectTrigger id={`request-material-${index}`}><SelectValue placeholder="Pilih material" /></SelectTrigger><SelectContent>{materials.map(row => <SelectItem key={row.id} value={row.materialId}>{row.materialId} · {row.name}</SelectItem>)}</SelectContent></Select><p className="text-xs">{line.name || 'Belum dipilih'}</p></> : <div className="space-y-2"><Label htmlFor={`request-material-name-${index}`}>Detail Kain</Label><Input id={`request-material-name-${index}`} required value={line.name} onChange={event => update(index, { name: event.target.value, materialId: sampleCode && savedMaterialIds.includes(line.materialId) ? line.materialId : event.target.value })} /></div>}
+      </div>)}
+      </div>
+    </div>
+    <div data-request-row="additional-items" className="space-y-2"><Label htmlFor="sampling-additional-items">Details Item Tambahan</Label><Textarea id="sampling-additional-items" value={value.additionalItems} onChange={event => patch({ additionalItems: event.target.value })} /></div>
+    <div data-request-row="fabric-category-quantity" className="space-y-3">
+      {value.materials.map((line, index) => <div key={index} className="space-y-2">
+        <div className="grid gap-3 sm:grid-cols-2"><div className="space-y-2"><Label htmlFor={`request-category-${index}`}>Kategori Kain{value.materials.length > 1 ? ` ${index + 1}` : ''}</Label><Input id={`request-category-${index}`} required readOnly={value.materialSource === 'KONVEKSI'} value={line.category} onChange={event => update(index, { category: event.target.value })} /></div><div className="space-y-2"><Label htmlFor={`request-quantity-${index}`}>Jumlah Kain{line.unit ? ` (${line.unit})` : ''}</Label><div className="flex gap-2"><Input id={`request-quantity-${index}`} required type="number" min="0" step="any" value={line.quantity || ''} onChange={event => update(index, { quantity: Number(event.target.value) })} /><Input id={`request-unit-${index}`} aria-label={`Satuan jumlah kain ${index + 1}`} className="w-24 shrink-0" placeholder="Satuan" required readOnly={value.materialSource === 'KONVEKSI'} value={line.unit} onChange={event => update(index, { unit: event.target.value })} /></div></div></div>
+        <Button type="button" variant="outline" disabled={disabled || value.materials.length === 1} onClick={() => patch({ materials: value.materials.filter((_, position) => position !== index) })}>Hapus material {index + 1}</Button>
+      </div>)}
+      <Button type="button" variant="outline" disabled={disabled} onClick={() => patch({ materials: [...value.materials, { ...EMPTY_REQUEST_DETAILS.materials[0] }] })}>Tambah material Request</Button>
+    </div>
+    <div data-request-row="client-code" className="grid gap-3 sm:grid-cols-2">
+      {children?.[1]}
+      <div className="space-y-2"><Label htmlFor="sampling-client-code">Kode Client</Label><Input id="sampling-client-code" readOnly value={clientCode || 'Tidak tersedia'} /></div>
+    </div>
+    <div data-request-row="document-pic" className="grid gap-3 sm:grid-cols-2">
+      <div className="space-y-2"><Label htmlFor="sampling-document">Document Sample</Label><Input id="sampling-document" type="file" disabled title="Upload belum tersedia" /></div>
+      <div className="space-y-2"><Label htmlFor="sampling-pic-client">PIC Client</Label><Input id="sampling-pic-client" value={value.picClient ?? ''} placeholder="Isi PIC Client secara manual" onChange={event => patch({ picClient: event.target.value })} /></div>
+    </div>
+    <div data-request-row="workcode-design" className="grid gap-3 sm:grid-cols-2">
+      <div className="space-y-2"><Label htmlFor="sampling-workcode">Workcode Sample</Label><Input id="sampling-workcode" readOnly value={sampleCode ? 'Tidak tersedia · belum diterbitkan server' : 'Menunggu save server'} /></div>
+      <SamplingMediaField id="sampling-design-photo" cameraId="sampling-design-camera" label="Photo Design Sample" photosOnly disabled title="Upload Request ditunda sampai integrasi Cloudflare" />
+    </div>
+  </fieldset>;
+}

@@ -1,0 +1,11 @@
+{
+  "target": "ihmhxacmvvsqtnylnwrs",
+  "interface": "Supabase MCP only",
+  "appliedMigrationsInOrder": ["2026-11-13-sampling-verified-media.sql", "2026-11-13-sampling-verifier-lock.sql", "2026-11-13-sampling-media-kind.sql"],
+  "rpcReturns": {"sampling_media_reserve": ["requestId", "attemptId", "path", "actorId", "contentType", "sizeBytes"], "sampling_media_verify": ["requestId", "attemptId", "path", "actorId", "contentType", "sizeBytes"]},
+  "mediaType": ["PHOTO", "VIDEO"],
+  "fullRollbackRun": "Passed 8 grouped assertions: reservation ownership/type/size/path/idempotency; verification metadata and no revision bump; verified draft save/replay; submit note/evidence/stale/immutable replay; denied staff/unauthenticated; reject/manual next attempt; atomic reserved+verified cleanup/tombstones; service-only verifier/private association grants.",
+  "postReviewTests": "Real rollback verifier reread/idempotency/changed ETag rejection/submit passed; after PHOTO/VIDEO compatibility correction a real reserve+verify+submit returned WAITING_CONFIRMATION with PHOTO metadata.",
+  "rollbackReadback": {"fixture_requests": 0, "associations": 0, "association_rls": true},
+  "limits": ["Full rollback suite was run before final lock/media-kind corrections; corrected paths were rerun separately.", "No real R2 upload or browser login tested in this backend slice.", "No concurrent-session race test; verifier rereads association after shared parent lock.", "SQL fixtures use transaction-local claims and do not prove PostgREST/JWT transport."]
+}

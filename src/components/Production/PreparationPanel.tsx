@@ -1,0 +1,234 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { AccessoryBomCard } from '@/components/Production/AccessoryBomCard';
+import { gelarMetresPerPiece, gelarNumber, gelarTotals, blankGelarRow, type GelarDraftRow } from '@/lib/markerGelar';
+import { GelarKainCard } from '@/components/Production/GelarKainCard';
+import { MarkerOutput } from '@/components/Production/MarkerOutput';
+import { MarkerPhotoCard } from '@/components/Production/MarkerPhotoCard';
+import type { ProductionPreparation } from '@/services/productionPreparation';
+import * as orders from '@/services/productionOrders';
+import { uploadMarkerGelarPhoto } from '@/services/productPhotos';
+import type { AppRole } from '@/types/pipeline';
+import type { RegisterPenjahitRow } from '@/services/registerPenjahit';
+
+interface Props {
+  readOnly?: boolean;
+  value: ProductionPreparation;
+  role: AppRole;
+  people: RegisterPenjahitRow[];
+  /** Dipanggil setelah sisa kain per warna tersimpan (bukan bagian save gelar). */
+  onRemnantsSaved?: (value: orders.MarkerRemnants) => void;
+}
+
+const emptyPhotos = (): orders.MarkerGelarPhotos => ({ marker: null, onFabric: null, cutResult: null });
+
+/** Warna unik dari rencana variasi, urut kemunculan pertama. */
+function planColors(plans: ProductionPreparation['plans']): string[] {
+  const seen = new Set<string>();
+  const colors: string[] = [];
+  for (const plan of plans) {
+    const color = plan.color?.trim();
+    if (!color || seen.has(color.toLowerCase())) continue;
+    seen.add(color.toLowerCase());
+    colors.push(color);
+  }
+  return colors;
+}
+
+/**
+ * Gabungkan baris tersimpan dengan warna rencana.
+ *
+ * Baris tersimpan dipertahankan (termasuk warna yang sudah tidak ada di
+ * rencana) supaya menyimpan ulang tidak menghapus data fisik yang sudah
+ * dicatat; warna rencana yang belum punya baris ditambahkan kosong.
+ */
+function draftRows(saved: readonly orders.MarkerGelarRow[], colors: readonly string[]): GelarDraftRow[] {
+  const rows = saved.map(row => ({
+    color: row.color,
+    workCode: row.workCode ?? '',
+    panjangPerGelar: String(row.panjangPerGelar),
+    jumlahGelar: String(row.jumlahGelar),
+    sisaKain: row.sisaKain == null ? '' : String(row.sisaKain),
+    notes: row.notes ?? '',
+  }));
+  const known = new Set(rows.map(row => row.color.toLowerCase()));
+  for (const color of colors) {
+    if (!known.has(color.toLowerCase())) {
+      rows.push(blankGelarRow(color));
+      known.add(color.toLowerCase());
+    }
+  }
+  return rows;
+}
+
+/**
+ * Stage Prepare persis template sheet:
+ * Foto Marker → Gelar Kain (PIC + tanggal + tabel) → Foto marker di atas kain
+ * sudah gelar → Foto selesai potong → Sisa kain + Output details → BOM.
+ *
+ * Marker manual (panjang/lebar/layer/allowance/waste/komposisi), blok
+ * readiness PIC/tanggal/bukti, dan perbandingan rencana dengan realisasi
+ * cutting sudah dihapus: kesiapan Cutting sekarang dibuktikan baris gelar di server
+ * (`MARKER_NOT_READY`), dan konsumsi kain diturunkan dari gelar.
+ */
+export function PreparationPanel({ value, role, people, onRemnantsSaved, readOnly = false }: Props) {
+  const orderId = value.orderId;
+  const colors = useMemo(() => planColors(value.plans), [value.plans]);
+  const [rows, setRows] = useState<GelarDraftRow[]>(() => colors.map(blankGelarRow));
+  const [picId, setPicId] = useState('');
+  const [date, setDate] = useState('');
+  const [photos, setPhotos] = useState<orders.MarkerGelarPhotos>(emptyPhotos);
+  const [savedGelar, setSavedGelar] = useState<{ rows: orders.MarkerGelarRow[]; date: string | null } | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState<orders.MarkerGelarPhotoKey | null>(null);
+  const [error, setError] = useState('');
+  const [savedNote, setSavedNote] = useState(false);
+  const inFlight = useRef(false);
+  // Rencana dibaca lewat ref agar effect hanya berjalan sekali per order:
+  // identitas array dari parent bisa berubah tanpa isi berubah, dan memuat
+  // ulang di tengah pengisian akan menghapus draft user.
+  const plansRef = useRef(value.plans);
+  plansRef.current = value.plans;
+
+  useEffect(() => {
+    if (!orderId.trim()) return;
+    let active = true;
+    setLoading(true);
+    setLoadError('');
+    void orders.fetchMarkerGelar(orderId).then(result => {
+      if (!active) return;
+      if (result.error || !result.data) {
+        setLoadError(result.error?.message ?? 'Gelar kain gagal dimuat');
+        setLoading(false);
+        return;
+      }
+      const gelar = result.data;
+      setPicId(gelar.picId ?? '');
+      setDate(gelar.date ?? '');
+      setPhotos(gelar.photos);
+      setRows(draftRows(gelar.rows, planColors(plansRef.current)));
+      setSavedGelar(gelar.rows.length > 0 ? { rows: gelar.rows, date: gelar.date } : null);
+      setLoading(false);
+    });
+    return () => { active = false; };
+  }, [orderId]);
+
+  const planComplete = value.plans.length > 0 && value.plans.every(plan => plan.color?.trim() && plan.size?.trim() && plan.plannedQuantity != null && plan.plannedQuantity > 0);
+  const locked = readOnly || !planComplete || !['owner', 'inventory'].includes(role) || loading;
+
+  const totalPcs = value.plans.every(plan => plan.plannedQuantity != null)
+    ? value.plans.reduce((total, plan) => total + (plan.plannedQuantity ?? 0), 0)
+    : null;
+  // Angka output hanya dari gelar yang SUDAH tersimpan, bukan dari draft.
+  const savedTotals = gelarTotals((savedGelar?.rows ?? []).map(row => ({
+    panjangPerGelar: row.panjangPerGelar,
+    jumlahGelar: row.jumlahGelar,
+  })));
+  const metresPerPiece = savedGelar ? gelarMetresPerPiece(savedGelar.rows, totalPcs) : null;
+
+  function updateRow(index: number, patch: Partial<GelarDraftRow>) {
+    setSavedNote(false);
+    setRows(previous => previous.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+  }
+
+  function selectPhoto(kind: orders.MarkerGelarPhotoKey, file: File) {
+    setError('');
+    setPhotoBusy(kind);
+    void uploadMarkerGelarPhoto(orderId, kind, file)
+      .then(result => {
+        if (result.error) throw result.error;
+        setPhotos(previous => ({ ...previous, [kind]: result.filePath }));
+        setSavedNote(false);
+      })
+      .catch((failure: unknown) => setError(failure instanceof Error ? failure.message : 'Upload foto gagal'))
+      .finally(() => setPhotoBusy(null));
+  }
+
+  async function saveGelar() {
+    if (locked || inFlight.current) return;
+    setError('');
+    if (!picId.trim()) { setError('Pilih person in charge gelar.'); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { setError('Isi tanggal gelar.'); return; }
+    const payloadRows: orders.MarkerGelarRowInput[] = [];
+    for (const row of rows) {
+      const panjang = gelarNumber(row.panjangPerGelar);
+      const jumlah = gelarNumber(row.jumlahGelar);
+      const sisa = gelarNumber(row.sisaKain);
+      if (panjang == null || panjang <= 0) { setError(`Panjang 1 gelar ${row.color} harus lebih dari 0`); return; }
+      if (jumlah == null || jumlah <= 0) { setError(`Jumlah gelar ${row.color} harus lebih dari 0`); return; }
+      if (row.sisaKain.trim() !== '' && (sisa == null || sisa < 0)) { setError(`Sisa kain ${row.color} harus angka 0 atau lebih`); return; }
+      payloadRows.push({
+        color: row.color,
+        workCode: row.workCode.trim() || null,
+        panjangPerGelar: panjang,
+        jumlahGelar: jumlah,
+        sisaKain: sisa ?? 0,
+        notes: row.notes.trim() || null,
+      });
+    }
+    if (payloadRows.length === 0) { setError('Isi minimal satu baris gelar kain.'); return; }
+
+    inFlight.current = true;
+    setBusy(true);
+    setSavedNote(false);
+    try {
+      const result = await orders.saveMarkerGelar({ orderId, picId, date, rows: payloadRows, photos });
+      if (result.error || !result.data) {
+        setError(result.error?.message ?? 'Gelar kain gagal disimpan');
+        return;
+      }
+      const gelar = result.data;
+      setPicId(gelar.picId ?? '');
+      setDate(gelar.date ?? '');
+      setPhotos(gelar.photos);
+      setRows(draftRows(gelar.rows, planColors(plansRef.current)));
+      setSavedGelar(gelar.rows.length > 0 ? { rows: gelar.rows, date: gelar.date } : null);
+      setSavedNote(true);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Gelar kain gagal disimpan');
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  }
+
+  // Order hasil import tidak punya snapshot BOM sampling. Panel tetap dirender
+  // supaya foto marker, gelar kain, dan output bisa diisi manual.
+  return <section aria-label="Preparation produksi" className="space-y-4">
+    {(error || loadError) && <Alert variant="destructive"><AlertDescription>{error || loadError}</AlertDescription></Alert>}
+
+    <MarkerPhotoCard id={`marker-photo-${orderId}`} title="Foto | Marker" path={photos.marker} alt="Foto marker"
+      locked={locked} busy={photoBusy === 'marker'} onSelect={file => selectPhoto('marker', file)}
+      onRemove={() => setPhotos(previous => ({ ...previous, marker: null }))} />
+
+    <div className="space-y-2">
+      <GelarKainCard rows={rows} picId={picId} date={date} people={people} locked={locked}
+        onRowChange={updateRow} onPicChange={setPicId} onDateChange={setDate} />
+      {!locked && <div className="flex flex-wrap items-center gap-3">
+        <Button disabled={busy || photoBusy !== null} onClick={() => { void saveGelar(); }}>
+          {busy ? 'Menyimpan…' : 'Simpan gelar'}
+        </Button>
+        <span className="text-[11px] text-muted-foreground">Foto ikut tersimpan saat gelar disimpan.</span>
+        {savedNote && <span className="text-xs text-muted-foreground">Gelar kain tersimpan.</span>}
+      </div>}
+    </div>
+
+    <MarkerPhotoCard id={`marker-on-fabric-photo-${orderId}`} title="Foto | Marker di atas kain sudah gelar" path={photos.onFabric}
+      alt="Foto marker di atas kain sudah gelar" locked={locked} busy={photoBusy === 'onFabric'}
+      onSelect={file => selectPhoto('onFabric', file)}
+      onRemove={() => setPhotos(previous => ({ ...previous, onFabric: null }))} />
+
+    <MarkerPhotoCard id={`cut-result-photo-${orderId}`} title="Foto | Selesai potong" path={photos.cutResult}
+      alt="Foto selesai potong" locked={locked} busy={photoBusy === 'cutResult'}
+      onSelect={file => selectPhoto('cutResult', file)}
+      onRemove={() => setPhotos(previous => ({ ...previous, cutResult: null }))} />
+
+    <MarkerOutput orderId={orderId} plans={value.plans}
+      metresPerPiece={metresPerPiece} totalPanjang={savedTotals.meter} totalLembar={savedTotals.lembar} locked={locked} onSaved={onRemnantsSaved} />
+
+    <AccessoryBomCard orderId={orderId} lines={value.snapshot?.lines ?? []} totalPcs={totalPcs} locked={locked} />
+  </section>;
+}

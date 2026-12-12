@@ -98,6 +98,7 @@ export type ModuleId =
   | 'register-penjahit'
   | 'register-client'
   | 'register-harga'
+  | 'register-material'
   | 'kategori-biaya'
   | 'expense'
   | 'vendor'
@@ -115,6 +116,8 @@ export type ModuleId =
   | 'laporan-target-jahit'
   | 'laporan-kinerja-produksi'
   | 'stock-monitoring'
+  // Halaman input gudang: material client yang datang pada tahap Receive.
+  | 'receive-barang'
   | 'profit-loss';
 
 export interface NavGroup {

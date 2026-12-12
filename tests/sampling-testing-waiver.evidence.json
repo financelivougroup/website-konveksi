@@ -1,0 +1,22 @@
+{
+  "target": "ihmhxacmvvsqtnylnwrs",
+  "migration": "2026-11-13-sampling-testing-evidence-waiver.sql",
+  "deployedVia": "Supabase MCP APPLY_A_MIGRATION",
+  "rpc": "public.sampling_progress_submit(p_input jsonb) returns jsonb",
+  "optionalSubmitField": "allowMissingEvidenceForTesting:boolean (omitted means false)",
+  "requiredSubmitFields": ["actionKey", "requestId", "expectedRevision", "attemptId", "note (nonblank)", "completionDate (valid manual date)", "mediaRefs"],
+  "projectionFields": ["evidenceWaivedForTesting", "evidenceWaivedBy", "evidenceWaivedAt"],
+  "realServerRollbackAssertions": {
+    "finance": true,
+    "inventory": true,
+    "owner": true,
+    "checksPerRole": ["normal empty evidence denied", "opted empty submit to WAITING_CONFIRMATION", "exact-target readback", "server actor and time audit", "empty real mediaRefs", "missing date denied", "blank note denied", "forged nonempty media denied despite flag", "staff/supervisor denied", "same-input immutable replay", "changed flag same-key denied", "stale revision denied", "Approved stays Waiting; Rejected Completed", "audit retained after decision", "owner deletion and delayed submit tombstone"],
+    "fixturesRemainingAfterRollback": 0,
+    "persistedWaiversAfterRollback": 0,
+    "sharedSequencesAdvancedByFixture": false
+  },
+  "installedReadback": { "authenticatedSubmit": true, "anonSubmit": false, "authenticatedInternalHelper": false, "auditConstraint": true, "strictNonemptyMediaVerificationRetained": true, "requestDetailsAndCompletionProofMasterFieldsRetained": true },
+  "localChecks": { "focusedDomainServicePanelPage": { "passed": 105, "failed": 0, "exit": 0 }, "scopedEslintExit": 0, "tsconfigAppTypecheckExit": 0 },
+  "limits": ["Real SQL RPC tests use transaction-local existing actor claims; not browser login or PostgREST transport proof", "No actual upload or Cloudflare deployment performed", "Full suite not run by this subagent", "BOM confirmation regression not rerun live in this waiver fixture; existing decision/BOM functions not modified"],
+  "rehearsalNotes": ["Initial full rehearsal had a fixture CASE syntax error and rolled back", "A smaller behavioral rollback rehearsal succeeded before deployment", "First deployed full rollback fixture used finance/inventory deletion and correctly received FORBIDDEN; fixture corrected to owner deletion; final full rollback returned three passing role assertion rows"]
+}

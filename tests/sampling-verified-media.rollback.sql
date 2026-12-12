@@ -1,0 +1,85 @@
+-- Real RPC transaction tests, not a real R2 upload. All business fixtures roll back.
+BEGIN;
+CREATE TEMP TABLE sampling_media_test_results(name text PRIMARY KEY,passed boolean);
+CREATE FUNCTION pg_temp.expect_error(q text,wanted text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+ BEGIN EXECUTE q; EXCEPTION WHEN OTHERS THEN IF position(wanted IN SQLERRM)>0 THEN RETURN; ELSE RAISE; END IF; END;
+ RAISE EXCEPTION 'expected error % for %',wanted,q;
+END $$;
+DO $$
+DECLARE actor uuid; other_actor uuid; denied uuid; cid bigint; rid uuid; aid uuid:=gen_random_uuid(); p text; p2 text; reserve jsonb; create_input jsonb; input jsonb; submitted jsonb; saved jsonb; revision integer; deletion jsonb; x text; bad jsonb;
+BEGIN
+ SELECT id INTO actor FROM public.profiles WHERE role='owner' LIMIT 1;
+ SELECT id INTO other_actor FROM public.profiles WHERE role='finance' LIMIT 1;
+ SELECT id INTO denied FROM public.profiles WHERE role='staff' LIMIT 1;
+ SELECT id INTO cid FROM public.register_client LIMIT 1;
+ IF actor IS NULL OR other_actor IS NULL OR denied IS NULL OR cid IS NULL THEN RAISE EXCEPTION 'missing fixture prerequisites'; END IF;
+ PERFORM set_config('request.jwt.claim.sub',actor::text,true);
+ create_input:=jsonb_build_object('actionKey',gen_random_uuid(),'clientId',cid::text,'product','__verified_media_rollback_fixture__');
+ saved:=public.sampling_create_request(create_input); rid:=(saved->>'requestId')::uuid;
+ saved:=public.sampling_start_attempt(jsonb_build_object('actionKey',gen_random_uuid(),'requestId',rid,'expectedRevision',0,'attemptId',aid)); revision:=1;
+ p:=rid::text||'/'||aid::text||'/'||gen_random_uuid()::text||'.png';
+ p2:=rid::text||'/'||aid::text||'/'||gen_random_uuid()::text||'.webm';
+ reserve:=jsonb_build_object('requestId',rid,'attemptId',aid,'path',p,'contentType','image/png','sizeBytes',8);
+ saved:=public.sampling_media_reserve(reserve);
+ IF public.sampling_media_reserve(reserve)<>saved THEN RAISE EXCEPTION 'reserve replay mismatch'; END IF;
+ PERFORM pg_temp.expect_error(format('select public.sampling_media_reserve(%L::jsonb)',reserve||jsonb_build_object('sizeBytes',9)),'MEDIA_RESERVATION_MISMATCH');
+ PERFORM pg_temp.expect_error(format('select public.sampling_media_reserve(%L::jsonb)',reserve||jsonb_build_object('path','wrong/path.png')),'INVALID_INPUT');
+ PERFORM pg_temp.expect_error(format('select public.sampling_media_reserve(%L::jsonb)',reserve||jsonb_build_object('contentType','image/jpeg')),'INVALID_INPUT');
+ PERFORM pg_temp.expect_error(format('select public.sampling_media_reserve(%L::jsonb)',reserve||jsonb_build_object('sizeBytes',20971521)),'INVALID_INPUT');
+ PERFORM set_config('request.jwt.claim.sub',other_actor::text,true);
+ PERFORM pg_temp.expect_error(format('select public.sampling_media_reserve(%L::jsonb)',reserve),'MEDIA_RESERVATION_MISMATCH');
+ PERFORM set_config('request.jwt.claim.sub',actor::text,true);
+ input:=jsonb_build_object('actionKey',gen_random_uuid(),'requestId',rid,'expectedRevision',revision,'attemptId',aid,'note','work complete','mediaRefs',jsonb_build_array(jsonb_build_object('path',p,'contentType','image/png','mediaType','PHOTO','sizeBytes',8)));
+ PERFORM pg_temp.expect_error(format('select public.sampling_progress_submit(%L::jsonb)',input),'UNVERIFIED_MEDIA');
+ PERFORM pg_temp.expect_error(format('select public.sampling_media_verify(%L,%L,%L,8,%L)',other_actor,p,'etag','image/png'),'MEDIA_VERIFICATION_MISMATCH');
+ PERFORM pg_temp.expect_error(format('select public.sampling_media_verify(%L,%L,%L,9,%L)',actor,p,'etag','image/png'),'MEDIA_VERIFICATION_MISMATCH');
+ PERFORM pg_temp.expect_error(format('select public.sampling_media_verify(%L,%L,%L,8,%L)',actor,p,'etag','image/jpeg'),'MEDIA_VERIFICATION_MISMATCH');
+ PERFORM pg_temp.expect_error(format('select public.sampling_media_verify(%L,%L,%L,8,%L)',actor,p||'x','etag','image/png'),'UNVERIFIED_MEDIA');
+ PERFORM public.sampling_media_verify(actor,p,'etag',8,'image/png');
+ PERFORM public.sampling_media_verify(actor,p,'etag',8,'image/png');
+ IF (SELECT r.revision FROM public.sampling_requests r WHERE id=rid)<>revision THEN RAISE EXCEPTION 'upload revision bumped'; END IF;
+ PERFORM public.sampling_media_reserve(reserve||jsonb_build_object('path',p2,'contentType','video/webm'));
+ FOREACH x IN ARRAY ARRAY['sizeBytes','contentType','mediaType','path'] LOOP
+  bad:=input; bad:=jsonb_set(bad,ARRAY['mediaRefs','0',x],CASE x WHEN 'sizeBytes' THEN '9'::jsonb WHEN 'contentType' THEN '"image/jpeg"'::jsonb WHEN 'mediaType' THEN '"video"'::jsonb ELSE to_jsonb(p2) END);
+  PERFORM pg_temp.expect_error(format('select public.sampling_progress_save(%L::jsonb)',bad),'UNVERIFIED_MEDIA');
+ END LOOP;
+ PERFORM pg_temp.expect_error(format('select public.sampling_progress_submit(%L::jsonb)',input||jsonb_build_object('note','')),'INVALID_INPUT');
+ PERFORM pg_temp.expect_error(format('select public.sampling_progress_submit(%L::jsonb)',input||jsonb_build_object('mediaRefs','[]'::jsonb)),'INVALID_INPUT');
+ PERFORM set_config('request.jwt.claim.sub',denied::text,true);
+ PERFORM pg_temp.expect_error(format('select public.sampling_media_reserve(%L::jsonb)',reserve),'FORBIDDEN');
+ PERFORM pg_temp.expect_error(format('select public.sampling_progress_submit(%L::jsonb)',input),'FORBIDDEN');
+ PERFORM set_config('request.jwt.claim.sub','',true);
+ PERFORM pg_temp.expect_error(format('select public.sampling_media_reserve(%L::jsonb)',reserve),'UNAUTHENTICATED');
+ PERFORM set_config('request.jwt.claim.sub',actor::text,true);
+ saved:=public.sampling_progress_save(input); revision:=2;
+ IF public.sampling_progress_save(input)<>saved THEN RAISE EXCEPTION 'draft replay mismatch'; END IF;
+ PERFORM pg_temp.expect_error(format('select public.sampling_progress_submit(%L::jsonb)',input||jsonb_build_object('actionKey',gen_random_uuid())),'STALE_REVISION');
+ input:=input||jsonb_build_object('actionKey',gen_random_uuid(),'expectedRevision',revision);
+ submitted:=public.sampling_progress_submit(input); revision:=3;
+ IF submitted->'request'->>'stage'<>'WAITING_CONFIRMATION' THEN RAISE EXCEPTION 'submit stage'; END IF;
+ IF public.sampling_progress_submit(input)<>submitted THEN RAISE EXCEPTION 'submit replay'; END IF;
+ PERFORM pg_temp.expect_error(format('select public.sampling_progress_submit(%L::jsonb)',input||jsonb_build_object('note','changed')),'ACTION_KEY_REUSED');
+ PERFORM pg_temp.expect_error(format('select public.sampling_media_verify(%L,%L,%L,8,%L)',actor,p,'etag','image/png'),'INVALID_STATE');
+ saved:=public.sampling_record_decision(jsonb_build_object('actionKey',gen_random_uuid(),'requestId',rid,'expectedRevision',revision,'attemptId',aid,'decision','REJECTED','audit',jsonb_build_object('clientReportedDate','2026-11-13','note','retry sample','evidenceRef',null))); revision:=4;
+ IF jsonb_array_length(saved->'request'->'attempts')<>1 THEN RAISE EXCEPTION 'rejection created automatic attempt'; END IF;
+ saved:=public.sampling_start_attempt(jsonb_build_object('actionKey',gen_random_uuid(),'requestId',rid,'expectedRevision',revision,'attemptId',gen_random_uuid())); revision:=5;
+ IF public.sampling_progress_submit(input)<>submitted THEN RAISE EXCEPTION 'immutable replay after transition'; END IF;
+ deletion:=jsonb_build_object('actionKey',gen_random_uuid(),'requestId',rid,'expectedRevision',revision,'confirmationCode',saved->'request'->>'sampleCode');
+ saved:=public.sampling_request_delete(deletion);
+ IF public.sampling_request_delete(deletion)<>saved THEN RAISE EXCEPTION 'delete replay'; END IF;
+ IF EXISTS(SELECT 1 FROM public.sampling_media_objects WHERE request_id=rid) THEN RAISE EXCEPTION 'association retained'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.deletion_cleanup_jobs WHERE original_files @> jsonb_build_array(jsonb_build_object('bucket','sampling-evidence','path',p,'backend','r2'),jsonb_build_object('bucket','sampling-evidence','path',p2,'backend','r2'))) THEN RAISE EXCEPTION 'missing verified and reserved cleanup'; END IF;
+ IF public.permanent_delete_file_referenced('sampling-evidence',p) THEN RAISE EXCEPTION 'cleanup blocked'; END IF;
+ PERFORM pg_temp.expect_error(format('select public.sampling_create_request(%L::jsonb)',create_input),'SAMPLE_DELETED');
+ PERFORM pg_temp.expect_error(format('select public.sampling_progress_submit(%L::jsonb)',input),'SAMPLE_DELETED');
+ PERFORM pg_temp.expect_error(format('select public.sampling_media_verify(%L,%L,%L,8,%L)',actor,p,'etag','image/png'),'UNVERIFIED_MEDIA');
+ INSERT INTO sampling_media_test_results VALUES ('reserve ownership MIME size path replay',true),('verify actor path MIME size replay no revision bump',true),('save verified metadata draft replay',true),('submit note evidence stale replay immutable',true),('denied staff and unauthenticated',true),('rejection manual next attempt preserved',true),('atomic deletion reserved verified cleanup tombstones',true);
+END $$;
+DO $$ BEGIN
+ IF has_function_privilege('authenticated','public.sampling_media_verify(uuid,text,text,bigint,text)','EXECUTE') OR has_function_privilege('anon','public.sampling_media_verify(uuid,text,text,bigint,text)','EXECUTE') OR NOT has_function_privilege('service_role','public.sampling_media_verify(uuid,text,text,bigint,text)','EXECUTE') THEN RAISE EXCEPTION 'verify grants'; END IF;
+ IF has_table_privilege('authenticated','public.sampling_media_objects','INSERT') OR has_table_privilege('authenticated','public.sampling_media_objects','SELECT') OR has_function_privilege('authenticated','public.sampling_progress_write(jsonb,boolean)','EXECUTE') THEN RAISE EXCEPTION 'private boundary'; END IF;
+ INSERT INTO sampling_media_test_results VALUES ('service-only verifier and private association grants',true);
+END $$;
+SELECT jsonb_agg(to_jsonb(r) ORDER BY name) AS assertions FROM sampling_media_test_results r;
+ROLLBACK;

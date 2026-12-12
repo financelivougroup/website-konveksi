@@ -18,11 +18,12 @@ import { InvoiceImage } from '@/components/Invoice/InvoiceImage'
 import { useColumnSettings } from '@/lib/columnSettings'
 import { applyFilters, applySorts } from '@/lib/tableQuery'
 import type { FieldOption, FilterRule, SortRule } from '@/lib/tableQuery'
-import { T_WRAP, T_CODE, softBadgeClass } from '@/lib/tableStyles'
+import { T_FILL, T_CODE, softBadgeClass } from '@/lib/tableStyles'
 import { matchesPoJump, poCodeFromWorkCode } from '@/lib/poJump'
 import { PoFilterBanner } from '@/components/Table/PoFilterBanner'
 import type { InvoiceRow, InvoicePaymentRow, WorkOrder } from '@/types/pipeline'
 import type { PoJump } from '@/types'
+import { formatDate } from '@/lib/dateFormat'
 
 interface PaymentBundle {
   payments: InvoicePaymentRow[]
@@ -367,11 +368,6 @@ export function InvoicingPage({ poJump, onClearPoJump }: { poJump?: PoJump | nul
     }
   }, [showFeedback, refresh])
 
-  const formatDate = (dateStr: string) => {
-    const date = new Date(dateStr)
-    return date.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })
-  }
-
   const formatCurrency = (amount: number) => new Intl.NumberFormat('id-ID', {
     style: 'currency',
     currency: 'IDR',
@@ -379,7 +375,7 @@ export function InvoicingPage({ poJump, onClearPoJump }: { poJump?: PoJump | nul
   }).format(amount)
 
   return (
-    <main className="flex-1 flex flex-col min-w-0 overflow-auto">
+    <main className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden">
       <div className="px-6 pt-3 pb-0">
         <div className="flex flex-col gap-3 mb-1">
           <h1 className="text-[17px] font-semibold tracking-tight text-slate-900">Invoicing</h1>
@@ -401,7 +397,7 @@ export function InvoicingPage({ poJump, onClearPoJump }: { poJump?: PoJump | nul
         </div>
       </div>
 
-      <div className="flex-1 px-6 pt-4 pb-5 overflow-auto">
+      <div className="flex flex-col flex-1 min-h-0 px-6 pt-4 pb-5 overflow-hidden">
         <div className="flex items-center gap-2 mb-3">
           <div className="relative flex-1 max-w-xs">
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
@@ -491,9 +487,10 @@ export function InvoicingPage({ poJump, onClearPoJump }: { poJump?: PoJump | nul
           </div>
         )}
 
-        <div className={T_WRAP}>
+        <div className={T_FILL}>
           <DataTable
             variant="plain"
+                fillHeight
             columns={invoiceColumns}
             data={paginatedInvoices as unknown as Record<string, unknown>[]}
             selectedRows={selectedRows}

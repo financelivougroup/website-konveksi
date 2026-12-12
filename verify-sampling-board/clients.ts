@@ -1,0 +1,1 @@
+export const fetchAll = async () => ({ data: [{ id: 12, namaClient: 'TEST registered client', kodeClient: 'TEST' }], error: null });

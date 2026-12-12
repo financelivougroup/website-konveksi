@@ -15,12 +15,14 @@ import {
   r2PublicUrl,
 } from '../src/lib/r2.ts';
 
-test('mengenali keempat jenis lampiran dan menolak yang lain', () => {
+test('mengenali jenis lampiran termasuk Sampling dan menolak yang lain', () => {
   assert.deepEqual([...R2_LOGICAL_BUCKETS], [
     'product-photos',
     'complain-proofs',
     'expense-proofs',
     'invoice-payment-proofs',
+    'sampling-evidence',
+    'sampling-request-media',
   ]);
   for (const bucket of R2_LOGICAL_BUCKETS) {
     assert.equal(isR2LogicalBucket(bucket), true, bucket);

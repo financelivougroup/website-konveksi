@@ -10,6 +10,7 @@ import { authorizeMediaDelete, cleanupJobs, MAX_DELETE_PATHS, requireJobIds, req
 import { allowedOrigins, type Env } from './env';
 import { errorBody, HttpError, json } from './errors';
 import { deleteObject, getObject, putObject } from './sign';
+import { uploadSampling } from './sampling';
 
 /**
  * Cloudflare Worker penanda tangan R2 — satu-satunya penjaga pintu penyimpanan
@@ -162,9 +163,20 @@ async function handleMedia(request: Request, env: Env): Promise<Response> {
  * kenapa unggahan tidak lagi dilakukan langsung dari browser ke R2.
  */
 async function handleUpload(request: Request, env: Env, origin: string | null): Promise<Response> {
-  await requireUser(request, env);
+  const { userId } = await requireUser(request, env);
 
   const logicalBucket = requireLogicalBucket(request.headers.get('x-r2-bucket'));
+  // JWT authentication alone does not authorize writes to a Sampling attempt.
+  // Keep this bucket fail-closed until the server verifies role, request/attempt
+  // association, mutable lifecycle and object ownership before any R2 write.
+  if (logicalBucket === 'sampling-request-media') {
+    // Request identity/kind/path supplied by a caller is not ownership evidence.
+    // No upload until server authorization, association and cleanup are implemented.
+    throw new HttpError(503, 'SAMPLING_REQUEST_UPLOAD_NOT_CONFIGURED', 'Otorisasi lampiran Request Sampling belum tersedia.');
+  }
+  if (logicalBucket === 'sampling-evidence') {
+    return json(await uploadSampling(request, env, userId), 200, origin);
+  }
   const rawPath = request.headers.get('x-r2-path');
   // Preserve upload validation; cleanup/delete use stricter URL-safe paths.
   if (!isSafeObjectPath(rawPath)) {

@@ -21,6 +21,8 @@ interface ClientComboboxProps {
   /** Nama client yang sedang dipilih — itulah nilai yang dikirim ke RPC. */
   value: string;
   onChange: (namaClient: string) => void;
+  /** Identity is null when the source numeric bigint cannot be represented safely. */
+  onClientIdentityChange?: (clientId: string | null) => void;
   /** Kunci disabled: field ini tidak boleh diubah (mode view atau struktur terkunci). */
   disabled?: boolean;
   id?: string;
@@ -33,7 +35,7 @@ interface ClientComboboxProps {
  * komponen yang sudah terpasang di src/components/ui/ sehingga tidak ada
  * dependensi baru dan tidak ada komponen yang ditulis dari nol.
  */
-export function ClientCombobox({ value, onChange, disabled, id }: ClientComboboxProps) {
+export function ClientCombobox({ value, onChange, onClientIdentityChange, disabled, id }: ClientComboboxProps) {
   const [open, setOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [clients, setClients] = useState<RegisterClientRow[]>([]);
@@ -79,6 +81,7 @@ export function ClientCombobox({ value, onChange, disabled, id }: ClientCombobox
     setOpen(false);
     setQuery('');
     onChange(client.namaClient);
+    onClientIdentityChange?.(Number.isSafeInteger(client.id) && client.id > 0 ? String(client.id) : null);
   }
 
   return (
@@ -102,9 +105,11 @@ export function ClientCombobox({ value, onChange, disabled, id }: ClientCombobox
           </Button>
         </PopoverTrigger>
 
-        <PopoverContent className="w-[--radix-popover-trigger-width] p-0" align="start">
-          <Command>
+        <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0" align="start">
+          {/* Keep focus inside the header: the primitive input is taller than its wrapper. */}
+          <Command className="[&_[data-slot=command-input-wrapper]]:h-11 [&_[data-slot=command-input-wrapper]]:shrink-0 [&_[data-slot=command-input-wrapper]]:focus-within:ring-2 [&_[data-slot=command-input-wrapper]]:focus-within:ring-inset [&_[data-slot=command-input-wrapper]]:focus-within:ring-ring">
             <CommandInput
+              className="h-9 py-0 outline-none focus-visible:outline-none"
               placeholder="Cari client…"
               value={query}
               onValueChange={setQuery}
@@ -134,6 +139,7 @@ export function ClientCombobox({ value, onChange, disabled, id }: ClientCombobox
                       value={client.namaClient}
                       onSelect={() => {
                         onChange(client.namaClient);
+                        onClientIdentityChange?.(Number.isSafeInteger(client.id) && client.id > 0 ? String(client.id) : null);
                         setOpen(false);
                         setQuery('');
                       }}

@@ -1,5 +1,14 @@
 import { cn } from '@/lib/utils';
 
+// Scoped adaptation of reui/radix-nova/c-table-12: zero-padding card,
+// neutral header/dividers and compact rows. Never apply to global data tables.
+export const BOM_TABLE_CARD = 'min-w-0 w-full overflow-hidden p-0 shadow-none';
+export const BOM_TABLE_CONTENT = 'min-w-0 p-0';
+export const BOM_TABLE = 'w-full min-w-[560px] text-[12px] [&_th]:h-9 [&_th]:px-3 [&_th]:text-left [&_th]:text-[11px] [&_th]:font-semibold [&_th]:uppercase [&_th]:tracking-wide [&_th]:whitespace-nowrap [&_th]:text-muted-foreground [&_td]:px-3 [&_td]:py-2 [&_td]:align-middle [&_input]:h-8 [&_input]:w-full [&_input]:min-w-0 [&_input[type=number]]:text-right [&_input[type=number]]:tabular-nums';
+// Existing DataTable renderers retain their event/column contracts; only these
+// explicitly opted-in embedded BOM/variation surfaces override enterprise chrome.
+export const BOM_TABLE_EMBEDDED = 'min-w-0 overflow-x-auto rounded-lg border border-border bg-card [&_table]:min-w-[560px] [&_table]:text-sm [&_thead_tr]:!border-b [&_thead_tr]:!border-border [&_thead_tr]:!bg-transparent [&_th]:!h-10 [&_th]:!px-3 [&_th]:!py-2 [&_th]:!font-medium [&_th]:!text-muted-foreground [&_tbody_tr]:!bg-transparent [&_tbody_tr]:!border-border [&_tbody_tr:hover]:!bg-muted/50 [&_td]:!px-3 [&_td]:!py-2';
+
 // ===== Data table design system (formal/enterprise) =====
 // Zebra rows #FFFFFF/#F9FAFB, hover #F0F1F3, selected #EFF6FF.
 // Horizontal dividers only (1px #E5E7EB rows, 2px #D1D5DB header underline).
@@ -9,7 +18,9 @@ import { cn } from '@/lib/utils';
 // alih-alih hex mentah, supaya shading tabel mengikuti tema dan otomatis benar
 // saat token tema berubah. Nilai HSL tokennya setara dengan hex lama, jadi
 // tampilannya tidak bergeser.
-export const T_WRAP = 'bg-card border border-border rounded-lg overflow-auto max-h-[calc(100vh-250px)]';
+export const T_WRAP = 'bg-card border border-border rounded-lg overflow-auto';
+// Opt in only for standalone workspace tables; embedded/report tables stay natural.
+export const T_FILL = 'bg-card border border-border rounded-lg flex flex-1 min-h-0 flex-col overflow-hidden';
 export const T_TABLE = 'w-full text-[13px] leading-[1.45] border-collapse';
 export const T_HEAD_ROW = 'bg-card border-b-2 border-[#D1D5DB] dark:border-border sticky top-0 z-10';
 // Softer semibold headers; preserve size/spacing and readable dark-mode text.

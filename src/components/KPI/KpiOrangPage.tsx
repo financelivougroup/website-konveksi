@@ -36,7 +36,7 @@ export function KpiOrangPage({scope,orangId}:{scope:KpiScope;orangId:number}) {
   const mode=view==='akumulasi'?'akumulasi':'bulan';
   const monthWages=personal.wages.filter(r=>r.bulan===bulan);
   const wage=ringkasUpahPribadi(view==='akumulasi'?personal.wages:monthWages);
-  return <div className={`min-w-0 px-4 pb-5 pt-4 sm:px-6 ${mode==='bulan'?'kpi-mode-bulan':'kpi-mode-akumulasi'}`}><div className="min-w-0 space-y-3">
+  return <div className={`min-h-full shrink-0 min-w-0 px-4 pb-5 pt-4 sm:px-6 ${mode==='bulan'?'kpi-mode-bulan':'kpi-mode-akumulasi'}`}><div className="min-w-0 space-y-3">
     <KpiHeader judul={nama} subjudul={`${divisi==='finishing'?'Finishing':divisi==='leader'?'Leader':'Penjahit'} · ${formatMonthYearFromYm(bulan)}`} mode={mode} onModeChange={m=>setView(m==='akumulasi'?'akumulasi':'harian')} onRefresh={refresh} refreshing={memuat||personal.loading} tampilkanMode={scope.bisaTim} tampilan="navy" onKembali={scope.bisaTim?()=>navigate('/laporan/team'):undefined} aksi={scope.bisaTim?<Button asChild size="sm" variant="outline"><Link to="/laporan/pengaturan">Pengaturan</Link></Button>:undefined} />
     {scope.bisaTim&&personal.data&&<AppSelect label="Pilih orang" className="max-w-sm" value={String(orangId)} options={personal.data.orang.map(o=>({value:String(o.orangId),label:`${o.nama} · ${o.divisi}`}))} onValueChange={id=>navigate(`/laporan/orang/${id}`)} />}
     <KpiMonthChips bulan={bulan} onBulanChange={setBulan} tersedia={tersedia} tersembunyi={mode==='akumulasi'} />

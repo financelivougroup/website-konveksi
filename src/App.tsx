@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router';
+import PublicReceiveForm from '@/pages/PublicReceiveForm';
 import { computeCutVsUpload, computeStatusStock } from '@/lib/utils';
 import { Landing } from '@/pages/Landing';
 import ProductionMonitoring from '@/pages/ProductionMonitoring';
@@ -11,14 +12,16 @@ import { PlanningProduksiPage } from '@/pages/PlanningProduksiPage';
 import { ComplainPenaltiPage } from '@/pages/ComplainPenaltiPage';
 import { TargetJahitPage } from '@/pages/TargetJahitPage';
 import { RegisterHargaPage } from '@/pages/RegisterHargaPage';
+import { RegisterMaterialPage } from '@/pages/RegisterMaterialPage';
 import { KategoriBiayaPage } from '@/pages/KategoriBiayaPage';
 import { ExpensePage } from '@/pages/ExpensePage';
 import { ContactPage } from '@/pages/ContactPage';
 import { LaporanTargetJahitPage } from '@/pages/LaporanTargetJahitPage';
 import { LaporanKinerjaProduksiPage } from '@/pages/LaporanKinerjaProduksiPage';
 import StockMonitoringPage from '@/pages/StockMonitoringPage';
+import ReceiveBarangPage from '@/pages/ReceiveBarangPage';
 import ProfitLossPage from '@/pages/ProfitLossPage';
-import OrderEntry from '@/pages/OrderEntry';
+import { SamplingPage } from '@/pages/SamplingPage';
 import { SidebarProvider, SidebarInset, SidebarTrigger } from '@/components/ui/sidebar';
 import { AppSidebar } from '@/components/Layout/AppSidebar';
 import { AuthGate } from '@/components/Auth/AuthGate';
@@ -72,6 +75,11 @@ function makeDefaultSettings(moduleId: ModuleId): ViewTabSettings {
 }
 
 export default function App() {
+  // Form penerimaan barang bertoken: dibuka dari HP gudang tanpa login.
+  const { pathname } = useLocation();
+  if (pathname.startsWith('/terima/')) {
+    return <PublicReceiveForm token={decodeURIComponent(pathname.split('/')[2] ?? '')} />;
+  }
   return <AuthGate><AuthenticatedApp /></AuthGate>;
 }
 
@@ -97,8 +105,12 @@ function AuthenticatedApp() {
    * akar saat berpindah (lihat `handleSwitchView`).
    */
   const diLaporan = location.pathname === '/laporan' || location.pathname.startsWith('/laporan/');
-  const currentView: ModuleId = diLaporan ? 'laporan-kinerja-produksi' : currentViewState;
+  const diSampling = location.pathname === '/sampling';
+  const [samplingUnresolved, setSamplingUnresolved] = useState(false);
+  const currentView: ModuleId = diLaporan ? 'laporan-kinerja-produksi' : currentViewState === 'order-entry' ? 'production-monitoring' : currentViewState;
   const [currentViewTab, setCurrentViewTab] = useState(0);
+  /** Order yang harus dipilih otomatis saat halaman Receive Barang dibuka dari kartu. */
+  const [receiveTarget, setReceiveTarget] = useState<string | null>(null);
   const [activeSubModule, setActiveSubModule] = useState<ModuleId>('register-jahit');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedRows, setSelectedRows] = useState<Set<number>>(new Set());
@@ -336,6 +348,15 @@ function AuthenticatedApp() {
   }, [settings.columnOrder, settings.visibleColumns, settings.columnWidths, settings.columnRenames, settings.columnNotes, settings.columnSources, config.columns]);
 
   const handleSwitchView = useCallback((view: string) => {
+    if (samplingUnresolved) {
+      showToast('Selesaikan atau lepaskan operasi Sampling yang belum terverifikasi sebelum pindah halaman.', 'error');
+      return;
+    }
+    if (view === 'sampling') {
+      navigate('/sampling');
+      setCurrentViewState('production-monitoring');
+      return;
+    }
     if (view === 'dashboard' || view === 'reports' || view === 'settings') {
       showToast(`${view} coming soon!`, 'info');
       return;
@@ -347,7 +368,7 @@ function AuthenticatedApp() {
     // tidak tertinggal alamat /laporan di bilah alamat.
     if (view === 'laporan-kinerja-produksi') {
       navigate('/laporan');
-    } else if (diLaporan) {
+    } else if (diLaporan || diSampling) {
       navigate('/');
     }
     if (view === 'invoicing') {
@@ -372,7 +393,7 @@ function AuthenticatedApp() {
     setDateField('');
     setPanelOpen(false);
     if (view === 'production-data') setActiveSubModule('register-jahit');
-  }, [showToast, navigate, diLaporan]);
+  }, [showToast, navigate, diLaporan, diSampling, samplingUnresolved]);
 
   /**
    * Niat lompat dari nomor PO di Register Harga.
@@ -599,13 +620,15 @@ function AuthenticatedApp() {
     <>
       {viewMode === 'landing' && <Landing onEnterApp={() => setViewMode('app')} />}
       {viewMode === 'app' && (
-          <SidebarProvider>
+          <SidebarProvider className="h-dvh min-h-0 overflow-hidden">
             <AppSidebar
               currentView={currentView}
               onSwitchView={handleSidebarSwitch}
               renames={sidebarRenames}
+              samplingActive={diSampling || samplingUnresolved}
+              samplingUnresolved={samplingUnresolved}
             />
-            <SidebarInset>
+            <SidebarInset className="min-h-0 overflow-hidden">
               {/* Bilah atas 64px berisi breadcrumb "Dashboard > …" DIHAPUS
                   (2026-09-29) atas permintaan user. Judul halaman sudah ada di
                   header tiap halaman, jadi bilah itu hanya memakan tinggi dan
@@ -626,7 +649,8 @@ function AuthenticatedApp() {
                   sumber utama ruang kosong yang dikeluhkan user. `gap-4` juga
                   dihapus: anak-anaknya (TopBar, ViewTabs, Toolbar, SearchBar,
                   DataTable) memang dirancang menempel, bukan berjarak. */}
-              <div className="flex flex-1 flex-col overflow-auto">
+              <div className="flex min-h-0 flex-1 flex-col overflow-auto">
+                {(diSampling || samplingUnresolved) ? <SamplingPage onUnresolvedChange={setSamplingUnresolved} /> : <>
                 {/* All views rendered inside consistent wrapper */}
                 {currentView === 'sewing-entry' && <SewingEntryForm onBack={() => setCurrentViewState('production-monitoring')} />}
                 {currentView === 'finishing-entry' && <FinishingEntryForm onBack={() => setCurrentViewState('production-monitoring')} />}
@@ -638,28 +662,28 @@ function AuthenticatedApp() {
                     onOpenSewingEntry={() => setCurrentViewState('sewing-entry')}
                     onOpenFinishingEntry={() => setCurrentViewState('finishing-entry')}
                     onOpenKancingEntry={() => setCurrentViewState('kancing-entry')}
+                    onOpenReceiveBarang={(orderId) => { setReceiveTarget(orderId); setCurrentViewState('receive-barang'); }}
                   />
                 )}
                 {currentView === 'invoicing' && (
                   <InvoicingPage poJump={poJump} onClearPoJump={clearPoJump} />
                 )}
-                {currentView === 'order-entry' && (
-                  <OrderEntry poJump={poJump} onClearPoJump={clearPoJump} />
-                )}
                 {currentView === 'planning-produksi' && <PlanningProduksiPage />}
                 {currentView === 'complain-penalti' && <ComplainPenaltiPage />}
                 {currentView === 'target-jahit' && <TargetJahitPage />}
                 {currentView === 'register-harga' && <RegisterHargaPage onOpenPo={openPoIn} />}
+                {currentView === 'register-material' && <RegisterMaterialPage />}
                 {currentView === 'kategori-biaya' && <KategoriBiayaPage />}
                 {currentView === 'expense' && <ExpensePage />}
                 {currentView === 'contact' && <ContactPage />}
                 {currentView === 'laporan-target-jahit' && <LaporanTargetJahitPage />}
                 {currentView === 'laporan-kinerja-produksi' && <LaporanKinerjaProduksiPage />}
                 {currentView === 'stock-monitoring' && <StockMonitoringPage />}
+                {currentView === 'receive-barang' && <ReceiveBarangPage initialOrderId={receiveTarget} />}
                 {currentView === 'profit-loss' && <ProfitLossPage />}
 
                 {/* DataTable pages with toolbar - only for views not listed above */}
-                {!['sewing-entry', 'finishing-entry', 'kancing-entry', 'production-monitoring', 'invoicing', 'order-entry', 'planning-produksi', 'complain-penalti', 'target-jahit', 'register-penjahit', 'register-client', 'register-harga', 'kategori-biaya', 'expense', 'vendor', 'contact', 'laporan-target-jahit', 'laporan-kinerja-produksi', 'stock-monitoring', 'profit-loss'].includes(currentView) && (
+                {!['sewing-entry', 'finishing-entry', 'kancing-entry', 'production-monitoring', 'invoicing', 'order-entry', 'planning-produksi', 'complain-penalti', 'target-jahit', 'register-penjahit', 'register-client', 'register-harga', 'register-material', 'kategori-biaya', 'expense', 'vendor', 'contact', 'laporan-target-jahit', 'laporan-kinerja-produksi', 'stock-monitoring', 'receive-barang', 'profit-loss'].includes(currentView) && (
                   <>
                     <TopBar onRefresh={handleRefresh} onAddNew={handleAddNew} />
                     <ViewTabs
@@ -796,6 +820,7 @@ function AuthenticatedApp() {
                     />
                   </>
                 )}
+                </>}
               </div>
             </SidebarInset>
           </SidebarProvider>

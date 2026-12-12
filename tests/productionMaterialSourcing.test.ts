@@ -1,0 +1,184 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import ts from 'typescript';
+import { z } from 'zod';
+
+const source = readFileSync(new URL('../src/services/productionOrders.ts', import.meta.url), 'utf8');
+const dialogSource = readFileSync(new URL('../src/components/OrderEntry/OrderEntryDialog.tsx', import.meta.url), 'utf8');
+
+const sourcing = {
+  orderId: 'PO-1',
+  rows: [
+    { materialId: 'KAIN-01', category: 'fabric', unit: 'm', qtyPerPiece: 1.75, providedBy: 'CLIENT', unitPrice: null },
+    { materialId: 'BENANG-01', category: 'accessories', unit: 'pcs', qtyPerPiece: 4, providedBy: 'KONVEKSI', unitPrice: 750 },
+  ],
+  saved: false,
+};
+
+function harness(reply: (name: string) => unknown = () => sourcing, rpcError: unknown = null) {
+  const calls: { name: string; args: unknown }[] = [];
+  const exports: Record<string, (...args: unknown[]) => unknown> = {};
+  vm.runInNewContext(
+    ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText,
+    {
+      exports,
+      Error,
+      require(name: string) {
+        if (name === 'zod') return { z };
+        if (name === '@/lib/supabase') {
+          return { supabase: { rpc: async (rpcName: string, args: unknown) => { calls.push({ name: rpcName, args }); return { data: reply(rpcName), error: rpcError }; } } };
+        }
+        if (name === '@/services/productPhotos') {
+          return {
+            productPhotoUrl: (path: string | null) => (path ? `url:${path}` : null),
+            removeProductPhotoByPath: async () => ({ error: null }),
+            uploadVariationPhoto: async () => ({ filePath: 'unused', error: null }),
+          };
+        }
+        throw new Error(name);
+      },
+    },
+  );
+  return { service: exports, calls };
+}
+
+test('fetch reads production_material_sourcing_get and keeps server defaults', async () => {
+  const { service, calls } = harness();
+  const result = await service.fetchMaterialSourcing(' PO-1 ') as { data: unknown; error: unknown };
+  assert.equal(result.error, null);
+  assert.deepEqual(JSON.parse(JSON.stringify(result.data)), sourcing);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [{ name: 'production_material_sourcing_get', args: { p_order_id: 'PO-1' } }]);
+});
+
+test('malformed sourcing payloads are rejected instead of rendered', async () => {
+  const invalid = [
+    { ...sourcing, orderId: 'PO-other' },
+    null,
+    { ...sourcing, rows: 'KAIN-01' },
+    { ...sourcing, rows: [{ ...sourcing.rows[0], providedBy: 'CLIENTISH' }] },
+    { ...sourcing, rows: [{ ...sourcing.rows[0], qtyPerPiece: 0 }] },
+    { ...sourcing, rows: [{ ...sourcing.rows[0], unit: ' ' }] },
+    { ...sourcing, rows: [{ ...sourcing.rows[0], unitPrice: -1 }] },
+    { ...sourcing, rows: [{ ...sourcing.rows[0], materialId: ' ' }] },
+    { ...sourcing, rows: [{ ...sourcing.rows[0], extra: true }] },
+    { orderId: 'PO-1', rows: sourcing.rows },
+  ];
+  for (const payload of invalid) {
+    const { service } = harness(() => payload);
+    const result = await service.fetchMaterialSourcing('PO-1') as { data: unknown; error: Error | null };
+    assert.equal(result.data, null, JSON.stringify(payload));
+    assert.match(result.error!.message, /Invalid production material sourcing response/);
+  }
+});
+
+test('save sends exactly {orderId, rows} with client prices nulled and normalized text', async () => {
+  const { service, calls } = harness();
+  const result = await service.saveMaterialSourcing({
+    orderId: ' PO-1 ',
+    rows: [
+      { materialId: ' KAIN-01 ', category: ' fabric ', unit: ' m ', qtyPerPiece: 1.75, providedBy: 'CLIENT', unitPrice: null },
+      { materialId: 'BENANG-01', category: 'accessories', unit: 'pcs', qtyPerPiece: 4, providedBy: 'KONVEKSI', unitPrice: 750 },
+    ],
+  }) as { data: unknown; error: unknown };
+  assert.equal(result.error, null);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].name, 'production_material_sourcing_save');
+  const input = (calls[0].args as { p_input: Record<string, unknown> }).p_input;
+  assert.deepEqual(Object.keys(input).sort(), ['orderId', 'rows']);
+  assert.deepEqual(JSON.parse(JSON.stringify(input)), { orderId: sourcing.orderId, rows: sourcing.rows });
+});
+
+test('save rejects duplicates and invalid rows locally without calling the RPC', async () => {
+  const { service, calls } = harness();
+  const base = { materialId: 'KAIN-01', category: 'fabric', unit: 'm', qtyPerPiece: 1, providedBy: 'CLIENT', unitPrice: null };
+  const cases = [
+    { rows: [base, base], pattern: /duplikat: KAIN-01/i },
+    { rows: [{ ...base, materialId: ' ' }], pattern: /Material wajib diisi/ },
+    { rows: [{ ...base, qtyPerPiece: 0 }], pattern: /Qty per potong/ },
+    { rows: [{ ...base, unit: ' ' }], pattern: /Satuan material wajib diisi/ },
+    { rows: [{ ...base, unitPrice: -5 }], pattern: /Harga satuan/ },
+  ];
+  for (const entry of cases) {
+    const result = await service.saveMaterialSourcing({ orderId: 'PO-1', rows: entry.rows }) as { data: unknown; error: Error | null };
+    assert.equal(result.data, null);
+    assert.match(result.error!.message, entry.pattern);
+  }
+  assert.equal(calls.length, 0);
+});
+
+test('server refusals are propagated unchanged and a minimal ack is accepted', async () => {
+  const refusal = Object.assign(new Error('INVALID_INPUT: material not provided by client'), { code: 'P0001' });
+  const refused = harness(() => null, refusal);
+  const rejected = await refused.service.saveMaterialSourcing({
+    orderId: 'PO-1', rows: [{ materialId: 'KAIN-01', category: 'fabric', unit: 'm', qtyPerPiece: 1, providedBy: 'CLIENT', unitPrice: null }],
+  }) as { data: unknown; error: unknown };
+  assert.equal(rejected.data, null);
+  assert.equal(rejected.error, refusal);
+
+  const ack = harness(() => ({ orderId: 'PO-1' }));
+  const accepted = await ack.service.saveMaterialSourcing({
+    orderId: 'PO-1', rows: [{ materialId: 'KAIN-01', category: 'fabric', unit: 'm', qtyPerPiece: 1, providedBy: 'CLIENT', unitPrice: null }],
+  }) as { data: { saved: boolean }; error: unknown };
+  assert.equal(accepted.error, null);
+  assert.equal(accepted.data.saved, true);
+});
+
+function dialogFns() {
+  const ast = ts.createSourceFile('dialog.tsx', dialogSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const names = ['defaultMaterialProvidedBy', 'newSourcingRow', 'sourcingRowsFromBom', 'sourcingRowsFromServer'];
+  const declarations: string[] = [];
+  function visit(node: ts.Node) {
+    if (ts.isFunctionDeclaration(node) && node.name && names.includes(node.name.text)) declarations.push(node.getText(ast));
+    ts.forEachChild(node, visit);
+  }
+  visit(ast);
+  assert.equal(declarations.length, names.length);
+  const context = vm.createContext({ Error, Number, String, Map, Set, Array });
+  vm.runInContext(
+    ts.transpileModule(`let sourcingRowSequence = 0;\n${declarations.join('\n')}`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText,
+    context,
+  );
+  return context;
+}
+
+test('BOM lines default fabric to CLIENT and accessories to KONVEKSI', () => {
+  const fns = dialogFns();
+  const rows = fns.sourcingRowsFromBom([
+    { id: '1', materialId: 'KAIN-01', category: 'fabric', quantity: 1.75, unit: 'm' },
+    { id: '2', materialId: 'BENANG-01', category: 'Accessories', quantity: 4, unit: 'pcs' },
+    { id: '3', materialId: 'LABEL-01', quantity: 1, unit: 'pcs' },
+  ]) as Array<Record<string, unknown>>;
+  assert.deepEqual(rows.map(row => row.providedBy), ['CLIENT', 'KONVEKSI', 'KONVEKSI']);
+  assert.equal(rows[0].qtyPerPiece, '1.75');
+  assert.equal(rows[0].manual, false);
+});
+
+test('saved sourcing rows keep their provider, price and per-piece quantity', () => {
+  const fns = dialogFns();
+  const rows = fns.sourcingRowsFromServer([
+    { materialId: 'KAIN-01', category: 'fabric', unit: 'm', qtyPerPiece: 1.75, providedBy: 'CLIENT', unitPrice: null },
+    { materialId: 'BENANG-01', category: 'accessories', unit: 'pcs', qtyPerPiece: 4, providedBy: 'KONVEKSI', unitPrice: 750 },
+  ]) as Array<Record<string, unknown>>;
+  assert.deepEqual(rows.map(row => row.providedBy), ['CLIENT', 'KONVEKSI']);
+  assert.deepEqual(rows.map(row => row.unitPrice), ['', '750']);
+  assert.equal(rows[0].qtyPerPiece, '1.75');
+  // Received quantity belongs to the Receive step, not this draft row.
+  assert.equal('receivedQty' in rows[0], false);
+});
+
+test('the Request table exposes provide-by and unit price but no receipt column', () => {
+  assert.match(dialogSource, />Penyedia</);
+  assert.match(dialogSource, />Harga</);
+  assert.doesNotMatch(dialogSource, />Qty diterima</);
+  assert.match(dialogSource, /<SelectItem value="CLIENT">Client<\/SelectItem>/);
+  assert.match(dialogSource, /<SelectItem value="KONVEKSI">Konveksi<\/SelectItem>/);
+  assert.match(dialogSource, /aria-label={`Disediakan oleh material \$\{rowLabel\}`}/);
+  assert.match(dialogSource, /aria-label={`Harga satuan material \$\{rowLabel\}`}/);
+  // Harga satuan untuk baris Client dirender sebagai input disabled.
+  assert.match(dialogSource, /placeholder="—"\s*title="Harga satuan hanya untuk material Konveksi"/);
+  assert.match(dialogSource, /fetchMaterialSourcing\(data\.id\)/);
+  assert.doesNotMatch(dialogSource, /fetchMaterialReceipt/);
+  assert.doesNotMatch(dialogSource, /saveMaterialReceipt/);
+});
