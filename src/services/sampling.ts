@@ -26,10 +26,18 @@ const audit = auditInput.extend({
   recordedAt: z.iso.datetime({ offset: true }),
 });
 const materialSource = z.enum(['CLIENT', 'KONVEKSI']);
+/** Verified design photo ref; the path owner check stays server-side (sampling_mutate). */
+const designPhoto = z.strictObject({
+  path: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/design\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(?:jpg|png|webp)$/i),
+  fileName: nonblank, contentType: z.enum(['image/jpeg', 'image/png', 'image/webp']),
+  sizeBytes: z.number().int().min(1).max(20971520),
+}).refine(value => (value.contentType === 'image/jpeg' && value.path.endsWith('.jpg'))
+  || (value.contentType === 'image/png' && value.path.endsWith('.png'))
+  || (value.contentType === 'image/webp' && value.path.endsWith('.webp')));
 const requestDetails = z.strictObject({
   size: nonblank, requestDate: date, materialSource,
   materials: z.array(z.strictObject({ materialId: nonblank, name: nonblank, category: nonblank, quantity: z.number().finite().positive(), unit: nonblank })).nonempty(),
-  additionalItems: z.string(), picClient: z.string().optional(),
+  additionalItems: z.string(), picClient: z.string().optional(), designPhoto: designPhoto.optional(),
 });
 const line = z.strictObject({ id: nonblank, category: nonblank.optional(), materialId: nonblank, quantity: z.number().finite().positive(), unit: nonblank });
 const lines = z.array(line).nonempty().refine(values => new Set(values.map(value => value.id)).size === values.length);

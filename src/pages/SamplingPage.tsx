@@ -7,6 +7,8 @@ import {
 } from '@/lib/samplingFormErrors';
 import { useAuth } from '@/contexts/AuthContext';
 import * as sampling from '@/services/sampling';
+import { samplingRequestMediaUrl, uploadSamplingRequestMedia } from '@/services/samplingRequestMedia';
+import { MAX_SAMPLING_UPLOAD_BYTES } from '@/lib/r2';
 import { fetchAll, type RegisterClientRow } from '@/services/registerClient';
 import { SamplingRequestDetailsForm } from '@/components/Sampling/SamplingRequestDetailsForm';
 import type { SamplingRequestDetails, SamplingRequest, SamplingStage } from '@/types/sampling';
@@ -59,6 +61,23 @@ function samplingIssueList(id: string, issues: SamplingFormIssue[]) {
 
 type Operation = sampling.SamplingOperation & { actionKey: string; send: () => Promise<sampling.SamplingResult<sampling.SamplingMutationReadback>> };
 
+const DESIGN_PHOTO_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+
+/** Locally staged design photo for create (no request id exists until save). */
+interface StagedDesignPhoto { file: File; previewUrl: string }
+
+/** Mutable details shape accepted by the sampling service (zod-inferred input). */
+type MutableSamplingRequestDetails = Omit<SamplingRequestDetails, 'materials' | 'designPhoto'> & {
+  materials: { materialId: string; name: string; category: string; quantity: number; unit: string }[];
+  designPhoto?: SamplingRequestDetails['designPhoto'];
+};
+
+function stripDesignPhoto(details: SamplingRequestDetails): MutableSamplingRequestDetails {
+  const rest = { ...details } as MutableSamplingRequestDetails;
+  delete rest.designPhoto;
+  return { ...rest, materials: rest.materials.map(line => ({ ...line })) };
+}
+
 export function SamplingPage({ onUnresolvedChange }: { onUnresolvedChange?: (unresolved: boolean) => void }) {
   const { profile } = useAuth();
   const canWrite = profile.role === 'owner' || profile.role === 'inventory' || profile.role === 'finance';
@@ -68,6 +87,11 @@ export function SamplingPage({ onUnresolvedChange }: { onUnresolvedChange?: (unr
   const [product, setProduct] = useState('');
   const [requestDetails, setRequestDetails] = useState<SamplingRequestDetails>(EMPTY_REQUEST_DETAILS);
   const [editDetails, setEditDetails] = useState<SamplingRequestDetails>(EMPTY_REQUEST_DETAILS);
+  const [stagedDesignPhoto, setStagedDesignPhoto] = useState<StagedDesignPhoto | null>(null);
+  const stagedDesignPhotoRef = useRef<StagedDesignPhoto | null>(null);
+  const stagedDesignPhotoUrlOwned = useRef(false);
+  const [editDesignPhotoError, setEditDesignPhotoError] = useState('');
+  const [createDesignPhotoError, setCreateDesignPhotoError] = useState('');
   const requestDetailsDirty = useRef(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [createTouched, setCreateTouched] = useState(false);
@@ -121,6 +145,70 @@ export function SamplingPage({ onUnresolvedChange }: { onUnresolvedChange?: (unr
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, [operation, deleteOperation, onUnresolvedChange]);
+
+  function clearStagedDesignPhoto(revoke = true) {
+    const staged = stagedDesignPhotoRef.current;
+    if (revoke && staged && stagedDesignPhotoUrlOwned.current) URL.revokeObjectURL(staged.previewUrl);
+    stagedDesignPhotoRef.current = null;
+    stagedDesignPhotoUrlOwned.current = false;
+    setStagedDesignPhoto(null);
+    setCreateDesignPhotoError('');
+  }
+
+  function stageDesignPhotoFile(file: File | null | undefined) {
+    if (!file) return;
+    if (!DESIGN_PHOTO_TYPES.has(file.type) || !Number.isSafeInteger(file.size) || file.size < 1 || file.size > MAX_SAMPLING_UPLOAD_BYTES) {
+      setCreateDesignPhotoError(file.type && !DESIGN_PHOTO_TYPES.has(file.type)
+        ? 'Photo Design Sample harus JPEG/PNG/WebP.'
+        : 'Photo Design Sample harus berukuran 1 byte hingga 20 MB.');
+      return;
+    }
+    clearStagedDesignPhoto();
+    const staged = { file, previewUrl: URL.createObjectURL(file) };
+    stagedDesignPhotoRef.current = staged;
+    stagedDesignPhotoUrlOwned.current = true;
+    setStagedDesignPhoto(staged);
+    setCreateDesignPhotoError('');
+  }
+
+  function handleCreateDesignPhotoChange(event: { target: { files?: FileList | null } }) {
+    if (locked || loading || !canWrite || running.current || reading.current || held.current || deleteHeld.current) return;
+    stageDesignPhotoFile(event.target.files?.[0] ?? null);
+  }
+
+  function handleEditDesignPhotoChange(event: { target: { files?: FileList | null } }) {
+    if (locked || loading || !canWrite || !selected || selected.stage !== 'REQUEST' || viewStage !== 'REQUEST'
+      || running.current || reading.current || held.current || deleteHeld.current) return;
+    const file = event.target.files?.[0] ?? null;
+    if (!file) return;
+    if (!DESIGN_PHOTO_TYPES.has(file.type) || !Number.isSafeInteger(file.size) || file.size < 1 || file.size > MAX_SAMPLING_UPLOAD_BYTES) {
+      setEditDesignPhotoError(file.type && !DESIGN_PHOTO_TYPES.has(file.type)
+        ? 'Photo Design Sample harus JPEG/PNG/WebP.'
+        : 'Photo Design Sample harus berukuran 1 byte hingga 20 MB.');
+      return;
+    }
+    setEditDesignPhotoError('');
+    void (async () => {
+      try {
+        const uploaded = await uploadSamplingRequestMedia({ requestId: selected.id, kind: 'design', file });
+        if (held.current || running.current) return;
+        requestDetailsDirty.current = true;
+        setSaveTouched(true);
+        setEditDetails(current => ({ ...current, designPhoto: { path: uploaded.path, fileName: uploaded.fileName, contentType: uploaded.contentType, sizeBytes: uploaded.sizeBytes } }));
+      } catch (failure) {
+        setEditDesignPhotoError(failure instanceof Error && failure.message ? failure.message : 'Unggah Photo Design Sample gagal.');
+      }
+    })();
+  }
+
+  function removeEditDesignPhoto() {
+    if (locked || loading || !canWrite || !selected || selected.stage !== 'REQUEST' || viewStage !== 'REQUEST'
+      || running.current || reading.current || held.current || deleteHeld.current) return;
+    setEditDesignPhotoError('');
+    requestDetailsDirty.current = true;
+    setSaveTouched(true);
+    setEditDetails(current => stripDesignPhoto(current) as SamplingRequestDetails);
+  }
 
   async function load(afterRequestId: string | null) {
     if (held.current || deleteHeld.current || reading.current) return;
@@ -198,6 +286,8 @@ export function SamplingPage({ onUnresolvedChange }: { onUnresolvedChange?: (unr
     requestDetailsDirty.current = false;
     setEditDetails(latest.requestDetails ?? EMPTY_REQUEST_DETAILS);
     setRequestDetails(EMPTY_REQUEST_DETAILS);
+    clearStagedDesignPhoto(true);
+    setEditDesignPhotoError('');
     held.current = null; setOperation(null);
     setCreateOpen(false); setCancelOpen(false); setProduct('');
     setCreateTouched(false); setSaveTouched(false); setError('');
@@ -207,12 +297,48 @@ export function SamplingPage({ onUnresolvedChange }: { onUnresolvedChange?: (unr
   function submitCreate() {
     if (running.current || reading.current || held.current || deleteHeld.current || !canWrite || clientError) return;
     // Pre-flight: the service contract is strict, so never call it with an obviously invalid draft.
-    const details = normalizeRequestDetails(requestDetails);
+    // A create-time designPhoto can never be pre-verified (the request id is server-minted),
+    // so the create payload strips it; the staged File is uploaded and attached right after.
+    const details = stripDesignPhoto(normalizeRequestDetails(requestDetails));
     const issues = validateSamplingCreate({ product, clientId, details });
     if (issues.length) { setCreateTouched(true); setError(''); return; }
+    const staged = stagedDesignPhotoRef.current;
     try {
       const input = { actionKey: uuid(), clientId, product: product.trim(), requestDetails: details };
-      void execute({ kind: 'createRequest', input, actionKey: input.actionKey, send: () => sampling.createRequest(input) });
+      if (!staged) {
+        void execute({ kind: 'createRequest', input, actionKey: input.actionKey, send: () => sampling.createRequest(input) });
+        return;
+      }
+      // Two-step create: sampling first (existing retry machinery), then photo
+      // upload + details attach. If step 2 fails, execute holds the CREATE
+      // operation with its receipt, so the normal recovery notice offers
+      // "Periksa / ulangi operasi yang sama": retry replays create by key
+      // (returns the original), then re-uploads the retained staged File.
+      void execute({
+        kind: 'createRequest', input, actionKey: input.actionKey,
+        send: async () => {
+          const created = await sampling.createRequest(input);
+          if (created.error) return created;
+          const requestId = created.data.latest.id;
+          try {
+            const uploaded = await uploadSamplingRequestMedia({ requestId, kind: 'design', file: staged.file });
+            const attachActionKey = uuid();
+            const attached = await sampling.updateRequestDetails({
+              actionKey: attachActionKey, requestId, expectedRevision: created.data.latest.revision,
+              requestDetails: {
+                ...details,
+                designPhoto: { path: uploaded.path, fileName: uploaded.fileName, contentType: uploaded.contentType, sizeBytes: uploaded.sizeBytes },
+              } as MutableSamplingRequestDetails,
+            });
+            if (attached.error) return attached;
+            return attached;
+          } catch (failure) {
+            // Sampling exists but has no photo yet: surface a real error and
+            // keep the staged file + create operation for retry, never fake it.
+            return { data: null, error: failure instanceof Error ? failure : new Error('Unggah Photo Design Sample gagal.') };
+          }
+        },
+      });
     } catch (failure) { setError(samplingErrorMessage(failure)); }
   }
 
@@ -308,9 +434,11 @@ export function SamplingPage({ onUnresolvedChange }: { onUnresolvedChange?: (unr
 
   function closeCreate(open: boolean) {
     if (locked || running.current || reading.current || held.current || deleteHeld.current) return;
-    if (!open) setCreateTouched(false);
+    if (!open) { setCreateTouched(false); clearStagedDesignPhoto(true); }
     setCreateOpen(open);
   }
+
+  useEffect(() => { if (!createOpen) clearStagedDesignPhoto(true); }, [createOpen]);
 
   const recoveryNotice = <>
     {error && <Alert variant="destructive"><AlertDescription>{error} · Data tidak disimulasikan. Backend/RPC Sampling harus tersedia.</AlertDescription></Alert>}
@@ -462,7 +590,7 @@ export function SamplingPage({ onUnresolvedChange }: { onUnresolvedChange?: (unr
 
             {!selected.requestDetails && <p className="text-sm text-muted-foreground">Detail Request lama belum tercatat. Tidak disimpulkan dari BOM.</p>}
             <form className="space-y-3" onSubmit={event => { event.preventDefault(); saveRequestDetails(); }}>
-              <SamplingRequestDetailsForm key={selected.id} value={editDetails} disabled={locked || loading || !canWrite || selected.stage !== 'REQUEST'} showFieldErrors={saveTouched} onChange={value => {
+              <SamplingRequestDetailsForm key={selected.id} value={editDetails} disabled={locked || loading || !canWrite || selected.stage !== 'REQUEST'} showFieldErrors={saveTouched} designPhotoChange={event => handleEditDesignPhotoChange(event)} designPhotoPreview={editDetails.designPhoto && samplingRequestMediaUrl(editDetails.designPhoto.path) ? { src: samplingRequestMediaUrl(editDetails.designPhoto.path) as string, alt: editDetails.designPhoto.fileName, onRemove: () => removeEditDesignPhoto(), removeLabel: 'Hapus Photo Design Sample' } : null} designPhotoError={editDesignPhotoError} onChange={value => {
                 if (locked || loading || !canWrite || selected.stage !== 'REQUEST' || running.current || reading.current || held.current || deleteHeld.current) return;
                 requestDetailsDirty.current = true;
                 setSaveTouched(true);
@@ -533,7 +661,7 @@ export function SamplingPage({ onUnresolvedChange }: { onUnresolvedChange?: (unr
               <Card className="border-0 shadow-none"><CardContent className="p-0">
                 <form className="space-y-3" onSubmit={event => { event.preventDefault(); submitCreate(); }}>
                   {clientError && <Alert variant="destructive"><AlertDescription>{clientError}</AlertDescription></Alert>}
-                  <SamplingRequestDetailsForm value={requestDetails} disabled={locked || loading || !canWrite} showFieldErrors={createTouched} onChange={value => {
+                  <SamplingRequestDetailsForm value={requestDetails} disabled={locked || loading || !canWrite} showFieldErrors={createTouched} designPhotoChange={event => handleCreateDesignPhotoChange(event)} designPhotoPreview={stagedDesignPhoto ? { src: stagedDesignPhoto.previewUrl, alt: stagedDesignPhoto.file.name, onRemove: () => clearStagedDesignPhoto() } : null} designPhotoError={createDesignPhotoError} onChange={value => {
                     if (locked || loading || !canWrite || held.current || deleteHeld.current || running.current || reading.current) return;
                     setCreateTouched(true);
                     setRequestDetails(value);
@@ -542,7 +670,7 @@ export function SamplingPage({ onUnresolvedChange }: { onUnresolvedChange?: (unr
                   <div className="space-y-2"><Label htmlFor="sampling-client">Client</Label><Select value={clientId} disabled={locked || loading || !canWrite || !!clientError} onValueChange={value => { if (!locked && !loading && canWrite && !held.current && !deleteHeld.current && !running.current && !reading.current) { setCreateTouched(true); setClientId(value); } }}><SelectTrigger id="sampling-client" aria-invalid={createTouched && !clientId || undefined} aria-describedby={createTouched && createIssues.length ? 'sampling-create-issues' : undefined}><SelectValue placeholder="Pilih client" /></SelectTrigger><SelectContent>{clients.map(client => <SelectItem key={client.id} value={String(client.id)}>{client.namaClient} · {client.kodeClient}</SelectItem>)}</SelectContent></Select></div>
                   </SamplingRequestDetailsForm>
                   {createTouched && createIssues.length > 0 && samplingIssueList('sampling-create-issues', createIssues)}
-                  <div className="sticky bottom-0 flex justify-end gap-2 border-t bg-background py-3"><Button type="button" variant="outline" disabled={locked || loading} onClick={() => closeCreate(false)}>Batal</Button><Button type="submit" disabled={locked || loading || !canWrite || !!clientError || createIssues.length > 0} onClick={submitCreate}>Buat Sampling</Button></div>
+                  <div className="sticky bottom-0 flex justify-end gap-2 border-t bg-background py-3"><Button type="button" variant="outline" disabled={locked || loading} onClick={() => closeCreate(false)}>Batal</Button><Button type="submit" disabled={locked || loading || !canWrite || !!clientError || createIssues.length > 0 || !!createDesignPhotoError} onClick={submitCreate}>Buat Sampling</Button></div>
                   {pending && <p role="status">Memproses request…</p>}
                 </form>
               </CardContent></Card>

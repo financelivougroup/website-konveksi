@@ -118,7 +118,7 @@ test('review and completion fields render exactly the standard Kode Client Input
   }) as { Input: { render: (props: Record<string, unknown>, ref: null) => Element } };
   const { SamplingRequestDetailsForm } = loadComponent('../src/components/Sampling/SamplingRequestDetailsForm.tsx', {
     react: { useState: (value: unknown) => [value, () => {}], useEffect: () => {} },
-    '@/lib/sampling': { samplingAttemptVersion: () => '01' },
+    '@/lib/sampling': { samplingAttemptVersion: () => '1' },
     '@/lib/samplingFormErrors': samplingFormErrors,
     '@/services/materialCatalog': {}, './SamplingMediaField': { SamplingMediaField: renderSamplingMediaField },
   }) as { SamplingRequestDetailsForm: (props: unknown) => Element };
@@ -566,8 +566,8 @@ test('previous review uses exact prior decision feedback rather than prior work 
   assert.ok(elements(tree).some(item => item.type === 'Textarea' && item.props.value === 'Client feedback' && item.props.readOnly));
   assert.ok(text(tree).includes('client-video-reference'));
   assert.ok(!text(tree).includes('NOT client feedback'));
-  assert.ok(elements(tree).some(item => item.props.value === 'Attempt #1'));
-  assert.ok(elements(tree).some(item => item.props.value === '01'));
+  assert.ok(elements(tree).some(item => item.props.value === '1'));
+  assert.ok(elements(tree).some(item => item.props.value === '1'));
 });
 
 test('Progress stacks review media above full-width feedback with reference field heights and distinct sticky actions', () => {

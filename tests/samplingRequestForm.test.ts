@@ -38,16 +38,18 @@ function harness(disabled = false, showFieldErrors = false) {
 
 test('Request renders approved row order, retained unit and explicit disabled media controls', () => {
   const tree = harness().render();
-  assert.deepEqual(nodes(tree).filter(node => node.props['data-request-row']).map(node => node.props['data-request-row']), ['product-size', 'attempt-code', 'version-date', 'fabric-details', 'additional-items', 'fabric-category-quantity', 'client-code', 'document-pic', 'workcode-design']);
-  for (const id of ['sampling-document', 'sampling-design-photo']) {
-    const input = nodes(tree).find(node => node.props.id === id)!;
-    assert.equal(input.props.type, 'file'); assert.equal(input.props.disabled, true);
-    assert.match(String(input.props.title), /Upload (belum tersedia|Request ditunda sampai integrasi Cloudflare)/);
-  }
+  assert.deepEqual(nodes(tree).filter(node => node.props['data-request-row']).map(node => node.props['data-request-row']), ['product-size', 'attempt-code', 'version-date', 'fabric-details', 'additional-items', 'fabric-category-quantity', 'client-code', 'pic-client', 'workcode-design']);
+  // Document Sample is removed entirely; the design picker is wired (page owns it),
+  // so without a page handler it stays enabled-by-default rather than force-disabled.
+  assert.equal(nodes(tree).some(node => node.props.id === 'sampling-document'), false);
+  const input = nodes(tree).find(node => node.props.id === 'sampling-design-photo')!;
+  assert.equal(input.props.type, 'file');
+  assert.notEqual(input.props.disabled, true);
+  assert.doesNotMatch(String(input.props.title ?? ''), /Upload (belum tersedia|Request ditunda)/);
   const labels = nodes(tree).filter(node => node.type === 'Label');
   assert.ok(labels.some(node => Array.isArray(node.props.children) && node.props.children.join('') === 'Jumlah Kain (YARD)'));
   assert.equal(nodes(tree).find(node => node.props.id === 'sampling-version')?.props.value, 'Belum ada attempt');
-  assert.equal(nodes(harness().render({ sequence: 2 })).find(node => node.props.id === 'sampling-version')?.props.value, '02');
+  assert.equal(nodes(harness().render({ sequence: 2 })).find(node => node.props.id === 'sampling-version')?.props.value, '2');
 });
 
 test('Request labels Code separately from Kode Client and divides identity from version/date', () => {

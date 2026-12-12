@@ -7,6 +7,7 @@ import * as r2 from '../src/lib/r2.ts';
 
 const requestId = '11111111-1111-4111-8111-111111111111';
 const objectId = '33333333-3333-4333-8333-333333333333';
+
 function harness(error: Error | null = null) {
   const calls: unknown[] = [];
   const exports = {} as typeof import('../src/services/samplingRequestMedia.ts');
@@ -16,7 +17,7 @@ function harness(error: Error | null = null) {
     if (name === '@/lib/r2') return r2;
     if (name === '@/lib/utils') return { randomUuid: () => objectId };
     if (name === '@/services/r2Storage') return {
-      uploadToR2: async (input: unknown) => { calls.push(input); return { error }; },
+      uploadToR2: async (input: unknown) => { calls.push(input); if (error) throw error; return { key: 'x' }; },
       durableAttachmentUrlFor: () => '',
       publicUrlFor: (bucket: string, path: string) => `https://media.example/${bucket}/${path}`,
     };
@@ -25,61 +26,59 @@ function harness(error: Error | null = null) {
   return { calls, service: exports };
 }
 
-for (const kind of ['document', 'design'] as const) {
-  for (const type of ['image/jpeg', 'image/png', 'image/webp']) {
-    test(`${kind} accepts ${type} with a request-level path`, async () => {
-      const h = harness();
-      const result = await h.service.uploadSamplingRequestMedia({ requestId, kind, file: new File(['x'], 'photo', { type }) });
-      assert.equal(result.error, null);
-      assert.ok(result.data?.path.startsWith(`${requestId}/${kind}/`));
-      assert.equal(h.calls.length, 1);
-      assert.ok(h.service.samplingRequestMediaUrl(result.data!.path)?.startsWith('https://media.example/sampling-request-media/'));
-    });
-  }
-  for (const type of ['', 'application/octet-stream', 'application/msword', 'image/svg+xml', 'image/gif', 'video/mp4', ...(kind === 'design' ? ['application/pdf'] : [])]) {
-    test(`${kind} rejects unsupported ${type}`, async () => {
-      const h = harness();
-      assert.ok((await h.service.uploadSamplingRequestMedia({ requestId, kind, file: new File(['x'], 'x', { type }) })).error);
-      assert.equal(h.calls.length, 0);
-    });
-  }
-}
-for (const size of [0, -1, 1.5, 10485761, NaN]) {
-  test(`rejects invalid size ${size} before upload`, async () => {
+test('design accepts JPEG/PNG/WebP with a request-level path and returns upload metadata only', async () => {
+  for (const [type, ext] of [['image/jpeg', 'jpg'], ['image/png', 'png'], ['image/webp', 'webp']] as const) {
     const h = harness();
-    const file = new File(['x'], 'x.pdf', { type: 'application/pdf' });
-    Object.defineProperty(file, 'size', { value: size });
-    assert.ok((await h.service.uploadSamplingRequestMedia({ requestId, kind: 'document', file })).error);
-    assert.equal(h.calls.length, 0);
-  });
-}
-test('accepts the existing 10 MB cap, rejects unsafe identity/path and propagates denial', async () => {
-  const h = harness();
-  const file = new File(['x'], 'x.png', { type: 'image/png' });
-  Object.defineProperty(file, 'size', { value: 10485760 });
-  assert.equal((await h.service.uploadSamplingRequestMedia({ requestId, kind: 'design', file })).error, null);
-  for (const id of ['../x', requestId + '/extra', requestId + '%2f', ' ' + requestId]) {
-    assert.ok((await h.service.uploadSamplingRequestMedia({ requestId: id, kind: 'design', file })).error);
+    const result = await h.service.uploadSamplingRequestMedia({ requestId, kind: 'design', file: new File(['x'], 'photo', { type }) });
+    assert.equal(result.path, `${requestId}/design/${objectId}.${ext}`);
+    assert.equal(result.kind, 'design');
+    assert.equal(result.contentType, type);
+    assert.equal(h.calls.length, 1);
+    assert.equal((h.calls[0] as { logicalBucket: string }).logicalBucket, 'sampling-request-media');
+    assert.equal('persisted' in result, false);
+    assert.ok(h.service.samplingRequestMediaUrl(result.path)?.startsWith('https://media.example/sampling-request-media/'));
   }
-  assert.equal(h.calls.length, 1);
-  for (const path of [null, '../x', `${requestId}/design/${objectId}.pdf`, `${requestId}/document/${objectId}.pdf?x`, `${requestId}/${objectId}/${objectId}.jpg`]) {
-    assert.equal(h.service.samplingRequestMediaUrl(path), null);
-  }
-  const denied = new Error('SAMPLING_REQUEST_UPLOAD_NOT_CONFIGURED');
-  const result = await harness(denied).service.uploadSamplingRequestMedia({ requestId, kind: 'design', file });
-  assert.equal(result.data, null);
-  assert.equal(result.error, denied);
 });
 
-test('Request PDF upload uses request/document/object path and returns upload metadata only', async () => {
+test('design rejects PDF and every non-image type before upload', async () => {
+  for (const type of ['', 'application/pdf', 'application/octet-stream', 'application/msword', 'image/svg+xml', 'image/gif', 'video/mp4']) {
+    const h = harness();
+    await assert.rejects(h.service.uploadSamplingRequestMedia({ requestId, kind: 'design', file: new File(['x'], 'x', { type }) }));
+    assert.equal(h.calls.length, 0);
+  }
+});
+
+test('size follows the 20 MB evidence ceiling end-to-end (hint, service, worker path)', async () => {
   const h = harness();
-  const file = new File(['pdf'], '../../document.pdf', { type: 'application/pdf' });
-  const result = await h.service.uploadSamplingRequestMedia({ requestId, kind: 'document', file });
-  assert.equal(result.error, null);
-  assert.deepEqual(JSON.parse(JSON.stringify(result.data)), {
-    kind: 'document', path: `${requestId}/document/${objectId}.pdf`, fileName: '../../document.pdf',
-    contentType: 'application/pdf', sizeBytes: 3, fileUrl: '',
-  });
-  assert.equal((h.calls[0] as { logicalBucket: string }).logicalBucket, 'sampling-request-media');
-  assert.equal('persisted' in result.data!, false);
+  const big = new File(['x'], 'x.png', { type: 'image/png' });
+  Object.defineProperty(big, 'size', { value: 15 * 1024 * 1024 });
+  assert.equal((await h.service.uploadSamplingRequestMedia({ requestId, kind: 'design', file: big })).path.endsWith('.png'), true);
+  assert.equal(h.calls.length, 1);
+  const h2 = harness();
+  const tooBig = new File(['x'], 'x.png', { type: 'image/png' });
+  Object.defineProperty(tooBig, 'size', { value: r2.MAX_SAMPLING_UPLOAD_BYTES + 1 });
+  await assert.rejects(h2.service.uploadSamplingRequestMedia({ requestId, kind: 'design', file: tooBig }));
+  assert.equal(h2.calls.length, 0);
+  for (const size of [0, -1, 1.5, NaN]) {
+    const hx = harness();
+    const f = new File(['x'], 'x.png', { type: 'image/png' });
+    Object.defineProperty(f, 'size', { value: size });
+    await assert.rejects(hx.service.uploadSamplingRequestMedia({ requestId, kind: 'design', file: f }));
+    assert.equal(hx.calls.length, 0);
+  }
+});
+
+test('rejects unsafe identity/path and propagates transport denial without faking success', async () => {
+  const file = new File(['x'], 'x.png', { type: 'image/png' });
+  for (const id of ['../x', requestId + '/extra', requestId + '%2f', ' ' + requestId]) {
+    const h = harness();
+    await assert.rejects(h.service.uploadSamplingRequestMedia({ requestId: id, kind: 'design', file }));
+  }
+  const denied = new Error('SAMPLING_REQUEST_MEDIA_ASSOCIATION_FAILED');
+  const h = harness(denied);
+  await assert.rejects(h.service.uploadSamplingRequestMedia({ requestId, kind: 'design', file: new File(['x'], 'x.png', { type: 'image/png' }) }), /SAMPLING_REQUEST_MEDIA_ASSOCIATION_FAILED/);
+  for (const path of [null, undefined, '../x', `${requestId}/design/${objectId}.pdf`, `${requestId}/document/${objectId}.pdf?x`, `${requestId}/${objectId}/${objectId}.jpg`]) {
+    assert.equal(h.service.samplingRequestMediaUrl(path as string), null);
+  }
+  assert.ok(h.service.samplingRequestMediaUrl(`${requestId}/design/${objectId}.jpg`)?.startsWith('https://media.example/sampling-request-media/'));
 });

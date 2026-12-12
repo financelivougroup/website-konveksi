@@ -11,6 +11,7 @@ import { allowedOrigins, type Env } from './env';
 import { errorBody, HttpError, json } from './errors';
 import { deleteObject, getObject, putObject } from './sign';
 import { uploadSampling } from './sampling';
+import { uploadSamplingRequestDesignPhoto } from './samplingRequestMedia';
 import { QR_VIDEO_UPLOAD_PREFIX, uploadQrEvidenceVideo } from './qrEvidenceVideo';
 import { handleQrCustomer, QR_CUSTOMER_PREFIX } from './qrCustomer';
 
@@ -181,12 +182,10 @@ async function handleUpload(request: Request, env: Env, origin: string | null): 
 
   const logicalBucket = requireLogicalBucket(request.headers.get('x-r2-bucket'));
   // JWT authentication alone does not authorize writes to a Sampling attempt.
-  // Keep this bucket fail-closed until the server verifies role, request/attempt
-  // association, mutable lifecycle and object ownership before any R2 write.
+  // The design-photo bucket uses the same verified reserve/R2/verify pattern
+  // as sampling-evidence, but for a REQUEST-stage request with no attempt yet.
   if (logicalBucket === 'sampling-request-media') {
-    // Request identity/kind/path supplied by a caller is not ownership evidence.
-    // No upload until server authorization, association and cleanup are implemented.
-    throw new HttpError(503, 'SAMPLING_REQUEST_UPLOAD_NOT_CONFIGURED', 'Otorisasi lampiran Request Sampling belum tersedia.');
+    return json(await uploadSamplingRequestDesignPhoto(request, env, userId), 200, origin);
   }
   if (logicalBucket === 'sampling-evidence') {
     return json(await uploadSampling(request, env, userId), 200, origin);

@@ -9,7 +9,7 @@ import type {
 export function samplingAttemptVersion(attempt: Pick<SamplingAttempt, 'sequence'> | null): string {
   if (!attempt) return 'Belum ada attempt';
   return Number.isSafeInteger(attempt.sequence) && attempt.sequence > 0
-    ? String(attempt.sequence).padStart(2, '0') : 'Tidak tersedia';
+    ? String(attempt.sequence) : 'Tidak tersedia';
 }
 
 export function createSamplingRequest(identity: SamplingRequestIdentity): SamplingRequest {

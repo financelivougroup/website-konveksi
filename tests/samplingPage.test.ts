@@ -55,6 +55,11 @@ function harness(role = 'owner', overrides: Record<string, unknown> = {}, client
         issue: overrides.invoiceIssue ?? (async (input: unknown) => { calls.push({ method: 'invoiceIssue', input }); return { data: null, error: new Error('invoice response lost') }; }),
       };
       if (name === '@/services/sampling') return service;
+      if (name === '@/services/samplingRequestMedia') return {
+        uploadSamplingRequestMedia: overrides.uploadDesignPhoto ?? (async (input: unknown) => { calls.push({ method: 'uploadDesignPhoto', input }); return { path: `${request.id}/design/33333333-3333-4333-8333-333333333333.jpg`, kind: 'design', fileName: 'design.jpg', contentType: 'image/jpeg', sizeBytes: 3, fileUrl: '' }; }),
+        samplingRequestMediaUrl: (path: unknown) => typeof path === 'string' && path.startsWith(`${request.id}/design/`) ? `https://media.example/sampling-request-media/${path}` : null,
+      };
+      if (name === '@/lib/r2') return { MAX_SAMPLING_UPLOAD_BYTES: 20 * 1024 * 1024 };
       if (name === '@/services/registerClient') return { fetchAll: async () => ({ data: [{ id: clientId, namaClient: 'TEST client', kodeClient: 'TEST' }], error: null }) };
       if (name === '@/components/Sampling/SamplingRequestDetailsForm') return { SamplingRequestDetailsForm: 'SamplingRequestDetailsForm', EMPTY_REQUEST_DETAILS: { size: '', requestDate: '', materialSource: 'CLIENT', materials: [{ materialId: '', name: '', category: '', quantity: 0, unit: '' }], additionalItems: '' } };
       if (name.startsWith('@/components/')) return new Proxy({}, { get: (_, key) => String(key) });

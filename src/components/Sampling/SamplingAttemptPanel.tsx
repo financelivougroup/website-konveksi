@@ -179,7 +179,7 @@ function SamplingAttemptEditor({ request, viewStage = request.stage, role, pendi
           <CardHeader className="h-[53px] flex-row items-center gap-2 space-y-0 border-b px-4 py-0"><History aria-hidden="true" className="size-[18px]" /><CardTitle className="text-base font-semibold">Review attempt sebelumnya</CardTitle></CardHeader>
           <CardContent className="space-y-7 p-4">
             <div className="grid gap-6 sm:grid-cols-2">
-              <div className="space-y-2"><Label className="text-sm" htmlFor={`${fieldId}-review-attempt`}>Attempt</Label><Input id={`${fieldId}-review-attempt`} readOnly value={previous ? `Attempt #${previous.sequence}` : 'Belum ada attempt sebelumnya'} /></div>
+              <div className="space-y-2"><Label className="text-sm" htmlFor={`${fieldId}-review-attempt`}>Attempt</Label><Input id={`${fieldId}-review-attempt`} readOnly value={previous ? String(previous.sequence) : 'Belum ada attempt sebelumnya'} /></div>
               <div className="space-y-2"><Label className="text-sm" htmlFor={`${fieldId}-review-version`}>Version</Label><Input id={`${fieldId}-review-version`} readOnly value={previous ? samplingAttemptVersion(previous) : '—'} /></div>
             </div>
             <div className="w-[375px] max-w-full space-y-2"><Label className="text-sm">Foto/Video Review</Label>

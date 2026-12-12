@@ -135,30 +135,32 @@ export function isSamplingMediaPath(value: unknown): value is string {
   return new RegExp(`^${uuid}/${uuid}/${uuid}[.](jpg|png|webp|mp4|webm)$`, 'i').test(value);
 }
 
-/** Request attachments are separate from attempt evidence; no Office/octet-stream uploads. */
+/**
+ * Request attachments are separate from attempt evidence; only the design
+ * photo remains. Document Sample was removed from the form, so the design
+ * kind accepts images only and PDF is rejected by every helper below.
+ */
 export const SAMPLING_REQUEST_MEDIA_EXTENSIONS = {
-  'application/pdf': 'pdf',
   'image/jpeg': 'jpg',
   'image/png': 'png',
   'image/webp': 'webp',
 } as const;
 export type SamplingRequestMediaContentType = keyof typeof SAMPLING_REQUEST_MEDIA_EXTENSIONS;
-export type SamplingRequestMediaKind = 'document' | 'design';
+export type SamplingRequestMediaKind = 'design';
 
 export function isSamplingRequestMediaContentType(
   kind: unknown, value: unknown,
 ): value is SamplingRequestMediaContentType {
-  return (kind === 'document' || kind === 'design') && typeof value === 'string'
-    && Object.hasOwn(SAMPLING_REQUEST_MEDIA_EXTENSIONS, value)
-    && (kind === 'document' || value !== 'application/pdf');
+  return kind === 'design' && typeof value === 'string'
+    && Object.hasOwn(SAMPLING_REQUEST_MEDIA_EXTENSIONS, value);
 }
 
 export function isSamplingRequestMediaPath(value: unknown, kind?: SamplingRequestMediaKind): value is string {
   if (!isSafeObjectPath(value)) return false;
+  if (kind !== undefined && kind !== 'design') return false;
   const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
   const uuidCaseInsensitive = uuid.replaceAll('a-f', 'a-fA-F');
-  const match = new RegExp(`^${uuidCaseInsensitive}/(document|design)/${uuidCaseInsensitive}[.](pdf|jpg|png|webp)$`).exec(value);
-  return Boolean(match && (!kind || match[1] === kind) && (match[1] === 'document' || match[2] !== 'pdf'));
+  return new RegExp(`^${uuidCaseInsensitive}/design/${uuidCaseInsensitive}[.](jpg|png|webp)$`).test(value);
 }
 
 /** Ukuran unggahan maksimum (byte) yang boleh ditandatangani Worker. */

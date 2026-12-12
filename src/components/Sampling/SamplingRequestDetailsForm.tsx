@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ChangeEventHandler, type ReactNode } from 'react';
 import type { SamplingAttempt, SamplingRequestDetails, SamplingMaterialSource } from '@/types/sampling';
 import { samplingAttemptVersion } from '@/lib/sampling';
 import {
@@ -30,10 +30,15 @@ interface Props {
   attempt?: Pick<SamplingAttempt, 'sequence'> | null;
   /** True once the page has been edited/submitted, so empty required fields get flagged. */
   showFieldErrors?: boolean;
+  /** Photo Design Sample picker; the page owns file state, upload timing and persistence. */
+  designPhotoChange?: ChangeEventHandler<HTMLInputElement>;
+  designPhotoPreview?: { src: string; alt: string; onRemove?: () => void; removeLabel?: string } | null;
+  designPhotoDisabled?: boolean;
+  designPhotoError?: string;
 }
 
 /** Shared ordered create/edit Request fields; no frontend identifier allocator or upload simulation. */
-export function SamplingRequestDetailsForm({ value, disabled, onChange, children, sampleCode, clientCode, attempt = null, showFieldErrors = false }: Props) {
+export function SamplingRequestDetailsForm({ value, disabled, onChange, children, sampleCode, clientCode, attempt = null, showFieldErrors = false, designPhotoChange, designPhotoPreview, designPhotoDisabled = false, designPhotoError = '' }: Props) {
   // Freeze saved identities; newly added/manual rows use the exact client-entered detail.
   const [savedMaterialIds] = useState(value.materials.map(line => line.materialId).filter(Boolean));
   const [materials, setMaterials] = useState<catalog.MaterialCatalogRow[]>([]);
@@ -76,7 +81,7 @@ export function SamplingRequestDetailsForm({ value, disabled, onChange, children
       <div className="space-y-2"><Label htmlFor="sampling-size">Size</Label><Input id="sampling-size" required aria-invalid={flagged('size') || undefined} value={value.size} onChange={event => patch({ size: event.target.value })} /></div>
     </div>
     <div data-request-row="attempt-code" className="grid gap-3 sm:grid-cols-2">
-      <div className="space-y-2"><Label htmlFor="sampling-attempt">Attempt</Label><Input id="sampling-attempt" readOnly value={attempt ? `Attempt #${attempt.sequence}` : 'Belum ada attempt'} /></div>
+      <div className="space-y-2"><Label htmlFor="sampling-attempt">Attempt</Label><Input id="sampling-attempt" readOnly value={attempt ? String(attempt.sequence) : 'Belum ada attempt'} /></div>
       <div className="space-y-2"><Label htmlFor="sampling-code">Code</Label><Input id="sampling-code" readOnly value={sampleCode || 'Belum disimpan'} /></div>
     </div>
     <Separator orientation="horizontal" />
@@ -111,13 +116,13 @@ export function SamplingRequestDetailsForm({ value, disabled, onChange, children
       {children?.[1]}
       <div className="space-y-2"><Label htmlFor="sampling-client-code">Kode Client</Label><Input id="sampling-client-code" readOnly value={clientCode || 'Tidak tersedia'} /></div>
     </div>
-    <div data-request-row="document-pic" className="grid gap-3 sm:grid-cols-2">
-      <div className="space-y-2"><Label htmlFor="sampling-document">Document Sample</Label><Input id="sampling-document" type="file" disabled title="Upload belum tersedia" /></div>
+    <div data-request-row="pic-client" className="grid gap-3 sm:grid-cols-2">
       <div className="space-y-2"><Label htmlFor="sampling-pic-client">PIC Client</Label><Input id="sampling-pic-client" value={value.picClient ?? ''} placeholder="Isi PIC Client secara manual" onChange={event => patch({ picClient: event.target.value })} /></div>
     </div>
     <div data-request-row="workcode-design" className="grid gap-3 sm:grid-cols-2">
       <div className="space-y-2"><Label htmlFor="sampling-workcode">Workcode Sample</Label><Input id="sampling-workcode" readOnly value={sampleCode ? 'Tidak tersedia · belum diterbitkan server' : 'Menunggu save server'} /></div>
-      <SamplingMediaField id="sampling-design-photo" cameraId="sampling-design-camera" label="Photo Design Sample" photosOnly disabled title="Upload Request ditunda sampai integrasi Cloudflare" />
+      <SamplingMediaField id="sampling-design-photo" cameraId="sampling-design-camera" label="Photo Design Sample" photosOnly onChange={disabled ? undefined : designPhotoChange} preview={designPhotoPreview ?? null} disabled={disabled || designPhotoDisabled} />
     </div>
+    {designPhotoError && <p role="alert" className="text-sm text-destructive">{designPhotoError}</p>}
   </fieldset>;
 }

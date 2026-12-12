@@ -1,51 +1,60 @@
 import {
-  isSamplingRequestMediaContentType,
-  isSamplingRequestMediaPath,
-  MAX_R2_UPLOAD_BYTES,
-  SAMPLING_REQUEST_MEDIA_EXTENSIONS,
-  type SamplingRequestMediaContentType,
-  type SamplingRequestMediaKind,
+  isSamplingRequestMediaContentType, isSamplingRequestMediaPath,
+  MAX_SAMPLING_UPLOAD_BYTES, SAMPLING_REQUEST_MEDIA_EXTENSIONS,
+  type SamplingRequestMediaContentType, type SamplingRequestMediaKind,
 } from '@/lib/r2';
 import { durableAttachmentUrlFor, publicUrlFor, uploadToR2 } from '@/services/r2Storage';
-import { randomUuid } from '@/lib/utils';
 
-/** Upload output, NOT a persisted Request attachment or proof of ownership. */
 export interface UploadedSamplingRequestMedia {
-  readonly kind: SamplingRequestMediaKind;
-  readonly path: string;
-  readonly fileName: string;
-  readonly contentType: SamplingRequestMediaContentType;
-  readonly sizeBytes: number;
-  /** Durable URL follows existing attachment convention; empty on loopback. Read by path. */
-  readonly fileUrl: string;
+  kind: SamplingRequestMediaKind;
+  path: string;
+  fileName: string;
+  contentType: SamplingRequestMediaContentType;
+  sizeBytes: number;
+  fileUrl: string | null;
 }
 
-/** Existing Cloudflare transport; Worker fails closed until server association is available. */
+function randomUuid(): string {
+  const c = globalThis.crypto;
+  if (c && typeof c.randomUUID === 'function') return c.randomUUID();
+  throw new Error('Identitas berkas tidak tersedia di perangkat ini.');
+}
+
+/**
+ * Uploads the verified Worker transport and returns the durable design-photo
+ * path. The caller must persist this path on the Sampling request (through
+ * request_details.designPhoto) before claiming the photo is saved; an upload
+ * result alone is not an association, and transport failure never fakes one.
+ * The Worker reserves the path with the caller's JWT, writes R2, then verifies
+ * it with the service role (sampling_request_design_photo_reserve/_verify).
+ */
 export async function uploadSamplingRequestMedia(input: {
   requestId: string;
   kind: SamplingRequestMediaKind;
   file: File;
-}): Promise<{ data: UploadedSamplingRequestMedia | null; error: Error | null }> {
-  try {
-    const { requestId, kind, file } = input;
-    if (!isSamplingRequestMediaContentType(kind, file.type)) {
-      throw new Error('Document Sample harus PDF/JPEG/PNG/WebP; Photo Design Sample harus JPEG/PNG/WebP.');
-    }
-    if (!Number.isSafeInteger(file.size) || file.size <= 0 || file.size > MAX_R2_UPLOAD_BYTES) {
-      throw new Error('Lampiran Request harus berukuran 1 byte hingga 10 MB.');
-    }
-    const path = `${requestId}/${kind}/${randomUuid()}.${SAMPLING_REQUEST_MEDIA_EXTENSIONS[file.type]}`;
-    if (!isSamplingRequestMediaPath(path, kind)) throw new Error('Identitas Request Sampling tidak valid.');
-    const { error } = await uploadToR2({ logicalBucket: 'sampling-request-media', path, file });
-    if (error) return { data: null, error };
-    return {
-      data: { kind, path, fileName: file.name, contentType: file.type, sizeBytes: file.size,
-        fileUrl: durableAttachmentUrlFor('sampling-request-media', path) },
-      error: null,
-    };
-  } catch (cause) {
-    return { data: null, error: cause instanceof Error ? cause : new Error('Unggah lampiran Request gagal.') };
+}): Promise<UploadedSamplingRequestMedia> {
+  const { requestId, kind, file } = input;
+  if (!isSamplingRequestMediaContentType(kind, file.type)) {
+    throw new Error('Photo Design Sample harus JPEG/PNG/WebP.');
   }
+  if (!Number.isSafeInteger(file.size) || file.size < 1 || file.size > MAX_SAMPLING_UPLOAD_BYTES) {
+    throw new Error('Photo Design Sample harus berukuran 1 byte hingga 20 MB.');
+  }
+  const path = `${requestId}/${kind}/${randomUuid()}.${SAMPLING_REQUEST_MEDIA_EXTENSIONS[file.type]}`;
+  if (!isSamplingRequestMediaPath(path, kind)) throw new Error('Identitas Request Sampling tidak valid.');
+  try {
+    await uploadToR2({ logicalBucket: 'sampling-request-media', path, file });
+  } catch (error) {
+    throw new Error(error instanceof Error && error.message ? error.message : 'Unggah Photo Design Sample gagal.');
+  }
+  return {
+    kind,
+    path,
+    fileName: file.name,
+    contentType: file.type,
+    sizeBytes: file.size,
+    fileUrl: durableAttachmentUrlFor('sampling-request-media', path),
+  };
 }
 
 export function samplingRequestMediaUrl(path: string | null | undefined): string | null {

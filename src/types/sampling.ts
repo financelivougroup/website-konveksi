@@ -103,6 +103,14 @@ export interface SamplingRequestMaterial {
   readonly quantity: number;
   readonly unit: string;
 }
+/** A verified design photo persisted for this REQUEST-stage Sampling. */
+export interface SamplingDesignPhoto {
+  path: string;
+  fileName: string;
+  contentType: 'image/jpeg' | 'image/png' | 'image/webp';
+  sizeBytes: number;
+}
+
 export interface SamplingRequestDetails {
   /** Manual client contact, optional only for legacy payload compatibility. */
   readonly picClient?: string;
@@ -111,6 +119,8 @@ export interface SamplingRequestDetails {
   readonly materialSource: SamplingMaterialSource;
   readonly materials: readonly SamplingRequestMaterial[];
   readonly additionalItems: string;
+  /** Verified Photo Design Sample; path must belong to this request. */
+  readonly designPhoto?: SamplingDesignPhoto;
 }
 export interface SamplingRequest extends SamplingRequestIdentity {
   /** Missing legacy details are unknown, not inferred from a BOM. */

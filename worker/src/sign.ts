@@ -72,6 +72,26 @@ export async function putObject(
  * Hapus satu objek. Dipanggil Worker sendiri (bukan dari browser), jadi memakai
  * permintaan bertanda tangan header, bukan URL presigned.
  */
+export async function putRequestMediaObject(
+  env: Env, logicalBucket: R2LogicalBucket, path: string, contentType: string, body: ArrayBuffer, metadata: Record<string, string>,
+): Promise<{ key: string; etag: string }> {
+  const key = r2Key(logicalBucket, path);
+  const headers: Record<string, string> = { 'Content-Type': contentType, 'If-None-Match': '*' };
+  for (const [name, value] of Object.entries(metadata)) headers[`x-amz-meta-${name}`] = value;
+  const response = await client(env).fetch(encodedObjectUrl(env, key), { method: 'PUT', headers, body, redirect: 'manual' });
+  let etag = response.headers.get('ETag');
+  if (response.status === 412) {
+    const existing = await client(env).fetch(encodedObjectUrl(env, key), { method: 'HEAD', redirect: 'manual' });
+    if (!existing.ok || existing.headers.get('Content-Length') !== String(body.byteLength) || existing.headers.get('Content-Type') !== contentType ||
+        !Object.entries(metadata).every(([name, value]) => existing.headers.get(`x-amz-meta-${name}`) === value)) {
+      throw new Error('Existing Sampling request media object does not match this upload.');
+    }
+    etag = existing.headers.get('ETag');
+  } else if (!response.ok) throw new Error(`R2 rejected Sampling request media upload (HTTP ${response.status}).`);
+  if (!etag) throw new Error('R2 did not return an upload receipt.');
+  return { key, etag };
+}
+
 export async function putSamplingObject(
   env: Env, path: string, contentType: string, body: ArrayBuffer, metadata: Record<string, string>,
 ): Promise<{ key: string; etag: string }> {
