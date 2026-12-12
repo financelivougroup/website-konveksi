@@ -233,7 +233,6 @@ const RAW_FIELDS: FieldOption[] = [
   { key: 'product', label: 'Product' },
   { key: 'productId', label: 'Product ID' },
   { key: 'variationId', label: 'Variation ID' },
-  { key: 'informationVariation', label: 'Information Variation' },
   { key: 'warna', label: 'Warna' },
   { key: 'size', label: 'Size' },
   { key: 'cuttingTotal', label: 'Cutting' },
@@ -1013,10 +1012,6 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
     {
       key: 'variationId', label: 'Variation ID', width: '130px',
       render: (row: Record<string, unknown>) => (row.variationId as string) || <span className="text-gray-300">—</span>,
-    },
-    {
-      key: 'informationVariation', label: 'Information Variation', width: '160px',
-      render: (row: Record<string, unknown>) => (row.informationVariation as string) || <span className="text-gray-300">—</span>,
     },
     {
       key: 'warna', label: 'Warna', width: '110px',

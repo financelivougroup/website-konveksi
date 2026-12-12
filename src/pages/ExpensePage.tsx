@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts';
 import {
   Copy,
   ExternalLink,
@@ -25,12 +24,6 @@ import { AttachReceiptDialog } from '@/components/Modals/AttachReceiptDialog';
 import { FilterButton, SortButton, ExportButton } from '@/components/Table/TableTools';
 import { ColumnSettingsButton } from '@/components/Table/ColumnSettings';
 import { DataTable } from '@/components/Table/DataTable';
-import {
-  ChartContainer,
-  ChartTooltip,
-  ChartTooltipContent,
-  type ChartConfig,
-} from '@/components/ui/chart';
 import { useColumnSettings } from '@/lib/columnSettings';
 import { useAuth } from '@/contexts/AuthContext';
 import { applyFilters, applySorts, type FieldOption, type FilterRule, type SortRule } from '@/lib/tableQuery';
@@ -41,14 +34,11 @@ import { Button } from '@/components/ui/button';
 import type { PermanentDeleteResult } from '@/types/permanentDeletion';
 import { formatDate } from '@/lib/dateFormat';
 import { formatCurrency } from '@/lib/utils';
-import { formatRupiahRingkas } from '@/lib/targetJahitReport';
 import { LOG_PAGE_SIZE, clampPage } from '@/lib/pagination';
 import {
-  buildMonthlyTrend,
   expensesToCsv,
   filterExpenses,
   monthFilterOptions,
-  summarizeExpenses,
   valueOptions,
   type ExpenseEntry,
 } from '@/lib/expenseEntries';
@@ -457,17 +447,6 @@ export function ExpensePage() {
     { key: 'inputBy', label: 'Input By' },
   ];
 
-  const summary = useMemo(() => summarizeExpenses(visibleRows), [visibleRows]);
-  const trend = useMemo(() => buildMonthlyTrend(visibleRows), [visibleRows]);
-
-  /** Total bulan berjalan, dihitung dari SELURUH data (bukan hasil filter). */
-  const thisMonthTotal = useMemo(() => {
-    const current = new Date().toISOString().slice(0, 7);
-    return entries
-      .filter((entry) => entry.entryDate.startsWith(current))
-      .reduce((total, entry) => total + entry.totalPayment, 0);
-  }, [entries]);
-
   const monthOptions = useMemo(() => monthFilterOptions(entries), [entries]);
   const typeOptions = useMemo(() => valueOptions(entries, 'type'), [entries]);
   const mainOptions = useMemo(() => valueOptions(entries, 'mainCategory'), [entries]);
@@ -552,52 +531,6 @@ export function ExpensePage() {
       </div>
 
       <div className="flex flex-col flex-1 min-h-0 px-6 pt-4 pb-5 overflow-hidden">
-        {/* Kartu ringkasan. Angka mengikuti slicer + pencarian supaya yang
-            terbaca di kartu selalu sama dengan yang terlihat di tabel. */}
-        <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <SummaryTile label="Total Bulan Ini" value={formatCurrency(thisMonthTotal)} />
-          <SummaryTile label="Total (terlihat)" value={formatCurrency(summary.total)} />
-          <SummaryTile label="Jumlah Catatan" value={String(summary.count)} />
-          <SummaryTile
-            label="Kategori Teratas"
-            value={summary.byMainCategory[0]?.name ?? '—'}
-            hint={summary.byMainCategory[0] ? formatCurrency(summary.byMainCategory[0].total) : undefined}
-          />
-        </div>
-
-        {/* Grafik tren bulanan. Dengan data yang masih sedikit, grafiknya akan
-            tampak kosong atau satu batang — itu keadaan data, bukan kerusakan.
-
-            Permukaan grafik SENGAJA mengikuti tema kartu (`bg-card`), bukan
-            putih mati: warna batangnya divalidasi terhadap permukaan kartu di
-            KEDUA mode (lihat TREND_CONFIG), jadi memaksakan latar putih di mode
-            gelap akan membatalkan validasi itu. */}
-        {trend.length > 0 && (
-          <div className="mb-4 rounded-lg border border-border bg-card p-3.5">
-            <p className="mb-3 text-[12px] font-semibold text-slate-700">Tren Biaya per Bulan</p>
-            <ChartContainer config={TREND_CONFIG} className="h-[220px] w-full">
-              <BarChart data={trend} margin={{ top: 8, right: 12, bottom: 4, left: 4 }}>
-                <CartesianGrid vertical={false} />
-                <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} />
-                <YAxis
-                  tickLine={false}
-                  axisLine={false}
-                  width={64}
-                  tickFormatter={(value: number) => formatRupiahRingkas(value)}
-                />
-                <ChartTooltip
-                  content={
-                    <ChartTooltipContent
-                      formatter={(value) => formatCurrency(Number(value))}
-                    />
-                  }
-                />
-                <Bar dataKey="total" fill="var(--color-total)" radius={[6, 6, 0, 0]} />
-              </BarChart>
-            </ChartContainer>
-          </div>
-        )}
-
         {/* Bilah aksi massal — muncul hanya saat ada baris terpilih, memakai
             bentuk yang sudah dipakai tiga halaman lain. */}
         {canDelete && selectedRows.size > 0 && (
@@ -821,45 +754,6 @@ export function ExpensePage() {
         }}
       />
     </main>
-  );
-}
-
-const TREND_CONFIG = {
-  /**
-   * Warna batang tren — **satu-satunya seri**, jadi tidak ada legenda dan tidak
-   * ada pasangan warna yang perlu dipisahkan.
-   *
-   * Warna ini BUKAN pilihan selera; ia dijalankan lewat validator palet
-   * (dataviz) terhadap permukaan kartu proyek, dan hasilnya:
-   *   #2a78d6 di permukaan putih  → SEMUA pemeriksaan lulus (kontras 3:1)
-   *   #3987e5 di permukaan gelap  → SEMUA pemeriksaan lulus (kontras 3:1)
-   * Nilainya juga sama dengan warna grafik yang sudah dipakai
-   * `src/components/Laporan/TargetJahitCharts.tsx`, jadi kedua halaman
-   * tampil sebagai satu sistem.
-   *
-   * TINGKAT YANG LEBIH MUDAH sudah dicoba dan DITOLAK, bukan dilewatkan:
-   * `#7DD3FC` (sky-300) kontrasnya hanya 1,67:1 — batangnya nyaris tak terlihat;
-   * `#5598E7` dan `#6DA7EC` lolos di mode terang tetapi **gagal di mode gelap**
-   * (L 0,671 dan 0,717 melewati batas atas 0,67). Jadi tingkat ini adalah yang
-   * paling muda yang masih sah di KEDUA mode.
-   *
-   * CATATAN UNTUK SESI BERIKUTNYA: jangan menambah seri kedua dengan violet
-   * (aksen app ini). `#8B5CF6` terhadap `#3987E5` hanya berjarak ΔE 4,1
-   * (deutan) dan 13,5 (penglihatan normal) — di bawah ambang 15, jadi pasangan
-   * itu sulit dibedakan bahkan oleh mata normal. Kalau kelak perlu seri kedua
-   * (mis. pemasukan vs pengeluaran), pakai pasangan biru/oranye yang sudah
-   * divalidasi di TargetJahitCharts, bukan violet.
-   */
-  total: { label: 'Total Biaya', theme: { light: '#2a78d6', dark: '#3987e5' } },
-} satisfies ChartConfig;
-
-function SummaryTile({ label, value, hint }: { label: string; value: string; hint?: string }) {
-  return (
-    <div className="rounded-lg border border-slate-200 bg-white px-3.5 py-3">
-      <p className="text-[11px] text-slate-500">{label}</p>
-      <p className="mt-1 truncate text-[15px] font-semibold tabular-nums text-slate-900" title={value}>{value}</p>
-      {hint && <p className="mt-0.5 text-[11px] text-slate-400">{hint}</p>}
-    </div>
   );
 }
 
