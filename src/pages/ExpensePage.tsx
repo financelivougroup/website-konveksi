@@ -34,7 +34,7 @@ import { Button } from '@/components/ui/button';
 import type { PermanentDeleteResult } from '@/types/permanentDeletion';
 import { formatDate } from '@/lib/dateFormat';
 import { formatCurrency } from '@/lib/utils';
-import { LOG_PAGE_SIZE, clampPage } from '@/lib/pagination';
+import { clampPage, paginate } from '@/lib/pagination';
 import {
   expensesToCsv,
   filterExpenses,
@@ -197,6 +197,7 @@ export function ExpensePage() {
   const [type, setType] = useState('');
   const [mainCategory, setMainCategory] = useState('');
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(50);
   const [message, setMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -284,11 +285,11 @@ export function ExpensePage() {
 
   /** Halaman yang sudah dijepit — tanpa ini, filter yang mempersempit hasil di
    *  bawah halaman yang sedang dibuka membuat tabel tampak kosong. */
-  const safePage = clampPage(page, visibleRows.length, LOG_PAGE_SIZE);
-  const pagedRows = useMemo(() => {
-    const start = (safePage - 1) * LOG_PAGE_SIZE;
-    return visibleRows.slice(start, start + LOG_PAGE_SIZE);
-  }, [visibleRows, safePage]);
+  const safePage = clampPage(page, visibleRows.length, pageSize);
+  const pagedRows = useMemo(
+    () => paginate(visibleRows, safePage, pageSize),
+    [visibleRows, safePage, pageSize],
+  );
 
   // "Pilih semua" kini dimiliki grid: ia menyalakan seluruh baris yang terlihat
   // dan memutar selisihnya lewat `handleToggleRow`. Handler lama dihapus supaya
@@ -667,8 +668,9 @@ export function ExpensePage() {
             headerFrozen={headerFrozen}
             totalCount={visibleRows.length}
             page={safePage}
-            pageSize={LOG_PAGE_SIZE}
+            pageSize={pageSize}
             onPageChange={setPage}
+            onPageSizeChange={(size) => { setPageSize(size); setPage(1); }}
             emptyMessage={
               <div className="py-10 text-center text-[13px] text-gray-400">
                 {entries.length === 0 ? 'Belum ada catatan biaya' : 'Tidak ada hasil yang cocok dengan filter'}

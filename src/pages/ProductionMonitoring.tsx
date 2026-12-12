@@ -14,8 +14,6 @@ import {
   Pencil,
   MessageCircleMore,
   Loader2,
-  ChevronLeft,
-  ChevronRight,
 } from 'lucide-react';
 
 import {
@@ -108,6 +106,8 @@ import {
 import { canEditProductionLog, canPermanentlyDelete, PRODUCTION_LOG_EDIT_HINT } from '@/lib/permissions';
 import { T_WRAP, T_FILL, T_SUB_LABEL, T_ROW_BTN, T_CODE, BOM_TABLE_EMBEDDED } from '@/lib/tableStyles';
 import { DataTable } from '@/components/Table/DataTable';
+import { PageFooter } from '@/components/Table/PageFooter';
+import { clampPage, paginate } from '@/lib/pagination';
 import { FilterButton, SortButton } from '@/components/Table/TableTools';
 import { ColumnSettingsButton, type ColumnOption } from '@/components/Table/ColumnSettings';
 import { useColumnSettings } from '@/lib/columnSettings';
@@ -310,6 +310,7 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
   // direset setiap kali tab atau kata kunci pencarian berubah, supaya user
   // tidak berakhir di halaman 5 yang tiba-tiba kosong.
   const [logPage, setLogPage] = useState(1);
+  const [logPageSize, setLogPageSize] = useState(10);
   // Pagination tampilan List ALL — client-side, hanya di halaman ini (DataTable
   // bersama tidak diubah). Default 50 baris; opsi 50/100/200.
   const [listPage, setListPage] = useState(1);
@@ -949,9 +950,7 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
   useEffect(() => {
     if (listPage > listTotalPages) setListPage(listTotalPages);
   }, [listPage, listTotalPages]);
-  const listFrom = rawRows.length === 0 ? 0 : (listPage - 1) * listPageSize + 1;
-  const listTo = Math.min(rawRows.length, listPage * listPageSize);
-  const listPageRows = rawRows.slice((listPage - 1) * listPageSize, listPage * listPageSize);
+  const listPageRows = paginate(rawRows, clampPage(listPage, rawRows.length, listPageSize), listPageSize);
 
   // Bentuk kolom untuk DataTable (variant "plain") — sama seperti tabel lain di
   // aplikasi. Sel yang butuh foto, badge, atau warna angka memakai `render`
@@ -1352,56 +1351,15 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
                 }
               />
             </div>
-            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-b-md border border-t-0 bg-background px-2 py-1.5">
-              <div className="flex flex-wrap items-center gap-3">
-                <span className="text-[11px] text-muted-foreground" role="status">
-                  {rawRows.length === 0
-                    ? 'Tidak ada work orders'
-                    : `Menampilkan ${listFrom.toLocaleString('id-ID')}–${listTo.toLocaleString('id-ID')} dari ${rawRows.length.toLocaleString('id-ID')} work orders`}
-                </span>
-                <div className="flex items-center gap-1">
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    className="size-7"
-                    aria-label="Halaman sebelumnya"
-                    disabled={listPage <= 1}
-                    onClick={() => setListPage(listPage - 1)}
-                  >
-                    <ChevronLeft className="size-3.5" aria-hidden="true" />
-                  </Button>
-                  <span
-                    aria-label={`Halaman ${listPage} dari ${listTotalPages}`}
-                    className="flex h-7 min-w-8 items-center justify-center rounded-md border border-input bg-background px-2 text-[12px] tabular-nums"
-                  >
-                    {listPage}
-                  </span>
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    className="size-7"
-                    aria-label="Halaman berikutnya"
-                    disabled={listPage >= listTotalPages}
-                    onClick={() => setListPage(listPage + 1)}
-                  >
-                    <ChevronRight className="size-3.5" aria-hidden="true" />
-                  </Button>
-                </div>
-              </div>
-              <label className="flex items-center gap-1.5">
-                <span className="sr-only">Baris per halaman</span>
-                <select
-                  aria-label="Baris per halaman"
-                  value={listPageSize}
-                  onChange={(event) => { setListPageSize(Number(event.target.value)); setListPage(1); }}
-                  className="h-7 rounded-md border border-input bg-background px-1.5 text-[11px] text-foreground"
-                >
-                  {[50, 100, 200].map(size => (
-                    <option key={size} value={size}>{size} / page</option>
-                  ))}
-                </select>
-              </label>
-            </div>
+            <PageFooter
+              page={listPage}
+              pageSize={listPageSize}
+              total={rawRows.length}
+              loaded={listPageRows.length}
+              unit="work orders"
+              onPageChange={setListPage}
+              onPageSizeChange={(size) => { setListPageSize(size); setListPage(1); }}
+            />
           </div>
         )}
 
@@ -1539,6 +1497,8 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
                   }
                   page={logPage}
                   onPageChange={setLogPage}
+                  pageSize={logPageSize}
+                  onPageSizeChange={(size) => { setLogPageSize(size); setLogPage(1); }}
                   // Selected-row tools retain the existing editor role guard.
                   rowActions={canEditLog ? (row) => (
                     <DropdownMenu>

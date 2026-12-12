@@ -5,6 +5,7 @@ import { cn, formatCurrency } from '@/lib/utils';
 import { T_FILL, T_CODE, softBadgeClass} from '@/lib/tableStyles';
 import { formatDate } from '@/lib/dateFormat';
 import { DataTable } from '@/components/Table/DataTable';
+import { useClientPagination } from '@/hooks/useClientPagination';
 import { FilterButton, SortButton, ExportButton } from '@/components/Table/TableTools';
 import { ColumnSettingsButton } from '@/components/Table/ColumnSettings';
 import { useColumnSettings } from '@/lib/columnSettings';
@@ -746,6 +747,7 @@ export function ComplainPenaltiPage() {
     { key: 'status', label: 'Status' },
   ];
   const rows = useMemo(() => applySorts(applyFilters(filtered.map((d) => ({ ...d } as unknown as Record<string, unknown>)), filters), sorts) as unknown as ComplainPenaltiRow[], [filtered, filters, sorts]);
+  const pagination = useClientPagination(rows);
 
   // Bentuk kolom untuk DataGrid (variant "plain"). Sel yang butuh badge,
   // format, atau tombol sendiri memakai `render` supaya tabel bersama tidak
@@ -982,6 +984,7 @@ export function ComplainPenaltiPage() {
     () => summaryRows.map((r) => ({ ...r, id: `${r.pic}\u0000${r.bulan}` })),
     [summaryRows],
   );
+  const summaryPagination = useClientPagination(summaryGridRows);
 
   const summaryColumns = useMemo(() => [
     // Bulan dulu, baru PIC: urutan kolom ini sepasang dengan urutan baris di
@@ -1119,13 +1122,18 @@ export function ComplainPenaltiPage() {
                 variant="plain"
                 fillHeight
                 columns={complainColumns}
-                data={rows as unknown as Record<string, unknown>[]}
+                data={pagination.pageRows as unknown as Record<string, unknown>[]}
                 selectedRows={selectedRows}
                 onToggleRow={handleToggleRow}
                 onRowClick={(row) => void openEdit(row as unknown as ComplainPenaltiRow)}
                 hiddenColumns={hiddenCols}
                 frozenColumns={frozenCols}
                 headerFrozen={headerFrozen}
+                totalCount={rows.length}
+                page={pagination.page}
+                pageSize={pagination.pageSize}
+                onPageChange={pagination.setPage}
+                onPageSizeChange={pagination.onPageSizeChange}
                 emptyMessage={
                   <div className="py-10 text-center text-[13px] text-gray-400">
                     {filtered.length === 0 ? 'Belum ada complain' : 'Tidak ada hasil yang cocok dengan filter'}
@@ -1163,7 +1171,12 @@ export function ComplainPenaltiPage() {
                 variant="plain"
                 fillHeight
                 columns={summaryColumns}
-                data={summaryGridRows as unknown as Record<string, unknown>[]}
+                data={summaryPagination.pageRows as unknown as Record<string, unknown>[]}
+                totalCount={summaryGridRows.length}
+                page={summaryPagination.page}
+                pageSize={summaryPagination.pageSize}
+                onPageChange={summaryPagination.setPage}
+                onPageSizeChange={summaryPagination.onPageSizeChange}
                 emptyMessage={
                   <div className="py-10 text-center text-[13px] text-gray-400">
                     {items.length === 0 ? 'Belum ada complain' : 'Tidak ada hasil yang cocok dengan pencarian'}

@@ -2,6 +2,7 @@ import { lazy, Suspense, useState, useEffect, useMemo, useCallback } from 'react
 import { useLocation, useNavigate } from 'react-router';
 import PublicReceiveForm from '@/pages/PublicReceiveForm';
 import { cn, computeCutVsUpload, computeStatusStock } from '@/lib/utils';
+import { clampPage, paginate } from '@/lib/pagination';
 import { Landing } from '@/pages/Landing';
 import ProductionMonitoring from '@/pages/ProductionMonitoring';
 import SewingEntryForm from '@/pages/SewingEntryForm';
@@ -58,7 +59,6 @@ import { QR_CUSTOMER_PATH, QrCustomerRoute } from '@/pages/qrCustomerRoute';
 import { PublicScanRoute, publicScanTokenFromPath } from '@/pages/publicScanRoute';
 import type { ModuleId, PoJump, ViewTabSettings, ModuleViews } from '@/types';
 
-const DEFAULT_PAGE_SIZE = 10;
 const QR_OPERATOR_PATH = '/qr-operator';
 const QrOperator = import.meta.env.DEV || isQrOperatorAvailable() ? lazy(() => import('@/pages/QrOperatorPage')) : null;
 const QrPrototype = import.meta.env.DEV ? lazy(() => import('@/pages/QrPrototype')) : null;
@@ -144,7 +144,7 @@ function AuthenticatedApp({ qrUnresolved, setQrUnresolved }: {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedRows, setSelectedRows] = useState<Set<number>>(new Set());
   const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
+  const [pageSize, setPageSize] = useState(50);
   const [modalOpen, setModalOpen] = useState<ModalType>(null);
   const [panelOpen, setPanelOpen] = useState(false);
   const [panelRow, setPanelRow] = useState<Record<string, unknown> | null>(null);
@@ -348,10 +348,11 @@ function AuthenticatedApp({ qrUnresolved, setQrUnresolved }: {
     return result;
   }, [data, searchQuery, settings.filters, settings.sorts, dateField, dateFrom, dateTo]);
 
-  const paginatedData = useMemo(() => {
-    const start = (currentPage - 1) * pageSize;
-    return processedData.slice(start, start + pageSize);
-  }, [processedData, currentPage, pageSize]);
+  const safePage = clampPage(currentPage, processedData.length, pageSize);
+  const paginatedData = useMemo(
+    () => paginate(processedData, safePage, pageSize),
+    [processedData, safePage, pageSize],
+  );
 
   const displayColumns = useMemo(() => {
     const orderedIndices = settings.columnOrder.length > 0
@@ -878,7 +879,7 @@ function AuthenticatedApp({ qrUnresolved, setQrUnresolved }: {
                         showToast(`Source indicator updated for "${key}"`, 'success');
                       }}
                       totalCount={processedData.length}
-                      page={currentPage}
+                      page={safePage}
                       pageSize={pageSize}
                       onPageChange={setCurrentPage}
                       onPageSizeChange={(size) => { setPageSize(size); setCurrentPage(1); }}

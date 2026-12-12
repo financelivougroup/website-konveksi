@@ -64,7 +64,7 @@ test('all stages share a full-width bounded overlay with stage-owned scrolling',
 test('Progress keeps variation/log/chart controls without the redundant notice and summary', () => {
   assert.doesNotMatch(detail, /Tahap mengikuti data tersimpan/);
   assert.doesNotMatch(detail, /stageProgress|STAGE_BAR|>Total qty<|>Variasi</);
-  for (const retained of ['Daftar Variasi', 'Pergerakan Harian', 'Riwayat Laporan', 'variationColumns', 'historyColumns', '<Pagination', '<PillTabs']) {
+  for (const retained of ['Daftar Variasi', 'Pergerakan Harian', 'Riwayat Laporan', 'variationColumns', 'historyColumns', '<PageFooter', '<PillTabs']) {
     assert.ok(detail.includes(retained));
   }
 });
@@ -208,18 +208,21 @@ test('section Material actual Cutting dan caption legacy sudah dihapus dari sumb
 });
 
 test('List ALL berpaginasi client-side 50/100/200 dengan footer ala Pancake', () => {
+  // Footer kini PageFooter bersama (dulu inline di halaman ini): teks
+  // "Menampilkan … dari … work orders", aria-label panah, dan pilihan
+  // 50/100/200 tinggal di komponen bersama; halaman hanya memilikinya state.
+  const sharedFooter = read('components/Table/PageFooter.tsx');
   assert.match(page, /const \[listPage, setListPage\] = useState\(1\)/);
   assert.match(page, /const \[listPageSize, setListPageSize\] = useState\(50\)/);
-  assert.match(page, /\[50, 100, 200\]\.map\(size/);
-  assert.match(page, /\{size\} \/ page/);
-  assert.match(page, /rawRows\.slice\(\(listPage - 1\) \* listPageSize, listPage \* listPageSize\)/);
+  assert.match(page, /paginate\(rawRows, clampPage\(listPage, rawRows\.length, listPageSize\), listPageSize\)/);
   assert.match(page, /useEffect\(\(\) => \{ setListPage\(1\); \}, \[rawFilters, rawSorts, searchQuery, decoratedWO\]\)/);
-  assert.match(page, /Menampilkan .*dari .* work orders/);
-  assert.match(page, /aria-label="Halaman sebelumnya"/);
-  assert.match(page, /aria-label="Halaman berikutnya"/);
-  assert.match(page, /aria-label="Baris per halaman"/);
-  assert.match(page, /ChevronLeft/);
-  assert.match(page, /ChevronRight/);
+  assert.match(page, /<PageFooter[\s\S]*?unit="work orders"/);
+  assert.match(sharedFooter, /Menampilkan .*dari/);
+  assert.match(sharedFooter, /aria-label="Halaman sebelumnya"/);
+  assert.match(sharedFooter, /aria-label="Halaman berikutnya"/);
+  assert.match(sharedFooter, /aria-label="Baris per halaman"/);
+  assert.match(sharedFooter, /\{size\} \/ page/);
+  assert.match(read('lib/pagination.ts'), /PAGE_SIZES = \[50, 100, 200\]/, 'ukuran baku [50,100,200] tinggal di lib/pagination');
 });
 
 test('tabel log panel diurutkan terbaru di atas di halaman ini', () => {
@@ -227,7 +230,7 @@ test('tabel log panel diurutkan terbaru di atas di halaman ini', () => {
 });
 
 test('KanbanCardDetail scopes its log filter to the opened card so no selection leaks between cards', () => {
-  assert.match(detail, /cardKey: string; stage: StageFilter; page: number/);
+  assert.match(detail, /cardKey: string; stage: StageFilter; page: number; pageSize: number/);
   assert.match(detail, /const stage = selection\.cardKey === group\.productNote \? selection\.stage : 'all'/);
   assert.match(detail, /const page = selection\.cardKey === group\.productNote \? selection\.page : 1/);
   assert.doesNotMatch(detail, /const \[stage, setStage\] = useState<StageFilter>/);

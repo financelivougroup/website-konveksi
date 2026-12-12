@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { DataTable } from '@/components/Table/DataTable';
+import { useClientPagination } from '@/hooks/useClientPagination';
 import { BOM_TABLE, BOM_TABLE_CARD, BOM_TABLE_CONTENT, T_SUB_LABEL } from '@/lib/tableStyles';
 import { fetchReceiptHistory, getReceiveFormLink, receiveFormUrl, receiveProofUrl, type ReceiptHistoryLine } from '@/services/receiveForm';
 import * as service from '@/services/productionOrders';
@@ -141,6 +142,8 @@ export default function ReceiveBarangPage({ initialOrderId = null }: { initialOr
 
   const queueRows = useMemo(() => filtered.map(entry => ({ ...entry })), [filtered]);
 
+  const pagination = useClientPagination(queueRows);
+
   const queueColumns = useMemo(() => [
     { key: 'productionCode', label: 'Kode Produksi', width: '170px', render: (row: Record<string, unknown>) => (
       <span className="font-mono text-[12px]">{(row as unknown as QueueEntry).order.productionCode || '—'}</span>
@@ -239,7 +242,12 @@ export default function ReceiveBarangPage({ initialOrderId = null }: { initialOr
             <DataTable
               variant="plain"
               columns={queueColumns}
-              data={queueRows as unknown as Record<string, unknown>[]}
+              data={pagination.pageRows as unknown as Record<string, unknown>[]}
+              totalCount={queueRows.length}
+              page={pagination.page}
+              pageSize={pagination.pageSize}
+              onPageChange={pagination.setPage}
+              onPageSizeChange={pagination.onPageSizeChange}
               onRowClick={row => selectOrder((row as unknown as QueueEntry).order.id)}
               emptyMessage={search.trim()
                 ? 'Tidak ada order Receive yang cocok dengan pencarian.'

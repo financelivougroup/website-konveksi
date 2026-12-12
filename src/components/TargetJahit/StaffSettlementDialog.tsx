@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AppDatePicker } from '@/components/AppDatePicker';
 import type { ComponentProps, FormEvent } from 'react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { DataTable } from '@/components/Table/DataTable';
+import { useClientPagination } from '@/hooks/useClientPagination';
 import { useAuth } from '@/contexts/AuthContext';
 import { payBenefit, voidBenefit } from '@/services/staffSettlement';
 import type { StaffSettlement } from '@/services/staffSettlement';
@@ -57,6 +58,13 @@ function SettlementContent({ person, onClose, onChanged }: Omit<Props, 'person'>
   const guard = useRef(false);
   const requests = useRef(new Map<string, string>());
   const chosen = person.months.find(item => item.month === month);
+  const monthRows = person.months.map(item => ({ ...item, id: item.month }));
+  const monthPagination = useClientPagination(monthRows);
+  const entryRows = (chosen?.entries ?? []).map(entry => ({ ...entry }));
+  const entryPagination = useClientPagination(entryRows);
+  const paymentRows = person.payments.map(payment => ({ ...payment }));
+  const paymentPagination = useClientPagination(paymentRows);
+  useEffect(() => { entryPagination.setPage(1); }, [month]);
   const today = localToday();
   const cutoffMonth = person.cutoff?.slice(0, 7);
   const cutoffDate = cutoffMonth && /^\d{4}-\d{2}$/.test(cutoffMonth)
@@ -104,7 +112,7 @@ function SettlementContent({ person, onClose, onChanged }: Omit<Props, 'person'>
     {!person.complete && <p role="status" className="text-sm text-destructive">Data belum lengkap; saldo belum dapat digunakan untuk pembayaran.</p>}
     <p className="text-sm">Utang sebelum benefit: {money(person.debtBeforeBenefit)} · Benefit potong utang: {money(person.benefitOffset)} · Sisa utang: {money(person.debt)}.</p>
     <p className="text-xs text-muted-foreground">Potongan utang otomatis, bukan pembayaran tunai/Expense. Hanya sisa benefit setelah potongan yang dapat dibayar dari bulan final.</p>
-    <DataTable variant="plain" columns={monthColumns} data={person.months.map(item => ({ ...item, id: item.month }))} />
+    <DataTable variant="plain" columns={monthColumns} data={monthPagination.pageRows} totalCount={monthRows.length} page={monthPagination.page} pageSize={monthPagination.pageSize} onPageChange={monthPagination.setPage} onPageSizeChange={monthPagination.onPageSizeChange} />
     <section className="min-w-0 space-y-3" aria-label="Rincian bulan">
       <h3 className="text-sm font-semibold">Rincian entry per bulan</h3>
       <div className="flex flex-wrap gap-2">{person.months.map(item => <Button key={item.month} size="sm" variant={month === item.month ? 'default' : 'outline'} aria-pressed={month === item.month} onClick={() => setMonth(item.month)}>{item.month}</Button>)}</div>
@@ -114,12 +122,12 @@ function SettlementContent({ person, onClose, onChanged }: Omit<Props, 'person'>
           {chosen.missing_rate > 0 && `Tarif hilang: ${chosen.missing_rate}. `}{chosen.missing_target && 'Target belum tersedia. '}
           {chosen.identity_issue && 'Identitas entry perlu diperiksa. '}{chosen.salaryMissing && 'Gaji belum tersedia.'}
         </p>}
-        <DataTable variant="plain" columns={entryColumns} data={chosen.entries.map(entry => ({ ...entry }))} />
+        <DataTable variant="plain" columns={entryColumns} data={entryPagination.pageRows} totalCount={entryRows.length} page={entryPagination.page} pageSize={entryPagination.pageSize} onPageChange={entryPagination.setPage} onPageSizeChange={entryPagination.onPageSizeChange} />
       </>}
     </section>
     <section className="min-w-0 space-y-3" aria-label="Riwayat pembayaran">
       <h3 className="text-sm font-semibold">Riwayat pembayaran benefit</h3>
-      <DataTable variant="plain" columns={paymentColumns} data={person.payments.map(payment => ({ ...payment }))}
+      <DataTable variant="plain" columns={paymentColumns} data={paymentPagination.pageRows} totalCount={paymentRows.length} page={paymentPagination.page} pageSize={paymentPagination.pageSize} onPageChange={paymentPagination.setPage} onPageSizeChange={paymentPagination.onPageSizeChange}
         rowActions={canPay ? row => !row.voided_at && <Button size="sm" variant="outline" disabled={locked} onClick={() => { setVoidId(String(row.id)); setVoidReason(''); }}>Batalkan</Button> : undefined} />
       {canPay && voidId && <form className="flex flex-wrap items-end gap-2" onSubmit={event => {
         event.preventDefault();

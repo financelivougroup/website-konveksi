@@ -14,6 +14,7 @@ import {
 import { FilterButton, SortButton, ExportButton } from '@/components/Table/TableTools';
 import { ColumnSettingsButton } from '@/components/Table/ColumnSettings';
 import { DataTable } from '@/components/Table/DataTable';
+import { useClientPagination } from '@/hooks/useClientPagination';
 import { useColumnSettings } from '@/lib/columnSettings';
 import {
   applyFilters,
@@ -217,6 +218,8 @@ export function RegisterHargaPage({
     [filtered, filters, sorts],
   );
 
+  const pagination = useClientPagination(rows);
+
   // Multi-select untuk aksi massal (pola sama dengan Planning Produksi &
   // RAW DATA di Production Monitoring). "Pilih semua" kini dimiliki grid: ia
   // menyalakan seluruh baris yang terlihat dan memutar selisihnya lewat
@@ -408,12 +411,17 @@ export function RegisterHargaPage({
             variant="plain"
                 fillHeight
             columns={hargaColumns}
-            data={rows as unknown as Record<string, unknown>[]}
+            data={pagination.pageRows as unknown as Record<string, unknown>[]}
             selectedRows={selectedRows}
             onToggleRow={toggleRow}
             hiddenColumns={hiddenCols}
             frozenColumns={frozenCols}
             headerFrozen={headerFrozen}
+            totalCount={rows.length}
+            page={pagination.page}
+            pageSize={pagination.pageSize}
+            onPageChange={pagination.setPage}
+            onPageSizeChange={pagination.onPageSizeChange}
             emptyMessage={
               <div className="py-10 text-center text-[13px] text-gray-400">
                 {filtered.length === 0

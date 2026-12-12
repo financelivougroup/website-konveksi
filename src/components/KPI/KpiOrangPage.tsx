@@ -7,6 +7,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Progress } from '@/components/ui/progress';
 import { Badge } from '@/components/reui/badge';
 import { DataTable } from '@/components/Table/DataTable';
+import { useClientPagination } from '@/hooks/useClientPagination';
 import { buatKpiOrang, ringkasUpahPribadi } from '@/lib/kpiOrang';
 import { formatMonthYearFromYm } from '@/lib/monthYear';
 import type { KpiScope } from '@/types/kpi';
@@ -35,6 +36,8 @@ export function KpiOrangPage({scope,orangId}:{scope:KpiScope;orangId:number}) {
   const error=errorBulan??personal.error;
   const mode=view==='akumulasi'?'akumulasi':'bulan';
   const monthWages=personal.wages.filter(r=>r.bulan===bulan);
+  const monthlyRows=useMemo(()=>model?.bulanan.map(r=>({...r,id:r.bulan,label:formatMonthYearFromYm(r.bulan),sisa:`${formatPcs(r.sisaTarget)} pcs`,ngebut:`${formatPcs(r.ngebut.perHari)} pcs${r.ngebut.habis?' · Hari kerja habis':'/hari'}`}))??[],[model]);
+  const monthlyPagination=useClientPagination(monthlyRows);
   const wage=ringkasUpahPribadi(view==='akumulasi'?personal.wages:monthWages);
   return <div className={`min-h-full shrink-0 min-w-0 px-4 pb-5 pt-4 sm:px-6 ${mode==='bulan'?'kpi-mode-bulan':'kpi-mode-akumulasi'}`}><div className="min-w-0 space-y-3">
     <KpiHeader judul={nama} subjudul={`${divisi==='finishing'?'Finishing':divisi==='leader'?'Leader':'Penjahit'} · ${formatMonthYearFromYm(bulan)}`} mode={mode} onModeChange={m=>setView(m==='akumulasi'?'akumulasi':'harian')} onRefresh={refresh} refreshing={memuat||personal.loading} tampilkanMode={scope.bisaTim} tampilan="navy" onKembali={scope.bisaTim?()=>navigate('/laporan/team'):undefined} aksi={scope.bisaTim?<Button asChild size="sm" variant="outline"><Link to="/laporan/pengaturan">Pengaturan</Link></Button>:undefined} />
@@ -59,7 +62,7 @@ export function KpiOrangPage({scope,orangId}:{scope:KpiScope;orangId:number}) {
         <KpiTrendChart title={scope.bisaTim?'Biaya Upah (1 pcs) | Target vs Realisasi':'Estimasi Upah Sendiri (1 pcs) | Bulanan'} unit="rupiah" showTarget={scope.bisaTim} data={model.bulanan.map(r=>{const w=personal.wages.find(w=>w.bulan===r.bulan);return {bulan:r.bulan,realisasi:w&&w.estimasi!==null&&w.pcsBertarif>0?w.estimasi/w.pcsBertarif:null,target:scope.bisaTim?model.biayaBulanan.find(p=>p.bulan===r.bulan)?.target??null:null};})} />
         <Card className="min-w-0 shadow-none"><CardHeader className="pb-2"><CardTitle className="text-sm">Rincian Kondisi Sisa Target</CardTitle></CardHeader><CardContent>
           <ul className="space-y-2 md:hidden">{model.bulanan.map(r=><li key={r.bulan} className="space-y-2 rounded-md border p-3"><div className="flex flex-wrap justify-between gap-2"><strong className="text-sm">{formatMonthYearFromYm(r.bulan)}</strong><FinalBadge final={r.final} goal={r.goal} current={r.current} /></div><p className="text-xs">Sisa {formatPcs(r.sisaTarget)} pcs · Ngebut {formatPcs(r.ngebut.perHari)} pcs{r.ngebut.habis?' · Hari kerja habis':'/hari'}</p></li>)}</ul>
-          <div className="hidden md:block"><DataTable variant="plain" columns={[{key:'label',label:'Bulan Tahun',width:'180px'},{key:'sisa',label:'Sisa Target',width:'150px'},{key:'ngebut',label:'Target Ngebut',width:'200px'},{key:'status',label:'Status Final',width:'200px',render:r=><FinalBadge final={Boolean(r.final)} goal={Number(r.goal)} current={Number(r.current)} />}]} data={model.bulanan.map(r=>({...r,id:r.bulan,label:formatMonthYearFromYm(r.bulan),sisa:`${formatPcs(r.sisaTarget)} pcs`,ngebut:`${formatPcs(r.ngebut.perHari)} pcs${r.ngebut.habis?' · Hari kerja habis':'/hari'}`}))} /></div>
+          <div className="hidden md:block"><DataTable variant="plain" columns={[{key:'label',label:'Bulan Tahun',width:'180px'},{key:'sisa',label:'Sisa Target',width:'150px'},{key:'ngebut',label:'Target Ngebut',width:'200px'},{key:'status',label:'Status Final',width:'200px',render:r=><FinalBadge final={Boolean(r.final)} goal={Number(r.goal)} current={Number(r.current)} />}]} data={monthlyPagination.pageRows} totalCount={monthlyRows.length} page={monthlyPagination.page} pageSize={monthlyPagination.pageSize} onPageChange={monthlyPagination.setPage} onPageSizeChange={monthlyPagination.onPageSizeChange} /></div>
         </CardContent></Card>
       </TabsContent>
       <TabsContent value="akumulasi" className="space-y-3"><p className="text-xs text-muted-foreground">{formatMonthYearFromYm(model.akumulasi.dari)} – {formatMonthYearFromYm(model.akumulasi.sampai)}</p><KpiGauge title="Progress Produksi | Akumulasi Pribadi" current={model.akumulasi.current} goal={model.akumulasi.goal} /><div className="grid grid-cols-1 gap-3 sm:grid-cols-2"><KpiStatCard label="Sisa Target Akumulasi" value={`${formatPcs(model.akumulasi.sisa)} pcs`} /><KpiStatCard label="Target Ngebut Akumulasi / Hari" value={`${formatPcs(model.akumulasi.ngebut.perHari)} pcs`} hint={model.akumulasi.ngebut.habis?'Hari kerja habis':'Dibagi sisa hari kerja bulan terpilih'} /></div></TabsContent>

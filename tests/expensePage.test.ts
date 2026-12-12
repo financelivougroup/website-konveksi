@@ -7,7 +7,7 @@ import * as jsx from 'react/jsx-runtime';
 import { cn, formatCurrency } from '../src/lib/utils.ts';
 import { formatDate, formatDateForFilename } from '../src/lib/dateFormat.ts';
 import { applyFilters, applySorts } from '../src/lib/tableQuery.ts';
-import { LOG_PAGE_SIZE, clampPage } from '../src/lib/pagination.ts';
+import { LOG_PAGE_SIZE, clampPage, paginate } from '../src/lib/pagination.ts';
 import * as permissions from '../src/lib/permissions.ts';
 import * as expenseLib from '../src/lib/expenseEntries.ts';
 
@@ -111,7 +111,7 @@ function harness(rows: Array<Record<string, unknown>> = [entry]) {
         T_SOFT_BADGE: 'inline-block px-2.5 py-0.5 rounded-md border text-[11px] font-medium leading-none whitespace-nowrap',
       };
       case '@/lib/tableQuery': return { applyFilters, applySorts };
-      case '@/lib/pagination': return { LOG_PAGE_SIZE, clampPage };
+      case '@/lib/pagination': return { LOG_PAGE_SIZE, clampPage, paginate };
       case '@/lib/permissions': return permissions;
       // Modul asli memanggil hook React asli yang dispatchernya null di luar
       // renderer — di-stub dengan nilai kosong; isinya hanya memengaruhi

@@ -27,6 +27,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { T_WRAP } from '@/lib/tableStyles';
 import { DataTable } from '@/components/Table/DataTable';
+import { useClientPagination } from '@/hooks/useClientPagination';
 import {
   OrderEntryDialog,
   type OrderDialogMode,
@@ -140,6 +141,8 @@ export default function OrderEntry({ poJump, onClearPoJump }: { poJump?: PoJump 
       ].some((value) => value?.toLocaleLowerCase('id-ID').includes(query));
     });
   }, [filterStatus, orders, searchQuery, poJump]);
+
+  const pagination = useClientPagination(filtered);
 
   // "Pilih semua" kini milik grid: ia men-toggle seluruh baris yang tampil dan
   // memutar selisihnya lewat `toggleOne`, jadi tidak ada checkbox header manual
@@ -528,7 +531,7 @@ export default function OrderEntry({ poJump, onClearPoJump }: { poJump?: PoJump 
               <DataTable
                 variant="plain"
                 columns={orderColumns}
-                data={filtered as unknown as Record<string, unknown>[]}
+                data={pagination.pageRows as unknown as Record<string, unknown>[]}
                 selectedRows={selectedIds}
                 onToggleRow={toggleOne}
                 onRowClick={(row) => openDialog(
@@ -568,6 +571,11 @@ export default function OrderEntry({ poJump, onClearPoJump }: { poJump?: PoJump 
                   );
                 }}
                 actionsLabel="Actions"
+                totalCount={filtered.length}
+                page={pagination.page}
+                pageSize={pagination.pageSize}
+                onPageChange={pagination.setPage}
+                onPageSizeChange={pagination.onPageSizeChange}
                 emptyMessage={
                   <div className="py-10 text-center">
                     <p className="text-[13px] text-gray-400">

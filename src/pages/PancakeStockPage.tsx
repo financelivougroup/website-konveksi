@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, CloudDownload, PackageSearch, RefreshCw, Search } from 'lucide-react';
+import { CloudDownload, PackageSearch, RefreshCw, Search } from 'lucide-react';
 import { PillTabs, type PillTabItem } from '@/components/Production/PillTabs';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { PageFooter } from '@/components/Table/PageFooter';
 import { PANCAKE_REFRESH_MS } from '@/lib/pancake';
 import {
   formatStockInDate,
@@ -159,84 +160,6 @@ function MonoId({ value }: { value: string | null }) {
     <span className="block whitespace-nowrap" title={value}>
       {value}
     </span>
-  );
-}
-
-interface PageFooterProps {
-  page: number;
-  pageSize: number;
-  total: number;
-  loaded: number;
-  /** Satuan baris: "item" (Stock In) atau "produk" (Produk). */
-  unit: string;
-  onPageChange: (page: number) => void;
-  onPageSizeChange: (pageSize: number) => void;
-}
-
-/**
- * Footer paginasi: kiri "Menampilkan X–Y dari N" + panah ‹ nomor halaman ›,
- * kanan pilihan 50/100 per halaman. Tombol hanya ikon; namanya lewat
- * aria-label supaya tetap terbaca pembaca layar.
- */
-function PageFooter({ page, pageSize, total, loaded, unit, onPageChange, onPageSizeChange }: PageFooterProps) {
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
-  const from = total === 0 || loaded === 0 ? 0 : (page - 1) * pageSize + 1;
-  const to = loaded === 0 ? 0 : from + loaded - 1;
-  return (
-    <div
-      data-testid="page-footer"
-      className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-b-md border border-t-0 bg-background px-2 py-1.5"
-    >
-      <div className="flex flex-wrap items-center gap-3">
-        <span className="text-[11px] text-muted-foreground" role="status">
-          {total === 0
-            ? `Tidak ada ${unit}`
-            : `Menampilkan ${from}–${to} dari ${total.toLocaleString('id-ID')} ${unit}`}
-        </span>
-        <div className="flex items-center gap-1">
-          <Button
-            variant="outline"
-            size="icon"
-            className="size-7"
-            aria-label="Halaman sebelumnya"
-            disabled={page <= 1}
-            onClick={() => onPageChange(page - 1)}
-          >
-            <ChevronLeft className="size-3.5" aria-hidden="true" />
-          </Button>
-          <span
-            data-testid="page-number"
-            aria-label={`Halaman ${page} dari ${totalPages}`}
-            className="flex h-7 min-w-8 items-center justify-center rounded-md border border-input bg-background px-2 text-[12px] tabular-nums"
-          >
-            {page}
-          </span>
-          <Button
-            variant="outline"
-            size="icon"
-            className="size-7"
-            aria-label="Halaman berikutnya"
-            disabled={page >= totalPages}
-            onClick={() => onPageChange(page + 1)}
-          >
-            <ChevronRight className="size-3.5" aria-hidden="true" />
-          </Button>
-        </div>
-      </div>
-      <label className="flex items-center gap-1.5">
-        <span className="sr-only">Baris per halaman</span>
-        <select
-          aria-label="Baris per halaman"
-          value={pageSize}
-          onChange={event => onPageSizeChange(Number(event.target.value))}
-          className="h-7 rounded-md border border-input bg-background px-1.5 text-[11px] text-foreground"
-        >
-          {PANCAKE_PAGE_SIZES.map(size => (
-            <option key={size} value={size}>{size} / page</option>
-          ))}
-        </select>
-      </label>
-    </div>
   );
 }
 
@@ -464,6 +387,7 @@ export function PancakeStockPage({ loader = loadPancakeOverview }: PancakeStockP
             total={pages.stockIn.total}
             loaded={pages.stockIn.loaded}
             unit="item"
+            pageSizes={PANCAKE_PAGE_SIZES}
             onPageChange={page => setStockPage(current => ({ ...current, page }))}
             onPageSizeChange={pageSize => setStockPage({ page: 1, pageSize })}
           />
@@ -552,6 +476,7 @@ export function PancakeStockPage({ loader = loadPancakeOverview }: PancakeStockP
             total={pages.products.total}
             loaded={pages.products.loaded}
             unit="varian"
+            pageSizes={PANCAKE_PAGE_SIZES}
             onPageChange={page => setProductPage(current => ({ ...current, page }))}
             onPageSizeChange={pageSize => setProductPage({ page: 1, pageSize })}
           />

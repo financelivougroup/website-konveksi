@@ -9,6 +9,7 @@ import { AddCategoryDialog } from '@/components/Modals/AddCategoryDialog';
 import { FilterButton, SortButton } from '@/components/Table/TableTools';
 import { ColumnSettingsButton } from '@/components/Table/ColumnSettings';
 import { DataTable } from '@/components/Table/DataTable';
+import { useClientPagination } from '@/hooks/useClientPagination';
 import { useColumnSettings } from '@/lib/columnSettings';
 import { applyFilters, applySorts, type FieldOption, type FilterRule, type SortRule } from '@/lib/tableQuery';
 import { T_FILL, softBadgeClass } from '@/lib/tableStyles';
@@ -137,6 +138,8 @@ export function KategoriBiayaPage() {
     }
     return result as unknown as CategoryTableRow[];
   }, [tableRows, filters, sorts, search]);
+
+  const pagination = useClientPagination(filteredRows);
 
   const handleToggleActive = useCallback(async (row: ExpenseCategory) => {
     setBusyId(row.id);
@@ -331,7 +334,7 @@ export function KategoriBiayaPage() {
             variant="plain"
                 fillHeight
             columns={columns}
-            data={filteredRows as unknown as Record<string, unknown>[]}
+            data={pagination.pageRows as unknown as Record<string, unknown>[]}
             selectedRows={selectedRows}
             onToggleRow={handleToggleRow}
             onRowClick={canManage
@@ -344,6 +347,11 @@ export function KategoriBiayaPage() {
             hiddenColumns={hiddenCols}
             frozenColumns={frozenCols}
             headerFrozen={headerFrozen}
+            totalCount={filteredRows.length}
+            page={pagination.page}
+            pageSize={pagination.pageSize}
+            onPageChange={pagination.setPage}
+            onPageSizeChange={pagination.onPageSizeChange}
             emptyMessage={
               <div className="py-10 text-center text-[13px] text-gray-400">
                 {tableRows.length === 0 ? 'Belum ada kategori' : 'Tidak ada hasil yang cocok dengan filter'}

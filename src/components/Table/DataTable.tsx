@@ -43,7 +43,7 @@ import {
   dataGridFeatures,
 } from '@/components/reui/data-grid/data-grid';
 import type { DataGridFeatures } from '@/components/reui/data-grid/data-grid';
-import { DataGridPagination } from '@/components/reui/data-grid/data-grid-pagination';
+import { PageFooter, PAGE_SIZES } from './PageFooter';
 import { DataGridScrollArea } from '@/components/reui/data-grid/data-grid-scroll-area';
 import {
   DataGridTableBase,
@@ -140,6 +140,10 @@ interface DataTableProps<TId extends string | number = number> {
   /** Omit to render every supplied row and hide the pagination footer. */
   onPageChange?: (page: number) => void;
   onPageSizeChange?: (size: number) => void;
+  /** Ukuran halaman yang ditawarkan footer. Default baku aplikasi [50,100,200]. */
+  pageSizes?: readonly number[];
+  /** Satuan baris untuk teks footer ("Menampilkan 1–50 dari N <unit>"). */
+  pageUnit?: string;
   variant?: DataTableVariant;
   /** Fill a bounded workspace parent, never opt nested/dialog tables in implicitly. */
   fillHeight?: boolean;
@@ -583,7 +587,7 @@ export function DataTable<TId extends string | number = number>({
   onToggleRow, onViewDetail, onEditDetail, onDeleteRow,
   onResizeColumn, onReorderColumn, onRenameColumn, onUpdateNote,
   onSortColumn, onGroupColumn, onSetSource,
-  totalCount, page = 1, pageSize = 10, onPageChange, onPageSizeChange,
+  totalCount, page = 1, pageSize = 50, onPageChange, onPageSizeChange, pageSizes = PAGE_SIZES, pageUnit,
   variant = 'app', fillHeight = false, rowActions, onRowClick, hiddenColumns, emptyMessage,
   bodyTextClass = 'text-[13px]',
   expandedRow, isRowExpanded, footer, frozenColumns, headerFrozen = true,
@@ -626,7 +630,7 @@ export function DataTable<TId extends string | number = number>({
   const effectiveSorts = useMemo(() => sorts ?? [], [sorts]);
   const recordCount = totalCount ?? data.length;
   const currentPage = page ?? 1;
-  const currentPageSize = pageSize ?? 10;
+  const currentPageSize = pageSize ?? 50;
 
   // Note edit popup
   const [noteEditingCol, setNoteEditingCol] = useState<string | null>(null);
@@ -1260,7 +1264,19 @@ export function DataTable<TId extends string | number = number>({
           </DataGridContainer>
           </Card>
 
-          {isPaginated && <DataGridPagination className="grow-0 shrink-0" />}
+          {isPaginated && (
+            <PageFooter
+              className="grow-0 shrink-0 rounded-t-none"
+              page={currentPage}
+              pageSize={currentPageSize}
+              total={recordCount}
+              loaded={data.length}
+              unit={pageUnit}
+              pageSizes={pageSizes}
+              onPageChange={onPageChange}
+              onPageSizeChange={onPageSizeChange}
+            />
+          )}
         </div>
       </DataGrid>
     </div>

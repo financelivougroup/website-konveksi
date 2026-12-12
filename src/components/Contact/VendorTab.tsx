@@ -8,6 +8,7 @@ import { AddVendorDialog } from '@/components/Modals/AddVendorDialog';
 import { FilterButton, SortButton, ExportButton } from '@/components/Table/TableTools';
 import { ColumnSettingsButton } from '@/components/Table/ColumnSettings';
 import { DataTable } from '@/components/Table/DataTable';
+import { useClientPagination } from '@/hooks/useClientPagination';
 import { useColumnSettings } from '@/lib/columnSettings';
 import { applyFilters, applySorts, type FieldOption, type FilterRule, type SortRule } from '@/lib/tableQuery';
 import { T_FILL, softBadgeClass } from '@/lib/tableStyles';
@@ -115,6 +116,8 @@ export function VendorTab({ tabs }: { tabs?: ReactNode } = {}) {
     }
     return result as unknown as VendorRow[];
   }, [vendors, filters, sorts, search]);
+
+  const pagination = useClientPagination(visibleRows);
 
   // Bentuk kolom untuk DataTable (variant "plain"). Sel yang butuh badge atau
   // pemotongan teks memakai `render` supaya tabel bersama tidak perlu tahu.
@@ -271,7 +274,7 @@ export function VendorTab({ tabs }: { tabs?: ReactNode } = {}) {
             variant="plain"
                 fillHeight
             columns={columns}
-            data={visibleRows as unknown as Record<string, unknown>[]}
+            data={pagination.pageRows as unknown as Record<string, unknown>[]}
             selectedRows={selectedRows}
             onToggleRow={handleToggleRow}
             onRowClick={canManage
@@ -280,6 +283,11 @@ export function VendorTab({ tabs }: { tabs?: ReactNode } = {}) {
             hiddenColumns={hiddenCols}
             frozenColumns={frozenCols}
             headerFrozen={headerFrozen}
+            totalCount={visibleRows.length}
+            page={pagination.page}
+            pageSize={pagination.pageSize}
+            onPageChange={pagination.setPage}
+            onPageSizeChange={pagination.onPageSizeChange}
             emptyMessage={
               <div className="py-10 text-center text-[13px] text-gray-400">
                 {vendors.length === 0 ? 'Belum ada vendor' : 'Tidak ada hasil yang cocok dengan filter'}

@@ -24,6 +24,7 @@ import { PoFilterBanner } from '@/components/Table/PoFilterBanner'
 import type { InvoiceRow, InvoicePaymentRow, WorkOrder } from '@/types/pipeline'
 import type { PoJump } from '@/types'
 import { formatDate } from '@/lib/dateFormat'
+import { clampPage, paginate } from '@/lib/pagination'
 
 interface PaymentBundle {
   payments: InvoicePaymentRow[]
@@ -37,8 +38,6 @@ type InvoiceTableRow = InvoiceRow & {
   outstanding: number | null
   paymentStatus: PaymentStatus
 }
-
-const PAGE_SIZE = 10
 
 // Badge status pembayaran soft (lihat `softBadgeClass` di '@/lib/tableStyles').
 //
@@ -69,6 +68,7 @@ export function InvoicingPage({ poJump, onClearPoJump }: { poJump?: PoJump | nul
   const [workOrdersById, setWorkOrdersById] = useState<Record<string, WorkOrder>>({})
   const [paymentLoadError, setPaymentLoadError] = useState<string | null>(null)
   const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(50)
   const [selectedRows, setSelectedRows] = useState<Set<string>>(new Set())
   const [paymentTarget, setPaymentTarget] = useState<InvoiceRow | null>(null)
   const [downloadingId, setDownloadingId] = useState<string | null>(null)
@@ -290,10 +290,11 @@ export function InvoicingPage({ poJump, onClearPoJump }: { poJump?: PoJump | nul
     return rows as unknown as InvoiceTableRow[]
   }, [tableRows, filters, sorts, searchQuery, poJump])
 
-  const paginatedInvoices = useMemo(() => {
-    const start = (page - 1) * PAGE_SIZE
-    return filteredInvoices.slice(start, start + PAGE_SIZE)
-  }, [filteredInvoices, page])
+  const safePage = clampPage(page, filteredInvoices.length, pageSize)
+  const paginatedInvoices = useMemo(
+    () => paginate(filteredInvoices, safePage, pageSize),
+    [filteredInvoices, safePage, pageSize],
+  )
 
   // "Select all" is owned by the grid now — it toggles every visible row and
   // replays the difference through `handleSelectRow`.
@@ -500,9 +501,10 @@ export function InvoicingPage({ poJump, onClearPoJump }: { poJump?: PoJump | nul
             frozenColumns={frozenCols}
             headerFrozen={headerFrozen}
             totalCount={filteredInvoices.length}
-            page={page}
-            pageSize={PAGE_SIZE}
+            page={safePage}
+            pageSize={pageSize}
             onPageChange={setPage}
+            onPageSizeChange={(size) => { setPageSize(size); setPage(1); }}
             emptyMessage={
               <div className="py-10 text-center text-[13px] text-gray-400">
                 {invoices.length === 0 ? 'Belum ada invoice' : 'Tidak ada hasil yang cocok dengan filter'}

@@ -68,11 +68,16 @@ test('status sinkron & label sumber tidak lagi tampil; footer menyebut varian', 
 });
 
 test('footer paginasi menempel di dasar kartu tanpa ruang kosong', () => {
-  assert.match(pageSource, /data-testid="page-footer"/);
-  const footer = /data-testid="page-footer"\s+className="([^"]+)"/.exec(pageSource)?.[1] ?? '';
+  // Footer kini komponen bersama PageFooter (dulu definisi lokal di halaman ini);
+  // testid + kelasnya tinggal di komponen bersama, halaman hanya memakainya.
+  const sharedFooter = readFileSync(new URL('../src/components/Table/PageFooter.tsx', import.meta.url), 'utf8');
+  assert.match(sharedFooter, /data-testid="page-footer"/);
+  const footer = /data-testid="page-footer"\s+className=\{cn\(\s*'([^']+)'/.exec(sharedFooter)?.[1] ?? '';
   assert.match(footer, /shrink-0/, 'footer tidak ikut menyusut/menggantung');
   assert.match(footer, /bg-background/, 'latar footer solid supaya baris tidak tembus');
   assert.doesNotMatch(footer, /mt-auto/, 'mt-auto meninggalkan ruang kosong di atas footer');
+  assert.match(pageSource, /from '@\/components\/Table\/PageFooter'/, 'halaman memakai PageFooter bersama');
+  assert.match(pageSource, /pageSizes=\{PANCAKE_PAGE_SIZES\}/, 'Pancake tetap 50/100 per halaman');
   assert.match(pageSource, /flex h-full min-h-0 flex-1 flex-col/, 'halaman mengisi tinggi layar');
   assert.match(pageSource, /min-h-0 flex-1 flex-col">\s*<div data-testid="table-scroll"/, 'tabel dan footer satu kolom flex tanpa gap');
 });

@@ -25,6 +25,7 @@ import {
 } from '@/components/ui/select';
 import { T_FILL, softBadgeClass} from '@/lib/tableStyles';
 import { DataTable } from '@/components/Table/DataTable';
+import { useClientPagination } from '@/hooks/useClientPagination';
 import { FilterButton, SortButton, ExportButton } from '@/components/Table/TableTools';
 import { ColumnSettingsButton } from '@/components/Table/ColumnSettings';
 import { DatePickerField } from '@/components/DatePickerField';
@@ -206,6 +207,7 @@ export function KaryawanTab({ tabs }: { tabs?: ReactNode } = {}) {
     { key: 'status', label: 'Status' },
   ];
   const rows = useMemo(() => applySorts(applyFilters(filtered.map((r) => ({ ...r } as unknown as Record<string, unknown>)), filters), sorts) as unknown as RegisterPenjahitRow[], [filtered, filters, sorts]);
+  const pagination = useClientPagination(rows);
 
   // Bentuk kolom untuk DataGrid (variant "plain"). Sel yang butuh badge
   // memakai `render` supaya tabel bersama tidak perlu tahu soal tone status.
@@ -331,13 +333,18 @@ export function KaryawanTab({ tabs }: { tabs?: ReactNode } = {}) {
             variant="plain"
                 fillHeight
             columns={karyawanColumns}
-            data={rows as unknown as Record<string, unknown>[]}
+            data={pagination.pageRows as unknown as Record<string, unknown>[]}
             selectedRows={selectedRows}
             onToggleRow={handleToggleRow}
             onRowClick={(row) => openEdit(row as unknown as RegisterPenjahitRow)}
             hiddenColumns={hiddenCols}
             frozenColumns={frozenCols}
             headerFrozen={headerFrozen}
+            totalCount={rows.length}
+            page={pagination.page}
+            pageSize={pagination.pageSize}
+            onPageChange={pagination.setPage}
+            onPageSizeChange={pagination.onPageSizeChange}
             emptyMessage={
               <div className="py-10 text-center text-[13px] text-gray-400">
                 {filtered.length === 0 ? 'Belum ada karyawan terdaftar' : 'Tidak ada hasil yang cocok dengan filter'}

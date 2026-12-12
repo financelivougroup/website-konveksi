@@ -6,6 +6,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { formatMonthYearFromYm } from '@/lib/monthYear';
 import { T_FILL, T_TD, T_TOOLBAR_BTN, T_TOOLBAR_BTN_IDLE, softBadgeClass } from '@/lib/tableStyles';
 import { DataTable } from '@/components/Table/DataTable';
+import { useClientPagination } from '@/hooks/useClientPagination';
+import { clampPage, paginate } from '@/lib/pagination';
 import { FilterButton, SortButton, ExportButton } from '@/components/Table/TableTools';
 import { ColumnSettingsButton } from '@/components/Table/ColumnSettings';
 import { useColumnSettings } from '@/lib/columnSettings';
@@ -193,6 +195,8 @@ export function TargetJahitPage() {
    */
   const [salaries, setSalaries] = useState<SalaryLookup>(() => emptySalaryLookup());
   const [overlayId, setOverlayId] = useState<number | null>(null);
+  const [detailPage, setDetailPage] = useState(1);
+  const [detailPageSize, setDetailPageSize] = useState(50);
 
   // Belum Jahit state — backlog global lintas penjahit dan bulan.
   const [workOrders, setWorkOrders] = useState<WorkOrder[]>([]);
@@ -206,6 +210,7 @@ export function TargetJahitPage() {
   const [moneyError, setMoneyError] = useState<string | null>(null);
   const [moneyLoading, setMoneyLoading] = useState(true);
   const [staffDetailId, setStaffDetailId] = useState<number | null>(null);
+  useEffect(() => { setDetailPage(1); }, [overlayId]);
   const refreshMoney = useCallback(async () => {
     setMoneyLoading(true);
     setMoneyError(null);
@@ -319,6 +324,7 @@ export function TargetJahitPage() {
     () => visibleBacklogGroups.map((g) => ({ ...g, id: g.key })),
     [visibleBacklogGroups],
   );
+  const backlogPagination = useClientPagination(backlogRows);
 
   const enriched = useMemo(() => {
     if (!search) return allEnriched;
@@ -336,6 +342,7 @@ export function TargetJahitPage() {
 
   const visibleDebtRows = moneyError || moneyLoading ? [] : settlements.filter(person => person.debt === null || person.debt > 0);
   const debtGridRows = visibleDebtRows.map(person => ({...person, id: person.staffId}));
+  const debtPagination = useClientPagination(debtGridRows);
   const moneyCell = (value: unknown) => value == null ? 'Belum tersedia' : formatCurrency(Number(value));
 
   // Kolom tab "Utang Staff".
@@ -388,6 +395,7 @@ export function TargetJahitPage() {
     () => applySorts(applyFilters(enriched.map((r) => normalizeTargetRow(r)), filters), sorts),
     [enriched, filters, sorts],
   );
+  const pagination = useClientPagination(normalized);
 
   // Access matrix (spec): inventory may see production data but NOT target/cost
   // or akumulasi columns. Owner/finance see everything.
@@ -583,8 +591,8 @@ export function TargetJahitPage() {
   );
 
   // Financial summaries deliberately ignore Target table search/month filters.
-  const benefitRows = moneyError || moneyLoading ? [] : settlements.filter(person => person.benefit === null || person.benefit > 0 || person.paid > 0)
-    .map(person => ({...person,id:person.staffId}));
+  const benefitRows = moneyError || moneyLoading ? [] : settlements.filter(person => person.benefit === null || person.benefit > 0 || person.paid > 0).map(person => ({...person,id:person.staffId}));
+  const benefitPagination = useClientPagination(benefitRows);
 
   // Edit benefit rate inline dihapus: tarif benefit adalah milik DESAIN (dari
   // Register Harga), bukan satu angka per penjahit+bulan. Rinciannya ada di
@@ -732,7 +740,7 @@ export function TargetJahitPage() {
                 variant="plain"
                 fillHeight
                 columns={targetColumns}
-                data={normalized as unknown as Record<string, unknown>[]}
+                data={pagination.pageRows as unknown as Record<string, unknown>[]}
                 selectedRows={selectedRows}
                 onToggleRow={handleToggleRow}
                 onRowClick={(row) => {
@@ -743,6 +751,11 @@ export function TargetJahitPage() {
                 hiddenColumns={hiddenCols}
                 frozenColumns={frozenCols}
                 headerFrozen={headerFrozen}
+                totalCount={normalized.length}
+                page={pagination.page}
+                pageSize={pagination.pageSize}
+                onPageChange={pagination.setPage}
+                onPageSizeChange={pagination.onPageSizeChange}
                 emptyMessage={
                   <div className="py-10 text-center text-[13px] text-gray-400">
                     {enriched.length === 0 ? 'Belum ada target jahit' : 'Tidak ada hasil yang cocok dengan filter'}
@@ -795,7 +808,7 @@ export function TargetJahitPage() {
                   variant="plain"
                 fillHeight
                   columns={backlogColumns}
-                  data={backlogRows as unknown as Record<string, unknown>[]}
+                  data={backlogPagination.pageRows as unknown as Record<string, unknown>[]}
                   onRowClick={(row) => {
                     const key = String(row.key);
                     setExpandedNotes(prev => {
@@ -805,6 +818,11 @@ export function TargetJahitPage() {
                     });
                   }}
                   isRowExpanded={(row) => expandedNotes.has(String(row.key))}
+                  totalCount={backlogRows.length}
+                  page={backlogPagination.page}
+                  pageSize={backlogPagination.pageSize}
+                  onPageChange={backlogPagination.setPage}
+                  onPageSizeChange={backlogPagination.onPageSizeChange}
                   expandedRow={(row) => {
                     const g = backlogRows.find((x) => x.key === String(row.key));
                     if (!g) return null;
@@ -844,7 +862,12 @@ export function TargetJahitPage() {
                   variant="plain"
                 fillHeight
                   columns={debtColumns}
-                  data={debtGridRows as unknown as Record<string, unknown>[]}
+                  data={debtPagination.pageRows as unknown as Record<string, unknown>[]}
+                  totalCount={debtGridRows.length}
+                  page={debtPagination.page}
+                  pageSize={debtPagination.pageSize}
+                  onPageChange={debtPagination.setPage}
+                  onPageSizeChange={debtPagination.onPageSizeChange}
                   onRowClick={row => setStaffDetailId(Number(row.id))}
                   emptyMessage={
                     <div className="py-10 text-center text-[13px] text-gray-400">
@@ -869,7 +892,12 @@ export function TargetJahitPage() {
                   variant="plain"
                 fillHeight
                   columns={benefitColumns}
-                  data={benefitRows as unknown as Record<string, unknown>[]}
+                  data={benefitPagination.pageRows as unknown as Record<string, unknown>[]}
+                  totalCount={benefitRows.length}
+                  page={benefitPagination.page}
+                  pageSize={benefitPagination.pageSize}
+                  onPageChange={benefitPagination.setPage}
+                  onPageSizeChange={benefitPagination.onPageSizeChange}
                   onRowClick={(row) => setStaffDetailId(Number(row.id))}
                   emptyMessage={
                     <div className="py-10 text-center text-[13px] text-gray-400">
@@ -1094,7 +1122,12 @@ export function TargetJahitPage() {
                           },
                         ] : []),
                       ]}
-                      data={detailGridRows as unknown as Record<string, unknown>[]}
+                      data={paginate(detailGridRows, detailPage, detailPageSize) as unknown as Record<string, unknown>[]}
+                      totalCount={detailGridRows.length}
+                      page={clampPage(detailPage, detailGridRows.length, detailPageSize)}
+                      pageSize={detailPageSize}
+                      onPageChange={setDetailPage}
+                      onPageSizeChange={(size) => { setDetailPageSize(size); setDetailPage(1); }}
                       rowActions={canDelete ? (row) => (
                         <Button variant="destructive" size="sm" disabled={deleteDialogOpen}
                           onClick={() => {

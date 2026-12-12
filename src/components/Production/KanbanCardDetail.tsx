@@ -11,7 +11,7 @@ import {
   type ChartConfig,
 } from '@/components/ui/chart';
 import { DataTable } from '@/components/Table/DataTable';
-import { Pagination } from '@/components/Table/Pagination';
+import { PageFooter, LOG_PAGE_SIZES } from '@/components/Table/PageFooter';
 import { PillTabs, type PillTabItem } from '@/components/Production/PillTabs';
 import { StatusBadge } from '@/components/Production/StatusBadge';
 import { DiscussionPanel } from '@/components/Production/DiscussionPanel';
@@ -116,15 +116,18 @@ export function KanbanCardDetail({
   // Log filter and page belong to the card they were chosen on. Keeping the
   // card key beside them means another card opened in the same dialog can never
   // inherit a stale stage or page: the displayed value is derived from the key.
-  const [selection, setSelection] = useState<{ cardKey: string; stage: StageFilter; page: number }>({
+  const [selection, setSelection] = useState<{ cardKey: string; stage: StageFilter; page: number; pageSize: number }>({
     cardKey: group.productNote,
     stage: 'all',
     page: 1,
+    pageSize: LOG_PAGE_SIZE,
   });
   const stage = selection.cardKey === group.productNote ? selection.stage : 'all';
   const page = selection.cardKey === group.productNote ? selection.page : 1;
-  const selectStage = (next: StageFilter) => setSelection({ cardKey: group.productNote, stage: next, page: 1 });
-  const selectPage = (next: number) => setSelection({ cardKey: group.productNote, stage, page: next });
+  const pageSize = selection.cardKey === group.productNote ? selection.pageSize : LOG_PAGE_SIZE;
+  const selectStage = (next: StageFilter) => setSelection({ cardKey: group.productNote, stage: next, page: 1, pageSize });
+  const selectPage = (next: number) => setSelection({ cardKey: group.productNote, stage, page: next, pageSize });
+  const selectPageSize = (next: number) => setSelection({ cardKey: group.productNote, stage, page: 1, pageSize: next });
 
   // Semua baris untuk kode produksi ini, digabung dari keempat sumber.
   const rows = useMemo(
@@ -142,7 +145,7 @@ export function KanbanCardDetail({
   const days = useMemo(() => buildDayPoints(rows), [rows]);
   const filtered = useMemo(() => filterStageRows(rows, stage), [rows, stage]);
 
-  const pageRows = paginate(filtered, page);
+  const pageRows = paginate(filtered, page, pageSize);
   const totalQty = filtered.reduce((sum, r) => sum + r.qty, 0);
 
   // Seri grafik: keempatnya saat "All", hanya satu saat satu tahap dipilih.
@@ -448,12 +451,15 @@ export function KanbanCardDetail({
                   }
                 />
               </div>
-              <Pagination
+              <PageFooter
                 total={filtered.length}
-                currentPage={clampPage(page, filtered.length, LOG_PAGE_SIZE)}
-                pageSize={LOG_PAGE_SIZE}
+                page={clampPage(page, filtered.length, pageSize)}
+                pageSize={pageSize}
+                loaded={pageRows.length}
+                pageSizes={LOG_PAGE_SIZES}
                 onPageChange={selectPage}
-                className="h-auto min-h-11 flex-wrap gap-3 rounded-b-lg border border-gray-200 px-3 py-2"
+                onPageSizeChange={selectPageSize}
+                className="rounded-b-lg px-3 py-2"
               />
             </div>
           </div>

@@ -7,6 +7,7 @@ import { Progress } from '@/components/ui/progress';
 import { ChartContainer } from '@/components/ui/chart';
 import { Badge } from '@/components/reui/badge';
 import { DataTable } from '@/components/Table/DataTable';
+import { useClientPagination } from '@/hooks/useClientPagination';
 import type { SortRule } from '@/types';
 import type { BarisOrang } from '@/lib/kpi';
 import type { KpiTeamData } from '@/lib/kpiTeam';
@@ -80,6 +81,7 @@ function PeopleTable({ title, rows, mode, cost = false }: { title: string; rows:
     const cmp = typeof av === 'string' && typeof bv === 'string' ? av.localeCompare(bv, 'id') : Number(av) - Number(bv);
     return sort.dir === 'asc' ? cmp : -cmp;
   }), [records, sort]);
+  const pagination = useClientPagination(sorted);
   const nama = { key: 'nama', label: 'Nama', width: '190px', render: (record: Record<string, unknown>) => <Nama row={record as unknown as BarisOrang} /> };
   const columns = cost ? [nama,
     { key: 'upahPerPcs', label: 'Realisasi / pcs', width: '180px', render: (r: Record<string, unknown>) => <span className="text-xs tabular-nums">{currency(r.upahPerPcs as number | null)}{(r.upah as BarisOrang['upah']).tarifKosong > 0 ? ' (tarif sebagian belum diisi)' : ''}</span> },
@@ -88,5 +90,5 @@ function PeopleTable({ title, rows, mode, cost = false }: { title: string; rows:
     { key: mode === 'akumulasi' ? 'selisih' : 'sisaTarget', label: mode === 'akumulasi' ? 'Selisih | Akumulasi' : 'Sisa Target | Bulanan', width: '190px', render: (r: Record<string, unknown>) => <span className={`text-xs tabular-nums ${Number(r.selisih) < 0 ? 'text-success' : ''}`}>{formatPcs(Number(mode === 'akumulasi' ? r.selisih : r.sisaTarget))} pcs{Number(r.selisih) < 0 ? ' (surplus)' : ''}</span> },
     { key: 'ngebutAngka', label: 'Target Ngebut / Hari', width: '220px', render: (r: Record<string, unknown>) => <span className="text-xs tabular-nums">{formatPcs(Number(r.ngebutAngka))} pcs{(r.ngebut as BarisOrang['ngebut']).habis ? ' · Hari kerja habis' : '/hari'}</span> },
   ];
-  return <Card className="min-w-0 shadow-none"><CardHeader className="pb-2"><CardTitle className="text-sm">{title}</CardTitle><CardDescription>{cost ? 'Nilai aktual dibobot pcs bertarif. Tarif kosong tidak dianggap nol.' : mode === 'akumulasi' ? 'Selisih = target − realisasi. Negatif berarti surplus.' : 'Klik nama untuk melihat halaman orang.'}</CardDescription></CardHeader><CardContent className="p-0">{cost && <KpiPersonCostChart rows={rows} />}<div className="flex flex-wrap items-end gap-2 px-3 pb-3"><AppSelect label="Urutkan kolom" className="w-52" value={sort.field} onValueChange={(field) => setSort((s) => ({ ...s, field }))} options={columns.map((c) => ({ value: c.key, label: c.label }))} /><Button variant="outline" size="sm" onClick={() => setSort((s) => ({ ...s, dir: s.dir === 'asc' ? 'desc' : 'asc' }))} aria-label="Balik arah urutan">{sort.dir === 'asc' ? 'Naik ↑' : 'Turun ↓'}</Button></div><DataTable variant="plain" columns={columns} data={sorted} sorts={[sort]} onSortColumn={(field, dir) => setSort({ field, dir })} /></CardContent></Card>;
+  return <Card className="min-w-0 shadow-none"><CardHeader className="pb-2"><CardTitle className="text-sm">{title}</CardTitle><CardDescription>{cost ? 'Nilai aktual dibobot pcs bertarif. Tarif kosong tidak dianggap nol.' : mode === 'akumulasi' ? 'Selisih = target − realisasi. Negatif berarti surplus.' : 'Klik nama untuk melihat halaman orang.'}</CardDescription></CardHeader><CardContent className="p-0">{cost && <KpiPersonCostChart rows={rows} />}<div className="flex flex-wrap items-end gap-2 px-3 pb-3"><AppSelect label="Urutkan kolom" className="w-52" value={sort.field} onValueChange={(field) => setSort((s) => ({ ...s, field }))} options={columns.map((c) => ({ value: c.key, label: c.label }))} /><Button variant="outline" size="sm" onClick={() => setSort((s) => ({ ...s, dir: s.dir === 'asc' ? 'desc' : 'asc' }))} aria-label="Balik arah urutan">{sort.dir === 'asc' ? 'Naik ↑' : 'Turun ↓'}</Button></div><DataTable variant="plain" columns={columns} data={pagination.pageRows} totalCount={sorted.length} page={pagination.page} pageSize={pagination.pageSize} onPageChange={pagination.setPage} onPageSizeChange={pagination.onPageSizeChange} sorts={[sort]} onSortColumn={(field, dir) => setSort({ field, dir })} /></CardContent></Card>;
 }

@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils';
 import { formatMonthYearFromYm } from '@/lib/monthYear';
 import { T_TOOLBAR_BTN, T_TOOLBAR_BTN_IDLE, T_SOFT_BADGE_TONE, T_CODE } from '@/lib/tableStyles';
 import { DataTable } from '@/components/Table/DataTable';
+import { useClientPagination } from '@/hooks/useClientPagination';
 import { FilterButton, SortButton, ExportButton } from '@/components/Table/TableTools';
 import { ColumnSettingsButton } from '@/components/Table/ColumnSettings';
 import { useColumnSettings } from '@/lib/columnSettings';
@@ -343,6 +344,7 @@ export function PlanningProduksiPage() {
     return true;
   });
   const rows = useMemo(() => applySorts(applyFilters(filtered.map((r) => ({ ...r } as unknown as Record<string, unknown>)), filters), sorts) as unknown as PlanningProduksiRow[], [filtered, filters, sorts]);
+  const pagination = useClientPagination(rows);
 
   // Bentuk kolom untuk DataTable (variant "plain"). Sel yang butuh badge,
   // format bulan, atau editor status memakai `render` supaya tabel bersama
@@ -624,13 +626,18 @@ export function PlanningProduksiPage() {
             variant="plain"
             fillHeight
             columns={planningColumns}
-            data={rows as unknown as Record<string, unknown>[]}
+            data={pagination.pageRows as unknown as Record<string, unknown>[]}
             selectedRows={selectedRows}
             onToggleRow={handleToggleRow}
             onRowClick={(row) => openEdit(row as unknown as PlanningProduksiRow)}
             hiddenColumns={hiddenCols}
             frozenColumns={frozenCols}
             headerFrozen={headerFrozen}
+            totalCount={rows.length}
+            page={pagination.page}
+            pageSize={pagination.pageSize}
+            onPageChange={pagination.setPage}
+            onPageSizeChange={pagination.onPageSizeChange}
             emptyMessage={
               <div className="py-10 text-center text-[13px] text-gray-400">
                 {filtered.length === 0 ? 'Belum ada planning produksi' : 'Tidak ada hasil yang cocok dengan filter'}

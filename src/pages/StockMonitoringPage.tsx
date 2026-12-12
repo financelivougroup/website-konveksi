@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ChevronLeft, ChevronRight, PackageSearch, RefreshCw } from 'lucide-react';
+import { AlertTriangle, PackageSearch, RefreshCw } from 'lucide-react';
 import { AppSelect } from '@/components/AppSelect';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -9,7 +9,8 @@ import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { buildLowStock, filterLowStockRows, lowStockClients, stockLevel } from '@/lib/lowStock';
-import { clampPage, paginate, totalPages } from '@/lib/pagination';
+import { clampPage, paginate } from '@/lib/pagination';
+import { PageFooter } from '@/components/Table/PageFooter';
 import { rowClass, T_SUB_LABEL, T_TABLE, T_TD, T_TH } from '@/lib/tableStyles';
 import { fetchLowStock } from '@/services/lowStock';
 import type { LowStockFilters, LowStockRow, LowStockSnapshot, StockSummary } from '@/types/lowStock';
@@ -66,17 +67,18 @@ function StatTiles({ summary }: { summary: StockSummary }) {
   );
 }
 
-function StockSection({ title, description, rows, production, emptyText, page, onPageChange }: {
+function StockSection({ title, description, rows, production, emptyText, page, pageSize, onPageChange, onPageSizeChange }: {
   title: string;
   description: string;
   rows: LowStockRow[];
   production?: boolean;
   emptyText: string;
   page: number;
+  pageSize: number;
   onPageChange: (page: number) => void;
+  onPageSizeChange: (pageSize: number) => void;
 }) {
-  const currentPage = clampPage(page, rows.length);
-  const pages = totalPages(rows.length);
+  const currentPage = clampPage(page, rows.length, pageSize);
   return (
     <Card className="min-w-0 overflow-hidden shadow-none">
       <CardHeader className="pb-4">
@@ -104,7 +106,7 @@ function StockSection({ title, description, rows, production, emptyText, page, o
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {paginate(rows, currentPage).map((row, index) => (
+                  {paginate(rows, currentPage, pageSize).map((row, index) => (
                     <TableRow key={row.key} className={rowClass(index)}>
                       <TableCell className={T_TD}>{row.brand || '—'}</TableCell>
                       <TableCell className={T_TD}>
@@ -129,12 +131,17 @@ function StockSection({ title, description, rows, production, emptyText, page, o
                 </TableBody>
               </Table>
             </div>
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
-              <span>Halaman {currentPage} dari {pages} · {number(rows.length)} variasi</span>
-              <div className="flex gap-2">
-                <Button variant="outline" size="sm" disabled={currentPage <= 1} onClick={() => onPageChange(currentPage - 1)} aria-label={`Halaman sebelumnya ${title}`}><ChevronLeft className="size-4" />Sebelumnya</Button>
-                <Button variant="outline" size="sm" disabled={currentPage >= pages} onClick={() => onPageChange(currentPage + 1)} aria-label={`Halaman berikutnya ${title}`}>Berikutnya<ChevronRight className="size-4" /></Button>
-              </div>
+            <div className="mt-4">
+              <PageFooter
+                page={currentPage}
+                pageSize={pageSize}
+                total={rows.length}
+                loaded={paginate(rows, currentPage, pageSize).length}
+                unit="variasi"
+                onPageChange={onPageChange}
+                onPageSizeChange={onPageSizeChange}
+                className="rounded-md border px-2 py-1.5"
+              />
             </div>
           </>
         )}
@@ -151,6 +158,8 @@ export default function StockMonitoringPage() {
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [productionPage, setProductionPage] = useState(1);
   const [waitingPage, setWaitingPage] = useState(1);
+  const [productionPageSize, setProductionPageSize] = useState(50);
+  const [waitingPageSize, setWaitingPageSize] = useState(50);
   const generation = useRef(0);
 
   const load = useCallback(async () => {
@@ -216,8 +225,8 @@ export default function StockMonitoringPage() {
             <StatTiles summary={result.summary} />
             {snapshot?.stocks.length === 0 && <Alert><PackageSearch className="size-4" /><AlertTitle>Data stok belum tersedia</AlertTitle><AlertDescription>Data stok belum tersedia di Raw Product Monitoring. Stok belum diketahui, bukan berarti stok nol atau semua stok aman.</AlertDescription></Alert>}
             {result.issues.length > 0 && <Alert><AlertTriangle className="size-4" /><AlertTitle>{result.issues.length} catatan kualitas data</AlertTitle><AlertDescription><p>Sebagian data belum dapat diklasifikasikan dengan pasti. Daftar belum produksi berdasarkan identitas produksi yang dapat dicocokkan.</p><ul className="mt-2 list-inside list-disc">{result.issues.slice(0, 5).map((issue, i) => <li key={i}>{issue}</li>)}</ul>{result.issues.length > 5 && <p>Dan {result.issues.length - 5} catatan lainnya.</p>}</AlertDescription></Alert>}
-            <StockSection title="Dalam Produksi" description="Semua variasi sejak Draft sampai finishing selesai, tanpa batas stok. Qty dalam pcs; jumlah order menghitung order unik, termasuk pekerjaan mandiri tanpa parent." production rows={productionRows} page={productionPage} onPageChange={setProductionPage} emptyText={filtered ? 'Tidak ada produksi yang cocok dengan filter.' : 'Belum ada variasi dalam produksi.'} />
-            <StockSection title="Stok <50 — Belum Produksi" description="Stok available kurang dari 50 pcs yang belum memiliki produksi aktif untuk client, Product ID, warna, dan size yang sama." rows={waitingRows} page={waitingPage} onPageChange={setWaitingPage} emptyText={snapshot?.stocks.length === 0 ? 'Isi data stok di sumber Raw Product Monitoring terlebih dahulu.' : filtered ? 'Tidak ada stok low yang cocok dengan filter.' : 'Tidak ada variasi yang dapat dipastikan stoknya <50 dan belum produksi.'} />
+            <StockSection title="Dalam Produksi" description="Semua variasi sejak Draft sampai finishing selesai, tanpa batas stok. Qty dalam pcs; jumlah order menghitung order unik, termasuk pekerjaan mandiri tanpa parent." production rows={productionRows} page={productionPage} pageSize={productionPageSize} onPageChange={setProductionPage} onPageSizeChange={(size) => { setProductionPageSize(size); setProductionPage(1); }} emptyText={filtered ? 'Tidak ada produksi yang cocok dengan filter.' : 'Belum ada variasi dalam produksi.'} />
+            <StockSection title="Stok <50 — Belum Produksi" description="Stok available kurang dari 50 pcs yang belum memiliki produksi aktif untuk client, Product ID, warna, dan size yang sama." rows={waitingRows} page={waitingPage} pageSize={waitingPageSize} onPageChange={setWaitingPage} onPageSizeChange={(size) => { setWaitingPageSize(size); setWaitingPage(1); }} emptyText={snapshot?.stocks.length === 0 ? 'Isi data stok di sumber Raw Product Monitoring terlebih dahulu.' : filtered ? 'Tidak ada stok low yang cocok dengan filter.' : 'Tidak ada variasi yang dapat dipastikan stoknya <50 dan belum produksi.'} />
             <p className="text-xs text-muted-foreground">Sumber stok: Raw Product Monitoring. Qty produksi dan hasil finishing tidak otomatis menambah stok available. Status jahitan maupun pembayaran tidak menentukan selesainya produksi pada halaman ini. Stat tile dihitung dari seluruh data, tidak mengikuti filter.</p>
           </>}
     </div>

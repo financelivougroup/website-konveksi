@@ -3,7 +3,7 @@ import { Image } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { T_TD, T_WRAP, T_FILL } from '@/lib/tableStyles';
 import { DataTable } from '@/components/Table/DataTable';
-import { Pagination } from '@/components/Table/Pagination';
+import { PageFooter, LOG_PAGE_SIZES } from '@/components/Table/PageFooter';
 import { LOG_PAGE_SIZE, clampPage, paginate } from '@/lib/pagination';
 import { formatDate } from '@/lib/dateFormat';
 import {
@@ -39,6 +39,8 @@ interface Props {
   emptyText: string;
   page: number;
   onPageChange: (page: number) => void;
+  pageSize?: number;
+  onPageSizeChange?: (pageSize: number) => void;
   /** Tinggi maksimum narah gulir tabel. */
   maxHeightClass?: string;
   fillHeight?: boolean;
@@ -53,11 +55,13 @@ export function LogTable({
   emptyText,
   page,
   onPageChange,
+  pageSize = LOG_PAGE_SIZE,
+  onPageSizeChange,
   maxHeightClass = 'max-h-[calc(100vh-380px)]',
   fillHeight = false,
   rowActions,
 }: Props) {
-  const pageRows = paginate(rows, page);
+  const pageRows = paginate(rows, page, pageSize);
   const totalQty = rows.reduce((sum, row) => sum + row.qty, 0);
 
   // Kolom tabel laporan. Sel yang butuh swatch warna, ikon bukti, atau
@@ -163,12 +167,15 @@ export function LogTable({
           }
         />
       </div>
-      <Pagination
+      <PageFooter
         total={rows.length}
-        currentPage={clampPage(page, rows.length, LOG_PAGE_SIZE)}
-        pageSize={LOG_PAGE_SIZE}
+        page={clampPage(page, rows.length, pageSize)}
+        pageSize={pageSize}
+        loaded={pageRows.length}
+        pageSizes={LOG_PAGE_SIZES}
         onPageChange={onPageChange}
-        className="h-auto min-h-11 flex-wrap gap-3 rounded-b-lg border border-gray-200 px-3 py-2"
+        onPageSizeChange={onPageSizeChange}
+        className="rounded-b-lg px-3 py-2"
       />
     </div>
   );
