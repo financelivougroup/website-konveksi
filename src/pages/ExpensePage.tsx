@@ -357,7 +357,7 @@ export function ExpensePage() {
       key: 'shippingAdmin', label: 'Ongkir + Admin', align: 'right' as const, width: '120px',
       render: (row: Record<string, unknown>) => (
         <span className="tabular-nums text-gray-700">
-          {(row.shippingAdmin as number) ? formatCurrency(row.shippingAdmin as number) : EMPTY_CELL}
+          {formatCurrency(Number(row.shippingAdmin) || 0)}
         </span>
       ),
     },
@@ -365,7 +365,7 @@ export function ExpensePage() {
       key: 'discountCashback', label: 'Discount/Cashback', align: 'right' as const, width: '130px',
       render: (row: Record<string, unknown>) => (
         <span className="tabular-nums text-gray-700">
-          {(row.discountCashback as number) ? formatCurrency(row.discountCashback as number) : EMPTY_CELL}
+          {formatCurrency(Number(row.discountCashback) || 0)}
         </span>
       ),
     },

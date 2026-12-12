@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { AppDatePicker } from '@/components/AppDatePicker';
 import { Camera, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -138,7 +139,7 @@ export default function PublicReceiveForm({ token }: { token: string }) {
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="date" className="text-[12px]">Tanggal</Label>
-            <Input id="date" type="date" value={date} onChange={event => setDate(event.target.value)} className="h-10 text-[13px]" />
+            <AppDatePicker id="date" value={date} onChange={setDate} className="[&>input]:h-10 [&>input]:text-[13px] [&>button]:h-10" />
           </div>
         </section>
 

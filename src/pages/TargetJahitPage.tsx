@@ -18,8 +18,10 @@ import * as daftarLiburSvc from '@/services/daftarLibur';
 import * as sewingRecordSvc from '@/services/sewingRecords';
 import * as workOrderSvc from '@/services/workOrders';
 import * as targetJahitDetailSvc from '@/services/targetJahitDetail';
-import { enrichTargetRows, enrichDetails } from '@/lib/targetCompute';
+import * as registerPenjahitSvc from '@/services/registerPenjahit';
+import { enrichTargetRows, enrichDetails, sewingRateTotal } from '@/lib/targetCompute';
 import { buildSalaryLookup, emptySalaryLookup, type SalaryLookup } from '@/lib/staffSalary';
+import { penjahitOnly } from '@/lib/staffSettlement';
 import * as expenseSvc from '@/services/expenseEntries';
 import { buildSewingBacklog, calculateMonthlyRemainingMoney, type SummaryRate } from '@/lib/sewingBacklog';
 import { fetchSewingRatesByProductionOrder, type SewingRateByProductionOrder } from '@/services/productionOrderPrices';
@@ -212,7 +214,12 @@ export function TargetJahitPage() {
     // Akun tanpa hak lihat-seluruh hanya menerima barisnya sendiri dari server
     // (dan `[]` bila belum terhubung ke data karyawan). Penyaringan di bawah
     // adalah sabuk pengaman kedua, bukan pembatas utamanya.
-    else setSettlements(canSeeAllStaff ? result.data : result.data.filter(person => person.staffId === profile.orangId));
+    //
+    // Spec user: tab Utang Staff HANYA untuk posisi Penjahit. Saringan klien
+    // diterapkan di SINI (titik konsumsi settlements) supaya tetap berlaku
+    // walau RPC masih versi lama yang mengembalikan Leader/Finishing lewat
+    // cabang target/benefit. `posisi` ikut dari RPC (staff_settlement_person).
+    else setSettlements(penjahitOnly(canSeeAllStaff ? result.data : result.data.filter(person => person.staffId === profile.orangId)));
     setMoneyLoading(false);
     if (result.error) throw result.error;
   }, [canSeeAllStaff, profile.orangId]);
@@ -220,10 +227,11 @@ export function TargetJahitPage() {
 
   const refresh = useCallback(async () => {
     setLoading(true);
-    const [t, l, s, d, wo, pm, rates, sal] = await Promise.all([
+    const [t, l, s, d, wo, pm, rates, sal, reg] = await Promise.all([
       fetchAllTarget(), daftarLiburSvc.fetchAll(), sewingRecordSvc.fetchAll(),
       targetJahitDetailSvc.fetchAll(), workOrderSvc.fetchAll(), buildPriceMap(),
       fetchSewingRatesByProductionOrder(), expenseSvc.fetchSalaries(),
+      registerPenjahitSvc.fetchAll(),
     ]);
     setItems(t.data ?? []);
     setLibur((l.data ?? []).map((r) => r.tanggal));
@@ -231,7 +239,17 @@ export function TargetJahitPage() {
     setDetails(d.data ?? []);
     // Gaji yang boleh dibaca pengguna ini (RLS yang menyaring) — dipakai sebagai
     // nilai `Target Cost / Posisi`. Kegagalannya tidak boleh menjatuhkan tab.
-    setSalaries(buildSalaryLookup(sal.data ?? []));
+    //
+    // Resolusi nama kanonik berbasis `staff_id`: `vendor_name` expense kini
+    // berisi nama penerima dari Excel ("Arif Budiman", "Selvi Oktapiani")
+    // yang tidak selalu sama dengan register/target ("Arief Budiman",
+    // "Selvi"). Peta register `id → pic_penjahit` membuat gaji yang SUDAH
+    // diinput ketemu lagi; alias dikenal tetap jadi jaring pengaman bila
+    // register gagal dimuat.
+    const canonicalByStaffId = new Map<number, string>(
+      (reg.data ?? []).filter((r) => r.picPenjahit?.trim()).map((r) => [Number(r.id), r.picPenjahit] as const),
+    );
+    setSalaries(buildSalaryLookup(sal.data ?? [], canonicalByStaffId));
     setWorkOrderDesign(new Map(
       (wo.data ?? []).map((w) => [
         w.id,
@@ -256,14 +274,27 @@ export function TargetJahitPage() {
 
   useEffect(() => { void Promise.resolve().then(refresh); }, [refresh]);
 
+  // Tarif sewing per work_order_id untuk Realisasi Cost langsung (tanpa
+  // rincian desain): `sewingRateMap` di-key production_order_id, jadi
+  // jembatannya WO.sourceOrderId → tarif order itu. Diturunkan (bukan
+  // state) supaya selalu sinkron dengan daftar WO + tarif terbaru.
+  const rateByWorkOrder = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const w of workOrders) {
+      const rate = sewingRateMap.get(w.sourceOrderId);
+      map.set(w.id, rate ? sewingRateTotal(rate) : 0);
+    }
+    return map;
+  }, [workOrders, sewingRateMap]);
+
   // Live enrichment: all 22 columns computed from source data at render time
   // (workdays, realization from sewing_records, accumulation, status).
   const allEnriched = useMemo(
     () => {
-      const rows = enrichTargetRows(items, sewing, workOrderDesign, prices, details, libur, new Date(), salaries);
+      const rows = enrichTargetRows(items, sewing, workOrderDesign, prices, details, libur, new Date(), salaries, rateByWorkOrder);
       return canSeeDebt ? applySettlementMonths(rows, moneyLoading || moneyError ? [] : settlements) : rows;
     },
-    [items, sewing, workOrderDesign, prices, details, libur, salaries, settlements, canSeeDebt, moneyLoading, moneyError],
+    [items, sewing, workOrderDesign, prices, details, libur, salaries, settlements, canSeeDebt, moneyLoading, moneyError, rateByWorkOrder],
   );
 
 

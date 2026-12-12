@@ -1,4 +1,5 @@
 import { useState, useSyncExternalStore, type FormEvent } from 'react';
+import { AppDatePicker } from '@/components/AppDatePicker';
 import { Plus } from 'lucide-react';
 import { ContactAvatar } from './ContactAvatar';
 import { Badge } from '@/components/ui/badge';
@@ -60,7 +61,7 @@ function AddTailor({ onAdd }: { onAdd: (contact: Contact) => void }) {
         <div className="grid gap-1.5"><Label htmlFor="qr-admin-name">Nama</Label><Input id="qr-admin-name" name="name" required maxLength={80} /></div>
         <div className="grid grid-cols-2 gap-3">
           <div className="grid gap-1.5"><Label htmlFor="qr-admin-code">Kode penjahit</Label><Input id="qr-admin-code" name="code" placeholder="PNJ-05" required maxLength={24} /></div>
-          <div className="grid gap-1.5"><Label htmlFor="qr-admin-join">Tanggal bergabung</Label><Input id="qr-admin-join" name="joined" type="date" required /></div>
+          <div className="grid gap-1.5"><Label htmlFor="qr-admin-join">Tanggal bergabung</Label><AppDatePicker id="qr-admin-join" name="joined" value="" onChange={() => {}} required /></div>
         </div>
         <div className="space-y-2"><Label id="qr-admin-avatar-label">Avatar</Label><RadioGroup value={avatar} onValueChange={setAvatar} aria-labelledby="qr-admin-avatar-label" className="grid-cols-4 gap-2">
           {AVATARS.map((item, index) => <Label key={item} htmlFor={`qr-admin-avatar-${index}`} className="flex cursor-pointer flex-col items-center gap-2 rounded-md border p-2 text-xs">

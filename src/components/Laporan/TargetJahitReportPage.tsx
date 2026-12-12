@@ -23,8 +23,9 @@ import { Badge } from '@/components/reui/badge';
 import { useAuth } from '@/contexts/AuthContext';
 import { cn, formatCurrency } from '@/lib/utils';
 import { T_WRAP, T_TABLE, T_HEAD_ROW, T_TH, T_TD, rowClass } from '@/lib/tableStyles';
-import { enrichTargetRows, type EnrichedTargetRow } from '@/lib/targetCompute';
+import { enrichTargetRows, sewingRateTotal, type EnrichedTargetRow } from '@/lib/targetCompute';
 import { buildSalaryLookup } from '@/lib/staffSalary';
+import { penjahitOnly } from '@/lib/staffSettlement';
 import * as expenseSvc from '@/services/expenseEntries';
 import {applySettlementMonths,fetchStaffSettlements} from '@/services/staffSettlement';
 import type { WorkOrderDesignIdentity } from '@/lib/targetDetailIdentity';
@@ -43,6 +44,7 @@ import * as targetJahitDetailSvc from '@/services/targetJahitDetail';
 import * as daftarLiburSvc from '@/services/daftarLibur';
 import * as sewingRecordSvc from '@/services/sewingRecords';
 import * as workOrderSvc from '@/services/workOrders';
+import * as registerPenjahitSvc from '@/services/registerPenjahit';
 import { buildPriceMap } from '@/services/staffDebt';
 import { fetchSewingRatesByProductionOrder } from '@/services/productionOrderPrices';
 import type { SewingRecord, WorkOrder } from '@/types/pipeline';
@@ -104,7 +106,7 @@ export function TargetJahitReportPage() {
     setLoading(true);
     setError(null);
     try {
-      const [t, d, l, s, wo, pm, rates, sal, money] = await Promise.all([
+      const [t, d, l, s, wo, pm, rates, sal, money, reg] = await Promise.all([
         targetJahitSvc.fetchAll(),
         targetJahitDetailSvc.fetchAll(),
         daftarLiburSvc.fetchAll(),
@@ -114,6 +116,7 @@ export function TargetJahitReportPage() {
         fetchSewingRatesByProductionOrder(),
         expenseSvc.fetchSalaries(),
         canSeeCost ? fetchStaffSettlements() : Promise.resolve({data:[],error:null}),
+        registerPenjahitSvc.fetchAll(),
       ]);
 
       if (myGen !== generation.current) return; // refresh lebih baru sudah jalan
@@ -142,6 +145,16 @@ export function TargetJahitReportPage() {
       );
 
       if (canSeeCost && money.error) throw money.error;
+      // Nama kanonik per staff_id (register) — lihat TargetJahitPage. Tanpa
+      // peta ini gaji "Arif Budiman"/"Selvi Oktapiani" tidak ketemu baris
+      // target "Arief Budiman"/"Selvi" walau staff_id-nya benar.
+      const canonicalByStaffId = new Map<number, string>(
+        (reg.data ?? []).filter((r) => r.picPenjahit?.trim()).map((r) => [Number(r.id), r.picPenjahit] as const),
+      );
+      // Jembatan tarif per work_order (sewingRateMap di-key production order).
+      const rateByWorkOrder = new Map<string, number>(
+        workOrders.map((w) => [w.id, rates.data ? sewingRateTotal(rates.data.get(w.sourceOrderId)) : 0] as const),
+      );
       const computed = enrichTargetRows(
           t.data ?? [],
           sewing,
@@ -153,9 +166,13 @@ export function TargetJahitReportPage() {
           // `Target Cost / Posisi` = gaji bulan itu, dibaca dari expense_entries.
           // Kegagalan memuatnya TIDAK menjatuhkan laporan — biaya tampil 0 dan
           // badge "belum diinput" hanya ada di halaman Target Jahit.
-          buildSalaryLookup(sal.data ?? []),
+          buildSalaryLookup(sal.data ?? [], canonicalByStaffId),
+          rateByWorkOrder,
         );
-      const financialRows = canSeeCost ? applySettlementMonths(computed, money.data) : computed;
+      // Spec: tab Utang Staff hanya Penjahit — settlements difilter di sini
+      // juga supaya overlay biaya server tidak menarik bulan milik
+      // Leader/Finishing ke baris target se-nama.
+      const financialRows = canSeeCost ? applySettlementMonths(computed, penjahitOnly(money.data)) : computed;
       if (canSeeCost && financialRows.some(row => !Number.isFinite(row.realisasiCostPosisi))) {
         throw new Error('Biaya realisasi belum lengkap: periksa identitas atau tarif di Target Jahit sebelum memakai laporan biaya.');
       }

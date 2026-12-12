@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { AppDatePicker } from '@/components/AppDatePicker';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -41,7 +42,7 @@ export function CuttingEvidenceDialog({ workOrder, onClose, onSave, defaultDate}
     <Label>Actual Cutting (pcs)<Input type="number" min={1} step={1} disabled={busy} value={quantity} onChange={event => setQuantity(event.target.value)} /></Label>
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
       <Label className="min-w-0 space-y-2">PIC pelaksanaan<Input value={pic} disabled={busy} onChange={event => setPic(event.target.value)} /></Label>
-      <Label className="min-w-0 space-y-2">Tanggal pelaksanaan<Input type="date" disabled={busy} value={date} onChange={event => setDate(event.target.value)} /></Label>
+      <Label className="min-w-0 space-y-2">Tanggal pelaksanaan<AppDatePicker id="cutting-evidence-date" aria-label="Tanggal pelaksanaan" disabled={busy} value={date} onChange={setDate} /></Label>
     </div>
     <Label>Foto bukti<Input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={event => setFile(event.target.files?.[0] ?? null)} /></Label>
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

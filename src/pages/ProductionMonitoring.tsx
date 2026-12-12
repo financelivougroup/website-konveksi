@@ -1,4 +1,5 @@
 import { lazy, Suspense, useState, useMemo, useEffect, useCallback, useRef } from 'react';
+import { AppDatePicker } from '@/components/AppDatePicker';
 import { PreparationPanel } from '@/components/Production/PreparationPanel';
 import { CuttingEvidenceDialog, type CuttingEvidence } from '@/components/Production/CuttingEvidenceDialog';
 import * as preparationSvc from '@/services/productionPreparation';
@@ -1409,10 +1410,9 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
           <div>
             {cuttingMessage && <div className="mb-3 px-3 py-2 bg-green-50 border border-green-200 rounded-lg text-[12px] text-green-700">{cuttingMessage}</div>}
             <div className="mb-2">
-              <Input type="date" value={cuttingEntryDate} aria-label="Tanggal cutting"
-                title="Tanggal pengerjaan — boleh diisi tanggal lampau (backdate)"
-                onChange={event => { setCuttingEntryDate(event.target.value); setCuttingDateTouched(true); }}
-                className="h-8 w-[150px] text-[12px]" />
+              <AppDatePicker value={cuttingEntryDate} aria-label="Tanggal cutting"
+                onChange={value => { setCuttingEntryDate(value); setCuttingDateTouched(true); }}
+                className="h-8 w-[190px] text-[12px] [&>input]:h-8 [&>input]:text-[12px] [&>button]:h-8" />
             </div>
             <div className="mb-4"><h3 className="text-[13px] font-semibold text-slate-700 mb-2">🔵 Antrian Cutting — {cuttingQueueWO.length} WO</h3>
               <div className={T_WRAP}>
@@ -1738,11 +1738,10 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
                   return <section aria-label="Cutting tersimpan" className="space-y-4">
                     <h3 className="text-sm font-semibold">Cutting</h3>
                     {canWriteCutting && <div className="mb-2">
-                      <Input id="cutting-entry-date" type="date" value={cuttingEntryDate}
+                      <AppDatePicker id="cutting-entry-date" value={cuttingEntryDate}
                         aria-label="Tanggal cutting"
-                        title="Tanggal pengerjaan — boleh diisi tanggal lampau (backdate)"
-                        onChange={event => { setCuttingEntryDate(event.target.value); setCuttingDateTouched(true); }}
-                        className="h-8 w-[150px] text-[12px]" />
+                        onChange={value => { setCuttingEntryDate(value); setCuttingDateTouched(true); }}
+                        className="h-8 w-[190px] text-[12px] [&>input]:h-8 [&>input]:text-[12px] [&>button]:h-8" />
                     </div>}
                     <div className={BOM_TABLE_EMBEDDED}><DataTable variant="plain" columns={[
                       { key: 'variation', label: 'Warna / Size', width: '180px' },

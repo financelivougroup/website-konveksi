@@ -21,3 +21,18 @@ export function settlementBalance(cost: number, salary: number, benefit: number,
     payable: Math.max(0, Math.min(benefit - paid, cost - salary + benefit - paid)),
   };
 }
+
+/**
+ * Tab Utang Staff HANYA menampilkan orang yang posisinya Penjahit (spec user
+ * 2026-12-12). `posisi`-nya sendiri datang dari settlement (`posisi` RPC) —
+ * bila RPC lama masih mengembalikan Leader/Finishing, saringan klien ini
+ * tetap menegakkannya. Bandingkan case-insensitive + trim karena nilai
+ * register tidak konsisten kapitalnya.
+ */
+export function isPenjahitPosisi(posisi: string | null | undefined): boolean {
+  return String(posisi ?? '').trim().toLowerCase() === 'penjahit';
+}
+
+export function penjahitOnly<T extends { posisi?: string | null | undefined }>(people: readonly T[]): T[] {
+  return people.filter((person) => isPenjahitPosisi(person.posisi));
+}

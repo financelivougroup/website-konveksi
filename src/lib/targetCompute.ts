@@ -1,15 +1,20 @@
-import type { SewingRecord } from '@/types/pipeline';
-import type { TargetJahitRow } from '@/services/targetJahit';
-import type { TargetJahitDetailRow } from '@/services/targetJahitDetail';
-import type { PriceMap } from '@/services/staffDebt';
-import { calculateDesignBenefits, effectiveDetailRate } from '@/lib/targetBenefit';
-import { getNationalHolidaysInMonth } from '@/data/nationalHolidays';
-import { emptySalaryLookup, type SalaryLookup } from '@/lib/staffSalary';
+// Modul yang diuji lewat tests/targetCompute.test.ts dengan `node --test` TANPA
+// transform alias: import path-nya harus relatif agar resolver ESM Node
+// menemukannya. `import type` dihapus oleh Node (erasableSyntaxOnly); import
+// VALUEnya relatif. JANGAN kembalikan ke alias `@/` — itu membuat test tidak
+// bisa jalan (sebelumnya modul ini hanya diuji lewat tes source-string).
+import type { SewingRecord } from '../types/pipeline';
+import type { TargetJahitRow } from '../services/targetJahit';
+import type { TargetJahitDetailRow } from '../services/targetJahitDetail';
+import type { PriceMap } from '../services/staffDebt';
+import { calculateDesignBenefits, effectiveDetailRate, productionCodePriceKey } from './targetBenefit.ts';
+import { getNationalHolidaysInMonth } from '../data/nationalHolidays.ts';
+import { emptySalaryLookup, type SalaryLookup } from './staffSalary.ts';
 import {
   calculateDetailRealizations,
   type DetailRealization,
   type WorkOrderDesignIdentity,
-} from '@/lib/targetDetailIdentity';
+} from './targetDetailIdentity.ts';
 
 // ===== Workdays: Mon–Sat minus daftar_libur =====
 
@@ -141,6 +146,62 @@ function monthlyRealisasi(sewing: SewingRecord[], person: string, ym: string): n
   return n;
 }
 
+/**
+ * Tarif jahit+obras per Work Order id — peta yang sama dengan
+ * `fetchSewingRatesByProductionOrder`, tetapi di-key oleh `work_order_id`
+ * (sumber produksi) bukan `production_order_id`, supaya record sewing bisa
+ * langsung menunjuk tarifnya tanpa memutar lewat order.
+ */
+export type SewingRateByWorkOrder = ReadonlyMap<string, number | { jahit?: number; obras?: number; total?: number }>;
+
+/** Ekstrak tarif total (jahit+obras) dari satu entri rate apa pun bentuknya. */
+export function sewingRateTotal(
+  rate: number | { jahit?: number; obras?: number; total?: number } | undefined | null,
+): number {
+  if (rate == null) return 0;
+  if (typeof rate === 'number') return Number.isFinite(rate) ? rate : 0;
+  if (typeof rate.total === 'number' && Number.isFinite(rate.total)) return rate.total;
+  const jahit = Number(rate.jahit) || 0;
+  const obras = Number(rate.obras) || 0;
+  return jahit + obras;
+}
+
+/**
+ * Realisasi Cost / Posisi LANGSUNG dari laporan sewing — dipakai bila baris
+ * tidak punya rincian desain (`target_jahit_detail` kosong di live DB):
+ * Σ qtySelesai(record penjahit, bulan itu) × tarif(record.workOrderId).
+ *
+ * Tarif dicoba urut: (1) peta per-work-order bila pemanggil menyediakannya,
+ * (2) PriceMap lewat productNote dari `workOrderDesign`. Record tanpa tarif
+ * yang dikenal menyumbang 0 (bukan NaN) — pieces tetap terhitung di
+ * `realisasiMonthly`, hanya uangnya yang belum tersedia.
+ */
+export function sewingDirectRealisasiCost(
+  sewing: SewingRecord[],
+  person: string,
+  ym: string,
+  workOrderDesign: Map<string, WorkOrderDesignIdentity>,
+  prices: PriceMap,
+  rateByWorkOrder?: SewingRateByWorkOrder | null,
+): number {
+  if (!ym) return 0;
+  let total = 0;
+  for (const s of sewing) {
+    if (s.picPenjahit !== person) continue;
+    if (!String(s.tanggalLaporan ?? '').startsWith(ym)) continue;
+    const qty = Number(s.qtySelesai) || 0;
+    if (qty <= 0) continue;
+    let rate = rateByWorkOrder ? sewingRateTotal(rateByWorkOrder.get(s.workOrderId)) : 0;
+    if (rate <= 0) {
+      const identity = workOrderDesign.get(s.workOrderId);
+      const byNote = identity ? prices[productionCodePriceKey(identity.productNote)] : undefined;
+      rate = byNote ? (Number(byNote.jahit) || 0) + (Number(byNote.obras) || 0) : 0;
+    }
+    total += qty * rate;
+  }
+  return total;
+}
+
 export function enrichDetails(
   details: TargetJahitDetailRow[],
   sewing: SewingRecord[],
@@ -176,6 +237,7 @@ export function enrichTargetRows(
   holidays: string[],
   today: Date,
   salaries: SalaryLookup = emptySalaryLookup(),
+  rateByWorkOrder?: SewingRateByWorkOrder | null,
 ): EnrichedTargetRow[] {
   const sorted = [...rows].sort((a, b) => String(a.bulan_tahun ?? '').localeCompare(String(b.bulan_tahun ?? '')));
   const accumByPerson = new Map<string, { target: number; realisasi: number }>();
@@ -216,7 +278,15 @@ export function enrichTargetRows(
       sisaHari = 0;
     }
     const targetMonthly = Number(row.target_monthly) || 0;
-    const targetDaily = totalHariKerja > 0 ? targetMonthly / totalHariKerja : 0;
+    // GAJI bulan ini = `Target Cost / Posisi` (dibaca di bawah; dihitung di
+    // sini hanya supaya Target Daily bisa memakainya). Lihat catatan di
+    // penimpaan `target_cost_posisi` pada return.
+    const salaryAmount = salaries.amountFor(person, ym) ?? null;
+    // Spec user: Target Daily = gaji bulan itu ÷ hari kerja efektif bulan itu
+    // (Mon–Sat minus libur nasional + daftar_libur; jumlahnya berubah tiap
+    // bulan). Bukan lagi targetMonthly ÷ hari kerja. 0 bila gaji belum
+    // diinput atau hari kerjanya 0.
+    const targetDaily = salaryAmount != null && totalHariKerja > 0 ? salaryAmount / totalHariKerja : 0;
 
     const realisasiMonthly = monthlyRealisasi(sewing, person, ym);
     const sisaTargetMonthly = Math.max(0, targetMonthly - realisasiMonthly);
@@ -225,12 +295,24 @@ export function enrichTargetRows(
 
     // Realization cost & benefit share one rate per design (`effectiveDetailRate`),
     // so the money shown for a design never disagrees between the two.
+    //
+    // SATU sumber per baris, tidak pernah dijumlahkan dua-duanya: bila baris
+    // punya rincian desain, jalur per-desain yang dipakai (perilaku lama).
+    // Bila TIDAK ada rincian (keadaan live: `target_jahit_detail` kosong),
+    // cost dihitung LANGSUNG dari laporan sewing × tarif work order-nya —
+    // tanpa ini Realisasi Cost selalu 0 walau penjahit sudah menjahit.
     const myDetails = details.filter((d) => d.targetJahitId === row.id);
     const enrichedDetails = enrichDetails(myDetails, sewing, person, ym, workOrderDesign);
     let realisasiCostPosisi = 0;
-    enrichedDetails.forEach((e, i) => {
-      realisasiCostPosisi += e.qtyRealisasi * effectiveDetailRate(myDetails[i], prices);
-    });
+    if (myDetails.length > 0) {
+      enrichedDetails.forEach((e, i) => {
+        realisasiCostPosisi += e.qtyRealisasi * effectiveDetailRate(myDetails[i], prices);
+      });
+    } else {
+      realisasiCostPosisi = sewingDirectRealisasiCost(
+        sewing, person, ym, workOrderDesign, prices, rateByWorkOrder,
+      );
+    }
 
     const isCurrent = monthIsCurrent(ym, today);
     const isPast = monthIsPast(ym, today);
@@ -268,8 +350,7 @@ export function enrichTargetRows(
     // `target_cost_posisi` dari baris HASIL fungsi ini, jadi menimpanya di sini
     // sudah cukup. Yang perlu diubah terpisah hanya `computeDebt` dan
     // `generateTargetsFromPlanning`, karena keduanya menyentuh DB langsung.
-    const salaryAmount = salaries.amountFor(person, ym) ?? null;
-
+    // (`salaryAmount` sudah dibaca di atas untuk Target Daily.)
     return {
       ...row,
       // Ditimpa dengan gaji; `null` (belum diinput) menjadi 0 supaya seluruh

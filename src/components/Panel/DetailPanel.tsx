@@ -1,4 +1,5 @@
 import { X, RefreshCw } from 'lucide-react';
+import { AppDatePicker } from '@/components/AppDatePicker';
 import { formatCurrency } from '@/lib/utils';
 import { AppSelect } from '@/components/AppSelect';
 import { Button } from '@/components/ui/button';
@@ -181,7 +182,7 @@ function SelesaiJahitForm({ row, readOnly }: { row: Record<string, unknown> | nu
           />
         </FormField>
         <FormField label="Tanggal Laporan" required>
-          <input type="date" id="form-tanggalLaporan" className="form-input" defaultValue={row?.tanggalLaporan as string || ''} readOnly={readOnly} />
+          <AppDatePicker id="form-tanggalLaporan" defaultValue={(row?.tanggalLaporan as string) || ''} onChange={() => {}} disabled={readOnly} />
         </FormField>
       </Section>
       <Section title="Auto-Calculate">
@@ -293,7 +294,7 @@ function DaftarLiburForm({ row, readOnly }: { row: Record<string, unknown> | nul
     <div className="space-y-5">
       <Section title="Input Manual">
         <FormField label="Tanggal" required>
-          <input type="date" id="form-tanggal" className="form-input" defaultValue={row?.tanggal as string || ''} readOnly={readOnly} />
+          <AppDatePicker id="form-tanggal" defaultValue={(row?.tanggal as string) || ''} onChange={() => {}} disabled={readOnly} />
         </FormField>
         <FormField label="Hari">
           <input type="text" id="form-hari" className="form-input readonly" defaultValue={row?.hari as string || ''} readOnly />

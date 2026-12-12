@@ -12,6 +12,26 @@ import * as samplingFormErrors from '../src/lib/samplingFormErrors.ts';
 import type { SamplingRequest } from '../src/types/sampling.ts';
 import { renderSamplingMediaField } from './samplingMediaHarness.ts';
 
+// Stub for AppDatePicker in this DOM-less harness: renders an Input whose
+// typed text is the dd/MM/yyyy display of the controlled ISO value, and whose
+// change forwards a real 'YYYY-MM-DD' string to the parent handler.
+function renderAppDatePickerStub(props: Record<string, unknown>) {
+  const iso = String(props.value ?? props.defaultValue ?? '');
+  const display = /^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : iso;
+  return jsxRuntime.jsx('Input', {
+    id: props.id, type: 'text', value: display, disabled: props.disabled, required: props.required,
+    'aria-required': props.required, 'aria-label': props['aria-label'],
+    onChange: (event: { target: { value: string } } | string) => {
+      const text = typeof event === 'string' ? event : event.target.value;
+      const onChange = props.onChange as ((value: string) => void) | undefined;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(text)) { onChange?.(text); return; }
+      const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(text);
+      if (match) { onChange?.(`${match[3]}-${match[2]}-${match[1]}`); return; }
+      onChange?.(text);
+    },
+  } as Record<string, unknown>);
+}
+
 // Exercise the real component's rendered public controls; no Auth, services or network.
 function harness(request: SamplingRequest, overrides: Record<string, unknown> = {}, catalog: unknown[] = []) {
   const states: unknown[] = [];
@@ -39,6 +59,7 @@ function harness(request: SamplingRequest, overrides: Record<string, unknown> = 
     if (name === '@/lib/draftDiscussion') return { createDraftDiscussionId: () => 'local-safe-id' };
     if (name.startsWith('@/components/ui/')) return new Proxy({}, { get: (_, key) => String(key) });
     if (name === './SamplingMediaField') return { SamplingMediaField: renderSamplingMediaField };
+    if (name === '@/components/AppDatePicker') return { AppDatePicker: renderAppDatePickerStub };
     throw new Error(`Unexpected import ${name}`);
   } });
   const props = { request, role: 'owner', pending: false, onStartAttempt() {}, onDecision() {}, onSaveBom() {}, onConfirmBom() {}, ...overrides };
@@ -54,6 +75,7 @@ function elements(node: unknown): Element[] {
   if (!node || typeof node !== 'object' || !('props' in node)) return [];
   const element = node as Element;
   if (element.type === renderSamplingMediaField) return elements(renderSamplingMediaField(element.props));
+  if (element.type === renderAppDatePickerStub) return elements(renderAppDatePickerStub(element.props));
   return [element, ...elements(element.props.children)];
 }
 function text(node: unknown): string {
@@ -360,9 +382,9 @@ test('saved BOM can confirm exact revision; edits block confirmation until paren
 test('confirmation forwards the exact saved revision and explicit audit without actor identity', async () => {
   const calls: unknown[][] = [];
   const render = harness(saved, { onConfirmBom: (...args: unknown[]) => { calls.push(args); } });
-  const date = elements(render()).find(item => item.props.type === 'date');
+  const date = elements(render()).find(item => String(item.props.id).endsWith('-client-date')) || elements(render()).find(item => String(item.props.id).endsWith('-date'));
   assert.ok(date);
-  (date.props.onChange as (event: unknown) => void)({ target: { value: '2026-11-07' } });
+  (date.props.onChange as (event: unknown) => void)({ target: { value: '07/11/2026' } });
   click(button(render(), 'Konfirmasi BOM'));
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(calls, [[1, '', '2026-11-07', null]]);
@@ -377,9 +399,9 @@ test('Finance can manually start/retry, record decisions, save BOM edits and con
 
   const decisions: unknown[][] = [];
   const decide = harness(waiting, { role: 'finance', onDecision: (...args: unknown[]) => { decisions.push(args); } });
-  const date = elements(decide()).find(item => item.props.type === 'date');
+  const date = elements(decide()).find(item => String(item.props.id).endsWith('-date'));
   assert.ok(date);
-  (date.props.onChange as (event: unknown) => void)({ target: { value: '2026-11-07' } });
+  (date.props.onChange as (event: unknown) => void)({ target: { value: '07/11/2026' } });
   click(button(decide(), 'Catat keputusan client'));
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(decisions, [['APPROVED', '', '2026-11-07', null]]);
@@ -408,9 +430,9 @@ test('Finance can manually start/retry, record decisions, save BOM edits and con
 
   const confirmations: unknown[][] = [];
   const confirm = harness(saved, { role: 'finance', onConfirmBom: (...args: unknown[]) => { confirmations.push(args); } });
-  const confirmDate = elements(confirm()).find(item => item.props.type === 'date');
+  const confirmDate = elements(confirm()).find(item => String(item.props.id).endsWith('-date'));
   assert.ok(confirmDate);
-  (confirmDate.props.onChange as (event: unknown) => void)({ target: { value: '2026-11-07' } });
+  (confirmDate.props.onChange as (event: unknown) => void)({ target: { value: '07/11/2026' } });
   click(button(confirm(), 'Konfirmasi BOM'));
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(confirmations, [[1, '', '2026-11-07', null]]);
@@ -462,20 +484,20 @@ test('decision form collects only the required client date; reason and evidence 
       assert.equal(elements(tree).some(item => item.props.htmlFor === `test${suffix}`), false, suffix);
     }
     const date = elements(tree).find(item => item.type === 'Input' && item.props.id === 'test-date')!;
-    assert.ok(date); assert.equal(date.props.type, 'date'); assert.equal(date.props.required, true);
-    assert.equal(date.props['aria-required'], 'true');
+    assert.ok(date); assert.equal(date.props.type, 'text'); assert.equal(date.props.required, true);
+    assert.equal(date.props['aria-required'], true);
 
     click(button(tree, 'Catat keputusan client'));
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(decisions.length, before, 'blank date blocks submission');
     assert.ok(text(render()).includes('Isi tanggal'));
 
-    (elements(render()).find(item => item.props.id === 'test-date')!.props.onChange as (event: unknown) => void)({ target: { value: '2026-02-30' } });
+    (elements(render()).find(item => item.props.id === 'test-date')!.props.onChange as (event: unknown) => void)({ target: { value: '30/02/2026' } });
     click(button(render(), 'Catat keputusan client'));
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(decisions.length, before, 'invalid calendar date blocks submission');
 
-    (elements(render()).find(item => item.props.id === 'test-date')!.props.onChange as (event: unknown) => void)({ target: { value: '2026-11-07' } });
+    (elements(render()).find(item => item.props.id === 'test-date')!.props.onChange as (event: unknown) => void)({ target: { value: '07/11/2026' } });
     click(button(render(), 'Catat keputusan client'));
     await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(decisions.at(-1), [value, '', '2026-11-07', null]);
@@ -505,7 +527,7 @@ test('explicit testing opt-in enables empty-evidence submit only with manual dat
   (elements(render()).find(item => String(item.props.id).endsWith('-testing-waiver'))!.props.onCheckedChange as (value: boolean) => void)(true);
   assert.equal(button(render(), 'Kirim ke Waiting').props.disabled, true);
   (elements(render()).find(item => String(item.props.id).endsWith('-work-note'))!.props.onChange as (e: unknown) => void)({ target: { value: 'Testing selesai' } });
-  (elements(render()).find(item => String(item.props.id).endsWith('-completion-date'))!.props.onChange as (e: unknown) => void)({ target: { value: '2026-11-13' } });
+  (elements(render()).find(item => String(item.props.id).endsWith('-completion-date'))!.props.onChange as (e: unknown) => void)({ target: { value: '13/11/2026' } });
   assert.equal(button(render(), 'Kirim ke Waiting').props.disabled, false);
   click(button(render(), 'Kirim ke Waiting'));
   await new Promise(resolve => setImmediate(resolve));
@@ -524,7 +546,7 @@ test('successful upload locks navigation while pending and forwards verified evi
   });
   (elements(render()).find(item => item.type === 'Textarea' && String(item.props.id).endsWith('-work-note'))!.props.onChange as (e: unknown) => void)({ target: { value: 'Finished' } });
   (elements(render()).find(item => item.props.type === 'file')!.props.onChange as (e: unknown) => void)({ target: { files: [{ name: 'evidence.png' }] } });
-  (elements(render()).find(item => String(item.props.id).endsWith('-completion-date'))!.props.onChange as (e: unknown) => void)({ target: { value: '2026-11-13' } });
+  (elements(render()).find(item => String(item.props.id).endsWith('-completion-date'))!.props.onChange as (e: unknown) => void)({ target: { value: '13/11/2026' } });
   click(button(render(), 'Unggah bukti'));
   assert.deepEqual(locks, [true]);
   assert.equal(button(render(), 'Kirim ke Waiting').props.disabled, true);

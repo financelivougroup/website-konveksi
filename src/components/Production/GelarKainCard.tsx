@@ -1,4 +1,5 @@
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { AppDatePicker } from '@/components/AppDatePicker';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -60,8 +61,8 @@ export function GelarKainCard({ rows, picId, date, people, locked, onRowChange, 
         </div>
         <div className="space-y-1">
           <Label htmlFor="gelar-date" className="text-sm font-medium leading-5">Tanggal gelar</Label>
-          <Input id="gelar-date" aria-label="Tanggal gelar" type="date" className="h-8 w-[150px] text-[12px]"
-            disabled={locked} value={date} onChange={event => onDateChange(event.target.value)} />
+          <AppDatePicker id="gelar-date" aria-label="Tanggal gelar" className="h-8 w-[190px] text-[12px] [&>input]:h-8 [&>input]:text-[12px] [&>button]:h-8"
+            disabled={locked} value={date} onChange={onDateChange} />
         </div>
       </div>
     </CardHeader>

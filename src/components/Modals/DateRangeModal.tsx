@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { AppDatePicker } from '@/components/AppDatePicker';
 import type { ColumnDef } from '@/types';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { AppSelect } from '@/components/AppSelect';
@@ -84,22 +85,24 @@ export function DateRangeModal({ open, onClose, columns, dateField, dateFrom, da
               <label className="text-xs font-medium text-slate-500 uppercase tracking-wide mb-1.5 block">
                 From
               </label>
-              <input
-                type="date"
+              <AppDatePicker
+                id="date-range-from"
+                aria-label="Dari"
                 value={localFrom}
-                onChange={(e) => setLocalFrom(e.target.value)}
-                className="w-full h-9 px-3 text-sm border border-gray-200 rounded-lg outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-200"
+                onChange={(value) => setLocalFrom(value)}
+                className="w-full text-sm border border-gray-200 rounded-lg focus:border-slate-400"
               />
             </div>
             <div>
               <label className="text-xs font-medium text-slate-500 uppercase tracking-wide mb-1.5 block">
                 To
               </label>
-              <input
-                type="date"
+              <AppDatePicker
+                id="date-range-to"
+                aria-label="Sampai"
                 value={localTo}
-                onChange={(e) => setLocalTo(e.target.value)}
-                className="w-full h-9 px-3 text-sm border border-gray-200 rounded-lg outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-200"
+                onChange={(value) => setLocalTo(value)}
+                className="w-full text-sm border border-gray-200 rounded-lg focus:border-slate-400"
               />
             </div>
           </div>

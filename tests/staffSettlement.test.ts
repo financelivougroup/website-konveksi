@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {allocateMonthlyExtra,settlementBalance} from '../src/lib/staffSettlement.ts';
-const entry=(id:string,pcs:number,rate:number|null)=>({id,pcs,rate,date:'2026-10-20',inputAt:'2026-10-20T08:00:00Z'});
+import { allocateMonthlyExtra, isPenjahitPosisi, penjahitOnly, settlementBalance, type SettlementEntry } from '../src/lib/staffSettlement.ts';
+const entry=(id:string,pcs:number,rate:number|null):SettlementEntry=>({id,pcs,rate,date:'2026-10-20',inputAt:'2026-10-20T08:00:00Z'});
 test('target 50 actual 90 requires no planning detail to earn cost and 40 extra',()=>{
   const [r]=allocateMonthlyExtra([entry('a',90,6000)],50);
   assert.equal(r.cost,540000);assert.equal(r.extra,40);assert.equal(r.benefit,240000);
@@ -41,4 +41,28 @@ test('month snapshots are recomputed, not summed or offset again on refresh',()=
   const r=settlementBalance(1940000,2000000,390000,0);
   assert.equal(r.payable,330000);
   assert.deepEqual(settlementBalance(1940000,2000000,390000,0),r);
+});
+test('isPenjahitPosisi adalah kecocokan persis "Penjahit" (case-insensitive, trim)',()=>{
+  assert.equal(isPenjahitPosisi('Penjahit'),true);
+  assert.equal(isPenjahitPosisi(' penjahit '),true);
+  assert.equal(isPenjahitPosisi('PENJAHIT'),true);
+  assert.equal(isPenjahitPosisi('Leader'),false);
+  assert.equal(isPenjahitPosisi('Finishing'),false);
+  assert.equal(isPenjahitPosisi('Penjahit Kepala'),false);
+  assert.equal(isPenjahitPosisi(''),false);
+  assert.equal(isPenjahitPosisi(null),false);
+  assert.equal(isPenjahitPosisi(undefined),false);
+});
+test('penjahitOnly membuang Leader/Finishing (spec Utang Staff hanya Penjahit)',()=>{
+  const people=[
+    {nama:'A',posisi:'Penjahit'},
+    {nama:'B',posisi:'Leader'},
+    {nama:'C',posisi:'Finishing'},
+    {nama:'D',posisi:' penjahit '},
+    {nama:'E',posisi:null},
+  ] as const;
+  assert.deepEqual(penjahitOnly(people).map(p=>p.nama),['A','D']);
+  // Tanpa `posisi` sama sekali (payload RPC lama) TIDAK lolos saringan —
+  // lebih aman menyembunyikan daripada menghitung utang non-Penjahit.
+  assert.deepEqual(penjahitOnly([{nama:'X'}] as Array<{nama:string;posisi?:string|null}>),[]);
 });

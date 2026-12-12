@@ -104,8 +104,10 @@ export type ExpenseWriteInput = Omit<ExpenseEntry, 'id' | 'createdAt'>
  * dibaca dari database.
  */
 export interface SalaryRow {
-  /** Nama karyawan penerima; harus sama persis dengan `target_jahit.nama`. */
+  /** Nama di `vendor_name` expense (bisa beda ejaan dari register/target). */
   staffName: string
+  /** `register_penjahit.id` penerima — kunci utama resolusi nama kanonik. */
+  staffId: number | null
   /** `YYYY-MM-DD` — bulannya dipakai sebagai kunci. */
   entryDate: string
   /** Nominal gaji = `total_payment` (uang yang benar-benar keluar). */
@@ -126,22 +128,27 @@ export interface SalaryRow {
  * `computeDebt`). Membiarkannya kosong mengambil semua yang boleh dibaca.
  */
 export async function fetchSalaries(
-  staffName?: string,
+  staffIdOrName?: string | number,
 ): Promise<{ data: SalaryRow[] | null; error: Error | null }> {
   let query = supabase
     .from(TABLE)
     .select('staff_id, vendor_name, entry_date, total_payment, sub_category_name')
     .not('staff_id', 'is', null)
     .eq('sub_category_name', SALARY_SUB_CATEGORY)
-  // Untuk baris gaji `vendor_name` berisi NAMA KARYAWAN (lihat
-  // `entryFromSelection`), jadi itulah kolom yang dicocokkan dengan nama staf.
-  if (staffName !== undefined) query = query.eq('vendor_name', staffName)
+  // `staff_id` adalah kunci identitas yang benar (`vendor_name` kini berisi
+  // nama penerima dari Excel yang bisa berbeda ejaan dari register, mis.
+  // "Arif Budiman" vs "Arief Budiman"). Parameter string lama tetap diterima
+  // sebagai fallback nama (pemanggil lama), tetapi pemanggil baru WAJIB
+  // memakai `staffId` numerik.
+  if (typeof staffIdOrName === 'number') query = query.eq('staff_id', staffIdOrName)
+  else if (staffIdOrName !== undefined) query = query.eq('vendor_name', staffIdOrName)
 
   const { data, error } = await query
   if (error) return { data: null, error }
 
   const rows = ((data ?? []) as Record<string, unknown>[]).map((row) => ({
     staffName: (row.vendor_name as string) ?? '',
+    staffId: (row.staff_id as number | null) ?? null,
     entryDate: String(row.entry_date ?? '').slice(0, 10),
     amount: Number(row.total_payment ?? 0),
   }))

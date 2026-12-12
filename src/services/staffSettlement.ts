@@ -28,7 +28,14 @@ export function applySettlementMonths<T extends {nama:string;bulan_tahun:string;
   return rows.map(row=>{
     const matches=people.filter(person=>person.nama===row.nama);
     const month=matches.length===1?matches[0].months.find(m=>m.month.slice(0,7)===row.bulan_tahun):undefined;
-    return {...row,...(month ? {realisasiMonthly:month.actual} : {}),realisasiCostPosisi:month?.cost??Number.NaN,extraProduction:month?.extra??row.extraProduction,benefitAmount:month?.benefit??Number.NaN};
+    // Realisasi Cost: settlement server menang bila ada bulan yang cocok.
+    // Bila TIDAK ADA bulan settlement (mis. orangnya bukan Penjahit sehingga
+    // RPC baru tidak mengembalikannya, atau bulan itu belum punya snapshot
+    // server), JANGAN timpa dengan NaN — pertahankan nilai hitungan klien
+    // dari `enrichTargetRows` (sewing × tarif). Menimpa dengan NaN membuat
+    // kolom tampil "Belum tersedia" padahal angkanya sudah bisa dihitung.
+    const hasFiniteCost = month != null && month.cost != null && Number.isFinite(Number(month.cost));
+    return {...row,...(month ? {realisasiMonthly:month.actual} : {}),realisasiCostPosisi:hasFiniteCost?Number(month.cost):row.realisasiCostPosisi,extraProduction:month?.extra??row.extraProduction,benefitAmount:month?.benefit??row.benefitAmount};
   });
 }
 function settlementError(cause:unknown):Error {

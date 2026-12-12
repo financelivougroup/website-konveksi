@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AppDatePicker } from '@/components/AppDatePicker';
 import { Paperclip, Plus, Trash2, TriangleAlert, Undo2 } from 'lucide-react';
 import {
   Dialog,
@@ -533,11 +534,10 @@ export function PaymentModal({ open, invoice, onClose, onSaved, onError, onSucce
                       <div className="grid grid-cols-2 gap-2">
                         <div>
                           <Label htmlFor={`date-${row.localId}`} className="text-[11px]">Tanggal Pembayaran</Label>
-                          <Input
+                          <AppDatePicker
                             id={`date-${row.localId}`}
-                            type="date"
                             value={row.paymentDate}
-                            onChange={(e) => updateRow(row.localId, { paymentDate: e.target.value })}
+                            onChange={(value) => updateRow(row.localId, { paymentDate: value })}
                             className="h-8 text-[12px]"
                             disabled={submitting || deleteTarget !== null}
                           />

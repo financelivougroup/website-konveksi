@@ -4,8 +4,10 @@ import {
   SALARY_MAIN_CATEGORY,
   SALARY_SUB_CATEGORY,
   buildSalaryLookup,
+  canonicalSalaryName,
   emptySalaryLookup,
   isSalaryRow,
+  normalizeStaffNameKey,
   salaryMonthOf,
   splitGroupsBySalary,
   type SalaryEntryInput,
@@ -213,11 +215,97 @@ test('bulan yang berbeda dihitung terpisah', () => {
 
 test('nama yang tidak cocok dianggap belum diinput', () => {
   // Tautan nama adalah titik terlemah fitur ini: "Suwati" != "suwati ".
+  // (Catatan: dua nama di bawah memang BUKAN alias dikenal — alias hanya
+  // untuk varian nyata dari import Excel, lihat bagian kanonik di bawah.)
   const groups = [{ namaPenjahit: 'Suwati', bulanTarget: '2026-10' }];
   const salaries = buildSalaryLookup([salary({ staffName: 'Suwati Lain', entryDate: '2026-10-05' })]);
   const { generatable, missing } = splitGroupsBySalary(groups, salaries);
   assert.equal(generatable.length, 0);
   assert.deepEqual(missing, [{ nama: 'Suwati', bulan: '2026-10' }]);
+});
+
+// ===== Resolusi nama kanonik (staff_id / alias) =====
+//
+// Kasus live (spec 2026-12-12): expense vendor_name berisi nama penerima
+// dari Excel — "Arif Budiman" dan "Selvi Oktapiani" — sedangkan register /
+// target_jahit memakai "Arief Budiman" dan "Selvi". staff_id di expense
+// sudah benar, jadi resolusi harus lewat register (pic_penjahit), dengan
+// alias sebagai jaring pengaman bila staff_id tidak terhubung.
+
+test('alias: "Arif Budiman" (Excel) ketemu baris target "Arief Budiman"', () => {
+  const lookup = buildSalaryLookup([
+    salary({ staffName: 'Arif Budiman', entryDate: '2026-10-05', amount: 2_800_000 }),
+  ]);
+  assert.equal(lookup.amountFor('Arief Budiman', '2026-10'), 2_800_000);
+  assert.equal(lookup.has('Arief Budiman', '2026-10'), true);
+});
+
+test('alias: "Selvi Oktapiani" (Excel) ketemu baris target "Selvi"', () => {
+  const lookup = buildSalaryLookup([
+    salary({ staffName: 'Selvi Oktapiani', entryDate: '2026-10-05', amount: 2_500_000 }),
+  ]);
+  assert.equal(lookup.amountFor('Selvi', '2026-10'), 2_500_000);
+});
+
+test('alias tidak bergantung kapital dan spasi berlebih', () => {
+  assert.equal(normalizeStaffNameKey('  Arif   BUDIMAN '), 'arif budiman');
+  const lookup = buildSalaryLookup([
+    salary({ staffName: '  SELVI   Oktapiani ', entryDate: '2026-10-05', amount: 2_500_000 }),
+  ]);
+  assert.equal(lookup.amountFor('Selvi', '2026-10'), 2_500_000);
+});
+
+test('staff_id + peta register mengalahkan staffName expense apa pun ejaannya', () => {
+  // Jalur utama: nama kanonik datang dari register_penjahit.pic_penjahit,
+  // bukan dari vendor_name — jadi ejaan Excel yang belum dikenal alias pun
+  // tetap ketemu selama staff_id-nya benar.
+  const canonical = new Map<number, string>([[7, 'Arief Budiman']]);
+  const lookup = buildSalaryLookup(
+    [salary({ staffName: 'Arif B.', staffId: 7, entryDate: '2026-10-05', amount: 2_800_000 })],
+    canonical,
+  );
+  assert.equal(lookup.amountFor('Arief Budiman', '2026-10'), 2_800_000);
+  assert.equal(lookup.amountForStaffId(7, '2026-10'), 2_800_000);
+  assert.equal(lookup.hasStaffId(7, '2026-10'), true);
+  // Ejaan mentah expense TIDAK ikut jadi kunci — satu orang, satu kunci.
+  assert.equal(lookup.amountFor('Arif B.', '2026-10'), undefined);
+});
+
+test('staff_id tanpa entri register jatuh ke alias, lalu ke nama mentah', () => {
+  const canonical = new Map<number, string>();
+  assert.equal(
+    canonicalSalaryName({ staffName: 'Selvi Oktapiani', staffId: 99 }, canonical),
+    'Selvi',
+  );
+  assert.equal(
+    canonicalSalaryName({ staffName: 'Orang Baru', staffId: 99 }, canonical),
+    'Orang Baru',
+  );
+  assert.equal(canonicalSalaryName({ staffName: 'Arif Budiman' }), 'Arief Budiman');
+  assert.equal(canonicalSalaryName({ staffName: 'Suwati', staffId: null }), 'Suwati');
+});
+
+test('amountForStaffId tanpa peta register menghasilkan undefined, bukan tebakan nama', () => {
+  const lookup = buildSalaryLookup([
+    salary({ staffName: 'Arif Budiman', staffId: 7, entryDate: '2026-10-05', amount: 2_800_000 }),
+  ]);
+  // Tanpa peta, lookup tetap bisa lewat nama kanonik hasil alias...
+  assert.equal(lookup.amountFor('Arief Budiman', '2026-10'), 2_800_000);
+  // ...tapi jalur staffId butuh peta register untuk tahu nama kanoniknya.
+  assert.equal(lookup.amountForStaffId(7, '2026-10'), undefined);
+  assert.equal(lookup.hasStaffId(7, '2026-10'), false);
+});
+
+test('grup planning lolos generate lewat alias nama Excel', () => {
+  // generateTargetsFromPlanning membaca salary by name di server; di klien,
+  // splitGroupsBySalary adalah gerbang yang sama bentuknya.
+  const groups = [{ namaPenjahit: 'Arief Budiman', bulanTarget: '2026-10' }];
+  const salaries = buildSalaryLookup([
+    salary({ staffName: 'Arif Budiman', entryDate: '2026-10-05' }),
+  ]);
+  const { generatable, missing } = splitGroupsBySalary(groups, salaries);
+  assert.equal(generatable.length, 1);
+  assert.deepEqual(missing, []);
 });
 
 test('daftar kelompok kosong menghasilkan keduanya kosong', () => {

@@ -64,6 +64,17 @@ export async function computeDebt(staffName: string, realisasiCost: number): Pro
   return { totalTargetCost, ...debtAmounts(totalTargetCost, realisasiCost) }
 }
 
+/**
+ * Utang untuk SATU register id — jalur utama berbasis `staff_id`, bukan nama.
+ * `vendor_name` expense bisa berbeda ejaan dari register ("Arif Budiman" vs
+ * "Arief Budiman"), jadi mencocokkan nama mengembalikan gaji 0 palsu.
+ */
+export async function computeDebtForStaffId(staffId: number, realisasiCost: number): Promise<DebtSummary> {
+  const { data: salaryRows } = await expenseSvc.fetchSalaries(staffId)
+  const totalTargetCost = (salaryRows ?? []).reduce((sum, row) => sum + (Number(row.amount) || 0), 0)
+  return { totalTargetCost, ...debtAmounts(totalTargetCost, realisasiCost) }
+}
+
 export interface GenerateTargetsResult {
   created: number
   merged: number

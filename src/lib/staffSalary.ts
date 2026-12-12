@@ -65,10 +65,55 @@ export function isSalaryRow(row: SalaryRowShape): boolean {
 export interface SalaryEntryInput {
   /** Nama karyawan penerima — harus sama persis dengan `target_jahit.nama`. */
   staffName: string
+  /**
+   * `register_penjahit.id` penerima. Bila terisi, nama kanoniknya (dari
+   * register, `pic_penjahit`) MENANG atas `staffName`: kolom `vendor_name`
+   * pada expense berisi nama penerima dari Excel (mis. "Arif Budiman",
+   * "Selvi Oktapiani") yang bisa berbeda dari register/target ("Arief
+   * Budiman", "Selvi"). Tanpa ini, gaji yang SUDAH diinput tampil sebagai
+   * "Gaji belum diinput".
+   */
+  staffId?: number | null
   /** `YYYY-MM-DD`; bulannya dipakai sebagai kunci. */
   entryDate: string
   /** Nominal gaji bulan itu. */
   amount: number
+}
+
+/** Peta `register_penjahit.id` → nama kanonik (`pic_penjahit`). */
+export type StaffCanonicalNameMap = ReadonlyMap<number, string>
+
+/**
+ * Alias nama yang diketahui dari import Expense: kunci huruf kecil
+ * `vendor_name`, nilai nama kanonik register/target. Hanya dipakai bila
+ * `staffId` tidak terisi atau tidak ada di peta register — tidak pernah
+ * menimpa resolusi berbasis `staffId`.
+ */
+export const KNOWN_SALARY_NAME_ALIASES: Readonly<Record<string, string>> = {
+  'arif budiman': 'Arief Budiman',
+  'selvi oktapiani': 'Selvi',
+}
+
+/** Normalisasi nama untuk pencocokan: trim + huruf kecil + spasi tunggal. */
+export function normalizeStaffNameKey(name: string): string {
+  return String(name ?? '').trim().toLowerCase().replace(/\s+/g, ' ')
+}
+
+/**
+ * Nama kanonik satu baris gaji: register (via `staffId`) > alias dikenal >
+ * `staffName` apa adanya.
+ */
+export function canonicalSalaryName(
+  entry: Pick<SalaryEntryInput, 'staffName' | 'staffId'>,
+  canonicalByStaffId?: StaffCanonicalNameMap,
+): string {
+  const staffId = entry.staffId ?? null
+  if (staffId !== null && staffId !== undefined) {
+    const fromRegister = canonicalByStaffId?.get(Number(staffId))?.trim()
+    if (fromRegister) return fromRegister
+  }
+  const alias = KNOWN_SALARY_NAME_ALIASES[normalizeStaffNameKey(entry.staffName)]
+  return alias ?? String(entry.staffName ?? '').trim()
 }
 
 /**
@@ -88,6 +133,14 @@ export interface SalaryLookup {
   amountFor(name: string, ym: string): number | undefined
   /** True bila gaji untuk (nama, bulan) sudah diinput. */
   has(name: string, ym: string): boolean
+  /**
+   * Nominal gaji lewat identitas `register_penjahit.id` (nama kanoniknya dari
+   * peta yang diberikan ke `buildSalaryLookup`). Inilah jalur utama: tidak
+   * bergantung pada ejaan `vendor_name`.
+   */
+  amountForStaffId(staffId: number, ym: string): number | undefined
+  /** True bila gaji untuk (staffId, bulan) sudah diinput. */
+  hasStaffId(staffId: number, ym: string): boolean
 }
 
 /** Kunci gabungan nama + bulan. Dipisah karakter yang tidak muncul di keduanya. */
@@ -104,13 +157,16 @@ function keyOf(name: string, ym: string): string {
  * diandalkan. Baris dengan tanggal cacat dilewati, bukan dimasukkan ke bulan
  * yang salah.
  */
-export function buildSalaryLookup(entries: readonly SalaryEntryInput[]): SalaryLookup {
+export function buildSalaryLookup(
+  entries: readonly SalaryEntryInput[],
+  canonicalByStaffId?: StaffCanonicalNameMap,
+): SalaryLookup {
   const perKey = new Map<string, number>()
 
   for (const entry of entries) {
     const ym = salaryMonthOf(entry.entryDate)
     if (!ym) continue;
-    const key = keyOf(entry.staffName, ym)
+    const key = keyOf(canonicalSalaryName(entry, canonicalByStaffId), ym)
     const amount = Number(entry.amount)
     perKey.set(key, (perKey.get(key) ?? 0) + (Number.isFinite(amount) ? amount : 0))
   }
@@ -121,6 +177,13 @@ export function buildSalaryLookup(entries: readonly SalaryEntryInput[]): SalaryL
     },
     has(name: string, ym: string): boolean {
       return perKey.has(keyOf(name, ym))
+    },
+    amountForStaffId(staffId: number, ym: string): number | undefined {
+      const canonical = canonicalByStaffId?.get(Number(staffId))?.trim()
+      return canonical ? perKey.get(keyOf(canonical, ym)) : undefined
+    },
+    hasStaffId(staffId: number, ym: string): boolean {
+      return this.amountForStaffId(staffId, ym) !== undefined
     },
   }
 }

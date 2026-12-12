@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { AppDatePicker } from '@/components/AppDatePicker';
 import { Calendar as CalendarIcon, ChevronDown, ChevronRight, RefreshCw } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, ReferenceLine, XAxis, YAxis } from 'recharts';
 import { cn, formatCurrency } from '@/lib/utils';
@@ -305,28 +306,24 @@ export function ProfitLossPage() {
                 tanpa menambah komponen baru. */}
             <div className="flex h-9 items-center gap-1.5 rounded-full border border-slate-200 bg-white pl-3 pr-2">
               <CalendarIcon className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden />
-              <input
-                type="date"
+              <AppDatePicker
                 aria-label="Tanggal awal periode"
                 value={customWindow?.start ?? ''}
-                onChange={(e) => {
-                  const start = e.target.value;
+                onChange={(start) => {
                   setSelectedMonth('');
                   setCustomWindow((prev) => (start ? { start, end: prev?.end ?? start } : null));
                 }}
-                className="w-[104px] bg-transparent text-[11px] tabular-nums text-slate-600 outline-none"
+                className="w-[150px] [&>input]:h-7 [&>input]:border-0 [&>input]:shadow-none [&>input]:text-[11px] [&>input]:tabular-nums [&>input]:text-slate-600 [&>button]:h-7 [&>button]:w-7"
               />
               <span className="text-slate-300">-</span>
-              <input
-                type="date"
+              <AppDatePicker
                 aria-label="Tanggal akhir periode"
                 value={customWindow?.end ?? ''}
-                onChange={(e) => {
-                  const end = e.target.value;
+                onChange={(end) => {
                   setSelectedMonth('');
                   setCustomWindow((prev) => (end ? { start: prev?.start ?? end, end } : null));
                 }}
-                className="w-[104px] bg-transparent text-[11px] tabular-nums text-slate-600 outline-none"
+                className="w-[150px] [&>input]:h-7 [&>input]:border-0 [&>input]:shadow-none [&>input]:text-[11px] [&>input]:tabular-nums [&>input]:text-slate-600 [&>button]:h-7 [&>button]:w-7"
               />
             </div>
 

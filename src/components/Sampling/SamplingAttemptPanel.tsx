@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { AppDatePicker } from '@/components/AppDatePicker';
 import { History } from 'lucide-react';
 import type { AppRole } from '@/types/pipeline';
 import type { SamplingProgressMediaRef, SamplingAudit, SamplingBomLine, SamplingMaterialSource, SamplingDecision, SamplingRequest, SamplingStage } from '@/types/sampling';
@@ -209,7 +210,7 @@ function SamplingAttemptEditor({ request, viewStage = request.stage, role, pendi
 
         {mediaRefs.length > 0 && <ul className="space-y-2">{mediaRefs.map(ref => <li key={ref.path} className="break-all text-xs">{samplingMediaUrl(ref.path) ? <a href={samplingMediaUrl(ref.path)!} target="_blank" rel="noreferrer">{ref.mediaType === 'PHOTO' ? 'Foto' : 'Video'} · {ref.path}</a> : ref.path}</li>)}</ul>}
 
-        <div className="grid gap-6 pt-3 sm:grid-cols-2"><div className="space-y-2"><Label className="text-sm" htmlFor={`${fieldId}-completion-date`}>Tanggal Selesai</Label>{canEditProgress ? <Input id={`${fieldId}-completion-date`} type="date" value={completionDate} disabled={busy} onChange={event => setCompletionDate(event.target.value)} /> : <Input id={`${fieldId}-completion-date`} readOnly value={completionDate || '—'} />}</div></div>
+        <div className="grid gap-6 pt-3 sm:grid-cols-2"><div className="space-y-2"><Label className="text-sm" htmlFor={`${fieldId}-completion-date`}>Tanggal Selesai</Label>{canEditProgress ? <AppDatePicker id={`${fieldId}-completion-date`} value={completionDate} disabled={busy} onChange={setCompletionDate} /> : <Input id={`${fieldId}-completion-date`} readOnly value={completionDate || '—'} />}</div></div>
         {canEditProgress && <div data-sampling-progress-footer className="sticky -bottom-4 -mx-4 flex min-h-[72px] flex-wrap items-center justify-end gap-2 border-t bg-background px-4 py-[11px] sm:-bottom-8 sm:-mx-8 sm:px-8">
           <Button type="button" className="h-[50px] min-w-[109px]" variant="outline" disabled={busy || !onSaveProgress || !!pickedFile} onClick={() => { if (onSaveProgress) void run(() => onSaveProgress(workNote, mediaRefs, completionDate || null)); }}>Simpan draft Progress</Button>
           {mediaRefs.length === 0 && <div className="flex items-center gap-2 text-xs"><Checkbox id={`${fieldId}-testing-waiver`} checked={allowMissingEvidenceForTesting} disabled={busy} onCheckedChange={value => setAllowMissingEvidenceForTesting(value === true)} /><Label htmlFor={`${fieldId}-testing-waiver`}>Testing: lanjut tanpa bukti foto/video</Label></div>}
@@ -265,7 +266,7 @@ function SamplingAttemptEditor({ request, viewStage = request.stage, role, pendi
 
       {(canDecide || canEditBom) && <section aria-label="Audit keputusan atau konfirmasi" className="space-y-3">
         {stage !== 'WAITING_CONFIRMATION' && <p className="text-xs text-muted-foreground">Dicatat secara internal. Identitas pencatat dan waktu rekam ditentukan oleh server.</p>}
-        <div className="space-y-1"><Label htmlFor={`${fieldId}-date`}>Tanggal dari client (wajib)</Label><Input id={`${fieldId}-date`} type="date" value={clientReportedDate} disabled={busy} required aria-required="true" onChange={event => setClientReportedDate(event.target.value)} /></div>
+        <div className="space-y-1"><Label htmlFor={`${fieldId}-date`}>Tanggal dari client (wajib)</Label><AppDatePicker id={`${fieldId}-date`} value={clientReportedDate} disabled={busy} required onChange={setClientReportedDate} /></div>
         {canDecide && <Button type="button" disabled={busy || waitingDirty} title={waitingDirty ? 'Simpan detail Waiting terlebih dahulu' : undefined} onClick={recordDecision}>Catat keputusan client</Button>}
         {canEditBom && <Button type="button" disabled={busy || !canConfirm} onClick={() => { if (canConfirm && bom && !busy && auditValid()) void run(() => onConfirmBom(bom.revision, '', clientReportedDate, null)); }}>Konfirmasi BOM revisi {bom?.revision ?? '—'}</Button>}
       </section>}

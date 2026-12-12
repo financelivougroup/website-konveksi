@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { AppDatePicker } from '@/components/AppDatePicker';
 import type { ComponentProps, FormEvent } from 'react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -133,7 +134,7 @@ function SettlementContent({ person, onClose, onChanged }: Omit<Props, 'person'>
       <h3 className="text-sm font-semibold">Bayar benefit (saldo final {money(person.finalPayable)})</h3>
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="space-y-2"><Label htmlFor="settlement-amount">Jumlah rupiah (boleh sebagian)</Label><Input id="settlement-amount" type="number" min={1} max={person.finalPayable} step={1} required value={amount} disabled={locked || !eligible} onChange={event => setAmount(event.target.value)} /></div>
-        <div className="space-y-2"><Label htmlFor="settlement-date">Tanggal bayar</Label><Input id="settlement-date" type="date" min={cutoffDate || undefined} max={today} required value={paidDate} disabled={locked || !eligible} onChange={event => setPaidDate(event.target.value)} /></div>
+        <div className="space-y-2"><Label htmlFor="settlement-date">Tanggal bayar</Label><AppDatePicker id="settlement-date" minDate={cutoffDate ? new Date(`${cutoffDate}T00:00:00`) : undefined} maxDate={new Date(`${today}T00:00:00`)} required value={paidDate} disabled={locked || !eligible} onChange={setPaidDate} /></div>
         <div className="space-y-2"><Label htmlFor="settlement-reason">Alasan (minimal 3 karakter)</Label><Input id="settlement-reason" required minLength={3} value={reason} disabled={locked || !eligible} onChange={event => setReason(event.target.value)} /></div>
       </div>
       <Button type="submit" disabled={locked || !valid}>{busy ? 'Memproses…' : 'Bayar benefit'}</Button>

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { AppDatePicker } from '@/components/AppDatePicker';
 import { ImagePlus, Loader2, Trash2 } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -220,8 +221,8 @@ export function ReceivePanel({ orderId, stage, totalPlannedQty, people = [], onS
         <Label htmlFor="material-receipt-date">Tanggal Diterima</Label>
         {readOnly
           ? <div className="flex h-10 w-full items-center rounded-md border bg-background px-3 text-sm">{receivedDate ?? '—'}</div>
-          : <Input id="material-receipt-date" aria-label="Tanggal Diterima" type="date" value={receivedDate ?? ''} disabled={busy}
-              onChange={event => setReceivedDate(event.target.value || null)} />}
+          : <AppDatePicker id="material-receipt-date" aria-label="Tanggal Diterima" value={receivedDate ?? ''} disabled={busy}
+              onChange={value => setReceivedDate(value || null)} />}
       </div>
     </div>
 
