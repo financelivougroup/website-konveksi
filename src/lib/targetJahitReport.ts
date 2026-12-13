@@ -3,7 +3,7 @@ import type { EnrichedTargetRow } from '@/lib/targetCompute';
 // tes dijalankan langsung oleh `node --test` tanpa bundler, dan Node tidak
 // mengenal alias `@`. Ekstensi eksplisit didukung karena proyek ini mengaktifkan
 // `allowImportingTsExtensions`, sehingga Vite tetap membangunnya dengan benar.
-import { formatMonthYearFromYm } from './monthYear.ts';
+import { formatMonthYearFromYm, monthKey } from './monthYear.ts';
 import { calculateMonthlyRemainingMoney } from './sewingBacklog.ts';
 
 /**
@@ -45,7 +45,9 @@ export interface MonthAggregate {
   /** Biaya per bulan — dipakai grafik garis Target Cost vs Realisasi Cost. */
   targetCost: number;
   realisasiCost: number;
-  /** Kumulatif sampai bulan ini (inklusif), urut menaik. */
+  /** Kumulatif sampai bulan ini (inklusif). Ditumpuk secara kronologis menaik
+   *  sebelum array hasil dibalik menjadi terbaru-di-atas untuk ditampilkan,
+   *  jadi nilai ini TIDAK bergantung pada posisi barisnya di layar. */
   targetAccum: number;
   realisasiAccum: number;
   kurangAccum: number;
@@ -127,8 +129,65 @@ function statusUntuk(rows: EnrichedTargetRow[]): string {
   return akumulasi ?? 'Berjalan';
 }
 
-function urutBulan<T extends { bulan: string }>(rows: T[]): T[] {
-  return [...rows].sort((a, b) => a.bulan.localeCompare(b.bulan));
+/**
+ * Urutan KRONOLOGIS menaik untuk perhitungan akumulasi, lewat kunci kanonik
+ * `monthKey` ('YYYY-MM') — bukan abjad teks `bulan_tahun` mentah.
+ *
+ * `target_jahit.bulanTahun` berisi teks Inggris ('November 2026'), jadi
+ * `localeCompare` mentah mengurutkan menurut abjad ('April…' < 'August…' <
+ * 'December…' < 'February…' < 'January…' < 'July…' < 'June…' < 'March…' <
+ * 'May…' < 'November…' < 'October…' < 'September…') dan akumulasinya salah
+ * diam-diam. `monthKey` menormalkan semua format (Inggris/Indonesia/'YYYY-MM')
+ * ke 'YYYY-MM' sehingga perbandingan stringnya persis urutan waktu.
+ *
+ * Nilai yang tak dikenal (`monthKey` → '') ditaruh di AKHIR dengan urutan
+ * stabil (Map insertion order), bukan di awal seperti '' pada perbandingan
+ * string biasa — supaya bulan cacat tidak diam-diam menjadi "bulan pertama"
+ * yang menumpuk paling awal.
+ */
+function urutBulanKronologis<T extends { bulan: string }>(rows: T[]): T[] {
+  return [...rows].sort((a, b) => {
+    const ka = monthKey(a.bulan);
+    const kb = monthKey(b.bulan);
+    if (!ka && !kb) return 0;
+    if (!ka) return 1;
+    if (!kb) return -1;
+    return ka.localeCompare(kb);
+  });
+}
+
+/**
+ * Urutan TAMPIL terbaru-di-atas: MEMBALIK urutan kronologis menaik di atas.
+ *
+ * Dipakai HANYA untuk hasil akhir yang dibaca tabel/list/CSV. Akumulasi di
+ * dalamnya sudah dihitung menaik sebelum dibalik, jadi membalik array tidak
+ * mengubah NILAI akumulasi tiap baris — hanya posisinya di layar.
+ *
+ * Bulan tak dikenal tetap di akhir (kini di dasar tabel): karena menaik
+ * menaruhnya terakhir, membalik menaruhnya pertama — jadi khusus nilai tak
+ * dikenal, urutan relatifnya dipertahankan di akhir, bukan dibalik ke atas.
+ */
+function urutTerbaruDulu<T extends { bulan: string }>(rowsNaik: T[]): T[] {
+  const dikenal: T[] = [];
+  const takDikenal: T[] = [];
+  for (const r of rowsNaik) {
+    (monthKey(r.bulan) ? dikenal : takDikenal).push(r);
+  }
+  dikenal.reverse();
+  return [...dikenal, ...takDikenal];
+}
+
+/**
+ * Salinan kronologis menaik dari hasil yang sudah terbaru-di-atas, untuk
+ * dikirim KE GRAFIK. Grafik garis/bar waktu harus tetap kiri→kanan kronologis
+ * (Jan 2025 → Des 2026); yang dibalik hanya urutan tampil tabel.
+ *
+ * Ini bukan sekadar cosmetic: mode Akumulasi di grafik membaca kolom
+ * `*Accum`, yang nilainya ditumpuk menaik — kalau datanya dibalik, garisnya
+ * akan menurun dari kiri dan tooltip akumulasinya terbaca terbalik.
+ */
+export function kronologisMenaik<T extends { bulan: string }>(rowsTerbaruDulu: readonly T[]): T[] {
+  return urutBulanKronologis([...rowsTerbaruDulu]);
 }
 
 // ===== Agregasi =====
@@ -169,7 +228,16 @@ export function summarizeReport(rows: EnrichedTargetRow[], includeCost: boolean)
 }
 
 /**
- * Satu baris per bulan (lintas penjahit), urut menaik.
+ * Satu baris per bulan (lintas penjahit), TERBARU DULU untuk ditampilkan.
+ *
+ * Akumulasinya tetap ditumpuk KRONOLOGIS MENAIK (Jan 2025 → Des 2026) di dalam
+ * loop — "akumulasi sampai bulan ini" adalah jumlah waktu, bukan jumlah
+ * baris di atasnya di layar — lalu array hasilnya dibalik menjadi urutan
+ * tampil terbaru-di-atas. NILAI akumulasi tiap baris tidak berubah karena
+ * dibalik; yang berubah hanya posisinya.
+ *
+ * Grafik tidak membaca array ini apa adanya: halaman mengirim salinan
+ * `kronologisMenaik(...)` agar sumbu waktunya tetap kiri→kanan kronologis.
  *
  * `includeCost` menahan perhitungan biaya untuk role yang tidak boleh melihatnya
  * (inventory) — bukan sekadar menyembunyikan kolom di UI.
@@ -195,7 +263,7 @@ export function buildMonthAggregates(
   let accumTargetCost = 0;
   let accumRealisasiCost = 0;
 
-  for (const { bulan, list } of urutBulan(
+  for (const { bulan, list } of urutBulanKronologis(
     [...map.entries()].map(([bulan, list]) => ({ bulan, list })),
   )) {
     const target = list.reduce((a, r) => a + num(r.target_monthly), 0);
@@ -229,7 +297,9 @@ export function buildMonthAggregates(
       realisasiCostAccum: accumRealisasiCost,
     });
   }
-  return out;
+  // Hasil akhir TERBARU DULU untuk tabel/CSV. Akumulasinya sudah ditumpuk
+  // menaik di loop atas, jadi nilai tiap baris tidak berubah karena dibalik.
+  return urutTerbaruDulu(out);
 }
 
 /** Satu baris per penjahit (lintas bulan). */
@@ -280,6 +350,10 @@ export function buildPenjahitAggregates(
  * Rincian bulanan untuk SATU penjahit. Baris tanpa nama yang diminta tidak ikut,
  * jadi penjahit yang tidak punya target di suatu bulan tidak menghasilkan baris 0
  * palsu — bulan itu memang tidak ada barisnya, bukan bernilai nol.
+ *
+ * Urutan hasil TERBARU DULU (untuk tabel "Detail per Bulan"), dengan pola yang
+ * sama seperti `buildMonthAggregates`: akumulasi ditumpuk kronologis menaik
+ * dulu, baru array-nya dibalik. Grafik membaca salinan `kronologisMenaik(...)`.
  */
 export function buildPenjahitMonthRows(
   rows: EnrichedTargetRow[],
@@ -299,7 +373,7 @@ export function buildPenjahitMonthRows(
   let accumTarget = 0;
   let accumRealisasi = 0;
 
-  for (const { bulan, list } of urutBulan(
+  for (const { bulan, list } of urutBulanKronologis(
     [...map.entries()].map(([bulan, list]) => ({ bulan, list })),
   )) {
     const target = list.reduce((a, r) => a + num(r.target_monthly), 0);
@@ -328,7 +402,8 @@ export function buildPenjahitMonthRows(
       realisasiCostAccum: 0,
     });
   }
-  return out;
+  // TERBARU DULU untuk tabel Detail per Bulan; nilai akumulasi sudah final.
+  return urutTerbaruDulu(out);
 }
 
 // ===== Opsi slicer =====
@@ -342,8 +417,18 @@ export function bulanReportOptions(rows: EnrichedTargetRow[]): ReportOption[] {
     const bulan = String(r.bulan_tahun ?? '');
     if (bulan) set.add(bulan);
   }
+  // Terbaru dulu secara KRONOLOGIS lewat `monthKey`, bukan abjad mentah:
+  // teks Inggris ('November 2026') terurut abjad akan menaruh 'September 2026'
+  // sebelum 'October 2026'. Nilai tak dikenal tetap di akhir, stabil.
   return [...set]
-    .sort((a, b) => b.localeCompare(a)) // terbaru dulu
+    .sort((a, b) => {
+      const ka = monthKey(a);
+      const kb = monthKey(b);
+      if (!ka && !kb) return 0;
+      if (!ka) return 1;
+      if (!kb) return -1;
+      return kb.localeCompare(ka);
+    })
     .map((bulan) => ({ value: bulan, label: formatMonthYearFromYm(bulan) }));
 }
 
@@ -400,6 +485,10 @@ function pct(v: number): string {
  * CSV mengikuti tab yang sedang dibuka: `metric: 'penjahit'` untuk Keseluruhan,
  * `'bulan'` untuk Per Penjahit. Kolom biaya hanya muncul bila `includeCost`.
  * BOM ditambahkan agar Excel membaca UTF-8 dengan benar.
+ *
+ * Urutan baris CSV = urutan tabel di layar: untuk `metric: 'bulan'` itu
+ * TERBARU DULU, karena `buildMonthAggregates` sudah mengembalikan urutan
+ * tampil tersebut (akumulasinya tetap ditumpuk menaik di dalam builder).
  */
 export function targetJahitReportToCsv(
   rows: EnrichedTargetRow[],

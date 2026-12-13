@@ -86,12 +86,47 @@ test('Sampling sits in the Produksi popover exactly once, behind Production Orde
   assert.equal(tree.find((node) => node.props['data-module-menu-title'])?.props.children, 'Produksi');
 });
 
+test('popover header has no item count and items have no dot — text aligns with the header title', () => {
+  const { buttons, tree } = renderMenu({ currentView: 'sampling', qrOperatorEnabled: true });
+  assert.equal(tree.filter((node) => 'data-module-count' in node.props).length, 0);
+  assert.equal(tree.filter((node) => 'data-nav-dot' in node.props).length, 0);
+  const source = readFileSync(new URL('../src/components/Layout/NavMain.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /data-module-count/);
+  assert.doesNotMatch(source, /data-nav-dot/);
+  assert.doesNotMatch(source, /\{entries\.length\} item/);
+  // Title stays at px-2 and the first item starts at the button's px-2,
+  // so their text starts on the same line (no dot/spacer in between).
+  const title = tree.find((node) => node.props['data-module-menu-title'])!;
+  assert.equal(title.props.children, 'Produksi');
+  // Shared title class: font must be 13px (11px + 2px user correction),
+  // other tokens unchanged.
+  assert.match(String(title.props.className), /text-\[13px\]/);
+  assert.doesNotMatch(String(title.props.className), /text-\[11px\]/);
+  assert.match(String(title.props.className), /uppercase/);
+  assert.match(String(title.props.className), /tracking-\[0\.08em\]/);
+  const header = tree.find((node) => node.props.children === title)!;
+  assert.match(String(header.props.className), /\bpx-2\b/);
+  assert.match(String(header.props.className), /\bpb-1\.5\b/);
+  assert.match(String(header.props.className), /\bpt-1\b/);
+  const first = buttons[0]!;
+  assert.match(String(first.props.className), /\bpx-2\b/);
+  const firstChild = (first.props.children as unknown[])[0] as Element;
+  assert.equal(firstChild.type, 'span');
+  assert.equal(firstChild.props.children, 'Production Order');
+  assert.ok(!('data-nav-dot' in firstChild.props), 'teks item pertama langsung tanpa dot');
+});
+
 test('samplingActive highlights Sampling instead of Production Order', () => {
   const { buttons, switches, navigated } = renderMenu({ currentView: 'sampling' });
   assert.equal(buttons.filter((node) => node.props['data-active'] === 'true').length, 1);
   assert.equal(buttons.find((node) => node.props['data-nav-item'] === 'sampling')?.props['data-active'], 'true');
   assert.equal(buttons.find((node) => node.props['data-nav-item'] === 'production-monitoring')?.props['data-active'], 'false');
   const sampling = buttons.find((node) => node.props['data-nav-item'] === 'sampling')!;
+  // Dot is gone, but the active highlight + semantics remain.
+  assert.match(String(sampling.props.className), /bg-sidebar-accent/);
+  assert.match(String(sampling.props.className), /font-semibold/);
+  assert.equal(sampling.props['aria-current'], 'page');
+  assert.ok(!nodes(sampling).some((node) => 'data-nav-dot' in node.props));
   (sampling.props.onClick as () => void)();
   assert.deepEqual(switches, ['sampling']);
   assert.deepEqual(navigated, ['sampling']);

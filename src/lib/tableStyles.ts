@@ -21,6 +21,22 @@ export const BOM_TABLE_EMBEDDED = 'min-w-0 overflow-x-auto rounded-lg border bor
 export const T_WRAP = 'bg-card border border-border rounded-lg overflow-auto';
 // Opt in only for standalone workspace tables; embedded/report tables stay natural.
 export const T_FILL = 'bg-card border border-border rounded-lg flex flex-1 min-h-0 flex-col overflow-hidden';
+// Template FINAL Production Order List ALL (sumber kebenaran tunggal rollout):
+// bg header #F2F4F7 / teks #101828, zebra #FFFFFF/#F9FAFA, separator #F0F0F0,
+// tanpa outline luar. Wrapper TIDAK membawa border/background — surface
+// DataTable plane yang digambar tanpa border untuk grid fillTemplate.
+export const TABLE_TEMPLATE_WRAPPER = 'flex flex-1 min-h-0 flex-col overflow-hidden';
+export const TABLE_TEMPLATE_HFULL_WRAPPER = 'h-full w-full flex flex-col overflow-hidden';
+export const TABLE_TEMPLATE_EDGE_PAD = 'px-3';
+export const TABLE_TEMPLATE_HEX = {
+  headerBg: '#F2F4F7',
+  headerText: '#101828',
+  rowOdd: '#FFFFFF',
+  rowEven: '#F9FAFA',
+  separator: '#F0F0F0',
+  hover: '#F2F4F7',
+  selected: '#EAF0FE',
+} as const;
 export const T_TABLE = 'w-full text-[13px] leading-[1.45] border-collapse';
 export const T_HEAD_ROW = 'bg-card border-b-2 border-[#D1D5DB] dark:border-border sticky top-0 z-10';
 // Softer semibold headers; preserve size/spacing and readable dark-mode text.
@@ -65,6 +81,83 @@ export const T_SUB_LABEL = 'text-[11px] text-muted-foreground';
  * saat kolom dirender ulang.
  */
 export const T_CODE = 'tabular-nums';
+
+/**
+ * Lebar kolom DataTable List ALL (`ProductionMonitoring.rawColumns`).
+ *
+ * Diukur dari metrik font Inter 12px yang nyata (Canvas `measureText`,
+ * browser harness), BUKAN tebakan: lebar kolom = teks terpanjang yang
+ * benar-benar tampil + padding sel 24px (`px-3`) + jarak aman 10px.
+ *
+ * - `derivedStatus`: badge soft tertutup teks "Progress" (52px) + padding
+ *   badge 20px (`px-2.5`) + border 2px = 74px isi; + padding sel 24 + aman
+ *   10 = 108 → bulat 108px (sebelumnya 110px, sudah pas).
+ * - `productNote`: "PDFF_DUMMY-QR-TEST_B-00_PRDN" (28 char) = 212px
+ *   Canvas / 220px DOM terukur → 244px. Koreksi kedua: hitungan awal
+ *   (212px) memakai contoh 25 char `PDFF_CSC-TOP-17_B-03_PRDN`
+ *   (178px Canvas) — data nyata terpanjang adalah 28 char, jadi nilai
+ *   25 char pun masih terpotong ellipsis di batas kanan kolom. Sel
+ *   kini block-truncate terukur: ruang dalam 220px (244 − padding 24),
+ *   nilai 25 char tampil penuh; nilai 28 char hanya muat dengan margin
+ *   ~0–8px di atas metrik DOM — tetap dilindungi `truncateCells` bila
+ *   di kemudian hari ada kode lebih panjang dari data lokal. Kolom
+ *   180px lama hanya menyisakan 156px ruang teks, jadi ekor kode
+ *   mengecat di atas kolom "Kode Produksi Client". Ditambah +8px aman
+ *   di atas rumus umum 28 char Canvas (212 + 24 + 8 = 244).
+ * - `clientProductionCode`: "PO/02-CSC/2611/P028/B31/G0034/2026" (34 char)
+ *   = 232px → 266px. Kolom 180px lama menyisakan 156px, jadi ~76px teks
+ *   meluber menimpa "Date Created" di SETIAP baris.
+ * - `createdAt`: "13/12/2026" (10 char) = 63px; header "Date Created" =
+ *   76px yang menentukan → 110px (sebelumnya 120px, boros 10px).
+ * - `brand`: badge "JOJOCARA" (66px @10px medium uppercase) + padding
+ *   badge 16px + border 2px = 84px isi → 118px (sebelumnya 130px).
+ * - `photo`: sel hanya em-dash muted; foto sungguhan 32px (`h-8 w-8`)
+ *   → 66px (sebelumnya 70px).
+ * - `product`: produk nyata terpanjang di DB lokal = 21 char
+ *   "Dummy QR Test Product" (139px Canvas / 139px DOM terukur);
+ *   produk screenshot hanya
+ *   "Produksi - Awal" (15 char, 91px) dan "Elodie Top" (10 char, 61px).
+ *   Hitungan awal 245px memakai contoh karangan 32 char (211px*) yang
+ *   menyisakan ruang kosong ratusan px setelah teks tipikal — jarak
+ *   Product → Product ID jadi renggang berkali-kali lipat dibanding
+ *   Product ID → Variation ID. Kini 180px = 139 + padding 24 + aman 10
+ *   = 173, dibulatkan ke grid 5. Produk nyata di luar sampel tetap
+ *   terpotong
+ *   rapi oleh pengaman `truncateCells` (lihat DataTable) — teks penuh
+ *   ada di `title` — BUKAN meluber menimpa tetangga. Ruang yang dihemat
+ *   dialokasikan terutama ke `productNote` (212→244).
+ *   (*) 211px adalah metrik Canvas contoh karangan dari pengukuran awal;
+ *   metrik DOM teks yang sama bisa beberapa px lebih lebar untuk kode
+ *   `T_CODE` — teks 28 char: Canvas 212px vs DOM 220px. Karena itu untuk
+ *   kolom kode margin aman efektif kecil dan `truncateCells` menjadi
+ *   pengaman outlier yang disengaja, bukan sekadar aksesori.
+ * - `productId`: "PROD-2026-000123" (16 char) = 116px → 150px.
+ * - `variationId`: "CSC-TOP-17_B-03-XXL" (19 char) = 132px → 166px.
+ * - `warna`: "Smoked Espresso" (15 char) = 102px → 136px. Contoh ekstrem
+ *   "Charcoal Heather Grey" (130px) tetap aman oleh `truncateCells`.
+ * - `size`: "One Size" = 51px → 85px (sebelumnya 90px; di kanan layar
+ *   terpotong karena total lebar, bukan karena kolomnya sendiri sempit).
+ *
+ * Total visible List ALL: 108+244+266+110+118+66+180+150+166+136+85+36
+ * = 1665px (sebelumnya ~1446px; versi pertama perbaikan ini 1698px).
+ * Bertambah 219px dari lebar lama, dibayar dengan memangkas kolom boros
+ * (Date 120→110, Client 130→118, Foto 70→66, Product 245→180, Size
+ * 90→85) dan selebihnya memang teks nyata yang sebelumnya meluber —
+ * tidak ada ruang gratis: viewport menyerpih horizontal.
+ */
+export const PO_LIST_COLUMN_WIDTHS = {
+  derivedStatus: 108,
+  productNote: 244,
+  clientProductionCode: 266,
+  createdAt: 110,
+  brand: 118,
+  photo: 66,
+  product: 180,
+  productId: 150,
+  variationId: 166,
+  warna: 136,
+  size: 85,
+} as const;
 
 // ===== Toolbar buttons (Filter/Sort/Kolom/Export dll.) =====
 // Efek hover sama dengan tab bar Production Monitoring: lift + shadow biru.

@@ -7,6 +7,7 @@ import type {
 import type { KanbanGroup } from './kanban.ts';
 import { buildLaporanRows, applyLaporanFilters } from './laporanCompute.ts';
 import { hariKerjaRentang, tanggalHariIni } from './kpi.ts';
+import { monthKey } from './monthYear.ts';
 import type { LaporanFilters } from './laporanCompute.ts';
 import type { LaporanKind, LaporanRow } from './laporanCompute.ts';
 
@@ -35,7 +36,7 @@ export function logCardMetrics(scopedRows:LaporanRow[],filters:LaporanFilters,ta
   const now=tanggalHariIni(today);
   const rows=applyLaporanFilters(scopedRows,filters);
   const actual=rows.reduce((sum,row)=>sum+(Number(row.qty)||0),0);
-  const targetRows=targets.filter(t=>(!filters.pic||t.nama===filters.pic)&&(/^\d{4}-(0[1-9]|1[0-2])$/.test(t.bulan_tahun))&&(filters.bulan?t.bulan_tahun===filters.bulan:t.bulan_tahun<=now.slice(0,7)));
+  const targetRows=targets.filter(t=>(!filters.pic||t.nama===filters.pic)&&monthKey(t.bulan_tahun)!==''&&(filters.bulan?monthKey(t.bulan_tahun)===monthKey(filters.bulan):monthKey(t.bulan_tahun)<=monthKey(now)));
   const unique=new Map(targetRows.map(t=>[t.id,t]));
   const values=[...unique.values()];
   const target=values.length&&values.every(t=>t.target_monthly!=null&&Number.isFinite(Number(t.target_monthly))&&Number(t.target_monthly)>=0)

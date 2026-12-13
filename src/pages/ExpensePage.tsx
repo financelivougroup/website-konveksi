@@ -27,7 +27,7 @@ import { DataTable } from '@/components/Table/DataTable';
 import { useColumnSettings } from '@/lib/columnSettings';
 import { useAuth } from '@/contexts/AuthContext';
 import { applyFilters, applySorts, type FieldOption, type FilterRule, type SortRule } from '@/lib/tableQuery';
-import { T_FILL, T_ROW_BTN, T_SOFT_BADGE } from '@/lib/tableStyles';
+import { T_ROW_BTN, T_SOFT_BADGE, TABLE_TEMPLATE_WRAPPER, TABLE_TEMPLATE_EDGE_PAD } from '@/lib/tableStyles';
 import { canEditSalary, canPermanentlyDelete, SALARY_EDIT_HINT } from '@/lib/permissions';
 import { PermanentDeleteDialog } from '@/components/Modals/PermanentDeleteDialog';
 import { Button } from '@/components/ui/button';
@@ -105,14 +105,24 @@ function SoftBadge({
   value,
   tone,
   uppercase = false,
+  truncate = false,
 }: {
   value: string;
   tone: keyof typeof SOFT_BADGE;
   uppercase?: boolean;
+  /**
+   * Potong teks di batas selnya sendiri (`max-w-full truncate` + `title`
+   * penuh). `T_SOFT_BADGE` memakai `whitespace-nowrap` — sel yang tidak
+   * dibatasi akan meluber menimpa kolom tetangga. Hanya kolom Item dan
+   * Vendor/Karyawan yang memakainya, karena label kategorinya memang bisa
+   * lebih panjang dari kolomnya (`FULL TIME | FINISHING PRODUKSI`).
+   */
+  truncate?: boolean;
 }) {
   if (!value) return <span className="text-gray-300">—</span>;
   return (
     <span
+      title={truncate ? value : undefined}
       className={cn(
         // Paddingnya dari `T_SOFT_BADGE` bersama (`py-0.5 leading-none`), bukan
         // `py-1` seperti sebelumnya. Baris tabel setinggi isi sel tertinggi, jadi
@@ -122,6 +132,10 @@ function SoftBadge({
         // sengaja memakai warna yang sama dengan Sub Category.
         T_SOFT_BADGE,
         uppercase && 'uppercase',
+        // `max-w-full` mengikuti lebar sel (bukan angka hardcode), jadi badge
+        // selalu terpotong di batas kolomnya sendiri berapa pun lebar kolom
+        // ditarik pengguna — tidak pernah meluber ke kolom tetangga.
+        truncate && 'max-w-full truncate',
         SOFT_BADGE[tone],
       )}
     >
@@ -317,24 +331,39 @@ export function ExpensePage() {
       render: (row: Record<string, unknown>) => <SoftBadge value={row.subCategoryName as string} tone="sub" />,
     },
     {
-      key: 'itemName', label: 'Item', width: '130px',
+      // Lebar diukur dari label nyata terpanjang (bukan tebakan): `FULL TIME |
+      // FINISHING PRODUKSI` 30 karakter pada font badge 11px ≈ 210–225px teks
+      // + padding badge 22px + padding sel 24px (px-3) ≈ 256–271px. Kolom
+      // 260px menampung label-label itu satu baris; yang lebih panjang lagi
+      // terpotong di batas selnya sendiri lewat `truncate` pada SoftBadge
+      // (dengan `title` penuh), bukan meluber menimpa Nama Barang.
+      key: 'itemName', label: 'Item', width: '260px',
       // Item ditampilkan KAPITAL SEMUA (permintaan user) — seragam walau
       // sumbernya ditulis dengan huruf campur.
-      render: (row: Record<string, unknown>) => <SoftBadge value={row.itemName as string} tone="item" uppercase />,
+      render: (row: Record<string, unknown>) => <SoftBadge value={row.itemName as string} tone="item" uppercase truncate />,
     },
     {
-      key: 'namaBarang', label: 'Nama Barang', width: '200px',
+      // 320px (sebelumnya 200px): teks bebas bisa sangat panjang (`Full Time |
+      // Tailor | 1 November ...`, `TALI KARET BULAT 1MM ...`); 320px memberi
+      // ≈296px isi (≈45 karakter) napas sebelum terpotong. `max-w` sel
+      // mengikuti lebar kolom ini secara harfiah — JANGAN hardcode angka lain:
+      // `max-w-[200px]` lama menipu karena kolomnya 200px tapi isi selnya
+      // hanya 176px, dan angka itu tidak ikut membesar saat kolom dilebarkan.
+      key: 'namaBarang', label: 'Nama Barang', width: '320px',
       render: (row: Record<string, unknown>) => {
         const namaBarang = row.namaBarang as string | null;
         if (!namaBarang) return EMPTY_CELL;
-        return <span className="block max-w-[200px] truncate text-gray-700" title={namaBarang}>{namaBarang}</span>;
+        return <span className="block max-w-[320px] truncate text-gray-700" title={namaBarang}>{namaBarang}</span>;
       },
     },
     {
       // Satu kolom, dua kemungkinan pihak: nama vendor untuk pembelian biasa,
       // nama karyawan untuk baris gaji (lihat `vendorName` di ExpenseEntry).
-      key: 'vendorName', label: 'Vendor / Karyawan', width: '160px',
-      render: (row: Record<string, unknown>) => <SoftBadge value={row.vendorName as string} tone="vendor" />,
+      // 180px (sebelumnya 160px) agar nama orang panjang seperti `Asmeriani
+      // Buulolo` muat badge utuh; yang lebih panjang lagi terpotong di batas
+      // selnya sendiri (`truncate`), tidak menabrak Jumlah.
+      key: 'vendorName', label: 'Vendor / Karyawan', width: '180px',
+      render: (row: Record<string, unknown>) => <SoftBadge value={row.vendorName as string} tone="vendor" truncate />,
     },
     {
       key: 'quantity', label: 'Jumlah', align: 'right' as const, width: '80px',
@@ -531,7 +560,7 @@ export function ExpensePage() {
         </div>
       </div>
 
-      <div className="flex flex-col flex-1 min-h-0 px-6 pt-4 pb-5 overflow-hidden">
+      <div className={cn('flex flex-col flex-1 min-h-0 pt-4 pb-5 overflow-hidden', TABLE_TEMPLATE_EDGE_PAD)}>
         {/* Bilah aksi massal — muncul hanya saat ada baris terpilih, memakai
             bentuk yang sudah dipakai tiga halaman lain. */}
         {canDelete && selectedRows.size > 0 && (
@@ -596,10 +625,11 @@ export function ExpensePage() {
           </div>
         )}
 
-        <div className={T_FILL}>
+        <div className={TABLE_TEMPLATE_WRAPPER}>
           <DataTable
             variant="plain"
-                fillHeight
+            fillHeight
+            fillTemplate
             columns={expenseColumns}
             data={pagedRows as unknown as Record<string, unknown>[]}
             selectedRows={selectedRows}

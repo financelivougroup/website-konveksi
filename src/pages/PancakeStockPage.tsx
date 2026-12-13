@@ -97,9 +97,9 @@ function groupErrors(errors: PancakeSourceError[]): { source: PancakeSource; mes
   return [...grouped.entries()].map(([source, messages]) => ({ source, messages }));
 }
 
-/** Header 13px seperti tabel payroll: tinggi h-8, bobot normal, menempel saat scroll. */
-const TABLE_TH = 'sticky top-0 z-10 h-8 whitespace-nowrap border-b border-border bg-background px-2 text-left text-[13px] font-normal text-foreground';
-/** Isi baris 12px; angka rata kanan dan tabular supaya kolom sejajar. */
+/** Header template FINAL: 12px font-medium #101828 h-10 px-3, bg #F2F4F7, sticky (h-10/text-[12px]/font-medium/bg di akhir string menimpa h-8/text-[13px]/bg-background awal lewat cn). */
+const TABLE_TH = 'sticky top-0 z-10 h-8 whitespace-nowrap border-b border-border border-b-[#F0F0F0] bg-background bg-[#F2F4F7] dark:bg-card px-2 px-3 text-left text-[13px] font-normal text-foreground h-10 text-[12px] font-medium text-[#101828] dark:text-foreground bg-[#F2F4F7] dark:bg-card border-b-[#F0F0F0] px-3';
+/** Isi baris 12px nowrap; warna/weight template via scoped [&_td] di TableBody (terakhir di cn). */
 const TABLE_TD = 'px-3 py-2 align-middle text-[12px] whitespace-nowrap';
 
 /**
@@ -251,7 +251,7 @@ export function PancakeStockPage({ loader = loadPancakeOverview }: PancakeStockP
   }, [overview, productPage.page, productPage.pageSize]);
 
   return (
-    <div className="flex h-full min-h-0 flex-1 flex-col gap-3 overflow-hidden p-4 pb-0">
+    <div className="flex h-full min-h-0 flex-1 flex-col gap-3 overflow-hidden px-3 py-4 pb-0">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-lg font-semibold">Pancake</h1>
@@ -321,10 +321,10 @@ export function PancakeStockPage({ loader = loadPancakeOverview }: PancakeStockP
             </p>
           )}
           <div className="flex min-h-0 flex-1 flex-col">
-          <div data-testid="table-scroll" className="min-h-0 flex-1 overflow-auto rounded-t-md border border-b-0 [&>div]:overflow-visible">
+          <div data-testid="table-scroll" className="min-h-0 flex-1 overflow-auto rounded-lg border-0 overflow-hidden [&>div]:overflow-visible">
             <Table className="w-full min-w-[1120px] text-[12px]">
-              <TableHeader>
-                <TableRow>
+              <TableHeader className="bg-[#F2F4F7] dark:bg-card [&_tr]:border-b-[#F0F0F0] px-3 [&_th]:h-10 [&_th]:px-3 [&_th]:text-[12px] [&_th]:font-medium [&_th]:text-[#101828] dark:[&_th]:text-foreground">
+                <TableRow className="border-b-[#F0F0F0] hover:bg-transparent dark:hover:bg-transparent">
                   {PANCAKE_STOCK_IN_COLUMNS.map(label => (
                     <TableHead key={label} className={`${TABLE_TH} ${STOCK_IN_HEAD_CLASS[label]}`}>
                       {label}
@@ -332,7 +332,7 @@ export function PancakeStockPage({ loader = loadPancakeOverview }: PancakeStockP
                   ))}
                 </TableRow>
               </TableHeader>
-              <TableBody>
+              <TableBody className="[&_td]:py-2 [&_td]:text-[12px] [&_td]:font-normal [&_td]:text-neutral-950 dark:[&_td]:text-foreground">
                 {loading ? (
                   <TableRow>
                     <TableCell colSpan={PANCAKE_STOCK_IN_COLUMNS.length} className="py-8 text-center text-muted-foreground">
@@ -357,8 +357,8 @@ export function PancakeStockPage({ loader = loadPancakeOverview }: PancakeStockP
                       </span>
                     </TableCell>
                   </TableRow>
-                ) : visibleStockItems.map(item => (
-                  <TableRow key={item.id}>
+                ) : visibleStockItems.map((item, index) => (
+                  <TableRow key={item.id} className={`border-b-[#F0F0F0] hover:bg-[#F2F4F7] dark:hover:bg-muted/40 ${index % 2 === 1 ? 'bg-[#F9FAFA] dark:bg-muted/40' : 'bg-[#FFFFFF] dark:bg-card'}`}>
                     <TableCell className={TABLE_TD}>{item.brand ?? '—'}</TableCell>
                     <TableCell className={`${TABLE_TD}`}>{item.productNote ?? '—'}</TableCell>
                     <TableCell className={`${TABLE_TD}`}>{item.productName}</TableCell>
@@ -411,10 +411,10 @@ export function PancakeStockPage({ loader = loadPancakeOverview }: PancakeStockP
             </div>
           </div>
           <div className="flex min-h-0 flex-1 flex-col">
-          <div data-testid="table-scroll" className="min-h-0 flex-1 overflow-auto rounded-t-md border border-b-0 [&>div]:overflow-visible">
+          <div data-testid="table-scroll" className="min-h-0 flex-1 overflow-auto rounded-lg border-0 overflow-hidden [&>div]:overflow-visible">
             <Table className="w-full min-w-[1120px] text-[12px]">
-              <TableHeader>
-                <TableRow>
+              <TableHeader className="bg-[#F2F4F7] dark:bg-card [&_tr]:border-b-[#F0F0F0] px-3 [&_th]:h-10 [&_th]:px-3 [&_th]:text-[12px] [&_th]:font-medium [&_th]:text-[#101828] dark:[&_th]:text-foreground">
+                <TableRow className="border-b-[#F0F0F0] hover:bg-transparent dark:hover:bg-transparent">
                   {PANCAKE_VARIANT_COLUMNS.map(column => (
                     <TableHead key={column} className={`${TABLE_TH} ${VARIANT_HEAD_CLASS[column]}`}>
                       {column}
@@ -422,7 +422,7 @@ export function PancakeStockPage({ loader = loadPancakeOverview }: PancakeStockP
                   ))}
                 </TableRow>
               </TableHeader>
-              <TableBody>
+              <TableBody className="[&_td]:py-2 [&_td]:text-[12px] [&_td]:font-normal [&_td]:text-neutral-950 dark:[&_td]:text-foreground">
                 {loading ? (
                   <TableRow>
                     <TableCell colSpan={VARIANT_COLUMN_COUNT} className="py-8 text-center text-muted-foreground">
@@ -447,8 +447,8 @@ export function PancakeStockPage({ loader = loadPancakeOverview }: PancakeStockP
                       </span>
                     </TableCell>
                   </TableRow>
-                ) : visibleVariants.map(variant => (
-                  <TableRow key={variant.id}>
+                ) : visibleVariants.map((variant, index) => (
+                  <TableRow key={variant.id} className={`border-b-[#F0F0F0] hover:bg-[#F2F4F7] dark:hover:bg-muted/40 ${index % 2 === 1 ? 'bg-[#F9FAFA] dark:bg-muted/40' : 'bg-[#FFFFFF] dark:bg-card'}`}>
                     <TableCell className={`${TABLE_TD}`} title={variant.productName}>{variant.productName}</TableCell>
                     <TableCell className={TABLE_TD}>
                       <span className="block whitespace-nowrap" title={variant.id}>

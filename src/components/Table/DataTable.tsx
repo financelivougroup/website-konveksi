@@ -115,6 +115,104 @@ interface DataTableProps<TId extends string | number = number> {
   rowHeight?: RowHeight;
   /** Ukuran font sel body; default 13px seperti varian app. */
   bodyTextClass?: string;
+  /**
+   * Surface override for the plain variant's card (e.g. an explicit white
+   * `bg-white dark:bg-card` block). Merged LAST through `cn`, so its
+   * background/border/radius classes replace the plain defaults instead of
+   * sitting beside them. Undefined keeps every existing grid unchanged —
+   * this is an opt-in per page, never a new global default.
+   */
+  surfaceClassName?: string;
+  /**
+   * Header-row class override, merged last through `cn` like
+   * `surfaceClassName`. Lets one grid take ReUI's `font-medium` header
+   * without changing the shared semibold header everywhere else.
+   */
+  headerRowClassName?: string;
+  /**
+   * Versi tegas (`c-data-grid-7`) untuk kolom checkbox select: lebar 36px
+   * dan checkbox diratakan tengah di sel header/body. Tanpa prop ini semua
+   * grid lama tetap 28px rata-kiri.
+   */
+  selectColumnCentered?: boolean;
+  /**
+   * Pengaman clipping per-sel, opt-in (default `false` = perilaku lama semua
+   * grid). Bila `true`, sel teks polos — jalur tanpa `render` kustom maupun
+   * `badge` — dibungkus span `block max-w-full truncate` dengan `title`
+   * berisi teks penuh, sehingga teks yang lebih panjang dari kolomnya
+   * terpotong rapi (ellipsis) di batas kolomnya sendiri dan TIDAK mengecat
+   * di atas kolom tetangga. Teks penuh tetap terbaca lewat tooltip.
+   *
+   * Ini pengaman untuk outlier (teks lebih panjang dari data sampel yang
+   * dipakai mengukur lebar kolom), BUKAN pengganti lebar kolom yang benar:
+   * sel dengan `render` kustom (badge, foto, editor inline) dan sel `badge`
+   * bawaan TIDAK dibungkus — mereka mengendalikan tampilannya sendiri dan
+   * harus menciutkan/menyembunyikan kontennya sendiri bila perlu. List ALL
+   * mengandalkan lebar kolom terukur (lihat `PO_LIST_COLUMN_WIDTHS`) agar
+   * teks umum tampil penuh; prop ini hanya menahan outlier.
+   *
+   * Sengaja dipisah dari `columnsResizable`: ReUI menggating truncate `td`
+   * pada `columnsResizable && getCanResize()`, jadi grid yang resize-nya
+   * dimatikan kehilangan clipping sama sekali dan teks `nowrap` meluber ke
+   * kolom kanan. Prop ini memberi clipping tanpa menyalakan handle resize.
+   */
+  truncateCells?: boolean;
+  /**
+   * Checkbox kolom select ala `c-data-grid-7` yang outline-nya LEMBUT:
+   * kotak 18px radius 2px, outline unchecked abu netral (`neutral-300`,
+   * BUKAN `border-primary` pekat), isi unchecked putih; state
+   * checked/indeterminate tetap bg+border primary. Komponen ReUI
+   * (`DataGridTableRowSelect`/`RowSelectAll`) tidak menerima `className`,
+   * jadi gaya diteruskan lewat varian Tailwind
+   * `[&_button[role=checkbox]]:` pada wrapper span select grid ini —
+   * spesifikasinya mengalahkan kelas dasar `ui/checkbox`.
+   *
+   * Sengaja boolean, BUKAN string kelas: Tailwind hanya menghasilkan CSS
+   * untuk kelas yang tertulis LITERAL di sumber. Kelas yang dirangkai
+   * runtime (`prefix + prop`) tidak terlihat scanner dan tidak pernah
+   * ter-generate — checkbox pun tidak berubah sama sekali. Daftar kelas
+   * literalnya hidup sekali di `SELECT_CHECKBOX_SQUARE_CLASS` bawah.
+   * Hanya grid yang mengeset prop ini yang berubah —
+   * `src/components/ui/checkbox.tsx` TIDAK diubah.
+   */
+  selectCheckboxSquare?: boolean;
+  /**
+   * Palet hex eksplisit ala referensi user (hanya light; dark tetap token):
+   * header #F2F4F7 / teks #101828, baris ganjil #FFFFFF, baris genap
+   * #F9FAFA, pemisah #F0F0F0. Default `false` = semua grid lain tetap
+   * tokennya persis seperti sebelumnya. Diimplementasikan sebagai kelas
+   * literal sekali di `HEX_PALETTE_*` bawah (Tailwind tidak menghasilkan
+   * CSS untuk kelas yang dirangkai runtime).
+   */
+  hexPalette?: boolean;
+  /**
+   * Template FINAL Production Order List ALL sebagai satu opt-in.
+   * Bila `true`: palet hex aktif, resize kolom user MATI, kolom select
+   * terpusat (40px), checkbox select 16px radius 4px, truncate per-sel aktif,
+   * tinggi baris `relaxed` (37px), body `12px font-normal text-neutral-950`,
+   * header plain `12px font-medium` sentence-case (bukan uppercase app),
+   * dan surface plain digambar `rounded-lg border-0` tanpa outline luar.
+   *
+   * Prop eksplisit caller SELALU menang atas default template ini: caller
+   * yang menulis `columnsResizable={false}`, `selectColumnCentered={false}`,
+   * `bodyTextClass`, `rowHeight`, dsb. tetap dihormati. Diimplementasikan
+   * dengan membedakan "tidak ditulis" (`undefined`) dari `false` eksplisit
+   * untuk flag boolean — pola default destrukturisasi lama (`= false`)
+   * tidak bisa membedakan keduanya.
+   *
+   * TIDAK menambah kolom select: kolom itu tetap hanya bila caller sudah
+   * punya selection terkontrol atau rowActions (`hasSelection`).
+   */
+  fillTemplate?: boolean;
+  /**
+   * Master switch resize kolom oleh user (handle geser di tepi header).
+   * Default `true` = perilaku lama semua grid. `false` khusus grid yang
+   * tidak boleh di-adjust user: `tableLayout.columnsResizable` mati,
+   * `enableResizing` kolom data false sehingga `getCanResize()` false dan
+   * handle ReUI tidak ter-render, handler sizing no-op. Scroll horizontal,
+   * kolom beku, header sticky, sizing responsif stretchPlain TIDAK mati.
+   */
+  columnsResizable?: boolean;
   condColors?: CondColorRule[];
   editable?: boolean;
   canDelete?: boolean;
@@ -261,6 +359,75 @@ const ROW_SEPARATOR = '[&:not(:last-child)>td]:shadow-[inset_0_-1px_0_0_hsl(var(
 
 const SELECT_COLUMN_ID = '__select';
 const SELECT_COLUMN_WIDTH = 28;
+// Geometri kolom select terpusat+scoped: kolom 40px, kotak 16px,
+// inset 12px (= padding sel px-3 ReUI): 12 + 16 + 12 = 40. Box sejajar
+// persis header↔baris (inset sama, bukan text-center yang bergantung
+// pada struktur wrapper).
+const SELECT_COLUMN_WIDTH_CENTERED = 40;
+
+/**
+ * Gaya checkbox select ala c7 untuk grid yang mengeset
+ * `selectCheckboxSquare` (saat ini hanya Production Order List ALL
+ * — c7 referensi memakai kotak 16px yang semula dipertahankan 18px
+ * di sesi ini; kini dikecilkan lagi ke ukuran referensi final 16px
+ * dengan radius agak melengkung 4px atas permintaan user).
+ *
+ * HARUS tetap berupa string literal utuh di sumber: Tailwind v3 memindai
+ * teks berkas, jadi kelas yang dirangkai runtime (mis. prefix varian +
+ * prop string) tidak akan pernah menghasilkan CSS. Selector memakai
+ * `role=checkbox` karena tombol Radix tidak menaruh `data-slot` —
+ * hanya `role="checkbox"`; selector data-slot tidak akan pernah match.
+ *
+ * State checked/indeterminate WAJIB ditulis dengan kedua selektor
+ * sekaligus: `[&_button[role=checkbox]]:data-[state=checked]:…` DAN
+ * `button[data-state=checked]…` pada tombol itu sendiri. Alasannya
+ * terukur di render nyata: aturan state turunan turun hanya menjadi
+ * `.wrapper [data-state=checked] button[role=checkbox]` (0,1,0) —
+ * kandas di tombol sebagai SETELAH ke wrapper, sehingga TIDAK pernah
+ * match tombol yang justru MEMBAWA data-state. Aturan yang tersisa
+ * adalah bg putih unchecked turunan (0,2,0) yang selalu menang di
+ * cascade, sehingga kotak checked tetap putih dan glyph putih (dari
+ * `data-[state=checked]:text-primary-foreground` global) tak terlihat
+ * di atas putih. Selektor langsung di tombol (`data-[state=checked]…`
+ * tanpa prefix turunan) adalah satu-satunya yang benar-benar match;
+ * dipadukan dengan specificity turunan agar menang atas bg-white.
+ */
+const SELECT_CHECKBOX_SQUARE_CLASS =
+  'block h-full w-full [&_button[role=checkbox]]:rounded-[4px] [&_button[role=checkbox]]:border-neutral-300 [&_button[role=checkbox]]:bg-white [&_button[role=checkbox]]:dark:border-neutral-600 [&_button[role=checkbox]]:dark:bg-transparent [&_button[role=checkbox]]:h-[16px] [&_button[role=checkbox]]:w-[16px] [&_button[role=checkbox]]:data-[state=checked]:bg-primary [&_button[role=checkbox]]:data-[state=checked]:border-primary [&_button[role=checkbox]]:data-[state=indeterminate]:bg-primary [&_button[role=checkbox]]:data-[state=indeterminate]:border-primary data-[state=checked]:text-primary-foreground data-[state=indeterminate]:text-primary-foreground [&_button[role=checkbox][data-state=checked]]:bg-primary [&_button[role=checkbox][data-state=checked]]:border-primary [&_button[role=checkbox][data-state=indeterminate]]:bg-primary [&_button[role=checkbox][data-state=indeterminate]]:border-primary [&_button[role=checkbox][data-state=checked]]:text-primary-foreground [&_button[role=checkbox][data-state=indeterminate]]:text-primary-foreground';
+/**
+ * Wrapper checkbox HEADER khusus jalur `selectCheckboxSquare`: sama
+ * bungkusnya dengan body dalam hal lebar horizontal (block w-full —
+ * box tetap inset padding sel 12px, delta horizontal header↔baris 0px),
+ * TETAPI dengan centering vertikal (`flex items-center`) agar pusat
+ * vertikal kotak sejajar pusat baris header/teks Status. Wrapper
+ * scoped lama (`block h-full w-full` tanpa flex) menaruh kotak di tepi
+ * atas sel header (terukur −11px dari pusat baris) karena tidak ada
+ * peregangan vertikal ke kotak 16px. `justify-center` SENGAJA tidak
+ * dipakai: wrapper header selebar ruang dalam sel (28px) vs body yang
+ * sudah terpusat flex oleh cellDef — justify-center pernah menggeser
+ * box header +6px secara horizontal. Jadi hanya sumbu vertikal yang
+ * diubah; sumbu horizontal tidak disentuh sama sekali.
+ *
+ * Karena span ini MEMBAWA kelas varian turunan checkbox, stringnya
+ * harus literal utuh di sini (Tailwind tidak menghasilkan CSS untuk
+ * kelas yang dirangkai runtime) — memuat ulang seluruh daftar scoped
+ * yang sama persis dengan `SELECT_CHECKBOX_SQUARE_CLASS` ditambah
+ * `flex items-center`. Duplikasi literal disengaja.
+ */
+const SELECT_CHECKBOX_SQUARE_HEADER_CLASS =
+  'flex h-full w-full items-center [&_button[role=checkbox]]:rounded-[4px] [&_button[role=checkbox]]:border-neutral-300 [&_button[role=checkbox]]:bg-white [&_button[role=checkbox]]:dark:border-neutral-600 [&_button[role=checkbox]]:dark:bg-transparent [&_button[role=checkbox]]:h-[16px] [&_button[role=checkbox]]:w-[16px] [&_button[role=checkbox]]:data-[state=checked]:bg-primary [&_button[role=checkbox]]:data-[state=checked]:border-primary [&_button[role=checkbox]]:data-[state=indeterminate]:bg-primary [&_button[role=checkbox]]:data-[state=indeterminate]:border-primary data-[state=checked]:text-primary-foreground data-[state=indeterminate]:text-primary-foreground [&_button[role=checkbox][data-state=checked]]:bg-primary [&_button[role=checkbox][data-state=checked]]:border-primary [&_button[role=checkbox][data-state=indeterminate]]:bg-primary [&_button[role=checkbox][data-state=indeterminate]]:border-primary [&_button[role=checkbox][data-state=checked]]:text-primary-foreground [&_button[role=checkbox][data-state=indeterminate]]:text-primary-foreground';
+/**
+ * Palet hex List ALL (opt-in `hexPalette`, hanya light). Satu-satunya
+ * tempat kelasnya ditulis literal supaya Tailwind menghasilkannya.
+ * Dark sengaja TIDAK dipaksa hex terang: token lama tetap berlaku.
+ */
+const HEX_PALETTE_HEADER_STICKY = 'sticky top-0 z-40 bg-[#F2F4F7] dark:bg-card';
+const HEX_PALETTE_HEADER_TEXT = '[&>th]:text-[#101828] dark:[&>th]:text-foreground';
+const HEX_PALETTE_SEPARATOR = '[&:not(:last-child)>td]:shadow-[inset_0_-1px_0_0_#F0F0F0]';
+const HEX_PALETTE_ROW_ODD = 'bg-[#FFFFFF] dark:bg-card';
+const HEX_PALETTE_ROW_EVEN = 'bg-[#F9FAFA] dark:bg-muted/40';
+const HEX_PALETTE_ROW_HOVER = 'hover:bg-[#F2F4F7] dark:hover:bg-muted';
+const HEX_PALETTE_ROW_SELECTED = 'bg-[#EAF0FE] dark:bg-accent/70';
 
 /** Map source icon string to Lucide component */
 const sourceIconMap: Record<string, React.FC<{ className?: string }>> = {
@@ -583,15 +750,26 @@ function SortableBodyCell({ cell }: { cell: GridCell }) {
 
 export function DataTable<TId extends string | number = number>({
   columns, data,
-  selectedRows, rowHeight = 'medium', condColors = [], editable = false, canDelete = false, sorts = [],
+  selectedRows, rowHeight, condColors = [], editable = false, canDelete = false, sorts = [],
   onToggleRow, onViewDetail, onEditDetail, onDeleteRow,
   onResizeColumn, onReorderColumn, onRenameColumn, onUpdateNote,
   onSortColumn, onGroupColumn, onSetSource,
   totalCount, page = 1, pageSize = 50, onPageChange, onPageSizeChange, pageSizes = PAGE_SIZES, pageUnit,
   variant = 'app', fillHeight = false, rowActions, onRowClick, hiddenColumns, emptyMessage,
-  bodyTextClass = 'text-[13px]',
+  bodyTextClass, surfaceClassName, headerRowClassName, selectColumnCentered, truncateCells, selectCheckboxSquare, hexPalette, columnsResizable, fillTemplate,
   expandedRow, isRowExpanded, footer, frozenColumns, headerFrozen = true,
 }: DataTableProps<TId>) {
+  // Template FINAL opt-in: prop eksplisit caller selalu menang. Flag boolean
+  // destrukturisasi TANPA default di atas supaya `undefined` (tidak ditulis)
+  // bisa dibedakan dari `false` eksplisit; nilai efektif dihitung sekali di
+  // sini dan HANYA nama lokal efektif yang dipakai body fungsi di bawah.
+  const effectiveHexPalette = hexPalette ?? fillTemplate ?? false;
+  const effectiveSelectColumnCentered = selectColumnCentered ?? fillTemplate ?? false;
+  const effectiveTruncateCells = truncateCells ?? fillTemplate ?? false;
+  const effectiveSelectCheckboxSquare = selectCheckboxSquare ?? fillTemplate ?? false;
+  const effectiveColumnsResizable = columnsResizable ?? (fillTemplate ? false : true);
+  const effectiveBodyTextClass = bodyTextClass ?? (fillTemplate ? 'text-[12px] font-normal text-neutral-950 dark:text-foreground' : 'text-[13px]');
+  const effectiveRowHeight: RowHeight = rowHeight ?? (fillTemplate ? 'relaxed' : 'medium');
   // Per-row actions live in a selection toolbar, never in a table column.
   // Callers with no controlled selection receive local selection for their actions.
   const isPlain = variant === 'plain';
@@ -622,7 +800,6 @@ export function DataTable<TId extends string | number = number>({
     ? data.find((row) => effectiveSelection.has(row.id as TId))
     : undefined;
   const isPaginated = onPageChange !== undefined;
-  const effectiveRowHeight: RowHeight = rowHeight;
   // `?? []` produces a NEW array on every render, which would invalidate every
   // useMemo that lists it as a dependency. The props already default to `[]`,
   // so this only guards a caller that explicitly passes null/undefined.
@@ -696,16 +873,25 @@ export function DataTable<TId extends string | number = number>({
       id: SELECT_COLUMN_ID,
       header: () => <DataGridTableRowSelectAll />,
       cell: ({ row }) => (
-        <div onClick={(e) => e.stopPropagation()}>
+        <div onClick={(e) => e.stopPropagation()} className="flex items-center justify-center">
           <DataGridTableRowSelect row={row} />
         </div>
       ),
       enableSorting: false,
       enableResizing: false,
       enableHiding: false,
-      // 12px inset + 16px checkbox; selection never stretches or resizes.
-      size: SELECT_COLUMN_WIDTH,
-      meta: { headerClassName: 'pe-0', cellClassName: 'pe-0' },
+      // Default: 12px inset + 16px checkbox rata-kiri. Centered (c7):
+      // 36px dengan checkbox ditengahkan — kotak tegas `h-4 w-4 rounded-sm
+      // border-primary` dari ui/checkbox tetap utuh, hanya posisi/lebar
+      // sel yang berubah agar terbaca jelas.
+      size: effectiveSelectColumnCentered ? SELECT_COLUMN_WIDTH_CENTERED : SELECT_COLUMN_WIDTH,
+      meta: effectiveSelectColumnCentered
+        // pe-0 di header: ReUI memberi `[&:has([role=checkbox])]:pe-0`
+        // pada th sel select, yang menggeser box +6px dari baris body
+        // (inset 18px vs 12px). pe-0 di sini menetralkannya (meta
+        // diteruskan terakhir oleh ReUI) sehingga inset header = body.
+        ? { headerClassName: 'text-center align-middle pe-0', cellClassName: 'text-center align-middle' }
+        : { headerClassName: 'pe-0', cellClassName: 'pe-0' },
     };
 
     const dataColumns: ColumnDef<DataGridFeatures, GridRow>[] = columns.map((col, index) => ({
@@ -733,11 +919,16 @@ export function DataTable<TId extends string | number = number>({
         }
         const text = col.format === 'currency' ? formatCurrency(value)
           : col.format === 'percent' ? `${value}%` : String(value ?? '-');
-        return <span title={text}>{text}</span>;
+        // Pengaman clipping opt-in (`truncateCells`): teks outlier terpotong
+        // di batas kolomnya sendiri (ellipsis, teks penuh di `title`) —
+        // tidak mengecat di atas kolom tetangga. Default false = span lama.
+        return effectiveTruncateCells
+          ? <span title={text} className="block max-w-full truncate">{text}</span>
+          : <span title={text}>{text}</span>;
       },
       enableSorting: false,
       enableHiding: false,
-      enableResizing: sizingColumns[index].enabled,
+      enableResizing: effectiveColumnsResizable && sizingColumns[index].enabled,
       minSize: sizingColumns[index].minSize,
       maxSize: sizingColumns[index].maxSize,
       size: sizingColumns[index].size,
@@ -756,7 +947,7 @@ export function DataTable<TId extends string | number = number>({
       ...(hasSelection ? [selectColumn] : []),
       ...dataColumns,
     ];
-  }, [columns, sizingColumns, isPlain, hasSelection]);
+  }, [columns, sizingColumns, isPlain, hasSelection, effectiveSelectColumnCentered, effectiveTruncateCells, effectiveColumnsResizable]);
 
   // ---- controlled table state --------------------------------------------
 
@@ -843,14 +1034,19 @@ export function DataTable<TId extends string | number = number>({
     if (onResizeColumn) return Object.fromEntries(sizingColumns.map((col) => [col.id, clampColumnSize(col.size, col)]));
     return resolvePlainColumnSizing(
       sizingColumns.filter((col) => !hiddenColumns?.has(col.id)),
-      localWidths,
+      // Resize user mati: lebar drag lama tidak dipakai lagi; lebar declared
+      // + stretch responsif (bukan handle user) yang menentukan ukuran.
+      effectiveColumnsResizable ? localWidths : {},
       viewportWidth,
-      hasSelection ? SELECT_COLUMN_WIDTH : 0,
+      hasSelection ? (effectiveSelectColumnCentered ? SELECT_COLUMN_WIDTH_CENTERED : SELECT_COLUMN_WIDTH) : 0,
       stretchPlain,
     );
-  }, [hasSelection, hiddenColumns, localWidths, onResizeColumn, sizingColumns, stretchPlain, viewportWidth]);
+  }, [effectiveColumnsResizable, hasSelection, hiddenColumns, localWidths, onResizeColumn, effectiveSelectColumnCentered, sizingColumns, stretchPlain, viewportWidth]);
 
   const handleColumnSizingChange = useCallback((updater: unknown) => {
+    // Grid tanpa resize user: sizing dikendalikan memo di atas, TanStack
+    // tidak boleh menulis override lebar dari gesture apa pun.
+    if (!effectiveColumnsResizable) return;
     const next = typeof updater === 'function'
       ? (updater as (old: ColumnSizingState) => ColumnSizingState)(columnSizing)
       : (updater as ColumnSizingState);
@@ -871,7 +1067,7 @@ export function DataTable<TId extends string | number = number>({
       }
       return widths;
     });
-  }, [columnSizing, onResizeColumn, sizingColumns]);
+  }, [columnSizing, effectiveColumnsResizable, onResizeColumn, sizingColumns]);
 
   // ReUI's checkbox writes a whole RowSelectionState; the caller keeps a
   // `Set` of its own ids and toggles one at a time, so replay the difference
@@ -1007,9 +1203,16 @@ export function DataTable<TId extends string | number = number>({
   //
   // Match T_TH's softer semibold/slate treatment without changing either
   // variant's size, uppercase transform, tracking or dark-mode readability.
-  const headerRowClass = isPlain
-    ? '[&>th]:h-10 [&>th]:text-[12px] [&>th]:font-semibold [&>th]:text-slate-700 dark:[&>th]:text-foreground'
-    : '[&>th]:h-10 [&>th]:text-[11px] [&>th]:font-semibold [&>th]:uppercase [&>th]:tracking-wider [&>th]:text-slate-700 dark:[&>th]:text-foreground';
+  // (A page may override weight/colour via `headerRowClassName`, merged last
+  // through `cn` below, without changing the shared header elsewhere.)
+  const headerRowClass = cn(
+    isPlain
+      ? fillTemplate
+        ? '[&>th]:h-10 [&>th]:text-[12px] [&>th]:font-medium [&>th]:text-slate-700 dark:[&>th]:text-foreground'
+        : '[&>th]:h-10 [&>th]:text-[12px] [&>th]:font-semibold [&>th]:text-slate-700 dark:[&>th]:text-foreground'
+      : '[&>th]:h-10 [&>th]:text-[11px] [&>th]:font-semibold [&>th]:uppercase [&>th]:tracking-wider [&>th]:text-slate-700 dark:[&>th]:text-foreground',
+    headerRowClassName,
+  );
 
   // The app variant fills the viewport and carries its own page padding; the
   // plain variant is embedded in a page that already provides both.
@@ -1132,8 +1335,8 @@ export function DataTable<TId extends string | number = number>({
         recordCount={recordCount}
         emptyMessage={resolvedEmpty}
         tableLayout={{
-          columnsResizable: true,
-          columnsResizeMode: 'onEnd',
+          columnsResizable: effectiveColumnsResizable,
+          columnsResizeMode: effectiveColumnsResizable ? 'onEnd' : undefined,
           headerSticky: headerFrozen,
           rowBorder: true,
           headerBorder: true,
@@ -1141,18 +1344,18 @@ export function DataTable<TId extends string | number = number>({
           width: 'fixed',
         }}
         tableClassNames={{
-          headerSticky: 'sticky top-0 z-40 bg-white dark:bg-card',
-          headerRow: cn('group/head', headerRowClass),
+          headerSticky: effectiveHexPalette ? HEX_PALETTE_HEADER_STICKY : 'sticky top-0 z-40 bg-white dark:bg-card',
+          headerRow: cn('group/head', headerRowClass, effectiveHexPalette && HEX_PALETTE_HEADER_TEXT),
           bodyRow: ROW_HEIGHT_CLASSES[effectiveRowHeight],
           // ReUI's own base class sets `text-sm` (14px). The app variant always
           // wanted 13px, and the plain variant replaced page tables whose
           // `T_TABLE` was 13px too — so both variants override it here rather
           // than letting the grid's default win.
-          base: bodyTextClass,
+          base: effectiveBodyTextClass,
         }}
       >
         <div className="flex min-h-0 flex-1 flex-col gap-2.5">
-          <Card ref={cardRef} className={cn('min-h-0 min-w-0 flex flex-1 flex-col overflow-hidden p-0', isPlain && 'rounded-none border-0 shadow-none')}>
+          <Card ref={cardRef} className={cn('min-h-0 min-w-0 flex flex-1 flex-col overflow-hidden p-0', isPlain && 'rounded-none border-0 shadow-none', fillTemplate && isPlain && 'rounded-lg border-0 bg-white dark:bg-card shadow-none', surfaceClassName)}>
           <DataGridContainer className="flex-1 min-h-0 flex flex-col">
             <DataGridScrollArea className="h-full">
               <DndContext
@@ -1167,7 +1370,11 @@ export function DataTable<TId extends string | number = number>({
                       <DataGridTableHeadRow rowId={headerGroup?.id ?? 'header'}>
                         {selectHeader && (
                           <DataGridTableHeadRowCell header={selectHeader}>
-                            {flexRender(selectHeader.column.columnDef.header, selectHeader.getContext())}
+                            {effectiveSelectCheckboxSquare ? (
+                              <span className={SELECT_CHECKBOX_SQUARE_HEADER_CLASS}>
+                                {flexRender(selectHeader.column.columnDef.header, selectHeader.getContext())}
+                              </span>
+                            ) : flexRender(selectHeader.column.columnDef.header, selectHeader.getContext())}
                           </DataGridTableHeadRowCell>
                         )}
 
@@ -1183,14 +1390,14 @@ export function DataTable<TId extends string | number = number>({
                                   <span
                                     className={cn(
                                       'block truncate',
-                                      header.column.getCanResize() && 'pe-2',
+                                      effectiveColumnsResizable && header.column.getCanResize() && 'pe-2',
                                       col.align === 'right' && 'block text-right',
                                       col.align === 'center' && 'block text-center',
                                     )}
                                   >
                                     {col.label}
                                   </span>
-                                  {header.column.getCanResize() && <DataGridTableHeadRowCellResize header={header} />}
+                                  {effectiveColumnsResizable && header.column.getCanResize() && <DataGridTableHeadRowCellResize header={header} />}
                                 </DataGridTableHeadRowCell>
                               );
                             }
@@ -1224,9 +1431,13 @@ export function DataTable<TId extends string | number = number>({
                               'group transition-colors duration-100',
                               !isPlain && 'cursor-pointer',
                               onRowClick && 'cursor-pointer',
-                              ROW_SEPARATOR,
+                              effectiveHexPalette ? HEX_PALETTE_SEPARATOR : ROW_SEPARATOR,
                               ROW_HEIGHT_CLASSES[effectiveRowHeight],
-                              isSelected ? 'bg-slate-50/60 dark:bg-accent/70' : condClass || 'hover:bg-slate-50 dark:hover:bg-muted',
+                              effectiveHexPalette && !isSelected && !condClass
+                                ? (rows.indexOf(row) % 2 === 1 ? HEX_PALETTE_ROW_EVEN : HEX_PALETTE_ROW_ODD) + ' ' + HEX_PALETTE_ROW_HOVER
+                                : isSelected
+                                  ? (effectiveHexPalette ? HEX_PALETTE_ROW_SELECTED : 'bg-slate-50/60 dark:bg-accent/70')
+                                  : condClass || 'hover:bg-slate-50 dark:hover:bg-muted',
                             )}
                           >
                             <SortableContext items={orderableIds} strategy={horizontalListSortingStrategy}>
@@ -1235,7 +1446,11 @@ export function DataTable<TId extends string | number = number>({
                                 if (isDataColumn) return <SortableBodyCell key={cell.id} cell={cell} />;
                                 return (
                                   <DataGridTableBodyRowCell key={cell.id} cell={cell}>
-                                    {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                                    {effectiveSelectCheckboxSquare ? (
+                                      <span className={SELECT_CHECKBOX_SQUARE_CLASS}>
+                                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                                      </span>
+                                    ) : flexRender(cell.column.columnDef.cell, cell.getContext())}
                                   </DataGridTableBodyRowCell>
                                 );
                               })}

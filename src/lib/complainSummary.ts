@@ -14,7 +14,8 @@
 //
 // Susulan (permintaan user, verbatim): *"di summary, kolom bulan tahun dulu
 // baru PIC"* — kolomnya dibalik, dan urutan baris di `buildComplainSummary`
-// ikut dibalik supaya sepasang dengan urutan kolomnya.
+// ikut dibalik supaya sepasang dengan urutan kolomnya. Susulan berikutnya:
+// bulan terbaru di atas (kronologis menurun), PIC tetap alfabet di dalam bulan.
 //
 // Karena aturan uang ini harus sama persis dengan yang dilihat user di tabel,
 // ia hidup di modul murni yang bisa diuji — bukan ditulis inline di halaman.
@@ -96,12 +97,14 @@ function keyOf(pic: string, bulan: string): string {
  * "semua baris" saat ditanya, jadi angkanya menggambarkan seluruh complain yang
  * tercatat bulan itu — bukan hanya potongan yang sudah dieksekusi.
  *
- * Urutan hasil: **bulan menaik dulu, lalu PIC menaik**. Urutannya sengaja
- * mengikuti urutan kolom di tabel — kolom pertama adalah Bulan, jadi barisnya
- * berkelompok per bulan secara kronologis; di dalam satu bulan orangnya urut
- * alfabet. Kalau urutannya dibalik (PIC dulu), kolom Bulan yang berada di depan
- * akan melompat-lompat (Agustus, September, Agustus, September) dan tabelnya
- * terbaca seperti tidak berurut.
+ * Urutan hasil: **bulan TERBARU dulu (kronologis menurun), lalu PIC menaik**.
+ * Urutannya tetap mengikuti urutan kolom di tabel — kolom pertama adalah Bulan,
+ * jadi barisnya berkelompok per bulan dan kolom Bulan di depan tidak
+ * melompat-lompat; hanya arah kronologisnya dibalik supaya bulan berjalan
+ * selalu paling atas dan terbaca lebih dulu. Di dalam satu bulan orangnya
+ * tetap urut alfabet. Kalau urutannya PIC dulu, kolom Bulan yang berada di
+ * depan akan melompat-lompat (Agustus, September, Agustus, September) dan
+ * tabelnya terbaca seperti tidak berurut.
  *
  * Baris dengan tanggal cacat DILEWATI, mengikuti pola `buildSalaryLookup`:
  * baris seperti itu tidak punya bulan, jadi ia tidak bisa ditempatkan di bucket
@@ -139,7 +142,10 @@ export function buildComplainSummary(
     }
   }
 
+  // Bulan TERBARU dulu. `bulan` di sini selalu 'YYYY-MM' (hasil
+  // `complainMonthOf`), jadi perbandingan string-nya sudah persis kronologis
+  // dan tidak terpengaruh nama bulan — tidak perlu `monthKey` tambahan.
   return [...perKey.values()].sort(
-    (a, b) => a.bulan.localeCompare(b.bulan) || a.pic.localeCompare(b.pic),
+    (a, b) => b.bulan.localeCompare(a.bulan) || a.pic.localeCompare(b.pic),
   )
 }

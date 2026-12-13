@@ -227,10 +227,11 @@ test('nama yang tidak cocok dianggap belum diinput', () => {
 // ===== Resolusi nama kanonik (staff_id / alias) =====
 //
 // Kasus live (spec 2026-12-12): expense vendor_name berisi nama penerima
-// dari Excel — "Arif Budiman" dan "Selvi Oktapiani" — sedangkan register /
-// target_jahit memakai "Arief Budiman" dan "Selvi". staff_id di expense
-// sudah benar, jadi resolusi harus lewat register (pic_penjahit), dengan
-// alias sebagai jaring pengaman bila staff_id tidak terhubung.
+// dari Excel — "Arif Budiman", "Selvi Oktapiani", "Selvi", dan "Ince" —
+// sedangkan register / target_jahit kini memakai "Arief Budiman",
+// "Selvi Oktapiani", dan "Deslince Bui". staff_id di expense sudah benar,
+// jadi resolusi harus lewat register (pic_penjahit), dengan alias sebagai
+// jaring pengaman bila staff_id tidak terhubung.
 
 test('alias: "Arif Budiman" (Excel) ketemu baris target "Arief Budiman"', () => {
   const lookup = buildSalaryLookup([
@@ -240,11 +241,27 @@ test('alias: "Arif Budiman" (Excel) ketemu baris target "Arief Budiman"', () => 
   assert.equal(lookup.has('Arief Budiman', '2026-10'), true);
 });
 
-test('alias: "Selvi Oktapiani" (Excel) ketemu baris target "Selvi"', () => {
+test('alias: "Selvi Oktapiani" (Excel) ketemu baris target "Selvi Oktapiani"', () => {
   const lookup = buildSalaryLookup([
     salary({ staffName: 'Selvi Oktapiani', entryDate: '2026-10-05', amount: 2_500_000 }),
   ]);
-  assert.equal(lookup.amountFor('Selvi', '2026-10'), 2_500_000);
+  assert.equal(lookup.amountFor('Selvi Oktapiani', '2026-10'), 2_500_000);
+});
+
+test('alias: gaji bernama "Selvi" (nama lama) ketemu baris target "Selvi Oktapiani"', () => {
+  const lookup = buildSalaryLookup([
+    salary({ staffName: 'Selvi', entryDate: '2026-10-05', amount: 2_500_000 }),
+  ]);
+  assert.equal(lookup.amountFor('Selvi Oktapiani', '2026-10'), 2_500_000);
+  assert.equal(lookup.has('Selvi Oktapiani', '2026-10'), true);
+});
+
+test('alias: gaji bernama "Ince" (nama lama) ketemu baris target "Deslince Bui"', () => {
+  const lookup = buildSalaryLookup([
+    salary({ staffName: 'Ince', entryDate: '2026-10-05', amount: 2_600_000 }),
+  ]);
+  assert.equal(lookup.amountFor('Deslince Bui', '2026-10'), 2_600_000);
+  assert.equal(lookup.has('Deslince Bui', '2026-10'), true);
 });
 
 test('alias tidak bergantung kapital dan spasi berlebih', () => {
@@ -252,7 +269,7 @@ test('alias tidak bergantung kapital dan spasi berlebih', () => {
   const lookup = buildSalaryLookup([
     salary({ staffName: '  SELVI   Oktapiani ', entryDate: '2026-10-05', amount: 2_500_000 }),
   ]);
-  assert.equal(lookup.amountFor('Selvi', '2026-10'), 2_500_000);
+  assert.equal(lookup.amountFor('Selvi Oktapiani', '2026-10'), 2_500_000);
 });
 
 test('staff_id + peta register mengalahkan staffName expense apa pun ejaannya', () => {
@@ -275,7 +292,15 @@ test('staff_id tanpa entri register jatuh ke alias, lalu ke nama mentah', () => 
   const canonical = new Map<number, string>();
   assert.equal(
     canonicalSalaryName({ staffName: 'Selvi Oktapiani', staffId: 99 }, canonical),
-    'Selvi',
+    'Selvi Oktapiani',
+  );
+  assert.equal(
+    canonicalSalaryName({ staffName: 'Selvi', staffId: 99 }, canonical),
+    'Selvi Oktapiani',
+  );
+  assert.equal(
+    canonicalSalaryName({ staffName: 'Ince', staffId: 99 }, canonical),
+    'Deslince Bui',
   );
   assert.equal(
     canonicalSalaryName({ staffName: 'Orang Baru', staffId: 99 }, canonical),
@@ -334,4 +359,37 @@ test('kelompok tetap membawa data aslinya, bukan disalin ulang', () => {
   const { generatable } = splitGroupsBySalary(groups, salaries);
   assert.equal(generatable[0], groups[0]);
   assert.equal(generatable[0].totalQty, 120);
+});
+
+// ===== Normalisasi bulan teks (DB live: 'November 2026') =====
+
+test('salaryMonthOf menerima teks bulan Inggris dan Indonesia', () => {
+  assert.equal(salaryMonthOf('November 2026'), '2026-11');
+  assert.equal(salaryMonthOf('november 2026'), '2026-11');
+  assert.equal(salaryMonthOf('  November   2026  '), '2026-11');
+  assert.equal(salaryMonthOf('Desember 2026'), '2026-12');
+  assert.equal(salaryMonthOf('May 2026'), '2026-05');
+  assert.equal(salaryMonthOf('Mei 2026'), '2026-05');
+  assert.equal(salaryMonthOf('30 November 2026'), '2026-11');
+  assert.equal(salaryMonthOf('2026/11'), '2026-11');
+});
+
+test('amountFor/has menerima teks bulan maupun YYYY-MM untuk kunci yang sama', () => {
+  const lookup = buildSalaryLookup([salary({ entryDate: '2026-11-05', amount: 3_100_000 })]);
+  assert.equal(lookup.amountFor('Suwati', 'November 2026'), 3_100_000);
+  assert.equal(lookup.amountFor('Suwati', '2026-11'), 3_100_000);
+  assert.equal(lookup.has('Suwati', 'November 2026'), true);
+  assert.equal(lookup.has('Suwati', '2026-11'), true);
+  // Masih terbedakan bulan lain.
+  assert.equal(lookup.amountFor('Suwati', 'October 2026'), undefined);
+});
+
+test('lookup dari entryDate teks bulan ketemu lewat YYYY-MM', () => {
+  const lookup = buildSalaryLookup([
+    salary({ entryDate: 'November 2026', amount: 3_200_000 }),
+    salary({ entryDate: 'November 30, 2026', amount: 100_000 }),
+  ]);
+  // Dua format beda untuk bulan yang sama dijumlahkan ke satu kunci YYYY-MM.
+  assert.equal(lookup.amountFor('Suwati', '2026-11'), 3_300_000);
+  assert.equal(lookup.amountForStaffId(0, '2026-11'), undefined, 'tanpa peta register tidak menebak nama');
 });

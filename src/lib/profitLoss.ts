@@ -94,7 +94,12 @@ interface MonthBucket {
 }
 
 /**
- * Gabungan income dan expense per bulan, terurut KRONOLOGIS.
+ * Gabungan income dan expense per bulan, terurut KRONOLOGIS MENAIK.
+ *
+ * Ini urutan SUMBU WAKTU grafik (kiri→kanan kronologis), BUKAN urutan tampil
+ * tabel. Halaman membalik salinannya khusus untuk tabel Bulanan dan dropdown
+ * bulan supaya keduanya terbaru-di-atas; array ini sendiri TIDAK dibalik,
+ * karena BarChart bulanannya harus tetap menaik.
  *
  * Bulan yang hanya punya invoice ATAU hanya punya biaya tetap muncul — kalau
  * hanya bulan yang punya keduanya yang ditampilkan, satu bulan yang belum ada
@@ -147,7 +152,11 @@ export function buildProfitLossMonths(
     }));
 }
 
-/** Bulan yang tersedia untuk dipilih, TERBARU DULU — yang dicari adalah bulan terkini. */
+/** Bulan yang tersedia untuk dipilih, TERBARU DULU — yang dicari adalah bulan terkini.
+ *
+ * Mengurutkan ulang sendiri (bukan mengasumsikan input sudah menaik), lewat
+ * kunci 'YYYY-MM' yang sudah kanonik di `ProfitLossMonth.month`, jadi urutannya
+ * persis kronologis dan tidak terpengaruh nama bulan. */
 export function monthOptions(months: readonly ProfitLossMonth[]): Array<{ value: string; label: string }> {
   return [...months]
     .sort((a, b) => b.month.localeCompare(a.month))

@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import type { ChangeEvent } from 'react';
 import { Plus, RefreshCw, Search, Camera, X, Trash2, Check, ChevronsUpDown } from 'lucide-react';
 import { cn, formatCurrency } from '@/lib/utils';
-import { T_FILL, T_CODE, softBadgeClass} from '@/lib/tableStyles';
+import { T_CODE, softBadgeClass, TABLE_TEMPLATE_WRAPPER, TABLE_TEMPLATE_EDGE_PAD } from '@/lib/tableStyles';
 import { formatDate } from '@/lib/dateFormat';
 import { DataTable } from '@/components/Table/DataTable';
 import { useClientPagination } from '@/hooks/useClientPagination';
@@ -931,7 +931,9 @@ export function ComplainPenaltiPage() {
    * `summaryRows` — hasil penjumlahan yang terlihat di layar, bukan baris mentah
    * — sebab itu isi tab ini. Urutan kolomnya sengaja sama persis dengan kolom di
    * tabel (Bulan dulu, baru PIC), supaya berkas yang diunduh dan yang dilihat di
-   * layar terbaca dengan urutan yang sama.
+   * layar terbaca dengan urutan yang sama. Urutan BARISNYA juga sama persis
+   * dengan tabel — `summaryRows` sudah bulan terbaru dulu dari
+   * `buildComplainSummary`, jadi CSV tidak perlu mengurut ulang apa pun.
    */
   const handleSummaryExport = () => {
     const esc = (v: string | number | null | undefined) => `"${String(v ?? '').replace(/"/g, '""')}"`;
@@ -988,7 +990,7 @@ export function ComplainPenaltiPage() {
 
   const summaryColumns = useMemo(() => [
     // Bulan dulu, baru PIC: urutan kolom ini sepasang dengan urutan baris di
-    // `buildComplainSummary` (bulan menaik, lalu PIC) — lihat komentar di sana.
+    // `buildComplainSummary` (bulan terbaru dulu, lalu PIC) — lihat komentar di sana.
     {
       key: 'bulan', label: 'Bulan', width: '140px',
       render: (row: Record<string, unknown>) => (
@@ -1086,7 +1088,7 @@ export function ComplainPenaltiPage() {
         </div>
       </div>
 
-      <div className="flex flex-col flex-1 min-h-0 px-6 pt-4 pb-5 overflow-hidden">
+      <div className={cn('flex flex-col flex-1 min-h-0 pt-4 pb-5 overflow-hidden', TABLE_TEMPLATE_EDGE_PAD)}>
         {/* ===== Section 1 — tabel complain (isi yang sudah ada) ===== */}
         {tab === 'complain' && (
           <>
@@ -1117,10 +1119,11 @@ export function ComplainPenaltiPage() {
 
             {/* Tabel — DataGrid bersama (variant "plain"): checkbox tetap paling
                 kiri, dan fitur tabel lain (hidden kolom, tinggi baris) ikut aktif. */}
-            <div className={T_FILL}>
+            <div className={TABLE_TEMPLATE_WRAPPER}>
               <DataTable
                 variant="plain"
                 fillHeight
+                fillTemplate
                 columns={complainColumns}
                 data={pagination.pageRows as unknown as Record<string, unknown>[]}
                 selectedRows={selectedRows}
@@ -1166,10 +1169,11 @@ export function ComplainPenaltiPage() {
               <span className="text-[11px] text-slate-400 ml-auto">{summaryRows.length} baris ringkasan</span>
             </div>
 
-            <div className={T_FILL}>
+            <div className={TABLE_TEMPLATE_WRAPPER}>
               <DataTable
                 variant="plain"
                 fillHeight
+                fillTemplate
                 columns={summaryColumns}
                 data={summaryPagination.pageRows as unknown as Record<string, unknown>[]}
                 totalCount={summaryGridRows.length}

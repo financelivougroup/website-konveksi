@@ -77,7 +77,7 @@ export function RegisterMaterialPage() {
   const query = search.trim().toLocaleLowerCase('id-ID');
   const visible = rows.filter(row => (includeInactive || row.active) && [row.materialId, row.name, row.category, row.unit].some(value => value.toLocaleLowerCase('id-ID').includes(query)));
   if (!canRead) return <p role="alert" className="p-4 text-sm text-destructive">Akses Register Material tidak tersedia.</p>;
-  return <div className="flex min-h-0 flex-1 flex-col gap-4 p-4">
+  return <div className="flex min-h-0 flex-1 flex-col gap-4 px-3 py-4">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h1 className="text-lg font-semibold">Register Material</h1>
       <div className="flex items-center gap-2">
@@ -91,9 +91,10 @@ export function RegisterMaterialPage() {
     </div>
     {error && <p role="alert" className="text-sm text-destructive">Gagal memuat material: {error}</p>}
     {needsReload && !open && <p role="alert" className="text-sm text-destructive">Muat ulang katalog dan periksa material sebelum menyimpan lagi.</p>}
-    <div className="flex-1 min-h-0 overflow-auto rounded-md border"><Table>
-      <TableHeader><TableRow><TableHead>Material ID</TableHead><TableHead>Nama Material</TableHead><TableHead>Kategori</TableHead><TableHead>Satuan</TableHead><TableHead>Status</TableHead>{canManage && <TableHead className="w-16"><span className="sr-only">Aksi</span></TableHead>}</TableRow></TableHeader>
-      <TableBody>{loading ? <TableRow><TableCell colSpan={canManage ? 6 : 5}>Memuat material...</TableCell></TableRow> : visible.length === 0 ? <TableRow><TableCell colSpan={canManage ? 6 : 5} className="text-center text-muted-foreground">Tidak ada material.</TableCell></TableRow> : visible.map(row => <TableRow key={row.id}>
+    {/* Template FINAL manual (tanpa mengubah ui/table global): header #F2F4F7/#101828 font-medium 12px h-10 px-3 sticky; zebra genap #F9FAFA + separator #F0F0F0; body 12px font-normal neutral-950. */}
+    <div className="flex-1 min-h-0 overflow-auto rounded-lg border-0"><Table>
+      <TableHeader className="sticky top-0 z-10 bg-[#F2F4F7] dark:bg-card [&_tr]:border-b-[#F0F0F0] [&_th]:h-10 [&_th]:px-3 [&_th]:text-[12px] [&_th]:font-medium [&_th]:text-[#101828] dark:[&_th]:text-foreground"><TableRow className="border-b-[#F0F0F0] hover:bg-transparent dark:hover:bg-transparent"><TableHead>Material ID</TableHead><TableHead>Nama Material</TableHead><TableHead>Kategori</TableHead><TableHead>Satuan</TableHead><TableHead>Status</TableHead>{canManage && <TableHead className="w-16"><span className="sr-only">Aksi</span></TableHead>}</TableRow></TableHeader>
+      <TableBody className="[&_td]:px-3 [&_td]:py-2 [&_td]:text-[12px] [&_td]:font-normal [&_td]:text-neutral-950 dark:[&_td]:text-foreground">{loading ? <TableRow><TableCell colSpan={canManage ? 6 : 5}>Memuat material...</TableCell></TableRow> : visible.length === 0 ? <TableRow><TableCell colSpan={canManage ? 6 : 5} className="text-center text-muted-foreground">Tidak ada material.</TableCell></TableRow> : visible.map((row, index) => <TableRow key={row.id} className={`border-b-[#F0F0F0] hover:bg-[#F2F4F7] dark:hover:bg-muted/40 ${index % 2 === 1 ? 'bg-[#F9FAFA] dark:bg-muted/40' : 'bg-[#FFFFFF] dark:bg-card'}`}>
         <TableCell>{row.materialId}</TableCell><TableCell>{row.name}</TableCell><TableCell>{row.category}</TableCell><TableCell>{row.unit}</TableCell><TableCell><Badge variant={row.active ? 'secondary' : 'outline'}>{row.active ? 'Aktif' : 'Nonaktif'}</Badge></TableCell>
         {canManage && <TableCell><Button size="icon" variant="ghost" aria-label={`Edit ${row.materialId}`} disabled={saving || needsReload} onClick={() => edit(row)}><Pencil className="size-4" /></Button></TableCell>}
       </TableRow>)}</TableBody>

@@ -182,7 +182,7 @@ export function RegisterProductPage() {
   const columnCount = canWrite ? 8 : 7;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 p-4">
+    <div className="flex min-h-0 flex-1 flex-col gap-4 px-3 py-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-lg font-semibold">Register Product</h1>
@@ -231,10 +231,11 @@ export function RegisterProductPage() {
         <p role="alert" className="text-sm text-destructive">Muat ulang daftar dan periksa produk sebelum menyimpan lagi.</p>
       )}
 
-      <div className="min-h-0 flex-1 overflow-auto rounded-md border">
+      <div className="min-h-0 flex-1 overflow-auto rounded-lg border-0">
         <Table>
-          <TableHeader>
-            <TableRow>
+          {/* Template FINAL manual (tanpa mengubah ui/table global): header #F2F4F7/#101828 font-medium 12px h-10 px-3 sticky; zebra genap #F9FAFA + separator horizontal #F0F0F0; body 12px font-normal neutral-950. */}
+          <TableHeader className="sticky top-0 z-10 bg-[#F2F4F7] dark:bg-card [&_tr]:border-b-[#F0F0F0] [&_th]:h-10 [&_th]:px-3 [&_th]:text-[12px] [&_th]:font-medium [&_th]:text-[#101828] dark:[&_th]:text-foreground">
+            <TableRow className="border-b-[#F0F0F0] hover:bg-transparent dark:hover:bg-transparent">
               <TableHead className="w-36">Kode Produk</TableHead>
               <TableHead>Nama Produk</TableHead>
               <TableHead>Client / Brand</TableHead>
@@ -245,7 +246,7 @@ export function RegisterProductPage() {
               {canWrite && <TableHead className="w-16"><span className="sr-only">Aksi</span></TableHead>}
             </TableRow>
           </TableHeader>
-          <TableBody>
+          <TableBody className="[&_td]:px-3 [&_td]:py-2 [&_td]:text-[12px] [&_td]:font-normal [&_td]:text-neutral-950 dark:[&_td]:text-foreground">
             {loading ? (
               <TableRow><TableCell colSpan={columnCount}>Memuat produk…</TableCell></TableRow>
             ) : visible.length === 0 ? (
@@ -256,13 +257,13 @@ export function RegisterProductPage() {
                     : 'Belum ada produk dari sampling approved. Approve design sampling terlebih dahulu — produk akan muncul di sini beserta kodenya.'}
                 </TableCell>
               </TableRow>
-            ) : visible.map(row => {
+            ) : visible.map((row, index) => {
               const namaClient = clientLabel(row.client_id, clients);
               return (
-                <TableRow key={row.id}>
+                <TableRow key={row.id} className={`border-b-[#F0F0F0] hover:bg-[#F2F4F7] dark:hover:bg-muted/40 ${index % 2 === 1 ? 'bg-[#F9FAFA] dark:bg-muted/40' : 'bg-[#FFFFFF] dark:bg-card'}`}>
                   <TableCell>
                     <div className="flex flex-col items-start gap-1">
-                      <span className="font-mono text-xs font-medium">{row.kode_produk}</span>
+                      <span className="font-mono text-xs font-normal">{row.kode_produk}</span>
                       {row.kode_tertunda && (
                         <Badge
                           variant="outline"
@@ -274,7 +275,7 @@ export function RegisterProductPage() {
                       )}
                     </div>
                   </TableCell>
-                  <TableCell className="font-medium">{row.nama_produk}</TableCell>
+                  <TableCell className="font-normal">{row.nama_produk}</TableCell>
                   <TableCell>{namaClient ?? `Client #${row.client_id}`}</TableCell>
                   <TableCell className="tabular-nums">
                     {row.tanggal_approve

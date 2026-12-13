@@ -81,6 +81,7 @@ export function NavRail({
             isActive={module.id === activeModule}
             currentView={currentView}
             open={openModule === module.id}
+            openModuleId={openModule}
             onOpenChange={(next) => handleOpenChange(module.id, next)}
             popoverEnabled={popoverEnabled}
             onSelectModule={onSelectModule}

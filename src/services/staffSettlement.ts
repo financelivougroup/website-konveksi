@@ -1,4 +1,6 @@
 import { supabase } from '@/lib/supabase';
+import { guardSettlementMonth } from '@/lib/targetCompute';
+import { monthKey } from '@/lib/monthYear';
 
 export interface SettlementEntry {
   id:string; date:string; inputAt:string; pcs:number; rate:number|null; extra:number;
@@ -24,18 +26,20 @@ export interface StaffSettlement {
   debtBeforeBenefit:number|null; benefitOffset:number|null; grossRemaining:number|null;
   cutoff:string|null; complete:boolean; fingerprint:string; enabled:boolean;
 }
-export function applySettlementMonths<T extends {nama:string;bulan_tahun:string;realisasiCostPosisi:number;extraProduction:number;benefitAmount:number}>(rows:T[],people:StaffSettlement[]):T[] {
+export function applySettlementMonths<T extends {nama:string;bulan_tahun:string;realisasiMonthly:number;realisasiCostPosisi:number;extraProduction:number;benefitAmount:number}>(rows:T[],people:StaffSettlement[]):T[] {
   return rows.map(row=>{
     const matches=people.filter(person=>person.nama===row.nama);
-    const month=matches.length===1?matches[0].months.find(m=>m.month.slice(0,7)===row.bulan_tahun):undefined;
-    // Realisasi Cost: settlement server menang bila ada bulan yang cocok.
-    // Bila TIDAK ADA bulan settlement (mis. orangnya bukan Penjahit sehingga
-    // RPC baru tidak mengembalikannya, atau bulan itu belum punya snapshot
-    // server), JANGAN timpa dengan NaN — pertahankan nilai hitungan klien
-    // dari `enrichTargetRows` (sewing × tarif). Menimpa dengan NaN membuat
-    // kolom tampil "Belum tersedia" padahal angkanya sudah bisa dihitung.
+    const month=matches.length===1?matches[0].months.find(m=>monthKey(m.month)!==''&&monthKey(m.month)===monthKey(row.bulan_tahun)):undefined;
+    // Overlay RPC hanya menang bila nilainya positif dari bulan yang cocok —
+    // `0`/`null` dari snapshot kosong TIDAK boleh menghapus hitungan klien
+    // yang valid (dulu nilai bulan RPC ditimpa apa adanya, sehingga baris
+    // yang seharusnya terisi tampil 0). Logika guard-nya murni di
+    // `guardSettlementMonth` (targetCompute) supaya bisa diuji `node --test`
+    // tanpa alias `@/`; service ini hanya memilih bulan yang cocok lalu
+    // mendelegasikan.
     const hasFiniteCost = month != null && month.cost != null && Number.isFinite(Number(month.cost));
-    return {...row,...(month ? {realisasiMonthly:month.actual} : {}),realisasiCostPosisi:hasFiniteCost?Number(month.cost):row.realisasiCostPosisi,extraProduction:month?.extra??row.extraProduction,benefitAmount:month?.benefit??row.benefitAmount};
+    const guarded = guardSettlementMonth(row, month);
+    return {...row,...guarded,realisasiCostPosisi:hasFiniteCost && guarded.realisasiCostPosisi===row.realisasiCostPosisi && row.realisasiCostPosisi!==0?row.realisasiCostPosisi:guarded.realisasiCostPosisi};
   });
 }
 function settlementError(cause:unknown):Error {

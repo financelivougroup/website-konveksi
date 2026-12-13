@@ -2,6 +2,11 @@
 // database dan tanpa alias `@/`. Pola yang sama dengan `targetBenefit.ts`,
 // `targetGeneration.ts`, dan `targetDetailIdentity.ts`.
 //
+// Normalisasi bulan ('YYYY-MM') direplikasi lokal di bawah (bukan import
+// dari `monthYear.ts`) agar modul ini tetap tanpa import dan bisa diuji
+// langsung oleh Node. `monthYear.ts` tidak mengimpornya pun, jadi tidak ada
+// cycle; replikasi eksplisit ini mengikuti pola file-file murni lain.
+//
 // Permintaan user (verbatim):
 //   "saya pengen di Target Jahit, bagian Target Cost / Posisi itu adalah salary
 //    mereka di bulan itu. ... yg bisa lihat si Expense Salary ini cuma si USER
@@ -25,17 +30,81 @@ export const SALARY_MAIN_CATEGORY = 'MANPOWER'
  */
 export const SALARY_SUB_CATEGORY = 'SALARY'
 
+/** Nama bulan (huruf kecil) -> nomor bulan 1-12, Inggris + Indonesia. */
+const SALARY_MONTH_NUMBER_BY_NAME: Readonly<Record<string, number>> = {
+  januari: 1, january: 1, jan: 1,
+  februari: 2, february: 2, feb: 2,
+  maret: 3, march: 3, mar: 3,
+  april: 4, apr: 4,
+  mei: 5, may: 5,
+  juni: 6, june: 6, jun: 6,
+  juli: 7, july: 7, jul: 7,
+  agustus: 8, august: 8, aug: 8,
+  september: 9, sep: 9, sept: 9,
+  oktober: 10, october: 10, oct: 10, okt: 10,
+  november: 11, nov: 11,
+  desember: 12, december: 12, dec: 12, des: 12,
+}
+
 /**
- * `YYYY-MM-DD` -> `YYYY-MM`.
- *
- * Mengembalikan string kosong untuk nilai yang tidak berbentuk tanggal, supaya
- * baris cacat tidak diam-diam masuk ke bucket bulan yang salah. Mengiris 7
- * karakter pertama (bukan `Date`) agar tidak ada pergeseran zona waktu: nilai
- * ini adalah tanggal murni tanpa jam.
+ * Ekstrak komponen tahun-bulan dari tanggal/timestamp numerik dan dari teks
+ * bulan (Inggris/Indonesia), mis. `'30 November 2026'` / `'November 30, 2026'`.
+ * Kembalikan `null` bila tak terbaca.
  */
-export function salaryMonthOf(entryDate: string): string {
-  const text = String(entryDate ?? '').trim()
-  return /^\d{4}-\d{2}/.test(text) ? text.slice(0, 7) : ''
+function extractYearMonth(text: string): { year: string; month: number } | null {
+  const numeric = text.match(/^(\d{4})[-/](\d{1,2})/)
+  if (numeric) {
+    const month = Number(numeric[2])
+    return month >= 1 && month <= 12 ? { year: numeric[1], month } : null
+  }
+  const lower = text.toLowerCase()
+  const dayFirst = lower.match(/^(\d{1,2})\s+([a-z]+)\s+(\d{4})$/)
+  if (dayFirst) {
+    const month = SALARY_MONTH_NUMBER_BY_NAME[dayFirst[2]]
+    const day = Number(dayFirst[1])
+    return month && day >= 1 && day <= 31 ? { year: dayFirst[3], month } : null
+  }
+  const monthFirst = lower.match(/^([a-z]+)(?:\s+(\d{1,2}),?)?\s+(\d{4})$/)
+  if (monthFirst) {
+    const month = SALARY_MONTH_NUMBER_BY_NAME[monthFirst[1]]
+    if (!month) return null
+    if (monthFirst[2] !== undefined) {
+      const day = Number(monthFirst[2])
+      if (day < 1 || day > 31) return null
+    }
+    return { year: monthFirst[3], month }
+  }
+  const yearFirst = lower.match(/^(\d{4})\s+([a-z]+)$/)
+  if (yearFirst) {
+    const month = SALARY_MONTH_NUMBER_BY_NAME[yearFirst[2]]
+    return month ? { year: yearFirst[1], month } : null
+  }
+  return null
+}
+
+function salaryMonthKey(value: unknown): string {
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime())
+      ? ''
+      : `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}`
+  }
+  if (typeof value !== 'string') return ''
+  const text = value.trim().replace(/\s+/g, ' ')
+  if (!text) return ''
+  const parsed = extractYearMonth(text)
+  return parsed ? `${parsed.year}-${String(parsed.month).padStart(2, '0')}` : ''
+}
+
+/**
+ * `YYYY-MM-DD` (atau teks bulan apa pun yang terbaca) -> `YYYY-MM`.
+ *
+ * Mengembalikan string kosong untuk nilai yang tidak berbentuk tanggal/bulan,
+ * supaya baris cacat tidak diam-diam masuk ke bucket bulan yang salah.
+ * Mengiris komponen awal (bukan `Date`) agar tidak ada pergeseran zona waktu:
+ * nilai ini adalah tanggal murni tanpa jam.
+ */
+export function salaryMonthOf(entryDate: unknown): string {
+  return salaryMonthKey(entryDate)
 }
 
 /** Bagian baris yang dibutuhkan untuk mengenali sebuah baris gaji. */
@@ -69,9 +138,9 @@ export interface SalaryEntryInput {
    * `register_penjahit.id` penerima. Bila terisi, nama kanoniknya (dari
    * register, `pic_penjahit`) MENANG atas `staffName`: kolom `vendor_name`
    * pada expense berisi nama penerima dari Excel (mis. "Arif Budiman",
-   * "Selvi Oktapiani") yang bisa berbeda dari register/target ("Arief
-   * Budiman", "Selvi"). Tanpa ini, gaji yang SUDAH diinput tampil sebagai
-   * "Gaji belum diinput".
+   * "Selvi", "Ince") yang bisa berbeda dari register/target ("Arief
+   * Budiman", "Selvi Oktapiani", "Deslince Bui"). Tanpa ini, gaji yang
+   * SUDAH diinput tampil sebagai "Gaji belum diinput".
    */
   staffId?: number | null
   /** `YYYY-MM-DD`; bulannya dipakai sebagai kunci. */
@@ -88,10 +157,18 @@ export type StaffCanonicalNameMap = ReadonlyMap<number, string>
  * `vendor_name`, nilai nama kanonik register/target. Hanya dipakai bila
  * `staffId` tidak terisi atau tidak ada di peta register — tidak pernah
  * menimpa resolusi berbasis `staffId`.
+ *
+ * Catatan rename register: 'Selvi' dan 'Ince' bukan lagi nama register
+ * (kini 'Selvi Oktapiani' dan 'Deslince Bui'), jadi pemetaan dari kedua
+ * nama lama itu ke nama register baru aman — tidak menabrak karyawan lain
+ * yang masih hidup. Entri 'selvi oktapiani' sengaja identitas karena itu
+ * sudah nama register sekarang; ditulis eksplisit supaya niatnya terbaca.
  */
 export const KNOWN_SALARY_NAME_ALIASES: Readonly<Record<string, string>> = {
   'arif budiman': 'Arief Budiman',
-  'selvi oktapiani': 'Selvi',
+  'selvi oktapiani': 'Selvi Oktapiani',
+  selvi: 'Selvi Oktapiani',
+  ince: 'Deslince Bui',
 }
 
 /** Normalisasi nama untuk pencocokan: trim + huruf kecil + spasi tunggal. */
@@ -145,7 +222,7 @@ export interface SalaryLookup {
 
 /** Kunci gabungan nama + bulan. Dipisah karakter yang tidak muncul di keduanya. */
 function keyOf(name: string, ym: string): string {
-  return `${String(name ?? '').trim()}\u0000${ym}`
+  return `${String(name ?? '').trim()}\u0000${salaryMonthKey(ym) || String(ym ?? '').trim()}`
 }
 
 /**

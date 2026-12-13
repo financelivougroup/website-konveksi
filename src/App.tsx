@@ -803,6 +803,13 @@ function AuthenticatedApp({ qrUnresolved, setQrUnresolved }: {
                       </div>
                     )}
                     <DataTable
+                      hexPalette
+                      selectCheckboxSquare
+                      selectColumnCentered
+                      truncateCells
+                      columnsResizable={true}
+                      surfaceClassName="rounded-none border-0 bg-white dark:bg-card shadow-none"
+                      headerRowClassName="[&>th]:font-medium"
                       canDelete={canDelete && deletionModule !== null}
                       columns={displayColumns}
                       data={paginatedData}

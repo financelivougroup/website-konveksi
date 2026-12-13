@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { DataTable } from '@/components/Table/DataTable';
 import { useClientPagination } from '@/hooks/useClientPagination';
-import { BOM_TABLE, BOM_TABLE_CARD, BOM_TABLE_CONTENT, T_SUB_LABEL } from '@/lib/tableStyles';
+import { T_SUB_LABEL, TABLE_TEMPLATE_WRAPPER } from '@/lib/tableStyles';
 import { fetchReceiptHistory, getReceiveFormLink, receiveFormUrl, receiveProofUrl, type ReceiptHistoryLine } from '@/services/receiveForm';
 import * as service from '@/services/productionOrders';
 import type {
@@ -145,7 +145,7 @@ export default function ReceiveBarangPage({ initialOrderId = null }: { initialOr
   const pagination = useClientPagination(queueRows);
 
   const queueColumns = useMemo(() => [
-    { key: 'productionCode', label: 'Kode Produksi', width: '170px', render: (row: Record<string, unknown>) => (
+    { key: 'productionCode', label: 'Kode Produksi', width: '244px', render: (row: Record<string, unknown>) => (
       <span className="font-mono text-[12px]">{(row as unknown as QueueEntry).order.productionCode || '—'}</span>
     ) },
     { key: 'brand', label: 'Client', width: '130px', render: (row: Record<string, unknown>) => (row as unknown as QueueEntry).order.brand || '—' },
@@ -153,10 +153,10 @@ export default function ReceiveBarangPage({ initialOrderId = null }: { initialOr
       const entry = row as unknown as QueueEntry;
       return <div className="min-w-32"><div className="font-medium">{entry.order.product || '—'}</div><div className={T_SUB_LABEL}>{entry.order.productId || 'ID belum tersedia'}</div></div>;
     } },
-    { key: 'totalQuantity', label: 'Total qty', width: '90px', align: 'right' as const, render: (row: Record<string, unknown>) => (
+    { key: 'totalQuantity', label: 'Total qty', width: '100px', align: 'right' as const, render: (row: Record<string, unknown>) => (
       <span className="tabular-nums">{((row as unknown as QueueEntry).order.totalQuantity ?? 0).toLocaleString('id-ID')}</span>
     ) },
-    { key: 'lastReceivedDate', label: 'Tanggal diterima terakhir', width: '160px', render: (row: Record<string, unknown>) => {
+    { key: 'lastReceivedDate', label: 'Tanggal diterima terakhir', width: '190px', render: (row: Record<string, unknown>) => {
       const entry = row as unknown as QueueEntry;
       if (entry.detailError) return <span className={T_SUB_LABEL}>—</span>;
       return entry.lastReceivedDate
@@ -170,7 +170,7 @@ export default function ReceiveBarangPage({ initialOrderId = null }: { initialOr
         Salin link
       </Button>
     ) },
-    { key: 'status', label: 'Status', width: '100px', render: (row: Record<string, unknown>) => {
+    { key: 'status', label: 'Status', width: '120px', render: (row: Record<string, unknown>) => {
       const entry = row as unknown as QueueEntry;
       if (!entry.status) return <Badge variant="outline" className="whitespace-nowrap">Tidak diketahui</Badge>;
       return <Badge variant={STATUS_VARIANT[entry.status]} className="whitespace-nowrap">{STATUS_LABEL[entry.status]}</Badge>;
@@ -223,7 +223,7 @@ export default function ReceiveBarangPage({ initialOrderId = null }: { initialOr
             <Badge variant="secondary">{queue.length} order</Badge>
           </div>
         </CardHeader>
-        <CardContent className="min-w-0 space-y-3">
+        <CardContent className="min-w-0 space-y-3 px-3">
           <div className="max-w-md">
             <label htmlFor="receive-barang-search" className="mb-2 block text-sm font-medium">Cari order</label>
             <Input
@@ -239,8 +239,10 @@ export default function ReceiveBarangPage({ initialOrderId = null }: { initialOr
               <Loader2 className="mr-2 inline h-3.5 w-3.5 animate-spin" /> Memuat order tahap Receive…
             </div>
           ) : (
+            <div className={TABLE_TEMPLATE_WRAPPER}>
             <DataTable
               variant="plain"
+              fillTemplate
               columns={queueColumns}
               data={pagination.pageRows as unknown as Record<string, unknown>[]}
               totalCount={queueRows.length}
@@ -253,6 +255,7 @@ export default function ReceiveBarangPage({ initialOrderId = null }: { initialOr
                 ? 'Tidak ada order Receive yang cocok dengan pencarian.'
                 : 'Belum ada order di tahap Receive.'}
             />
+            </div>
           )}
         </CardContent>
       </Card>
@@ -265,34 +268,34 @@ export default function ReceiveBarangPage({ initialOrderId = null }: { initialOr
             <Button type="button" variant="ghost" size="sm" className="h-6 px-2 text-[11px]" onClick={() => setHistoryOrder(null)}>Tampilkan semua</Button>
           </div>}
         </CardHeader>
-        <CardContent className="min-w-0">
-          <div className={BOM_TABLE_CARD}><CardContent className={BOM_TABLE_CONTENT}>
-            <Table className={BOM_TABLE}>
-              <TableHeader><TableRow>
-                <TableHead>Tanggal</TableHead>
-                <TableHead>Order</TableHead>
-                <TableHead>Material</TableHead>
-                <TableHead className="w-24 !text-right">Qty</TableHead>
-                <TableHead className="w-20">Satuan</TableHead>
-                <TableHead className="w-24">Foto</TableHead>
-                <TableHead className="w-28">Diterima oleh</TableHead>
+        <CardContent className="min-w-0 px-3">
+          <div className="rounded-lg overflow-hidden">
+            <Table className="w-full min-w-[560px] border-collapse text-[12px] font-normal text-neutral-950 dark:text-foreground">
+              <TableHeader><TableRow className="border-b border-[#F0F0F0] dark:border-border hover:bg-transparent">
+                <TableHead className="sticky top-0 z-10 h-10 whitespace-nowrap bg-[#F2F4F7] px-3 py-2 text-[12px] font-medium text-[#101828] dark:bg-card dark:text-foreground">Tanggal</TableHead>
+                <TableHead className="sticky top-0 z-10 h-10 whitespace-nowrap bg-[#F2F4F7] px-3 py-2 text-[12px] font-medium text-[#101828] dark:bg-card dark:text-foreground">Order</TableHead>
+                <TableHead className="sticky top-0 z-10 h-10 whitespace-nowrap bg-[#F2F4F7] px-3 py-2 text-[12px] font-medium text-[#101828] dark:bg-card dark:text-foreground">Material</TableHead>
+                <TableHead className="sticky top-0 z-10 h-10 w-24 whitespace-nowrap bg-[#F2F4F7] px-3 py-2 text-right text-[12px] font-medium text-[#101828] dark:bg-card dark:text-foreground">Qty</TableHead>
+                <TableHead className="sticky top-0 z-10 h-10 w-20 whitespace-nowrap bg-[#F2F4F7] px-3 py-2 text-[12px] font-medium text-[#101828] dark:bg-card dark:text-foreground">Satuan</TableHead>
+                <TableHead className="sticky top-0 z-10 h-10 w-24 whitespace-nowrap bg-[#F2F4F7] px-3 py-2 text-[12px] font-medium text-[#101828] dark:bg-card dark:text-foreground">Foto</TableHead>
+                <TableHead className="sticky top-0 z-10 h-10 w-28 whitespace-nowrap bg-[#F2F4F7] px-3 py-2 text-[12px] font-medium text-[#101828] dark:bg-card dark:text-foreground">Diterima oleh</TableHead>
               </TableRow></TableHeader>
               <TableBody>
-                {historyRows.length === 0 && <TableRow><TableCell colSpan={7} className="text-center text-[12px] text-slate-500">
+                {historyRows.length === 0 && <TableRow className="border-b border-[#F0F0F0] bg-[#FFFFFF] dark:border-border dark:bg-card hover:bg-[#F2F4F7] dark:hover:bg-muted"><TableCell colSpan={7} className="px-3 py-2 text-center text-[12px] font-normal text-neutral-950 dark:text-foreground">
                   Belum ada penerimaan tersimpan. Catat lewat form atau pilih order di antrean.
                 </TableCell></TableRow>}
-                {historyRows.map((line, index) => <TableRow key={`${line.orderId}-${line.material}-${index}`}>
-                  <TableCell className="text-[12px]">{line.date ?? (line.updatedAt ? line.updatedAt.slice(0, 10) : '—')}</TableCell>
-                  <TableCell className="text-[12px]">{line.product}{line.brand ? ` · ${line.brand}` : ''}</TableCell>
-                  <TableCell className="text-[12px] font-medium">{line.material}</TableCell>
-                  <TableCell className="text-right tabular-nums text-[12px]">{line.qty.toLocaleString('id-ID')}</TableCell>
-                  <TableCell className="text-[12px]">{line.unit}</TableCell>
-                  <TableCell>{line.photoPath ? <a href={receiveProofUrl(line.photoPath)} target="_blank" rel="noreferrer" className="text-[12px] text-blue-600 underline">Lihat</a> : <span className="text-[11px] text-muted-foreground">—</span>}</TableCell>
-                  <TableCell className="text-[12px]">{line.picId || '—'}</TableCell>
+                {historyRows.map((line, index) => <TableRow key={`${line.orderId}-${line.material}-${index}`} className={index % 2 === 1 ? 'border-b border-[#F0F0F0] bg-[#F9FAFA] dark:border-border dark:bg-muted/40 hover:bg-[#F2F4F7] dark:hover:bg-muted' : 'border-b border-[#F0F0F0] bg-[#FFFFFF] dark:border-border dark:bg-card hover:bg-[#F2F4F7] dark:hover:bg-muted'}>
+                  <TableCell className="px-3 py-2 text-[12px] font-normal text-neutral-950 tabular-nums dark:text-foreground">{line.date ?? (line.updatedAt ? line.updatedAt.slice(0, 10) : '—')}</TableCell>
+                  <TableCell className="px-3 py-2 text-[12px] font-normal text-neutral-950 dark:text-foreground">{line.product}{line.brand ? ` · ${line.brand}` : ''}</TableCell>
+                  <TableCell className="px-3 py-2 text-[12px] font-normal text-neutral-950 dark:text-foreground">{line.material}</TableCell>
+                  <TableCell className="px-3 py-2 text-right text-[12px] font-normal text-neutral-950 tabular-nums dark:text-foreground">{line.qty.toLocaleString('id-ID')}</TableCell>
+                  <TableCell className="px-3 py-2 text-[12px] font-normal text-neutral-950 dark:text-foreground">{line.unit}</TableCell>
+                  <TableCell className="px-3 py-2">{line.photoPath ? <a href={receiveProofUrl(line.photoPath)} target="_blank" rel="noreferrer" className="text-[12px] text-blue-600 underline">Lihat</a> : <span className="text-[11px] text-muted-foreground">—</span>}</TableCell>
+                  <TableCell className="px-3 py-2 text-[12px] font-normal text-neutral-950 dark:text-foreground">{line.picId || '—'}</TableCell>
                 </TableRow>)}
               </TableBody>
             </Table>
-          </CardContent></div>
+          </div>
         </CardContent>
       </Card>
     </div>

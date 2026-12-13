@@ -10,6 +10,7 @@ import type { TargetJahitRow } from '../src/services/targetJahit.ts';
 import type { TargetJahitDetailRow } from '../src/services/targetJahitDetail.ts';
 import type { SewingRecord } from '../src/types/pipeline.ts';
 import type { WorkOrderDesignIdentity } from '../src/lib/targetDetailIdentity.ts';
+import { formatCurrency } from '../src/lib/utils.ts';
 
 // Spec user (2026-12-12):
 //   2. Target Cost / Posisi = gaji expense bulan itu.
@@ -84,7 +85,8 @@ test('Target Daily = gaji / hari kerja efektif bulan itu, bukan targetMonthly / 
   const workdays = countWorkdays('2026-10', []);
   assert.ok(workdays > 0);
   assert.equal(row.totalHariKerja, workdays);
-  assert.equal(row.targetDaily, 2_800_000 / workdays);
+  assert.equal(row.targetDaily, Math.round(2_800_000 / workdays));
+  assert.ok(Number.isInteger(row.targetDaily), 'targetDaily bulat rupiah (tanpa desimal)');
   // Rumus lama (targetMonthly/hari) akan menghasilkan angka lain:
   assert.notEqual(row.targetDaily, 1000 / workdays);
 });
@@ -109,7 +111,8 @@ test('hari kerja efektif berkurang oleh libur manual (daftar_libur)', () => {
     [targetRow()], [], design, prices, [], ['2026-10-05'], TODAY, salaries,
   );
   assert.equal(denganLibur.totalHariKerja, tanpaLibur.totalHariKerja - 1);
-  assert.equal(denganLibur.targetDaily, 2_600_000 / denganLibur.totalHariKerja);
+  assert.equal(denganLibur.targetDaily, Math.round(2_600_000 / denganLibur.totalHariKerja));
+  assert.ok(Number.isInteger(denganLibur.targetDaily), 'targetDaily bulat rupiah (tanpa desimal)');
   assert.ok(denganLibur.targetDaily > tanpaLibur.targetDaily);
 });
 
@@ -211,4 +214,98 @@ test('Target Ngebut tetap dari sisa target pcs / sisa hari (tidak berubah)', () 
   );
   assert.ok(row.sisaHari > 0);
   assert.equal(row.targetNgebutHari, Math.ceil(Math.max(0, 1000 - 100) / row.sisaHari));
+});
+
+test('bulan_tahun teks Inggris menemukan gaji YYYY-MM dan realisasi sewing YYYY-MM', () => {
+  // DB live: bulan_tahun = 'October 2026'; gaji & laporan sewing ber-YYYY-MM.
+  const salaries = buildSalaryLookup([
+    { staffName: 'Arief Budiman', entryDate: '2026-10-05', amount: 2_800_000 },
+  ]);
+  const [row] = enrichTargetRows(
+    [targetRow({ bulan_tahun: 'October 2026' })],
+    [
+      sewing({ id: 'a', qtySelesai: 10, tanggalLaporan: '2026-10-01' }),
+      sewing({ id: 'b', qtySelesai: 5, tanggalLaporan: '2026-10-31' }),
+      sewing({ id: 'c', qtySelesai: 99, tanggalLaporan: '2026-09-30' }),
+    ],
+    design, prices, [], [], TODAY, salaries,
+  );
+  assert.equal(row.salaryAmount, 2_800_000, 'gaji YYYY-MM ketemu dari bulan teks');
+  assert.equal(row.target_cost_posisi, 2_800_000);
+  assert.equal(row.realisasiMonthly, 15, 'realisasi sewing YYYY-MM dari bulan teks');
+  assert.equal(row.realisasiCostPosisi, 15 * 6000, 'cost langsung juga via monthKey');
+  assert.equal(row.totalHariKerja, countWorkdays('2026-10', []), 'hari kerja teks = hari kerja YYYY-MM');
+  assert.equal(row.targetDaily, Math.round(2_800_000 / countWorkdays('2026-10', [])));
+  assert.ok(Number.isInteger(row.targetDaily), 'targetDaily bulat rupiah (tanpa desimal)');
+});
+
+test('bulan tak dikenal tidak crash: gaji null, realisasi 0, hari kerja 0', () => {
+  const [row] = enrichTargetRows(
+    [targetRow({ bulan_tahun: 'bukan-bulan' })],
+    [sewing({ qtySelesai: 10 })],
+    design, prices, [], [], TODAY,
+    buildSalaryLookup([{ staffName: 'Arief Budiman', entryDate: '2026-10-05', amount: 2_800_000 }]),
+  );
+  assert.equal(row.salaryAmount, null);
+  assert.equal(row.realisasiMonthly, 0);
+  assert.equal(row.totalHariKerja, 0);
+  assert.equal(row.targetDaily, 0);
+  assert.ok(Number.isFinite(row.realisasiCostPosisi));
+});
+
+test('countWorkdays menerima teks bulan sama seperti YYYY-MM', () => {
+  assert.equal(countWorkdays('October 2026', []), countWorkdays('2026-10', []));
+  assert.equal(countWorkdays('bukan-bulan', []), 0);
+});
+
+test('Selisih Cost / Posisi = Target Cost / Posisi (gaji) − Realisasi Cost / Posisi', () => {
+  const salaries = buildSalaryLookup([
+    { staffName: 'Arief Budiman', entryDate: '2026-10-05', amount: 2_800_000 },
+  ]);
+  const [row] = enrichTargetRows(
+    [targetRow()],
+    [sewing({ qtySelesai: 10 })],
+    design, prices, [], [], TODAY, salaries,
+  );
+  // Realisasi cost = 10 pcs × (jahit 5000 + obras 1000) = 60.000.
+  assert.equal(row.realisasiCostPosisi, 60_000);
+  assert.equal(row.selisihCostPosisi, 2_800_000 - 60_000);
+});
+
+test('Selisih null bila gaji belum diinput (bukan gaji 0 − realisasi)', () => {
+  const [row] = enrichTargetRows(
+    [targetRow()],
+    [sewing({ qtySelesai: 10 })],
+    design, prices, [], [], TODAY,
+    buildSalaryLookup([]),
+  );
+  assert.equal(row.salaryAmount, null);
+  assert.equal(row.selisihCostPosisi, null, 'selisih terhadap gaji yang belum ada tidak bermakna');
+  assert.equal(row.targetDaily, 0, 'Target Daily tetap 0 di data; tampilan "—" oleh halaman');
+});
+
+test('Selisih bisa negatif bila realisasi melebihi gaji — tetap angka, bukan null', () => {
+  const salaries = buildSalaryLookup([
+    { staffName: 'Arief Budiman', entryDate: '2026-10-05', amount: 50_000 },
+  ]);
+  const [row] = enrichTargetRows(
+    [targetRow()],
+    [sewing({ qtySelesai: 10 })],
+    design, prices, [], [], TODAY, salaries,
+  );
+  assert.equal(row.selisihCostPosisi, 50_000 - 60_000);
+  assert.ok((row.selisihCostPosisi as number) < 0);
+});
+
+test('formatCurrency membulatkan ke Rupiah bulat: 148148.148 -> "Rp 148.148"', () => {
+  assert.equal(formatCurrency(148148.148), 'Rp 148.148');
+  assert.equal(formatCurrency(148148.148148148), 'Rp 148.148');
+  assert.equal(formatCurrency(148148), 'Rp 148.148', 'nilai yang sudah bulat tidak berubah');
+  assert.equal(formatCurrency(0), 'Rp 0', 'nol tetap Rp 0');
+  assert.equal(formatCurrency(148148.5), 'Rp 148.149', 'setengah dibulatkan ke atas (Math.round)');
+  // Perilaku non-number dipertahankan persis seperti sebelumnya:
+  assert.equal(formatCurrency(undefined), '-');
+  assert.equal(formatCurrency(null), '-');
+  assert.equal(formatCurrency(''), '-');
+  assert.equal(formatCurrency('Rp 148.148,148'), 'Rp 148.148,148', 'string diteruskan apa adanya');
 });

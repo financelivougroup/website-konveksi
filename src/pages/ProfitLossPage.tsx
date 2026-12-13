@@ -12,6 +12,7 @@ import {
   deltaPercent,
   inWindow,
   marginPercent,
+  monthOptions,
   monthWindow,
   previousMonthWindow,
   shiftWindow,
@@ -247,6 +248,17 @@ export function ProfitLossPage() {
     });
   }, [current]);
 
+  // `months` dari service KRONOLOGIS MENAIK (urutan sumbu waktu grafik).
+  // Dua urutan tampil diturunkan darinya TANPA mengubah array aslinya:
+  //  - `monthlyRowsDesc` — TERBARU DULU untuk tab Bulanan (MonthlyTable);
+  //  - pilihan dropdown bulan lewat `monthOptions` (terbaru dulu, kronologis).
+  // BarChart di bawah tetap membaca `monthlyRows` yang menaik.
+  const monthlyRowsDesc = useMemo(
+    () => [...months].reverse().map((m) => ({ ...m, label: formatMonthYearFromYm(m.month) })),
+    [months],
+  );
+  const bulanOptions = useMemo(() => monthOptions(months), [months]);
+
   const monthlyRows = useMemo(
     () => months.map((m) => ({ ...m, label: formatMonthYearFromYm(m.month) })),
     [months],
@@ -341,8 +353,10 @@ export function ProfitLossPage() {
                 className="h-9 appearance-none rounded-full border border-slate-200 bg-white pl-3.5 pr-8 text-[11px] text-slate-600 outline-none"
               >
                 <option value="">Semua Waktu</option>
-                {[...months].reverse().map((m) => (
-                  <option key={m.month} value={m.month}>{formatMonthYearFromYm(m.month)}</option>
+                {/* Terbaru dulu secara kronologis (bukan sekadar reverse input):
+                    `monthOptions` mengurutkan ulang lewat kunci 'YYYY-MM'. */}
+                {bulanOptions.map((o) => (
+                  <option key={o.value} value={o.value}>{formatMonthYearFromYm(o.value)}</option>
                 ))}
                 {customWindow && <option value="__custom">Rentang khusus</option>}
               </select>
@@ -418,7 +432,7 @@ export function ProfitLossPage() {
 
               {tab === 'status' && <StatusTable rows={statusRows} totalExpense={current.expense} />}
 
-              {tab === 'bulanan' && <MonthlyTable rows={monthlyRows} />}
+              {tab === 'bulanan' && <MonthlyTable rows={monthlyRowsDesc} />}
             </div>
 
             {/* Grafik bulanan. SENGAJA DI LUAR kartu ringkasan dan tetap ada
@@ -627,7 +641,11 @@ function StatusTable({ rows, totalExpense }: { rows: Array<{ name: string; expen
   );
 }
 
-/** Tab "Bulanan" — angka yang sama dengan grafik, dalam bentuk yang bisa dibaca. */
+/** Tab "Bulanan" — angka yang sama dengan grafik, dalam bentuk yang bisa dibaca.
+ *
+ * Barisnya TERBARU DULU (diberikan halaman sebagai salinan terbalik dari
+ * `months` yang menaik), sedangkan BarChart di bawahnya tetap kronologis
+ * menaik kiri→kanan. Isi angkanya identik; yang berbeda hanya urutan tampil. */
 function MonthlyTable({ rows }: { rows: Array<{ month: string; label: string; income: number; expense: number; profit: number; invoiceCount: number; expenseCount: number }> }) {
   return (
     <div className="overflow-x-auto">

@@ -11,7 +11,7 @@ import { DataTable } from '@/components/Table/DataTable';
 import { useClientPagination } from '@/hooks/useClientPagination';
 import { useColumnSettings } from '@/lib/columnSettings';
 import { applyFilters, applySorts, type FieldOption, type FilterRule, type SortRule } from '@/lib/tableQuery';
-import { T_FILL, softBadgeClass } from '@/lib/tableStyles';
+import { softBadgeClass, TABLE_TEMPLATE_WRAPPER } from '@/lib/tableStyles';
 import { useAuth } from '@/contexts/AuthContext';
 import {
   fetchAll,
@@ -125,7 +125,7 @@ export function VendorTab({ tabs }: { tabs?: ReactNode } = {}) {
     { key: 'nama', label: 'Nama Vendor', width: '220px' },
     {
       key: 'kontak', label: 'Kontak', width: '180px',
-      render: (row: Record<string, unknown>) => (row.kontak as string) || EMPTY_CELL,
+      render: (row: Record<string, unknown>) => (row.kontak as string) ? <span className="block truncate" title={row.kontak as string}>{row.kontak as string}</span> : EMPTY_CELL,
     },
     {
       key: 'catatan', label: 'Catatan', width: '220px',
@@ -232,7 +232,7 @@ export function VendorTab({ tabs }: { tabs?: ReactNode } = {}) {
         </div>
       </div>
 
-      <div className="flex flex-col flex-1 min-h-0 px-6 pt-2 pb-5 overflow-hidden">
+      <div className="flex flex-col flex-1 min-h-0 px-3 pt-2 pb-5 overflow-hidden">
         <div className="flex items-center gap-2 mb-3">
           <div className="relative flex-1 max-w-xs">
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
@@ -269,9 +269,10 @@ export function VendorTab({ tabs }: { tabs?: ReactNode } = {}) {
           </div>
         )}
 
-        <div className={T_FILL}>
+        <div className={TABLE_TEMPLATE_WRAPPER}>
           <DataTable
             variant="plain"
+            fillTemplate
                 fillHeight
             columns={columns}
             data={pagination.pageRows as unknown as Record<string, unknown>[]}

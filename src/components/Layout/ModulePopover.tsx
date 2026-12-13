@@ -19,6 +19,11 @@ interface ModuleRailButtonProps {
   currentView: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Modul yang popover-nya sedang terbuka (null bila tak ada) — dipakai
+   * membedakan "popover saya yang terbuka" vs "popover ikon lain yang terbuka"
+   * supaya pointer-enter bisa langsung pindah tanpa klik. Opsional: bila tidak
+   * diberikan, komponen hanya tahu `open`-nya sendiri (perilaku lama). */
+  openModuleId?: SidebarModuleId | null;
   /** Mobile: tidak ada hover, klik ikon langsung membuka modul. */
   popoverEnabled: boolean;
   onSelectModule: (moduleId: SidebarModuleId) => void;
@@ -43,6 +48,7 @@ export function ModuleRailButton({
   isActive,
   currentView,
   open,
+  openModuleId,
   onOpenChange,
   popoverEnabled,
   onSelectModule,
@@ -101,12 +107,41 @@ export function ModuleRailButton({
     else setTimeout(find, 0);
   };
 
-  const openPopover = () => {
+  /**
+   * Keputusan buka/tetap-tutup untuk satu gesture, di satu tempat.
+   *
+   * Bug pola lama: `openPopover` hanya bertindak bila `!open`, dengan `open`
+   * dari prop. Prop itu hanya berubah setelah NavRail re-render, jadi saat
+   * pointer masuk ikon lain kedua kalinya tanpa ikon lama sempat di-leave,
+   * induk masih memegang modul lama dan ikon ini terlihat "sudah terbuka"
+   * -> tidak pernah membuka. Di sini keputusan memakai `openModuleId` induk:
+   * popover lain yang terbuka (bukan saya) selalu diganti langsung, dan
+   * sumber penutupan (klik/Escape via `requestOpenChange(false)`) tidak
+   * menghalangi pointer-enter sesudahnya karena `closedAt` hanya dicek
+   * `handleFocus`, bukan `handlePointerEnter`.
+   */
+  const shouldOpenOnGesture = (source: 'pointer' | 'focus' | 'keyboard') => {
+    // Induk sudah tahu modul mana yang terbuka. Bila modul LAIN yang terbuka,
+    // gesture ke ikon ini selalu pindah langsung — walau prop `open` saya
+    // masih stale `true` dari render sebelumnya (akar bug hover-stuck).
+    if (openModuleId !== undefined) {
+      if (openModuleId === module.id) return false;
+      if (openModuleId !== null) return true;
+    } else if (open) {
+      return false;
+    }
+    if (source === 'focus' && Date.now() - closedAt.current < REFOCUS_OPEN_GUARD) return false;
+    return true;
+  };
+
+  const openPopover = (source: 'pointer' | 'focus' | 'keyboard' = 'pointer') => {
     clearClose();
-    if (!open) {
+    if (shouldOpenOnGesture(source)) {
       closedAt.current = 0;
       onOpenChange(true);
+      return true;
     }
+    return false;
   };
 
   const handlePointerEnter = () => {
@@ -117,9 +152,9 @@ export function ModuleRailButton({
   const handleFocus = () => {
     if (!popoverEnabled) return;
     // Fokus yang dikembalikan Radix setelah Escape/klik tidak boleh membuka
-    // ulang popover yang baru saja ditutup.
-    if (Date.now() - closedAt.current < REFOCUS_OPEN_GUARD) return;
-    openPopover();
+    // ulang popover yang baru saja ditutup. Sumber penutup dibedakan di
+    // shouldOpenOnGesture: 'pointer' tidak pernah diblokir guard ini.
+    openPopover('focus');
   };
 
   const handleClick = (event: MouseEvent<HTMLButtonElement>) => {
@@ -144,7 +179,7 @@ export function ModuleRailButton({
     if (event.key === 'ArrowDown') {
       event.preventDefault();
       pendingFocus.current = true;
-      if (!open) openPopover();
+      if (!open) openPopover('keyboard');
       focusFirstItem();
       return;
     }

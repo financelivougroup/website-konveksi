@@ -34,6 +34,7 @@ import {
   buildPenjahitAggregates,
   buildPenjahitMonthRows,
   bulanReportOptions,
+  kronologisMenaik,
   penjahitReportOptions,
   summarizeReport,
   targetJahitReportToCsv,
@@ -147,7 +148,7 @@ export function TargetJahitReportPage() {
       if (canSeeCost && money.error) throw money.error;
       // Nama kanonik per staff_id (register) — lihat TargetJahitPage. Tanpa
       // peta ini gaji "Arif Budiman"/"Selvi Oktapiani" tidak ketemu baris
-      // target "Arief Budiman"/"Selvi" walau staff_id-nya benar.
+      // target "Arief Budiman"/"Selvi Oktapiani" walau staff_id-nya benar.
       const canonicalByStaffId = new Map<number, string>(
         (reg.data ?? []).filter((r) => r.picPenjahit?.trim()).map((r) => [Number(r.id), r.picPenjahit] as const),
       );
@@ -254,6 +255,15 @@ export function TargetJahitReportPage() {
     () => (selectedPenjahit ? buildPenjahitMonthRows(rowsPenjahit, selectedPenjahit) : []),
     [rowsPenjahit, selectedPenjahit],
   );
+  // `months` dan `penjahitMonths` kini TERBARU DULU (urutan tampil tabel).
+  // Grafik waktu tidak boleh ikut dibalik: sumbu X harus tetap kiri→kanan
+  // kronologis, dan mode Akumulasi membaca kolom `*Accum` yang sudah ditumpuk
+  // menaik — jadi yang dikirim ke chart adalah salinan kronologis menaiknya
+  // lewat `kronologisMenaik` (mengurutkan ulang via `monthKey`, bukan sekadar
+  // `reverse()`), supaya tetap benar meski urutan inputnya suatu saat berubah.
+  // Tabel "Detail per Bulan" memakai `penjahitMonths` APA ADANYA (terbaru dulu).
+  const chartMonths = useMemo(() => kronologisMenaik(months), [months]);
+  const chartPenjahitMonths = useMemo(() => kronologisMenaik(penjahitMonths), [penjahitMonths]);
   const penjahitKpi = useMemo(
     () => summarizeReport(rowsPenjahitTerpilih, canSeeCost),
     [rowsPenjahitTerpilih, canSeeCost],
@@ -443,7 +453,7 @@ export function TargetJahitReportPage() {
                     mode={modeCost}
                     onModeChange={setModeCost}
                   >
-                    <CostRealisasiChart months={months} mode={modeCost} className="mt-2" />
+                    <CostRealisasiChart months={chartMonths} mode={modeCost} className="mt-2" />
                   </ChartCard>
                 )}
                 <ChartCard
@@ -451,7 +461,7 @@ export function TargetJahitReportPage() {
                   mode={modePcs}
                   onModeChange={setModePcs}
                 >
-                  <TargetRealisasiChart months={months} mode={modePcs} className="mt-2" />
+                  <TargetRealisasiChart months={chartMonths} mode={modePcs} className="mt-2" />
                 </ChartCard>
               </div>
             )}
@@ -587,7 +597,7 @@ export function TargetJahitReportPage() {
                 mode={modePcs}
                 onModeChange={setModePcs}
               >
-                <TargetRealisasiChart months={penjahitMonths} mode={modePcs} className="mt-2" />
+                <TargetRealisasiChart months={chartPenjahitMonths} mode={modePcs} className="mt-2" />
               </ChartCard>
             )}
 

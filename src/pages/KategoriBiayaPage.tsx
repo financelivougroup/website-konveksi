@@ -12,7 +12,7 @@ import { DataTable } from '@/components/Table/DataTable';
 import { useClientPagination } from '@/hooks/useClientPagination';
 import { useColumnSettings } from '@/lib/columnSettings';
 import { applyFilters, applySorts, type FieldOption, type FilterRule, type SortRule } from '@/lib/tableQuery';
-import { T_FILL, softBadgeClass } from '@/lib/tableStyles';
+import { softBadgeClass, TABLE_TEMPLATE_WRAPPER } from '@/lib/tableStyles';
 import {
   levelLabel,
   pathOf,
@@ -171,21 +171,21 @@ export function KategoriBiayaPage() {
     {
       key: 'type', label: 'Type', width: '110px',
       render: (row: Record<string, unknown>) => (
-        <span className="text-gray-700">{(row.type as string) || EMPTY_CELL}</span>
+        <span className="block truncate" title={row.type as string}>{(row.type as string) || EMPTY_CELL}</span>
       ),
     },
     {
       key: 'main', label: 'Main Category', width: '140px',
-      render: (row: Record<string, unknown>) => (row.main as string) || EMPTY_CELL,
+      render: (row: Record<string, unknown>) => (row.main as string) ? <span className="block truncate" title={row.main as string}>{row.main as string}</span> : EMPTY_CELL,
     },
     {
       key: 'sub', label: 'Sub Category', width: '150px',
-      render: (row: Record<string, unknown>) => (row.sub as string) || EMPTY_CELL,
+      render: (row: Record<string, unknown>) => (row.sub as string) ? <span className="block truncate" title={row.sub as string}>{row.sub as string}</span> : EMPTY_CELL,
     },
     {
       key: 'item', label: 'Item', width: '180px',
       render: (row: Record<string, unknown>) => (
-        <span className="uppercase text-gray-700">{(row.item as string) || EMPTY_CELL}</span>
+        <span className="block truncate uppercase" title={row.item as string}>{(row.item as string) || EMPTY_CELL}</span>
       ),
     },
     {
@@ -292,7 +292,7 @@ export function KategoriBiayaPage() {
         </div>
       </div>
 
-      <div className="flex flex-col flex-1 min-h-0 px-6 pt-4 pb-5 overflow-hidden">
+      <div className="flex flex-col flex-1 min-h-0 px-3 pt-4 pb-5 overflow-hidden">
 
         <div className="flex items-center gap-2 mb-3">
           <div className="relative flex-1 max-w-xs">
@@ -329,9 +329,10 @@ export function KategoriBiayaPage() {
           </div>
         )}
 
-        <div className={T_FILL}>
+        <div className={TABLE_TEMPLATE_WRAPPER}>
           <DataTable
             variant="plain"
+            fillTemplate
                 fillHeight
             columns={columns}
             data={pagination.pageRows as unknown as Record<string, unknown>[]}

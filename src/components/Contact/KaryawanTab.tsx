@@ -23,7 +23,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { T_FILL, softBadgeClass} from '@/lib/tableStyles';
+import { softBadgeClass, TABLE_TEMPLATE_WRAPPER } from '@/lib/tableStyles';
 import { DataTable } from '@/components/Table/DataTable';
 import { useClientPagination } from '@/hooks/useClientPagination';
 import { FilterButton, SortButton, ExportButton } from '@/components/Table/TableTools';
@@ -212,7 +212,7 @@ export function KaryawanTab({ tabs }: { tabs?: ReactNode } = {}) {
   // Bentuk kolom untuk DataGrid (variant "plain"). Sel yang butuh badge
   // memakai `render` supaya tabel bersama tidak perlu tahu soal tone status.
   const karyawanColumns = useMemo(() => [
-    { key: 'picPenjahit', label: 'Nama Karyawan', width: '200px' },
+    { key: 'picPenjahit', label: 'Nama Karyawan', width: '215px' },
     {
       key: 'posisi', label: 'Posisi', width: '130px',
       render: (row: Record<string, unknown>) => {
@@ -309,7 +309,7 @@ export function KaryawanTab({ tabs }: { tabs?: ReactNode } = {}) {
         {message && <div className="mb-3 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-[12px] text-blue-700">{message}</div>}
       </div>
 
-      <div className="flex flex-col flex-1 min-h-0 px-6 pt-2 pb-5 overflow-hidden">
+      <div className="flex flex-col flex-1 min-h-0 px-3 pt-2 pb-5 overflow-hidden">
         <div className="flex items-center gap-2 mb-3">
           <div className="relative flex-1 max-w-xs">
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
@@ -328,9 +328,10 @@ export function KaryawanTab({ tabs }: { tabs?: ReactNode } = {}) {
           <span className="text-[11px] text-slate-400 ml-auto">{rows.length} karyawan</span>
         </div>
 
-        <div className={T_FILL}>
+        <div className={TABLE_TEMPLATE_WRAPPER}>
           <DataTable
             variant="plain"
+            fillTemplate
                 fillHeight
             columns={karyawanColumns}
             data={pagination.pageRows as unknown as Record<string, unknown>[]}

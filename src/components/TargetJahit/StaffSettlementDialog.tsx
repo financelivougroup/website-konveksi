@@ -112,7 +112,7 @@ function SettlementContent({ person, onClose, onChanged }: Omit<Props, 'person'>
     {!person.complete && <p role="status" className="text-sm text-destructive">Data belum lengkap; saldo belum dapat digunakan untuk pembayaran.</p>}
     <p className="text-sm">Utang sebelum benefit: {money(person.debtBeforeBenefit)} · Benefit potong utang: {money(person.benefitOffset)} · Sisa utang: {money(person.debt)}.</p>
     <p className="text-xs text-muted-foreground">Potongan utang otomatis, bukan pembayaran tunai/Expense. Hanya sisa benefit setelah potongan yang dapat dibayar dari bulan final.</p>
-    <DataTable variant="plain" columns={monthColumns} data={monthPagination.pageRows} totalCount={monthRows.length} page={monthPagination.page} pageSize={monthPagination.pageSize} onPageChange={monthPagination.setPage} onPageSizeChange={monthPagination.onPageSizeChange} />
+    <DataTable variant="plain" fillTemplate columns={monthColumns} data={monthPagination.pageRows} totalCount={monthRows.length} page={monthPagination.page} pageSize={monthPagination.pageSize} onPageChange={monthPagination.setPage} onPageSizeChange={monthPagination.onPageSizeChange} />
     <section className="min-w-0 space-y-3" aria-label="Rincian bulan">
       <h3 className="text-sm font-semibold">Rincian entry per bulan</h3>
       <div className="flex flex-wrap gap-2">{person.months.map(item => <Button key={item.month} size="sm" variant={month === item.month ? 'default' : 'outline'} aria-pressed={month === item.month} onClick={() => setMonth(item.month)}>{item.month}</Button>)}</div>
@@ -122,12 +122,12 @@ function SettlementContent({ person, onClose, onChanged }: Omit<Props, 'person'>
           {chosen.missing_rate > 0 && `Tarif hilang: ${chosen.missing_rate}. `}{chosen.missing_target && 'Target belum tersedia. '}
           {chosen.identity_issue && 'Identitas entry perlu diperiksa. '}{chosen.salaryMissing && 'Gaji belum tersedia.'}
         </p>}
-        <DataTable variant="plain" columns={entryColumns} data={entryPagination.pageRows} totalCount={entryRows.length} page={entryPagination.page} pageSize={entryPagination.pageSize} onPageChange={entryPagination.setPage} onPageSizeChange={entryPagination.onPageSizeChange} />
+        <DataTable variant="plain" fillTemplate columns={entryColumns} data={entryPagination.pageRows} totalCount={entryRows.length} page={entryPagination.page} pageSize={entryPagination.pageSize} onPageChange={entryPagination.setPage} onPageSizeChange={entryPagination.onPageSizeChange} />
       </>}
     </section>
     <section className="min-w-0 space-y-3" aria-label="Riwayat pembayaran">
       <h3 className="text-sm font-semibold">Riwayat pembayaran benefit</h3>
-      <DataTable variant="plain" columns={paymentColumns} data={paymentPagination.pageRows} totalCount={paymentRows.length} page={paymentPagination.page} pageSize={paymentPagination.pageSize} onPageChange={paymentPagination.setPage} onPageSizeChange={paymentPagination.onPageSizeChange}
+      <DataTable variant="plain" fillTemplate columns={paymentColumns} data={paymentPagination.pageRows} totalCount={paymentRows.length} page={paymentPagination.page} pageSize={paymentPagination.pageSize} onPageChange={paymentPagination.setPage} onPageSizeChange={paymentPagination.onPageSizeChange}
         rowActions={canPay ? row => !row.voided_at && <Button size="sm" variant="outline" disabled={locked} onClick={() => { setVoidId(String(row.id)); setVoidReason(''); }}>Batalkan</Button> : undefined} />
       {canPay && voidId && <form className="flex flex-wrap items-end gap-2" onSubmit={event => {
         event.preventDefault();

@@ -9,6 +9,7 @@ import type { TargetJahitDetailRow } from '../services/targetJahitDetail';
 import type { PriceMap } from '../services/staffDebt';
 import { calculateDesignBenefits, effectiveDetailRate, productionCodePriceKey } from './targetBenefit.ts';
 import { getNationalHolidaysInMonth } from '../data/nationalHolidays.ts';
+import { monthKey } from './monthYear.ts';
 import { emptySalaryLookup, type SalaryLookup } from './staffSalary.ts';
 import {
   calculateDetailRealizations,
@@ -18,10 +19,11 @@ import {
 
 // ===== Workdays: Mon–Sat minus daftar_libur =====
 
-/** 'YYYY-MM' -> { year, month (1-12) } or null. Defensive against non-string input. */
+/** 'YYYY-MM' (atau teks bulan apa pun yang terbaca) -> { year, month (1-12) } or null. Defensive against non-string input. */
 export function parseYm(ym: string): { year: number; month: number } | null {
-  if (typeof ym !== 'string') return null;
-  const m = ym.match(/^(\d{4})-(\d{2})/);
+  const key = monthKey(ym);
+  if (!key) return null;
+  const m = key.match(/^(\d{4})-(\d{2})$/);
   if (!m) return null;
   return { year: Number(m[1]), month: Number(m[2]) };
 }
@@ -38,11 +40,12 @@ function daysInMonth(year: number, month: number): number {
 export function countWorkdays(ym: string, manualHolidays?: string[]): number {
   const p = parseYm(ym);
   if (!p) return 0;
+  const canonicalYm = monthKey(ym);
 
   const holidaySet = new Set<string>();
 
   // Add national holidays (auto-detected)
-  const national = getNationalHolidaysInMonth(ym);
+  const national = getNationalHolidaysInMonth(canonicalYm);
   national.forEach(h => holidaySet.add(h));
 
   // Add manual holidays from daftar_libur
@@ -59,7 +62,7 @@ export function countWorkdays(ym: string, manualHolidays?: string[]): number {
 }
 
 export function monthIsCurrent(ym: string, today: Date): boolean {
-  return ym === `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+  return monthKey(ym) === `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
 }
 
 export function monthIsPast(ym: string, today: Date): boolean {
@@ -71,6 +74,7 @@ export function monthIsPast(ym: string, today: Date): boolean {
 export function elapsedWorkdays(ym: string, manualHolidays?: string[], today: Date = new Date()): number {
   const p = parseYm(ym);
   if (!p) return 0;
+  const canonicalYm = monthKey(ym);
 
   // Check month boundaries
   if (monthIsPast(ym, today)) return countWorkdays(ym, manualHolidays);
@@ -79,7 +83,7 @@ export function elapsedWorkdays(ym: string, manualHolidays?: string[], today: Da
   const holidaySet = new Set<string>();
 
   // Add national holidays for this month
-  const national = getNationalHolidaysInMonth(ym);
+  const national = getNationalHolidaysInMonth(canonicalYm);
   national.forEach(h => holidaySet.add(h));
 
   // Add manual holidays
@@ -103,7 +107,113 @@ export function finalStatus(realisasi: number, target: number, isCurrent: boolea
   return realisasi >= target && target > 0 ? 'Tercapai' : 'Tidak Tercapai';
 }
 
+// ===== Urutan tampil & badge Posisi (dipakai Target Jahit) =====
+//
+// Helper di sini (modul murni tanpa React/alias) supaya bisa diuji
+// `node --test` langsung — pola yang sama dengan fungsi enrichment di atas.
+// Halaman memakainya untuk urutan default dan warna badge Posisi.
+
+/**
+ * Peta warna badge Posisi — HARUS sama persis dengan `POSISI_BADGE` di
+ * `src/components/Contact/KaryawanTab.tsx:59-63` (Leader=blue, Penjahit=amber,
+ * Finishing=violet) supaya satu posisi selalu tampil dengan warna yang sama di
+ * kedua halaman. Tone `amber` di `softBadgeClass` adalah kuning-oranye
+ * (`bg-amber-50`/`text-amber-700`), BUKAN hijau; tone `violet` adalah ungu muda
+ * (`bg-violet-50`/`text-violet-700`), BUKAN biru. Posisi tak dikenal jatuh ke
+ * `slate` (sama seperti `softBadgeClass` untuk tone tak dikenal).
+ */
+export const POSISI_TONE: Readonly<Record<string, string>> = {
+  Leader: 'blue',
+  Penjahit: 'amber',
+  Finishing: 'violet',
+};
+
+/** Tone badge untuk satu nilai Posisi; tak dikenal/kosong → `slate`. */
+export function posisiTone(posisi: unknown): string {
+  return POSISI_TONE[String(posisi ?? '').trim()] ?? 'slate';
+}
+
+/**
+ * Urutan tampilan default: Bulan Tahun TERBARU (Desember 2026) paling atas →
+ * ... → Januari 2025 paling bawah, kronologis berdasarkan `monthKey(...)`
+ * ('YYYY-MM'), BUKAN alfabet nama bulan maupun localeCompare teks mentah
+ * (yang menaruh 'November 2026' sebelum 'April 2026' secara waktu yang
+ * salah, dan '2026-01' di urutan tak tentu terhadap teks bulan).
+ * `enrichTargetRows` tetap mengurutkan ascending secara internal untuk
+ * akumulasi per orang; helper ini dipanggil SETELAH enrichment (dan setelah
+ * settlement overlay) di halaman, sebelum `applyFilters`/`applySorts`,
+ * sehingga nilai akumulasi per baris TIDAK berubah — baris Januari 2025
+ * tetap akumulasi kecil, Desember 2026 tetap akumulasi terbesar, hanya
+ * posisinya di layar yang dibalik. Seri bulan yang sama (monthKey sama,
+ * termasuk lintas format) diurutkan nama alfabet supaya stabil; baris
+ * dengan bulan tak dikenal ('') tenggelam ke bawah. SortButton user tetap
+ * bisa mengubah urutan ini.
+ */
+export function sortTargetRowsDescendingByMonth<T extends { bulan_tahun: string | null | undefined; nama: string }>(rows: readonly T[]): T[] {
+  return [...rows].sort((a, b) => {
+    const byMonth = monthKey(b.bulan_tahun ?? '').localeCompare(monthKey(a.bulan_tahun ?? ''));
+    if (byMonth !== 0) return byMonth;
+    return String(a.nama ?? '').localeCompare(String(b.nama ?? ''));
+  });
+}
+
 // ===== Enrichment =====
+
+// --- Guard overlay settlement (dipakai `applySettlementMonths`) -------------
+//
+// Ditaruh di sini (modul murni) supaya bisa diuji `node --test` — service
+// `staffSettlement.ts` mengimpor `@/lib/supabase` sehingga tidak bisa diimpor
+// langsung oleh Node. Pola yang sama dengan sisa modul ini.
+export interface SettlementMonthOverlay {
+  actual?: number | null;
+  cost?: number | null;
+  extra?: number | null;
+  benefit?: number | null;
+}
+
+export interface GuardMonthly {
+  realisasiMonthly: number;
+  realisasiCostPosisi: number;
+  extraProduction: number;
+  benefitAmount: number;
+}
+
+/**
+ * Putuskan nilai hasil overlay settlement untuk satu baris.
+ *
+ * Server (RPC `staff_settlement_read`) menang HANYA bila nilainya berasal
+ * dari bulan settlement yang cocok DAN positif. `0`/`null`/`NaN` dari RPC
+ * TIDAK boleh menimpa hitungan klien yang valid — itulah akar screenshot
+ * live: semua baris Realisasi Monthly 0 padahal laporan sewing ada, karena
+ * `month.actual` ditimpa apa adanya (termasuk 0 dari bulan snapshot yang
+ * kosong), sementara hitungan klien (Σ `qtySelesai` per `picPenjahit` +
+ * bulan `tanggalLaporan`) sudah > 0. Tanpa bulan yang cocok sama sekali
+ * (`monthMonth` undefined) baris klien dipertahankan apa adanya.
+ *
+ * `extra`/`benefit`: pakai nilai RPC bila ada (termasuk 0 yang sah dari
+ * bulan yang cocok), selain itu nilai klien.
+ */
+export function guardSettlementMonth(row: GuardMonthly, monthMonth: SettlementMonthOverlay | undefined): GuardMonthly {
+  const hasFiniteCost = monthMonth != null && monthMonth.cost != null && Number.isFinite(Number(monthMonth.cost));
+  const hasPositiveCost = hasFiniteCost && Number(monthMonth.cost) > 0;
+  const hasRealActual = monthMonth != null && Number.isFinite(Number(monthMonth.actual)) && Number(monthMonth.actual) > 0;
+  return {
+    realisasiMonthly: hasRealActual
+      ? Number(monthMonth.actual)
+      : row.realisasiMonthly !== 0
+        ? row.realisasiMonthly
+        : monthMonth
+          ? Number(monthMonth.actual) || 0
+          : row.realisasiMonthly,
+    realisasiCostPosisi: hasPositiveCost
+      ? Number(monthMonth.cost)
+      : hasFiniteCost && row.realisasiCostPosisi === 0
+        ? Number(monthMonth.cost)
+        : row.realisasiCostPosisi,
+    extraProduction: monthMonth?.extra ?? row.extraProduction,
+    benefitAmount: monthMonth?.benefit ?? row.benefitAmount,
+  };
+}
 
 export interface EnrichedTargetRow extends TargetJahitRow {
   totalHariKerja: number;
@@ -115,6 +225,13 @@ export interface EnrichedTargetRow extends TargetJahitRow {
   sisaTargetMonthly: number;
   progressMonthly: number; // 0..1
   realisasiCostPosisi: number;
+  /**
+   * Selisih Cost / Posisi bulan ini = Target Cost / Posisi (gaji) −
+   * Realisasi Cost / Posisi. `null` bila gaji bulan itu belum diinput
+   * (`salaryAmount == null`) — selisih terhadap gaji yang belum ada tidak
+   * bermakna, jadi halaman menampilkan "—", bukan angka.
+   */
+  selisihCostPosisi: number | null;
   targetAccum: number;
   realisasiAccum: number;
   selisihAccum: number;
@@ -138,9 +255,11 @@ export interface EnrichedTargetRow extends TargetJahitRow {
 function monthlyRealisasi(sewing: SewingRecord[], person: string, ym: string): number {
   let n = 0;
   if (!ym) return n;
+  const ymKey = monthKey(ym);
+  if (!ymKey) return n;
   for (const s of sewing) {
     if (s.picPenjahit !== person) continue;
-    if (!String(s.tanggalLaporan ?? '').startsWith(ym)) continue;
+    if (!String(s.tanggalLaporan ?? '').startsWith(ymKey)) continue;
     n += Number(s.qtySelesai) || 0;
   }
   return n;
@@ -185,10 +304,12 @@ export function sewingDirectRealisasiCost(
   rateByWorkOrder?: SewingRateByWorkOrder | null,
 ): number {
   if (!ym) return 0;
+  const ymKey = monthKey(ym);
+  if (!ymKey) return 0;
   let total = 0;
   for (const s of sewing) {
     if (s.picPenjahit !== person) continue;
-    if (!String(s.tanggalLaporan ?? '').startsWith(ym)) continue;
+    if (!String(s.tanggalLaporan ?? '').startsWith(ymKey)) continue;
     const qty = Number(s.qtySelesai) || 0;
     if (qty <= 0) continue;
     let rate = rateByWorkOrder ? sewingRateTotal(rateByWorkOrder.get(s.workOrderId)) : 0;
@@ -209,11 +330,12 @@ export function enrichDetails(
   ym: string,
   workOrderDesign: Map<string, WorkOrderDesignIdentity>,
 ): DetailRealization[] {
+  const ymKey = monthKey(ym);
   return calculateDetailRealizations(
     details,
     sewing,
     person,
-    ym,
+    ymKey,
     workOrderDesign,
   );
 }
@@ -221,7 +343,9 @@ export function enrichDetails(
 /**
  * Enrich all rows of ONE person at a time is handled internally: this function
  * processes every row, computing accumulation across that person's months
- * (rows sorted by bulan_tahun ascending for accumulation ordering).
+ * (rows sorted by `monthKey(bulan_tahun)` ascending for accumulation ordering
+ * — teks bulan Inggris/Indonesia menumpuk pada urutan waktunya yang benar,
+ * bukan urutan abjad).
  *
  * `salaries` adalah pencarian gaji per (nama, bulan). Parameter ini OPSIONAL
  * supaya pemanggil lama (dan tes) tetap bisa memanggil tanpa data gaji — nilai
@@ -239,11 +363,11 @@ export function enrichTargetRows(
   salaries: SalaryLookup = emptySalaryLookup(),
   rateByWorkOrder?: SewingRateByWorkOrder | null,
 ): EnrichedTargetRow[] {
-  const sorted = [...rows].sort((a, b) => String(a.bulan_tahun ?? '').localeCompare(String(b.bulan_tahun ?? '')));
+  const sorted = [...rows].sort((a, b) => monthKey(a.bulan_tahun ?? '').localeCompare(monthKey(b.bulan_tahun ?? '')));
   const accumByPerson = new Map<string, { target: number; realisasi: number }>();
 
   return sorted.map((row) => {
-    const ym = String(row.bulan_tahun ?? '');
+    const ym = monthKey(row.bulan_tahun ?? '') || String(row.bulan_tahun ?? '');
     const person = row.nama;
     // Count full month workdays (Mon-Sat minus all holidays)
     const totalHariKerja = countWorkdays(ym, holidays);
@@ -260,7 +384,7 @@ export function enrichTargetRows(
         sisaHari = 0;
       } else {
         const holidaySet = new Set<string>();
-        const national = getNationalHolidaysInMonth(ym);
+        const national = getNationalHolidaysInMonth(monthKey(ym) || ym);
         national.forEach(h => holidaySet.add(h));
         holidays?.forEach(h => holidaySet.add(h));
 
@@ -281,12 +405,12 @@ export function enrichTargetRows(
     // GAJI bulan ini = `Target Cost / Posisi` (dibaca di bawah; dihitung di
     // sini hanya supaya Target Daily bisa memakainya). Lihat catatan di
     // penimpaan `target_cost_posisi` pada return.
-    const salaryAmount = salaries.amountFor(person, ym) ?? null;
+    const salaryAmount = salaries.amountFor(person, monthKey(ym) || ym) ?? null;
     // Spec user: Target Daily = gaji bulan itu ÷ hari kerja efektif bulan itu
     // (Mon–Sat minus libur nasional + daftar_libur; jumlahnya berubah tiap
     // bulan). Bukan lagi targetMonthly ÷ hari kerja. 0 bila gaji belum
     // diinput atau hari kerjanya 0.
-    const targetDaily = salaryAmount != null && totalHariKerja > 0 ? salaryAmount / totalHariKerja : 0;
+    const targetDaily = salaryAmount != null && totalHariKerja > 0 ? Math.round(salaryAmount / totalHariKerja) : 0;
 
     const realisasiMonthly = monthlyRealisasi(sewing, person, ym);
     const sisaTargetMonthly = Math.max(0, targetMonthly - realisasiMonthly);
@@ -313,6 +437,8 @@ export function enrichTargetRows(
         sewing, person, ym, workOrderDesign, prices, rateByWorkOrder,
       );
     }
+
+    const selisihCostPosisi = salaryAmount == null ? null : salaryAmount - realisasiCostPosisi;
 
     const isCurrent = monthIsCurrent(ym, today);
     const isPast = monthIsPast(ym, today);
@@ -366,6 +492,7 @@ export function enrichTargetRows(
       sisaTargetMonthly,
       progressMonthly,
       realisasiCostPosisi,
+      selisihCostPosisi,
       targetAccum,
       realisasiAccum,
       selisihAccum,
@@ -377,4 +504,68 @@ export function enrichTargetRows(
       benefitAmount,
     };
   });
+}
+
+// ===== Total akumulasi per penjahit (bukan per bulan) =====
+
+export interface PersonAccumTotal {
+  nama: string;
+  posisi: string;
+  /** Akumulasi akhir orang itu (nilai baris bulan terakhirnya). */
+  totalTarget: number;
+  totalRealisasi: number;
+  /** totalRealisasi − totalTarget (sama dengan definisi `selisihAccum`). */
+  selisih: number;
+  /** 0..1 — `totalTarget > 0 ? totalRealisasi / totalTarget : 0`. */
+  progress: number;
+  statusFinalAkumulasi: string;
+}
+
+/**
+ * Ringkas baris ter-enrich menjadi SATU baris total per penjahit.
+ *
+ * Nilai akumulasi per baris (`targetAccum`/`realisasiAccum`) adalah jumlah
+ * kumulatif dari awal sampai bulan baris itu sendiri, jadi total seseorang
+ * adalah nilai pada baris bulannya yang TERAKHIR — bukan jumlah semua
+ * baris bulanan (menjumlahkannya lagi akan dobel hitung: baris Juli sudah
+ * memuat Juni).
+ *
+ * Pengelompokan memakai `nama` saja (satu orang bisa tercatat dengan posisi
+ * berbeda antar-bulan); `posisi` yang dipakai adalah posisi baris terakhir
+ * orang itu. Bulan terakhir ditentukan dengan `monthKey(bulan_tahun)`
+ * terbesar — bukan posisi di array maupun nilai akumulasi terbesar — supaya
+ * fungsi ini tetap benar walau inputnya sudah diurutkan menurun untuk
+ * tampilan. Hasil diurutkan mengikuti URUTAN KEMUNCULAN nama di input
+ * (input halaman sudah menurun per bulan): tanpa pengurutan alfabet ulang.
+ *
+ * Status final mengikuti `finalStatus` dengan bulan terakhir orang itu:
+ * bulan berjalan / mendatang → 'Berjalan'; sudah lewat → 'Tercapai' bila
+ * realisasi ≥ target (target > 0), selain itu 'Tidak Tercapai'.
+ */
+export function buildPersonAccumTotals(rows: EnrichedTargetRow[], today: Date = new Date()): PersonAccumTotal[] {
+  const order: string[] = [];
+  const lastByName = new Map<string, { key: string; row: EnrichedTargetRow }>();
+  for (const row of rows) {
+    const nama = String(row.nama ?? '');
+    if (!lastByName.has(nama)) order.push(nama);
+    const key = monthKey(row.bulan_tahun ?? '');
+    const prev = lastByName.get(nama);
+    if (!prev || key >= prev.key) lastByName.set(nama, { key, row });
+  }
+  const totals: PersonAccumTotal[] = [];
+  for (const nama of order) {
+    const { row } = lastByName.get(nama)!;
+    const totalTarget = Number(row.targetAccum) || 0;
+    const totalRealisasi = Number(row.realisasiAccum) || 0;
+    totals.push({
+      nama,
+      posisi: String(row.posisi ?? ''),
+      totalTarget,
+      totalRealisasi,
+      selisih: totalRealisasi - totalTarget,
+      progress: totalTarget > 0 ? totalRealisasi / totalTarget : 0,
+      statusFinalAkumulasi: finalStatus(totalRealisasi, totalTarget, monthIsCurrent(row.bulan_tahun ?? '', today), monthIsPast(row.bulan_tahun ?? '', today)),
+    });
+  }
+  return totals;
 }

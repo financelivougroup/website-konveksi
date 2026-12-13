@@ -9,7 +9,7 @@ import { Badge } from '@/components/reui/badge';
 import { DataTable } from '@/components/Table/DataTable';
 import { useClientPagination } from '@/hooks/useClientPagination';
 import { buatKpiOrang, ringkasUpahPribadi } from '@/lib/kpiOrang';
-import { formatMonthYearFromYm } from '@/lib/monthYear';
+import { formatMonthYearFromYm, monthKey } from '@/lib/monthYear';
 import type { KpiScope } from '@/types/kpi';
 import { KpiEmptyState, KpiErrorState, KpiHeader, KpiMonthChips, KpiSkeleton } from './KpiShell';
 import { KpiStatCard } from './KpiCards';
@@ -36,7 +36,14 @@ export function KpiOrangPage({scope,orangId}:{scope:KpiScope;orangId:number}) {
   const error=errorBulan??personal.error;
   const mode=view==='akumulasi'?'akumulasi':'bulan';
   const monthWages=personal.wages.filter(r=>r.bulan===bulan);
-  const monthlyRows=useMemo(()=>model?.bulanan.map(r=>({...r,id:r.bulan,label:formatMonthYearFromYm(r.bulan),sisa:`${formatPcs(r.sisaTarget)} pcs`,ngebut:`${formatPcs(r.ngebut.perHari)} pcs${r.ngebut.habis?' · Hari kerja habis':'/hari'}`}))??[],[model]);
+  // `model.bulanan` dari `ringkasBulanan` adalah KRONOLOGIS MENAIK (urutan
+  // akumulasi + sumbu waktu grafik). Untuk TAMPILAN — tabel 'Bulan Tahun',
+  // daftar progress per bulan, dan daftar mobile — urutannya dibalik menjadi
+  // TERBARU DULU lewat kunci kanonik `monthKey` (bukan abjad label), supaya
+  // bulan berjalan selalu paling atas dan pagination mengikutinya.
+  // `KpiTrendChart` di bawah tetap membaca `model.bulanan` apa adanya (menaik).
+  const bulananDesc=useMemo(()=>[...(model?.bulanan??[])].sort((a,b)=>monthKey(b.bulan).localeCompare(monthKey(a.bulan))),[model]);
+  const monthlyRows=useMemo(()=>bulananDesc.map(r=>({...r,id:r.bulan,label:formatMonthYearFromYm(r.bulan),sisa:`${formatPcs(r.sisaTarget)} pcs`,ngebut:`${formatPcs(r.ngebut.perHari)} pcs${r.ngebut.habis?' · Hari kerja habis':'/hari'}`})),[bulananDesc]);
   const monthlyPagination=useClientPagination(monthlyRows);
   const wage=ringkasUpahPribadi(view==='akumulasi'?personal.wages:monthWages);
   return <div className={`min-h-full shrink-0 min-w-0 px-4 pb-5 pt-4 sm:px-6 ${mode==='bulan'?'kpi-mode-bulan':'kpi-mode-akumulasi'}`}><div className="min-w-0 space-y-3">
@@ -58,10 +65,10 @@ export function KpiOrangPage({scope,orangId}:{scope:KpiScope;orangId:number}) {
         <KpiPersonalHistory key={`${orangId}:${bulan}:${personal.version}`} orangId={orangId} bulan={bulan} version={personal.version} />
       </TabsContent>
       <TabsContent value="bulanan" className="space-y-3">
-        <Card className="shadow-none"><CardHeader className="pb-2"><CardTitle className="text-sm">Progress Setoran per Bulan</CardTitle></CardHeader><CardContent className="space-y-4">{model.bulanan.length===0?<p className="text-sm text-muted-foreground">Belum ada target atau setoran bulanan.</p>:model.bulanan.map(r=><div key={r.bulan} className="space-y-1.5"><div className="flex flex-wrap justify-between gap-2 text-xs"><span>{formatMonthYearFromYm(r.bulan)}</span><span className="tabular-nums">{formatPcs(r.current)} / {formatPcs(r.goal)} pcs · {r.goal>0?formatPersen(r.progress):'Tanpa target'}</span></div><Progress value={Math.min(100,r.progress*100)} aria-label={`Setoran ${r.bulan}`} className="h-2 [&>div]:bg-[hsl(var(--kpi-realisasi))]" /></div>)}</CardContent></Card>
+        <Card className="shadow-none"><CardHeader className="pb-2"><CardTitle className="text-sm">Progress Setoran per Bulan</CardTitle></CardHeader><CardContent className="space-y-4">{bulananDesc.length===0?<p className="text-sm text-muted-foreground">Belum ada target atau setoran bulanan.</p>:bulananDesc.map(r=><div key={r.bulan} className="space-y-1.5"><div className="flex flex-wrap justify-between gap-2 text-xs"><span>{formatMonthYearFromYm(r.bulan)}</span><span className="tabular-nums">{formatPcs(r.current)} / {formatPcs(r.goal)} pcs · {r.goal>0?formatPersen(r.progress):'Tanpa target'}</span></div><Progress value={Math.min(100,r.progress*100)} aria-label={`Setoran ${r.bulan}`} className="h-2 [&>div]:bg-[hsl(var(--kpi-realisasi))]" /></div>)}</CardContent></Card>
         <KpiTrendChart title={scope.bisaTim?'Biaya Upah (1 pcs) | Target vs Realisasi':'Estimasi Upah Sendiri (1 pcs) | Bulanan'} unit="rupiah" showTarget={scope.bisaTim} data={model.bulanan.map(r=>{const w=personal.wages.find(w=>w.bulan===r.bulan);return {bulan:r.bulan,realisasi:w&&w.estimasi!==null&&w.pcsBertarif>0?w.estimasi/w.pcsBertarif:null,target:scope.bisaTim?model.biayaBulanan.find(p=>p.bulan===r.bulan)?.target??null:null};})} />
         <Card className="min-w-0 shadow-none"><CardHeader className="pb-2"><CardTitle className="text-sm">Rincian Kondisi Sisa Target</CardTitle></CardHeader><CardContent>
-          <ul className="space-y-2 md:hidden">{model.bulanan.map(r=><li key={r.bulan} className="space-y-2 rounded-md border p-3"><div className="flex flex-wrap justify-between gap-2"><strong className="text-sm">{formatMonthYearFromYm(r.bulan)}</strong><FinalBadge final={r.final} goal={r.goal} current={r.current} /></div><p className="text-xs">Sisa {formatPcs(r.sisaTarget)} pcs · Ngebut {formatPcs(r.ngebut.perHari)} pcs{r.ngebut.habis?' · Hari kerja habis':'/hari'}</p></li>)}</ul>
+          <ul className="space-y-2 md:hidden">{bulananDesc.map(r=><li key={r.bulan} className="space-y-2 rounded-md border p-3"><div className="flex flex-wrap justify-between gap-2"><strong className="text-sm">{formatMonthYearFromYm(r.bulan)}</strong><FinalBadge final={r.final} goal={r.goal} current={r.current} /></div><p className="text-xs">Sisa {formatPcs(r.sisaTarget)} pcs · Ngebut {formatPcs(r.ngebut.perHari)} pcs{r.ngebut.habis?' · Hari kerja habis':'/hari'}</p></li>)}</ul>
           <div className="hidden md:block"><DataTable variant="plain" columns={[{key:'label',label:'Bulan Tahun',width:'180px'},{key:'sisa',label:'Sisa Target',width:'150px'},{key:'ngebut',label:'Target Ngebut',width:'200px'},{key:'status',label:'Status Final',width:'200px',render:r=><FinalBadge final={Boolean(r.final)} goal={Number(r.goal)} current={Number(r.current)} />}]} data={monthlyPagination.pageRows} totalCount={monthlyRows.length} page={monthlyPagination.page} pageSize={monthlyPagination.pageSize} onPageChange={monthlyPagination.setPage} onPageSizeChange={monthlyPagination.onPageSizeChange} /></div>
         </CardContent></Card>
       </TabsContent>

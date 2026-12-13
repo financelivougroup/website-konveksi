@@ -104,7 +104,7 @@ import {
   type LaporanFilters,
 } from '@/lib/laporanCompute';
 import { canEditProductionLog, canPermanentlyDelete, PRODUCTION_LOG_EDIT_HINT } from '@/lib/permissions';
-import { T_WRAP, T_FILL, T_SUB_LABEL, T_ROW_BTN, T_CODE, BOM_TABLE_EMBEDDED } from '@/lib/tableStyles';
+import { T_WRAP, T_SUB_LABEL, T_ROW_BTN, T_CODE, PO_LIST_COLUMN_WIDTHS as PO_W, BOM_TABLE_EMBEDDED } from '@/lib/tableStyles';
 import { DataTable } from '@/components/Table/DataTable';
 import { PageFooter } from '@/components/Table/PageFooter';
 import { clampPage, paginate } from '@/lib/pagination';
@@ -956,6 +956,12 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
   // aplikasi. Sel yang butuh foto, badge, atau warna angka memakai `render`
   // supaya tabel bersama tidak perlu tahu soal bentuk work order.
   //
+  // Lebar kolom List ALL dihitung dari teks terpanjang yang nyata tampil
+  // (PO_LIST_COLUMN_WIDTHS di '@/lib/tableStyles' — metrik font Inter 12px
+  // terukur, bukan tebakan; test productionOrderDataGrid7 menagih angkanya).
+  // Kolom di luar view List ALL (cutting/sewing/kancing/finishing/sisa/qty/
+  // statusVariasi/createdBy) tetap 90–190px seperti semula.
+  //
   // Urutannya HARUS sama dengan RAW_COLUMNS: kunci kolom yang tersimpan di
   // preferensi "atur kolom" user adalah `key` di sini, jadi mengubahnya akan
   // mengembalikan kolom yang sudah disembunyikan user.
@@ -964,33 +970,35 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
       // Kolom PERTAMA (permintaan user: "kolom status itu dipindahin ke paling
       // kiri/kolom pertama di tabel ini"). Urutannya di sini HARUS sama dengan
       // RAW_COLUMNS/RAW_FIELDS — lihat catatan di atas.
-      key: 'derivedStatus', label: 'Status', width: '110px', align: 'center' as const,
+      key: 'derivedStatus', label: 'Status', width: `${PO_W.derivedStatus}px`, align: 'center' as const,
       render: (row: Record<string, unknown>) => <StatusBadge status={row.derivedStatus as ProductionStatus} />,
     },
     {
-      key: 'productNote', label: 'Kode Produksi Konveksi', width: '180px',
+      key: 'productNote', label: 'Kode Produksi Konveksi', width: `${PO_W.productNote}px`,
       render: (row: Record<string, unknown>) => {
         const v = row.productNote as string | null;
-        return v ? <span className={`${T_CODE} text-gray-700`}>{v}</span> : <span className="text-gray-300">—</span>;
+        return v ? <span title={v} className={`${T_CODE} block max-w-full truncate font-normal text-neutral-950 dark:text-foreground`}>{v}</span> : <span className="text-gray-300">—</span>;
       },
     },
     {
-      key: 'clientProductionCode', label: 'Kode Produksi Client', width: '180px',
+      key: 'clientProductionCode', label: 'Kode Produksi Client', width: `${PO_W.clientProductionCode}px`,
       render: (row: Record<string, unknown>) => {
         const v = row.clientProductionCode as string | null;
-        return v ? <span className={`${T_CODE} text-gray-700`}>{v}</span> : <span className="text-gray-300">—</span>;
+        return v ? <span title={v} className={`${T_CODE} block max-w-full truncate font-normal text-neutral-950 dark:text-foreground`}>{v}</span> : <span className="text-gray-300">—</span>;
       },
     },
     {
-      key: 'createdAt', label: 'Date Created', width: '120px',
-      render: (row: Record<string, unknown>) => <span className="text-gray-700">{String(row.createdAtLabel ?? '')}</span>,
+      key: 'createdAt', label: 'Date Created', width: `${PO_W.createdAt}px`,
+      render: (row: Record<string, unknown>) => <span title={String(row.createdAtLabel ?? '')} className="block max-w-full truncate font-normal text-neutral-950 dark:text-foreground">{String(row.createdAtLabel ?? '')}</span>,
     },
     {
-      key: 'brand', label: 'Client', width: '130px',
+      key: 'brand', label: 'Client', width: `${PO_W.brand}px`,
+      // Warna per-nama dari `brandTone`: Jojocara hijau, Cassca ungu,
+      // Livou biru — BUKAN hijau untuk semua client.
       render: (row: Record<string, unknown>) => <BrandBadge brand={String(row.brand ?? '')} />,
     },
     {
-      key: 'photo', label: 'Foto', width: '70px',
+      key: 'photo', label: 'Foto', width: `${PO_W.photo}px`,
       // Utamakan foto variasi; foto produk induk menjadi cadangan.
       render: (row: Record<string, unknown>) => {
         const url = (row.variationPhotoUrl ?? row.productPhotoUrl) as string | null;
@@ -1002,24 +1010,24 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
       },
     },
     {
-      key: 'product', label: 'Product', width: '160px',
-      render: (row: Record<string, unknown>) => <span className="text-gray-700">{String(row.product ?? '')}</span>,
+      key: 'product', label: 'Product', width: `${PO_W.product}px`,
+      render: (row: Record<string, unknown>) => <span title={String(row.product ?? '')} className="block max-w-full truncate font-normal text-neutral-950 dark:text-foreground">{String(row.product ?? '')}</span>,
     },
     {
-      key: 'productId', label: 'Product ID', width: '130px',
-      render: (row: Record<string, unknown>) => (row.productId as string) || <span className="text-gray-300">—</span>,
+      key: 'productId', label: 'Product ID', width: `${PO_W.productId}px`,
+      render: (row: Record<string, unknown>) => (row.productId as string) ? <span title={row.productId as string} className="block max-w-full truncate font-normal text-neutral-950 dark:text-foreground">{row.productId as string}</span> : <span className="text-gray-300">—</span>,
     },
     {
-      key: 'variationId', label: 'Variation ID', width: '130px',
-      render: (row: Record<string, unknown>) => (row.variationId as string) || <span className="text-gray-300">—</span>,
+      key: 'variationId', label: 'Variation ID', width: `${PO_W.variationId}px`,
+      render: (row: Record<string, unknown>) => (row.variationId as string) ? <span title={row.variationId as string} className="block max-w-full truncate font-normal text-neutral-950 dark:text-foreground">{row.variationId as string}</span> : <span className="text-gray-300">—</span>,
     },
     {
-      key: 'warna', label: 'Warna', width: '110px',
-      render: (row: Record<string, unknown>) => (row.warna as string) || <span className="text-gray-300">—</span>,
+      key: 'warna', label: 'Warna', width: `${PO_W.warna}px`,
+      render: (row: Record<string, unknown>) => (row.warna as string) ? <span title={row.warna as string} className="block max-w-full truncate font-normal text-neutral-950 dark:text-foreground">{row.warna as string}</span> : <span className="text-gray-300">—</span>,
     },
     {
-      key: 'size', label: 'Size', width: '90px',
-      render: (row: Record<string, unknown>) => (row.size as string) || <span className="text-gray-300">—</span>,
+      key: 'size', label: 'Size', width: `${PO_W.size}px`,
+      render: (row: Record<string, unknown>) => (row.size as string) ? <span title={row.size as string} className="block max-w-full truncate font-normal text-neutral-950 dark:text-foreground">{row.size as string}</span> : <span className="text-gray-300">—</span>,
     },
     {
       key: 'cuttingTotal', label: 'Cutting', width: '90px', align: 'right' as const,
@@ -1073,11 +1081,14 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
       // dari Order Entry, setiap order baru bernilai 0 sampai POS client
       // mengisinya. Angka 0 di sel akan terbaca sebagai "order ini nol pcs",
       // padahal artinya "belum diterima dari client".
+      // Teksnya hitam pekat tanpa bold (permintaan user: font lebih hitam,
+      // bukan berarti di-bold) — sel ini satu-satunya `quantity` di
+      // `rawColumns`; tabel cutting tetap memakai gaya lamanya.
       key: 'quantity', label: 'Qty Diterima Client', width: '150px', align: 'right' as const,
       render: (row: Record<string, unknown>) => {
         const qty = Number(row.quantity) || 0;
         if (qty <= 0) return <span className="text-gray-300">—</span>;
-        return <span className="tabular-nums text-gray-700">{qty}</span>;
+        return <span className="font-normal tabular-nums text-neutral-950 dark:text-foreground">{qty}</span>;
       },
     },
     {
@@ -1091,7 +1102,7 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
     },
     {
       key: 'createdBy', label: 'Created By', width: '130px',
-      render: (row: Record<string, unknown>) => (row.createdBy as string) || <span className="text-gray-300">—</span>,
+      render: (row: Record<string, unknown>) => (row.createdBy as string) ? <span className="font-normal text-neutral-950 dark:text-foreground">{row.createdBy as string}</span> : <span className="text-gray-300">—</span>,
     },
   ], []);
 
@@ -1299,7 +1310,7 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
 
       {/* Tab log dua-panel memakai tinggi penuh (tanpa pb) supaya tiap panel
           bisa menggulir sendiri; tab lain tetap seperti sebelumnya. */}
-      <div className={cn('flex-1 px-6 pt-4 min-h-0', isTwoPanel || (activeTab === 'all' && allView === 'list') ? 'pb-5 flex flex-col overflow-hidden' : 'pb-5 overflow-auto')}>
+      <div className={cn('flex-1 pt-4 min-h-0', (activeTab === 'all' && allView === 'list') ? 'px-3 pb-5 flex flex-col overflow-hidden' : isTwoPanel ? 'px-6 pb-5 flex flex-col overflow-hidden' : 'px-6 pb-5 overflow-auto')}>
         {/* Penanda lompatan dari Register Harga. Ditaruh di atas semua tab
             supaya berlaku juga untuk tampilan Kanban dan tab log, bukan hanya
             List — ketiganya memakai `filteredWO` yang sama. */}
@@ -1331,12 +1342,23 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
               )}
               <span className="text-[11px] text-slate-400 ml-auto">{rawRows.length} work orders</span>
             </div>
-            <div className={T_FILL}>
+            {/* Cabang List ALL: TANPA T_FILL berborder (outline luar dihapus
+                atas permintaan user) — hanya flex wrapper polos agar rantai
+                tinggi fillHeight tetap jalan. Pemakai T_FILL lain tidak
+                berubah. */}
+            <div className="flex flex-1 min-h-0 flex-col overflow-hidden">
               <DataTable
                 variant="plain"
                 fillHeight
                 rowHeight="relaxed"
-                bodyTextClass="text-[12px] text-foreground"
+                bodyTextClass="text-[12px] font-normal text-neutral-950 dark:text-foreground"
+                surfaceClassName="rounded-lg border-0 bg-white dark:bg-card shadow-none"
+                hexPalette
+                headerRowClassName="[&>th]:font-medium [&>th]:text-neutral-950 dark:[&>th]:text-foreground"
+                selectColumnCentered
+                truncateCells
+                selectCheckboxSquare
+                columnsResizable={false}
                 columns={rawColumns}
                 data={listPageRows as unknown as Record<string, unknown>[]}
                 selectedRows={selectedRows}

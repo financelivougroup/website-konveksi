@@ -7,7 +7,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { canPermanentlyDelete } from '@/lib/permissions';
 import type { PermanentDeleteResult } from '@/types/permanentDeletion';
 import { AddClientDialog } from '@/components/Modals/AddClientDialog';
-import { T_FILL, softBadgeClass} from '@/lib/tableStyles';
+import { softBadgeClass, TABLE_TEMPLATE_WRAPPER } from '@/lib/tableStyles';
 import { DataTable } from '@/components/Table/DataTable';
 import { useClientPagination } from '@/hooks/useClientPagination';
 import { FilterButton, SortButton, ExportButton } from '@/components/Table/TableTools';
@@ -122,7 +122,7 @@ export function ClientTab({ tabs }: { tabs?: ReactNode } = {}) {
     { key: 'kodeClient', label: 'Kode Client', width: '140px' },
     {
       key: 'noHp', label: 'No HP', width: '150px',
-      render: (row: Record<string, unknown>) => (row.noHp as string) || EMPTY_CELL,
+      render: (row: Record<string, unknown>) => (row.noHp as string) ? <span className="block truncate" title={row.noHp as string}>{row.noHp as string}</span> : EMPTY_CELL,
     },
     {
       key: 'alamat', label: 'Alamat', width: '280px',
@@ -216,7 +216,7 @@ export function ClientTab({ tabs }: { tabs?: ReactNode } = {}) {
         {message && <div className="mb-3 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-[12px] text-blue-700">{message}</div>}
       </div>
 
-      <div className="flex flex-col flex-1 min-h-0 px-6 pt-2 pb-5 overflow-hidden">
+      <div className="flex flex-col flex-1 min-h-0 px-3 pt-2 pb-5 overflow-hidden">
         <div className="flex items-center gap-2 mb-3">
           <div className="relative flex-1 max-w-xs">
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
@@ -234,9 +234,10 @@ export function ClientTab({ tabs }: { tabs?: ReactNode } = {}) {
           <span className="text-[11px] text-slate-400 ml-auto">{rows.length} client</span>
         </div>
 
-        <div className={T_FILL}>
+        <div className={TABLE_TEMPLATE_WRAPPER}>
           <DataTable
             variant="plain"
+            fillTemplate
                 fillHeight
             columns={clientColumns}
             data={pagination.pageRows as unknown as Record<string, unknown>[]}

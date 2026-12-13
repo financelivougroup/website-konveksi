@@ -18,7 +18,7 @@ interface NavMainProps {
 }
 
 /**
- * Daftar item satu modul: judul modul kecil + hitungan item, lalu satu kolom
+ * Daftar item satu modul: judul modul kecil, lalu satu kolom
  * tombol 34px dengan teks 13px. Tidak ada sub-grup, tidak ada kolom kiri/kanan.
  *
  * Komponen ini adalah ISI popover hover di rail (desktop) dan juga daftar
@@ -38,15 +38,12 @@ export function NavMain({
 
   return (
     <div data-module-menu={module.id} className="flex min-w-0 flex-col">
-      <div className="flex items-baseline justify-between gap-2 px-2 pb-1.5 pt-1">
+      <div className="px-2 pb-1.5 pt-1">
         <span
           data-module-menu-title
-          className="truncate text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground"
+          className="truncate text-[13px] font-semibold uppercase tracking-[0.08em] text-muted-foreground"
         >
           {module.label}
-        </span>
-        <span data-module-count className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
-          {entries.length} item
         </span>
       </div>
       <div role="menu" aria-label={module.label} className="flex flex-col gap-0.5">
@@ -72,14 +69,6 @@ export function NavMain({
                 isActive && 'bg-sidebar-accent font-semibold',
               )}
             >
-              <span
-                aria-hidden="true"
-                data-nav-dot={isActive ? 'active' : 'idle'}
-                className={cn(
-                  'size-[5px] shrink-0 rounded-full',
-                  isActive ? 'bg-sidebar-foreground' : 'bg-muted-foreground/55',
-                )}
-              />
               <span className="min-w-0 flex-1 truncate">{displayName}</span>
               {item.locked && (
                 <Badge variant="secondary" className="flex shrink-0 gap-1">

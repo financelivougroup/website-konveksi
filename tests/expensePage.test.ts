@@ -170,6 +170,7 @@ test('Ongkir + Admin nol tampil sebagai rupiah nol, bukan sel kosong', async () 
   h.render();
   await tick();
   assert.equal(formatCurrency(0), 'Rp 0');
+  assert.equal(formatCurrency(148148.148), 'Rp 148.148', 'desimal dibulatkan ke rupiah bulat');
   assert.equal(h.renderColumn('shippingAdmin', { shippingAdmin: 0 }), formatCurrency(0));
   assert.equal(h.renderColumn('shippingAdmin', { shippingAdmin: 0 }).includes('—'), false);
 });

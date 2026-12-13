@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useCallback } from 'react';
 import { Plus, RefreshCw, Search, Sparkles, Trash2, Upload } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatMonthYearFromYm } from '@/lib/monthYear';
-import { T_TOOLBAR_BTN, T_TOOLBAR_BTN_IDLE, T_SOFT_BADGE_TONE, T_CODE } from '@/lib/tableStyles';
+import { T_TOOLBAR_BTN, T_TOOLBAR_BTN_IDLE, T_SOFT_BADGE_TONE, T_CODE, TABLE_TEMPLATE_WRAPPER, TABLE_TEMPLATE_EDGE_PAD } from '@/lib/tableStyles';
 import { DataTable } from '@/components/Table/DataTable';
 import { useClientPagination } from '@/hooks/useClientPagination';
 import { FilterButton, SortButton, ExportButton } from '@/components/Table/TableTools';
@@ -350,11 +350,11 @@ export function PlanningProduksiPage() {
   // format bulan, atau editor status memakai `render` supaya tabel bersama
   // tidak perlu tahu soal status planning.
   const planningColumns = useMemo(() => [
-    { key: 'namaPenjahit', label: 'Nama Penjahit', width: '180px' },
+    { key: 'namaPenjahit', label: 'Nama Penjahit', width: '156px' },
     {
       // Key tetap `productNote` (kolom DB-nya `product_note`); yang berubah
       // hanya labelnya, karena isinya memang Kode Produksi Konveksi.
-      key: 'productNote', label: 'Kode Produksi Konveksi', width: '190px',
+      key: 'productNote', label: 'Kode Produksi Konveksi', width: '244px',
       render: (row: Record<string, unknown>) => {
         const code = row.productNote as string | null;
         return code
@@ -363,7 +363,7 @@ export function PlanningProduksiPage() {
       },
     },
     {
-      key: 'clientProductionCode', label: 'Kode Produksi Client', width: '190px',
+      key: 'clientProductionCode', label: 'Kode Produksi Client', width: '266px',
       render: (row: Record<string, unknown>) => {
         const code = row.clientProductionCode as string | null;
         return code
@@ -371,13 +371,13 @@ export function PlanningProduksiPage() {
           : <span className="text-gray-300">—</span>;
       },
     },
-    { key: 'product', label: 'Product', width: '150px' },
+    { key: 'product', label: 'Product', width: '180px' },
     {
-      key: 'warna', label: 'Warna', width: '120px',
+      key: 'warna', label: 'Warna', width: '136px',
       render: (row: Record<string, unknown>) => (row.warna as string) || <span className="text-gray-300">—</span>,
     },
     {
-      key: 'size', label: 'Size', width: '100px',
+      key: 'size', label: 'Size', width: '85px',
       render: (row: Record<string, unknown>) => (row.size as string) || <span className="text-gray-300">—</span>,
     },
     {
@@ -385,11 +385,11 @@ export function PlanningProduksiPage() {
       render: (row: Record<string, unknown>) => <span className="tabular-nums">{String(row.qty)}</span>,
     },
     {
-      key: 'bulanTarget', label: 'Bulan Target', width: '130px',
+      key: 'bulanTarget', label: 'Bulan Target', width: '120px',
       render: (row: Record<string, unknown>) => formatMonthYearFromYm(row.bulanTarget as string),
     },
     {
-      key: 'status', label: 'Status', align: 'center' as const, width: '140px',
+      key: 'status', label: 'Status', align: 'center' as const, width: '118px',
       // Status diubah cepat dari tabel: dropdown dibungkus badge berwarna
       // supaya tetap terbaca sebagai status, bukan sekadar kolom isian.
       // stopPropagation menjaga klik dropdown tidak ikut membuka dialog edit.
@@ -583,7 +583,7 @@ export function PlanningProduksiPage() {
         {message && <div className="shrink-0 mb-3 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm text-blue-700">{message}</div>}
       </div>
 
-      <div className="flex flex-col flex-1 min-h-0 px-6 pt-4 pb-5 overflow-hidden">
+      <div className={cn('flex flex-col flex-1 min-h-0 pt-4 pb-5 overflow-hidden', TABLE_TEMPLATE_EDGE_PAD)}>
         <div className="shrink-0 flex items-center gap-2 mb-3">
           <div className="relative flex-1 max-w-xs"><Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" /><input type="text" placeholder="Cari planning..." value={search} onChange={e => setSearch(e.target.value)} className="w-full h-8 pl-8 pr-3 text-sm border border-gray-200 rounded-lg outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-200" /></div>
           <FilterButton fields={PLAN_FIELDS} value={filters} onChange={setFilters} />
@@ -621,10 +621,11 @@ export function PlanningProduksiPage() {
           </div>
         </div>
 
-        <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+        <div className={TABLE_TEMPLATE_WRAPPER}>
           <DataTable
             variant="plain"
             fillHeight
+            fillTemplate
             columns={planningColumns}
             data={pagination.pageRows as unknown as Record<string, unknown>[]}
             selectedRows={selectedRows}

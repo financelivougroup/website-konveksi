@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase'
+import { monthKey } from '@/lib/monthYear'
 
 const TABLE = 'target_jahit'
 
@@ -46,11 +47,22 @@ export interface TargetJahitRow {
 // Live schema quirk: kolom bulan di DB bernama 'bulanTahun' (camelCase),
 // satu-satunya kolom yang tidak snake_case di tabel ini. Normalisasi ke
 // 'bulan_tahun' di sini supaya semua pemakai (page, enrichment lib) konsisten.
+// Nilai bulannya sendiri di DB berupa teks Inggris ('April 2026'..'November
+// 2026'), jadi di sini dinormalisasi ke kunci kanonik 'YYYY-MM' BILA terbaca
+// — supaya urutan kronologis & pencocokan gaji/realsiasi tidak bergantung
+// pada format sumber. Nilai yang tak terbaca DIPERTAHANKAN mentah (jangan
+// dikosongkan diam-diam) agar tetap terlihat ada di UI/log untuk ditelusuri.
 function normalizeRow(row: Record<string, unknown>): TargetJahitRow {
   const out = { ...row } as Record<string, unknown>
   if (out.bulan_tahun == null && out.bulanTahun != null) {
     out.bulan_tahun = out.bulanTahun
   }
+  const rawMonth = out.bulan_tahun
+  const normalizedMonth = monthKey(rawMonth)
+  if (normalizedMonth) {
+    out.bulan_tahun = normalizedMonth
+  }
+  // Tak terbaca: pertahankan `rawMonth` apa adanya.
   return out as unknown as TargetJahitRow
 }
 

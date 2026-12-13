@@ -92,20 +92,24 @@ test('KPI menghitung penjahit unik, bukan jumlah baris', () => {
 
 // ===== buildMonthAggregates =====
 
-test('agregasi bulan digabung lintas penjahit dan diurut menaik', () => {
+test('agregasi bulan digabung lintas penjahit dan ditampilkan TERBARU DULU', () => {
   const rows = [
     row({ nama: 'Suwati', bulan_tahun: '2026-08', target_monthly: 100, realisasiMonthly: 40 }),
     row({ nama: 'Sidik', bulan_tahun: '2026-06', target_monthly: 200, realisasiMonthly: 10 }),
     row({ nama: 'Suwati', bulan_tahun: '2026-08', target_monthly: 50, realisasiMonthly: 5 }),
   ];
   const agg = buildMonthAggregates(rows);
-  assert.deepEqual(agg.map((a) => a.bulan), ['2026-06', '2026-08'], 'urut menaik');
-  const agustus = agg[1];
+  assert.deepEqual(agg.map((a) => a.bulan), ['2026-08', '2026-06'], 'terbaru dulu untuk ditampilkan');
+  const agustus = agg[0];
   assert.equal(agustus.target, 150);
   assert.equal(agustus.realisasi, 45);
   assert.equal(agustus.kurang, 105);
   assert.equal(agustus.penjahitCount, 1, 'Agustus hanya berisi Suwati (dua baris)');
   assert.equal(agustus.label, 'Agustus 2026');
+  // Akumulasi tetap ditumpuk menaik: Juni (bulan pertama waktu) = 200,
+  // Agustus = 200 + 150 — meski Agustus kini baris pertama di layar.
+  assert.equal(agg[1].targetAccum, 200, 'akumulasi Juni tetap nilai bulan pertama');
+  assert.equal(agustus.targetAccum, 350, 'akumulasi Agustus tetap menumpuk kronologis');
 });
 
 test('agregasi bulan menyertakan biaya saat includeCost=true', () => {
@@ -141,15 +145,22 @@ test('agregasi bulan tidak menghitung biaya saat includeCost=false', () => {
 
 test('akumulasi menumpuk urut bulan menaik, bukan urut kedatangan baris', () => {
   // Sengaja diberi urutan terbalik: akumulasi harus mengikuti waktu, bukan urutan input.
+  // Array hasilnya kini TERBARU DULU untuk ditampilkan, jadi nilai akumulasinya
+  // dibaca per bulan — urutan array tidak lagi sama dengan urutan tumpukannya.
   const rows = [
     row({ nama: 'Sidik', bulan_tahun: '2026-08', target_monthly: 100, realisasiMonthly: 30 }),
     row({ nama: 'Sidik', bulan_tahun: '2026-06', target_monthly: 200, realisasiMonthly: 50 }),
     row({ nama: 'Sidik', bulan_tahun: '2026-07', target_monthly: 100, realisasiMonthly: 20 }),
   ];
   const agg = buildMonthAggregates(rows);
-  assert.deepEqual(agg.map((m) => m.bulan), ['2026-06', '2026-07', '2026-08']);
-  assert.deepEqual(agg.map((m) => m.targetAccum), [200, 300, 400]);
-  assert.deepEqual(agg.map((m) => m.realisasiAccum), [50, 70, 100]);
+  assert.deepEqual(agg.map((m) => m.bulan), ['2026-08', '2026-07', '2026-06'], 'terbaru dulu');
+  const perBulan = new Map(agg.map((m) => [m.bulan, m]));
+  assert.equal(perBulan.get('2026-06')?.targetAccum, 200);
+  assert.equal(perBulan.get('2026-07')?.targetAccum, 300);
+  assert.equal(perBulan.get('2026-08')?.targetAccum, 400);
+  assert.equal(perBulan.get('2026-06')?.realisasiAccum, 50);
+  assert.equal(perBulan.get('2026-07')?.realisasiAccum, 70);
+  assert.equal(perBulan.get('2026-08')?.realisasiAccum, 100);
 });
 
 test('kurang akumulasi = target kumulatif minus realisasi kumulatif, tidak negatif', () => {
@@ -157,10 +168,11 @@ test('kurang akumulasi = target kumulatif minus realisasi kumulatif, tidak negat
     row({ nama: 'Sidik', bulan_tahun: '2026-06', target_monthly: 100, realisasiMonthly: 40 }),
     row({ nama: 'Sidik', bulan_tahun: '2026-07', target_monthly: 100, realisasiMonthly: 300 }),
   ];
+  // Hasil terbaru dulu: Juli di indeks 0, Juni di indeks 1.
   const agg = buildMonthAggregates(rows);
-  assert.equal(agg[0].kurangAccum, 60);
-  assert.equal(agg[1].kurangAccum, 0, 'realisasi akumulasi melebihi target -> 0, bukan negatif');
-  assert.equal(agg[1].pencapaianAccum, 340 / 200);
+  assert.equal(agg[1].kurangAccum, 60);
+  assert.equal(agg[0].kurangAccum, 0, 'realisasi akumulasi melebihi target -> 0, bukan negatif');
+  assert.equal(agg[0].pencapaianAccum, 340 / 200);
 });
 
 test('akumulasi biaya menumpuk dan tetap 0 untuk role tanpa biaya', () => {
@@ -168,9 +180,10 @@ test('akumulasi biaya menumpuk dan tetap 0 untuk role tanpa biaya', () => {
     row({ nama: 'Sidik', bulan_tahun: '2026-06', target_cost_posisi: 1_000_000, realisasiCostPosisi: 200_000 }),
     row({ nama: 'Suwati', bulan_tahun: '2026-07', target_cost_posisi: 500_000, realisasiCostPosisi: 100_000 }),
   ];
+  // Hasil terbaru dulu: Juli (2026-07) di indeks 0, Juni (2026-06) di indeks 1.
   const dengan = buildMonthAggregates(rows, true);
-  assert.deepEqual(dengan.map((m) => m.targetCostAccum), [1_000_000, 1_500_000]);
-  assert.deepEqual(dengan.map((m) => m.realisasiCostAccum), [200_000, 300_000]);
+  assert.deepEqual(dengan.map((m) => m.targetCostAccum), [1_500_000, 1_000_000]);
+  assert.deepEqual(dengan.map((m) => m.realisasiCostAccum), [300_000, 200_000]);
 
   const tanpa = buildMonthAggregates(rows);
   assert.deepEqual(tanpa.map((m) => m.targetCostAccum), [0, 0], 'inventory tidak menghitung biaya');
@@ -192,6 +205,52 @@ test('agregasi bulan melewati baris tanpa bulan', () => {
   const agg = buildMonthAggregates(rows);
   assert.equal(agg.length, 1, 'bulan kosong tidak boleh jadi kategori hantu');
   assert.equal(agg[0].target, 100);
+});
+
+test('teks bulan Inggris (format DB) diurut KRONOLOGIS, bukan abjad', () => {
+  // `target_jahit.bulanTahun` berisi teks Inggris. Urut abjad akan menaruh
+  // 'April 2026' < 'August 2026' < 'December 2026' < 'February 2026' <
+  // 'January 2026' < 'July 2026' < 'June 2026' < 'March 2026' < 'May 2026' <
+  // 'November 2026' < 'October 2026' < 'September 2026' — sehingga akumulasi
+  // ikut salah. Lewat `monthKey` urutannya harus persis waktu.
+  const rows = [
+    row({ nama: 'Sidik', bulan_tahun: 'September 2026', target_monthly: 300, realisasiMonthly: 30 }),
+    row({ nama: 'Sidik', bulan_tahun: 'February 2026', target_monthly: 200, realisasiMonthly: 20 }),
+    row({ nama: 'Sidik', bulan_tahun: 'January 2026', target_monthly: 100, realisasiMonthly: 10 }),
+    row({ nama: 'Sidik', bulan_tahun: 'December 2026', target_monthly: 400, realisasiMonthly: 40 }),
+  ];
+  const agg = buildMonthAggregates(rows);
+  assert.deepEqual(
+    agg.map((m) => m.bulan),
+    ['December 2026', 'September 2026', 'February 2026', 'January 2026'],
+    'terbaru dulu secara kronologis, bukan abjad (abjad menaik akan menaruh December kedua)',
+  );
+  const perBulan = new Map(agg.map((m) => [m.bulan, m]));
+  assert.equal(perBulan.get('January 2026')?.targetAccum, 100, 'Januari bulan pertama waktu');
+  assert.equal(perBulan.get('February 2026')?.targetAccum, 300);
+  assert.equal(perBulan.get('September 2026')?.targetAccum, 600);
+  assert.equal(
+    perBulan.get('December 2026')?.targetAccum,
+    1000,
+    'total akhir waktu, bukan nilai abjad kedua',
+  );
+  assert.equal(perBulan.get('December 2026')?.label, 'Desember 2026', 'label tetap Indonesia');
+});
+
+test('campuran format YYYY-MM dan teks Inggris tetap satu urutan waktu', () => {
+  const rows = [
+    row({ nama: 'Sidik', bulan_tahun: 'March 2026', target_monthly: 30 }),
+    row({ nama: 'Sidik', bulan_tahun: '2026-01', target_monthly: 10 }),
+    row({ nama: 'Sidik', bulan_tahun: 'February 2026', target_monthly: 20 }),
+  ];
+  const agg = buildMonthAggregates(rows);
+  assert.deepEqual(
+    agg.map((m) => m.bulan),
+    ['March 2026', 'February 2026', '2026-01'],
+    'terbaru dulu lintas format',
+  );
+  assert.equal(agg[2].targetAccum, 10, 'Januari (format YYYY-MM) tetap bulan pertama waktu');
+  assert.equal(agg[0].targetAccum, 60);
 });
 
 // ===== buildPenjahitAggregates =====
@@ -265,10 +324,11 @@ test('rincian bulanan per penjahit hanya memuat penjahit itu', () => {
     row({ nama: 'Sidik', bulan_tahun: '2026-07', target_monthly: 200, realisasiMonthly: 20 }),
   ];
   const out = buildPenjahitMonthRows(rows, 'Sidik');
-  assert.deepEqual(out.map((r) => r.bulan), ['2026-06', '2026-07']);
-  assert.equal(out[0].target, 100, 'target penjahit lain tidak boleh bocor');
-  assert.equal(out[0].kurang, 70);
-  assert.equal(out[1].pencapaian, 0.1);
+  // Hasil TERBARU DULU untuk tabel Detail per Bulan.
+  assert.deepEqual(out.map((r) => r.bulan), ['2026-07', '2026-06']);
+  assert.equal(out[1].target, 100, 'target penjahit lain tidak boleh bocor');
+  assert.equal(out[1].kurang, 70);
+  assert.equal(out[0].pencapaian, 0.1);
 });
 
 test('penjahit tanpa baris di suatu bulan tidak menghasilkan baris nol palsu', () => {
@@ -284,10 +344,12 @@ test('rincian bulanan penjahit punya akumulasi yang menumpuk urut waktu', () => 
     row({ nama: 'Suwati', bulan_tahun: '2026-07', target_monthly: 999, realisasiMonthly: 999 }),
   ];
   const out = buildPenjahitMonthRows(rows, 'Sidik');
-  assert.deepEqual(out.map((r) => r.bulan), ['2026-06', '2026-08']);
-  assert.deepEqual(out.map((r) => r.targetAccum), [200, 300], 'penjahit lain tidak ikut menumpuk');
-  assert.deepEqual(out.map((r) => r.realisasiAccum), [50, 80]);
-  assert.equal(out[1].kurangAccum, 220);
+  // Urutan tampil terbaru dulu; NILAI akumulasi tetap hasil tumpukan kronologis
+  // menaik (Juni dulu): Juni targetAccum 200, Agustus 300 — penjahit lain tidak ikut.
+  assert.deepEqual(out.map((r) => r.bulan), ['2026-08', '2026-06']);
+  assert.deepEqual(out.map((r) => r.targetAccum), [300, 200], 'penjahit lain tidak ikut menumpuk');
+  assert.deepEqual(out.map((r) => r.realisasiAccum), [80, 50]);
+  assert.equal(out[0].kurangAccum, 220);
 });
 
 test('rincian bulanan penjahit memenuhi bentuk bulanan bersama (biaya 0)', () => {
@@ -393,6 +455,21 @@ test('CSV per bulan memakai label bulan dan menghitung total', () => {
   const total = lines[lines.length - 1];
   // 100 realisasi dari 200 target = 50%
   assert.ok(total.includes('"50.0%"'), `total harus 50%, dapat: ${total}`);
+});
+
+test('CSV per bulan terbaru dulu, mengikuti urutan tabel', () => {
+  const rows = [
+    row({ nama: 'Sidik', bulan_tahun: '2026-06', target_monthly: 100, realisasiMonthly: 10 }),
+    row({ nama: 'Suwati', bulan_tahun: '2026-08', target_monthly: 100, realisasiMonthly: 20 }),
+    row({ nama: 'Sidik', bulan_tahun: '2026-07', target_monthly: 100, realisasiMonthly: 30 }),
+  ];
+  const csv = targetJahitReportToCsv(rows, 'bulan', false);
+  const lines = csv.split('\r\n');
+  // Baris 1..3 = bulan (header di 0, TOTAL di terakhir).
+  assert.ok(lines[1].includes('"Agustus 2026"'), `baris pertama harus bulan terbaru, dapat: ${lines[1]}`);
+  assert.ok(lines[2].includes('"Juli 2026"'), `baris kedua, dapat: ${lines[2]}`);
+  assert.ok(lines[3].includes('"Juni 2026"'), `baris ketiga, dapat: ${lines[3]}`);
+  assert.ok(lines[lines.length - 1].includes('"TOTAL"'));
 });
 
 test('CSV meng-escape tanda kutip ganda', () => {

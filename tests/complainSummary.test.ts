@@ -164,10 +164,10 @@ test('daftar kosong menghasilkan daftar kosong', () => {
   assert.deepEqual(buildComplainSummary([]), []);
 });
 
-test('hasil diurutkan per BULAN lalu per PIC, bukan urutan kemunculan', () => {
+test('hasil diurutkan per BULAN TERBARU dulu lalu per PIC, bukan urutan kemunculan', () => {
   // Urutannya sepasang dengan urutan kolom di tabel (Bulan adalah kolom
-  // pertama), jadi barisnya berkelompok per bulan secara kronologis dan
-  // kolom depan tidak melompat-lompat.
+  // pertama), jadi barisnya berkelompok per bulan — hanya arah kronologisnya
+  // menurun supaya bulan berjalan paling atas.
   //
   // Datanya sengaja dipilih supaya urutan lama (PIC dulu) menghasilkan jawaban
   // yang BERBEDA: 'Iman' lebih dulu secara alfabet tetapi bulannya lebih
@@ -178,7 +178,7 @@ test('hasil diurutkan per BULAN lalu per PIC, bukan urutan kemunculan', () => {
   ]);
   assert.deepEqual(
     hasil.map((r) => `${r.bulan} ${r.pic}`),
-    ['2026-09 Suwati', '2026-10 Iman'],
+    ['2026-10 Iman', '2026-09 Suwati'],
   );
 });
 
@@ -193,11 +193,13 @@ test('kolom Bulan tidak pernah melompat-lompat saat satu orang punya banyak bula
   ]);
   assert.deepEqual(
     hasil.map((r) => r.bulan),
-    ['2026-09', '2026-09', '2026-10', '2026-10'],
+    ['2026-10', '2026-10', '2026-09', '2026-09'],
+    'bulan terbaru dulu, tetap berkelompok per bulan',
   );
   assert.deepEqual(
     hasil.map((r) => r.pic),
     ['Iman', 'Suwati', 'Iman', 'Suwati'],
+    'di dalam satu bulan PIC tetap alfabet',
   );
 });
 

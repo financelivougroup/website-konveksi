@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronDown, RefreshCw, Search, Trash2 } from 'lucide-react';
 import { formatCurrency } from '@/lib/utils';
-import { T_FILL, T_CODE } from '@/lib/tableStyles';
+import { T_CODE, TABLE_TEMPLATE_WRAPPER } from '@/lib/tableStyles';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -103,7 +103,7 @@ function PoCodeCell({
   // database, jadi selalu ada. Pemeriksaan yang selalu benar hanya menambah
   // cabang yang tidak pernah terpakai.
   if (!onOpenPo) {
-    return <span className={`${T_CODE} text-gray-700`}>{item.productionCode}</span>;
+    return <span className={`${T_CODE} block truncate`} title={item.productionCode}>{item.productionCode}</span>;
   }
 
   const jump: PoJump = { orderId: item.productionOrderId, code: item.productionCode };
@@ -239,45 +239,45 @@ export function RegisterHargaPage({
     {
       key: 'savedAt', label: 'Tanggal', width: '110px',
       render: (row: Record<string, unknown>) => (
-        <span className="text-gray-700">{formatDate(row.savedAt as string)}</span>
+        <span className="tabular-nums">{formatDate(row.savedAt as string)}</span>
       ),
     },
     {
-      key: 'productionCode', label: 'Kode Produksi', width: '170px',
+      key: 'productionCode', label: 'Kode Produksi', width: '244px',
       render: (row: Record<string, unknown>) => (
         <PoCodeCell item={row as unknown as RegisterHargaAliased} onOpenPo={onOpenPo} />
       ),
     },
     {
-      key: 'clientProductionCode', label: 'Kode Produksi Client', width: '220px',
+      key: 'clientProductionCode', label: 'Kode Produksi Client', width: '230px',
       render: (row: Record<string, unknown>) => {
         const code = row.clientProductionCode as string | null;
         if (!code) return <Empty />;
-        return <span className={`block max-w-[220px] truncate text-gray-700 ${T_CODE}`} title={code}>{code}</span>;
+        return <span className={`block max-w-full truncate ${T_CODE}`} title={code}>{code}</span>;
       },
     },
     {
       key: 'productId', label: 'Product ID', width: '130px',
       render: (row: Record<string, unknown>) => (
-        <span className={`${T_CODE} text-gray-700`}>{(row.productId as string) || <Empty />}</span>
+        <span className={`${T_CODE} block truncate`} title={row.productId as string}>{(row.productId as string) || <Empty />}</span>
       ),
     },
     {
       key: 'brand', label: 'Client', width: '150px',
       render: (row: Record<string, unknown>) => (
-        <span className="text-gray-700">{(row.brand as string) || <Empty />}</span>
+        <span className="block truncate" title={row.brand as string}>{(row.brand as string) || <Empty />}</span>
       ),
     },
     {
-      key: 'product', label: 'Produk', width: '160px',
+      key: 'product', label: 'Produk', width: '175px',
       render: (row: Record<string, unknown>) => (
-        <span className="text-gray-700">{(row.product as string) || <Empty />}</span>
+        <span className="block truncate" title={row.product as string}>{(row.product as string) || <Empty />}</span>
       ),
     },
     ...ORDER_PRICE_COMPONENTS.map((component) => ({
       key: component.key, label: component.label, align: 'right' as const, width: '120px',
       render: (row: Record<string, unknown>) => (
-        <span className="tabular-nums text-gray-700">{formatCurrency(row[component.key] as number)}</span>
+        <span className="tabular-nums">{formatCurrency(row[component.key] as number)}</span>
       ),
     })),
     {
@@ -287,9 +287,9 @@ export function RegisterHargaPage({
       ),
     },
     {
-      key: 'actor', label: 'Diinput Oleh', width: '150px',
+      key: 'actor', label: 'Diinput Oleh', width: '165px',
       render: (row: Record<string, unknown>) => (
-        <span className="text-gray-700">{(row.actor as string) || <Empty />}</span>
+        <span className="block truncate" title={row.actor as string}>{(row.actor as string) || <Empty />}</span>
       ),
     },
   ], [onOpenPo]);
@@ -382,7 +382,7 @@ export function RegisterHargaPage({
         </div>
       </div>
 
-      <div className="flex flex-col flex-1 min-h-0 px-6 pt-4 pb-5 overflow-hidden">
+      <div className="flex flex-col flex-1 min-h-0 px-3 pt-4 pb-5 overflow-hidden">
         <div className="flex items-center gap-2 mb-3">
           <div className="relative flex-1 max-w-xs">
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
@@ -406,9 +406,10 @@ export function RegisterHargaPage({
           <span className="text-[11px] text-slate-400 ml-auto">{rows.length} baris</span>
         </div>
 
-        <div className={T_FILL}>
+        <div className={TABLE_TEMPLATE_WRAPPER}>
           <DataTable
             variant="plain"
+            fillTemplate
                 fillHeight
             columns={hargaColumns}
             data={pagination.pageRows as unknown as Record<string, unknown>[]}

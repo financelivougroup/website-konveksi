@@ -18,7 +18,7 @@ import { InvoiceImage } from '@/components/Invoice/InvoiceImage'
 import { useColumnSettings } from '@/lib/columnSettings'
 import { applyFilters, applySorts } from '@/lib/tableQuery'
 import type { FieldOption, FilterRule, SortRule } from '@/lib/tableQuery'
-import { T_FILL, T_CODE, softBadgeClass } from '@/lib/tableStyles'
+import { T_CODE, softBadgeClass, TABLE_TEMPLATE_WRAPPER, TABLE_TEMPLATE_EDGE_PAD } from '@/lib/tableStyles'
 import { matchesPoJump, poCodeFromWorkCode } from '@/lib/poJump'
 import { PoFilterBanner } from '@/components/Table/PoFilterBanner'
 import type { InvoiceRow, InvoicePaymentRow, WorkOrder } from '@/types/pipeline'
@@ -175,26 +175,73 @@ export function InvoicingPage({ poJump, onClearPoJump }: { poJump?: PoJump | nul
   // Bentuk kolom untuk DataGrid (variant "plain"). Sel yang butuh badge,
   // format mata uang, atau teks pengganti memakai `render` supaya tabel
   // bersama tidak perlu tahu soal status pembayaran.
+  // Lebar kolom diukur dari metrik font Inter 12px (PIL `ImageFont.getlength`,
+  // dikalibrasi persis terhadap metrik Canvas harness yang sama dengan
+  // PO_LIST_COLUMN_WIDTHS: 28 char = 212px) dengan angka pada lebar tabular
+  // (`tabular-nums` T_CODE = lebar '0' = 7.58px), lalu + padding sel 24px
+  // (`px-3`) + aman 6–10px, dibulatkan ke grid 5:
+  // - monthYear: nilai terpanjang "September 2026" (14 char) = 96px tabular
+  //   → 130px (100px lama menyisakan 76px ruang teks < 96px, nama bulan
+  //   panjang terpotong/mengecat ke Client).
+  // - clientName: nilai nyata "Livou"/"Cassca" hanya 31/42px; header
+  //   "Client" 33px. 120px memberi ruang teks 96px — cukup untuk nama
+  //   client sampai ~15 char (mis. "PT Maju Bersama" 89px). Dari 150px lama
+  //   yang menganggur 108px, jadi jarak Client → Kode Produksi Konveksi
+  //   rapat kembali. Nama client lebih panjang tetap terpotong rapi oleh
+  //   `truncateCells` (fillTemplate) dengan teks penuh di `title` bawaan
+  //   jalur teks DataTable.
+  // - workCode: nilai nyata terpanjang di DB lokal `invoices` (35 baris):
+  //   `PO/02-CSC/2507/P012/B01/G0001` (29 char) = 196px reguler / 207px
+  //   tabular @Inter 12px (`tabular-nums` T_CODE = lebar '0' 7.58px — digit
+  //   '1' natural hanya 4.88px, jadi tabular adalah kasus terburuk yang
+  //   benar); header plain "Kode Produksi Konveksi" (22 char, font-medium)
+  //   = 138px → 255px (207 + 24 padding + 16 aman, dibulatkan ke grid 5).
+  //   190px lama menyisakan 166px ruang teks < 196px reguler, jadi ekor kode
+  //   mengecat di atas "Kode Produksi Client" — inilah overlap yang terlihat
+  //   di screenshot. Nilai legacy gabungan `kode | produk | warna | size`
+  //   (285px) outlier: terpotong rapi oleh `truncateCells`, teks penuh di
+  //   `title` span.
+  // - clientProductionCode: nilai nyata terpanjang `PDFF_CSC-TOP-08_B-00_PRDN`
+  //   (25 char) = 182px reguler / 185px tabular @Inter 12px; header
+  //   "Kode Produksi Client" (20 char) = 119px → 225px (185 + 24 + 16 aman,
+  //   dibulatkan). 160px lama menyisakan 136px ruang teks << 182px, jadi
+  //   kode nyata terpotong/berimpit dengan Total Qty di kanannya. Kode
+  //   client polos sampai ~25 char muat penuh; kode lebih panjang tipe
+  //   List ALL (34 char = 242px tabular) outlier: terpotong rapi +
+  //   `title`, bukan meluber menimpa kolom berikutnya.
+  // - invoiceCode: nilai dari `buildInvoiceCode`
+  //   `INV/MP/{kodeClient}/{DDMMYY}/{seq}`; bentuk nyata terpanjang
+  //   `INV/MP/02-CSC/2608/034` (22 char) = 155px tabular, dan bentuk dengan
+  //   kode client 3 segmen `INV/MP/001-LVU/161026/007` (25 char) = 177px →
+  //   205px (177 + 24, aman 4px sisa di atas rumus umum 195px; DOM bisa
+  //   ~4% lebih lebar dari Canvas untuk kode T_CODE, jadi margin ini
+  //   disengaja tipis dan `truncateCells` menjadi pengaman outlier).
+  //   140px lama menyisakan 116px ruang teks < 155px, jadi kode menabrak
+  //   Total di kanannya.
+  // - totalAmount: "Rp 9.999.999.999" (16 char, miliaran penuh) = 102px →
+  //   130px (102 + 24, aman 4px). 120px lama hanya pas sampai
+  //   "Rp 1.234.567.890" (98px); nilai miliaran penuh mengecat ke
+  //   "Total Dibayar".
   const invoiceColumns = useMemo(() => [
-    { key: 'monthYear', label: 'Bulan', width: '100px' },
-    { key: 'clientName', label: 'Client', width: '150px' },
+    { key: 'monthYear', label: 'Bulan', width: '130px' },
+    { key: 'clientName', label: 'Client', width: '120px', render: (row: Record<string, unknown>) => <span title={String(row.clientName ?? '')}>{String(row.clientName ?? '—')}</span> },
     {
-      key: 'workCode', label: 'Kode Produksi Konveksi', width: '170px',
-      render: (row: Record<string, unknown>) => <span className={T_CODE}>{String(row.workCode)}</span>,
+      key: 'workCode', label: 'Kode Produksi Konveksi', width: '255px',
+      render: (row: Record<string, unknown>) => <span className={T_CODE} title={String(row.workCode)}>{String(row.workCode)}</span>,
     },
     {
-      key: 'clientProductionCode', label: 'Kode Produksi Client', width: '180px',
+      key: 'clientProductionCode', label: 'Kode Produksi Client', width: '225px',
       render: (row: Record<string, unknown>) => (
-        <span className={T_CODE}>{row.clientProductionCode ? String(row.clientProductionCode) : '—'}</span>
+        <span className={T_CODE} title={row.clientProductionCode ? String(row.clientProductionCode) : undefined}>{row.clientProductionCode ? String(row.clientProductionCode) : '—'}</span>
       ),
     },
     { key: 'pcsLinked', label: 'Total Qty', align: 'right' as const, width: '90px' },
     { key: 'unitPrice', label: 'Nominal/PCS', align: 'right' as const, width: '110px', format: 'currency' as const },
     {
-      key: 'invoiceCode', label: 'Kode Invoice', width: '140px',
-      render: (row: Record<string, unknown>) => <span className={T_CODE}>{String(row.invoiceCode)}</span>,
+      key: 'invoiceCode', label: 'Kode Invoice', width: '205px',
+      render: (row: Record<string, unknown>) => <span className={T_CODE} title={String(row.invoiceCode)}>{String(row.invoiceCode)}</span>,
     },
-    { key: 'totalAmount', label: 'Total', align: 'right' as const, width: '120px', format: 'currency' as const },
+    { key: 'totalAmount', label: 'Total', align: 'right' as const, width: '130px', format: 'currency' as const },
     {
       key: 'totalPayment', label: 'Total Dibayar', align: 'right' as const, width: '125px',
       render: (row: Record<string, unknown>) => (
@@ -398,7 +445,7 @@ export function InvoicingPage({ poJump, onClearPoJump }: { poJump?: PoJump | nul
         </div>
       </div>
 
-      <div className="flex flex-col flex-1 min-h-0 px-6 pt-4 pb-5 overflow-hidden">
+      <div className={cn('flex flex-col flex-1 min-h-0 pt-4 pb-5 overflow-hidden', TABLE_TEMPLATE_EDGE_PAD)}>
         <div className="flex items-center gap-2 mb-3">
           <div className="relative flex-1 max-w-xs">
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
@@ -488,10 +535,11 @@ export function InvoicingPage({ poJump, onClearPoJump }: { poJump?: PoJump | nul
           </div>
         )}
 
-        <div className={T_FILL}>
+        <div className={TABLE_TEMPLATE_WRAPPER}>
           <DataTable
             variant="plain"
-                fillHeight
+            fillHeight
+            fillTemplate
             columns={invoiceColumns}
             data={paginatedInvoices as unknown as Record<string, unknown>[]}
             selectedRows={selectedRows}

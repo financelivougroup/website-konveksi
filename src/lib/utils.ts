@@ -58,7 +58,7 @@ export async function generateId(
 }
 
 export function formatCurrency(value: unknown): string {
-  if (typeof value === 'number') return 'Rp ' + value.toLocaleString('id-ID');
+  if (typeof value === 'number') return 'Rp ' + Math.round(value).toLocaleString('id-ID');
   return String(value || '-');
 }
 

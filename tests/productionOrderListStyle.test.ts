@@ -7,11 +7,11 @@ const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.ur
 test('tabel Production Order memakai tipografi dan tinggi baris yang sama dengan tabel Pancake', () => {
   const page = read('src/pages/ProductionMonitoring.tsx');
   assert.match(page, /rowHeight="relaxed"/, 'baris memakai preset relaxed');
-  assert.match(page, /bodyTextClass="text-\[12px\] text-foreground"/, 'teks sel 12px mengikuti warna teks utama');
+  assert.match(page, /bodyTextClass="text-\[12px\] font-normal text-neutral-950 dark:text-foreground"/, 'teks sel 12px hitam pekat tanpa bold (bukan abu-abu)');
 
   const table = read('src/components/Table/DataTable.tsx');
   assert.match(table, /relaxed: '\[&_td\]:py-2 \[&_td\]:h-\[37px\]'/, 'preset relaxed = py-2 dan tinggi 37px');
-  assert.match(table, /base: bodyTextClass,/, 'ukuran teks sel bisa diatur per halaman');
+  assert.match(table, /base: effectiveBodyTextClass,/, 'ukuran teks sel bisa diatur per halaman (prop eksplisit ?? fillTemplate ?? default 13px)');
 });
 
 test('roda mouse di atas tabel menggeser horizontal tanpa menyeret scrollbar', () => {

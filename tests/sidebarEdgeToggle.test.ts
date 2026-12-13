@@ -34,8 +34,20 @@ test('module items live in a floating popover primitive, not a sidebar panel', (
   assert.match(popover, /<PopoverContent/);
   assert.match(popover, /side="right"/);
   assert.match(popover, /POPOVER_CLOSE_DELAY = 150/);
+  // Hover bridge: pointer-enter on another icon must move the popover to
+  // that icon via the parent's single openModule (no click, no pre-leave).
+  const rail = read('../src/components/Layout/NavRail.tsx');
+  assert.match(rail, /openModuleId=\{openModule\}/);
+  assert.match(popover, /openModuleId/);
+  assert.match(popover, /const shouldOpenOnGesture/);
+  assert.match(popover, /if \(openModuleId === module\.id\) return false;/);
+  assert.match(popover, /if \(openModuleId !== null\) return true;/);
   const navMain = read('../src/components/Layout/NavMain.tsx');
   assert.doesNotMatch(navMain, /data-module-panel/);
+  assert.doesNotMatch(navMain, /data-module-count/);
+  assert.doesNotMatch(navMain, /data-nav-dot/);
+  assert.doesNotMatch(navMain, /data-module-menu-title[^>]*text-\[11px\]/);
+  assert.match(navMain, /data-module-menu-title[^>]*text-\[13px\]/);
   assert.match(navMain, /h-\[34px\]/);
   assert.match(navMain, /text-\[13px\]/);
 });

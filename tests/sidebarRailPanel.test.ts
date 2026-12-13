@@ -356,7 +356,69 @@ test('hovering an icon opens that module popover, which lists exactly that modul
     'contact',
   ]);
   assert.equal(opened.tree.find((node) => node.props['data-module-menu-title'])?.props.children, 'Master Data');
+  assert.match(String(opened.tree.find((node) => node.props['data-module-menu-title'])?.props.className), /text-\[13px\]/);
+  assert.equal(opened.tree.filter((node) => 'data-module-count' in node.props).length, 0);
+  assert.equal(opened.tree.filter((node) => 'data-nav-dot' in node.props).length, 0);
   assert.ok(!menuItems(opened.tree).some((node) => node.props['data-nav-item'] === 'production-monitoring'));
+});
+
+test('hover bridge Laporan -> Customer Service: pointer-enter moves the popover without a click', () => {
+  // NavRail holds ONE openModule state; render the two adjacent icons with
+  // Laporan open exactly as NavRail derives their props from that state.
+  const changesByModule: Record<string, boolean[]> = {};
+  const renderIcon = (moduleId: string, openModuleId: string | null, staleOpen = false) =>
+    renderModuleButton({
+      module: moduleById(moduleId),
+      icon: component(`Icon:${moduleId}`),
+      open: staleOpen ? true : openModuleId === moduleId,
+      openModuleId,
+      onOpenChange: (next: boolean) => {
+        (changesByModule[moduleId] ??= []).push(next);
+      },
+    });
+
+  // Laporan is the open popover; pointer enters Customer Service directly.
+  const cs = renderIcon('customer-service', 'laporan');
+  (cs.trigger().props.onPointerEnter as () => void)();
+  assert.deepEqual(changesByModule['customer-service'], [true], 'pointer-enter must request Customer Service open, no click needed');
+
+  // The reported stale case: this icon's own `open` prop still reads true
+  // (not yet re-rendered) while the parent says Laporan is open. The old
+  // `if (!open)` guard swallowed this event; openModuleId mediation opens it.
+  const csStale = renderIcon('customer-service', 'laporan', true);
+  (csStale.trigger().props.onPointerEnter as () => void)();
+  assert.deepEqual(changesByModule['customer-service'], [true, true], 'stale open=true must not block a genuine pointer-enter when another module is open');
+
+  // Own popover already open: re-entering my own icon must not toggle/close.
+  const csOwn = renderIcon('customer-service', 'customer-service');
+  (csOwn.trigger().props.onPointerEnter as () => void)();
+  assert.deepEqual(changesByModule['customer-service'], [true, true]);
+
+  // Parent wiring: NavRail passes the single openModule down to every icon.
+  const railSource = readFileSync(new URL('../src/components/Layout/NavRail.tsx', import.meta.url), 'utf8');
+  assert.match(railSource, /openModuleId=\{openModule\}/);
+  assert.match(railSource, /open=\{openModule === module\.id\}/);
+  assert.match(railSource, /const handleOpenChange = \(moduleId: SidebarModuleId, next: boolean\) => \{[\s\S]*?if \(next\) return moduleId;/);
+});
+
+test('Escape/klik-close refocus guard does not block a later genuine pointer-enter', () => {
+  // Close via Escape (sets closedAt), then an immediate focus (Radix refocus)
+  // must stay closed, but a genuine pointer-enter right after must open.
+  // After Escape NavRail clears openModule to null; this instance's refs
+  // (closedAt) survive, so focus must stay blocked but pointer-enter opens.
+  const closed = renderModuleButton({ open: true, openModuleId: null });
+  (closed.content()!.props.onEscapeKeyDown as () => void)();
+  assert.deepEqual(closed.changes, [false]);
+  (closed.trigger().props.onFocus as () => void)();
+  assert.deepEqual(closed.changes, [false], 'immediate refocus after Escape stays closed (250ms guard)');
+  (closed.trigger().props.onPointerEnter as () => void)();
+  assert.deepEqual(closed.changes, [false, true], 'genuine pointer-enter after Escape opens immediately; guard is focus-only');
+
+  // Source-level pin: closedAt is only consulted for the focus source.
+  const source = readFileSync(new URL('../src/components/Layout/ModulePopover.tsx', import.meta.url), 'utf8');
+  assert.match(source, /source === 'focus' && Date\.now\(\) - closedAt\.current < REFOCUS_OPEN_GUARD/);
+  assert.match(source, /const shouldOpenOnGesture/);
+  assert.ok((source.match(/openPopover\('(?:pointer|focus|keyboard)'\)/g) ?? []).length >= 2, 'gesture decision is shared via openPopover(source), not duplicated per handler');
 });
 
 test('popover stays open while the pointer is inside it and closes ~150ms after leaving both', async () => {
@@ -406,6 +468,10 @@ test('active item is highlighted and clicking it switches view then closes', () 
   const active = menuItems(tree).filter((node) => node.props['data-active'] === 'true');
   assert.equal(active.length, 1);
   assert.equal(active[0].props['data-nav-item'], 'register-harga');
+  assert.match(String(active[0].props.className), /bg-sidebar-accent/);
+  assert.match(String(active[0].props.className), /font-semibold/);
+  assert.equal(active[0].props['aria-current'], 'page');
+  assert.ok(!nodes(active[0]).some((node) => 'data-nav-dot' in node.props));
   (active[0].props.onClick as () => void)();
   assert.deepEqual(switches, ['register-harga']);
   assert.deepEqual(changes, [false], 'klik item menutup popover');
