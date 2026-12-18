@@ -20,9 +20,7 @@ import type { RegisterClientRow } from '@/services/registerClient';
 interface ClientComboboxProps {
   /** Nama client yang sedang dipilih — itulah nilai yang dikirim ke RPC. */
   value: string;
-  onChange: (namaClient: string) => void;
-  /** Identity is null when the source numeric bigint cannot be represented safely. */
-  onClientIdentityChange?: (clientId: string | null) => void;
+  onChange: (namaClient: string, clientId: string | null) => void;
   /** Kunci disabled: field ini tidak boleh diubah (mode view atau struktur terkunci). */
   disabled?: boolean;
   id?: string;
@@ -35,7 +33,7 @@ interface ClientComboboxProps {
  * komponen yang sudah terpasang di src/components/ui/ sehingga tidak ada
  * dependensi baru dan tidak ada komponen yang ditulis dari nol.
  */
-export function ClientCombobox({ value, onChange, onClientIdentityChange, disabled, id }: ClientComboboxProps) {
+export function ClientCombobox({ value, onChange, disabled, id }: ClientComboboxProps) {
   const [open, setOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [clients, setClients] = useState<RegisterClientRow[]>([]);
@@ -80,8 +78,7 @@ export function ClientCombobox({ value, onChange, onClientIdentityChange, disabl
     setAddOpen(false);
     setOpen(false);
     setQuery('');
-    onChange(client.namaClient);
-    onClientIdentityChange?.(Number.isSafeInteger(client.id) && client.id > 0 ? String(client.id) : null);
+    onChange(client.namaClient, Number.isSafeInteger(client.id) && client.id > 0 ? String(client.id) : null);
   }
 
   return (
@@ -138,8 +135,7 @@ export function ClientCombobox({ value, onChange, onClientIdentityChange, disabl
                       key={client.id}
                       value={client.namaClient}
                       onSelect={() => {
-                        onChange(client.namaClient);
-                        onClientIdentityChange?.(Number.isSafeInteger(client.id) && client.id > 0 ? String(client.id) : null);
+                        onChange(client.namaClient, Number.isSafeInteger(client.id) && client.id > 0 ? String(client.id) : null);
                         setOpen(false);
                         setQuery('');
                       }}

@@ -1,154 +1,129 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { format } from 'date-fns';
 import { AppDatePicker } from '@/components/AppDatePicker';
-import { Camera, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { randomUuid } from '@/lib/utils';
 import { fetchReceiveForm, saveReceiveForm, uploadReceiveProof, type ReceiveFormData } from '@/services/receiveForm';
 
-/**
- * Form penerimaan barang publik: dibuka dari HP gudang lewat tautan bertoken,
- * tanpa login dan tanpa membuka dashboard. Data yang disimpan langsung masuk ke
- * `production_orders.material_receipt`, jadi halaman Receive Barang dan kartu
- * order menampilkan isi yang sama.
- */
-export default function PublicReceiveForm({ token }: { token: string }) {
-  const [data, setData] = useState<ReceiveFormData | null>(null);
-  const [error, setError] = useState<string | null>(null);
+function ProofPicker({ material, file, change }: { material: string; file?: File; change: (file?: File) => void }) {
+  const camera = useRef<HTMLInputElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const preview = useRef<HTMLImageElement>(null);
+  useEffect(() => {
+    if (!file || !preview.current) return;
+    const url = URL.createObjectURL(file);
+    preview.current.src = url;
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+  return <div className="flex flex-wrap items-center gap-2">
+    {file && <img ref={preview} className="size-12 rounded border object-contain" alt={`Bukti ${material}`} />}
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild><Button type="button" size="sm" variant="outline">{file ? 'Ganti foto' : 'Bukti foto'}</Button></DropdownMenuTrigger>
+      <DropdownMenuContent>
+        <DropdownMenuItem onSelect={() => picker.current?.click()}>Upload foto</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => camera.current?.click()}>Ambil foto</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+    {[0, 1].map(i => <input hidden key={i} ref={i ? camera : picker} type="file" accept="image/jpeg,image/png,image/webp"
+      capture={i ? 'environment' : undefined} aria-label={`${i ? 'Ambil' : 'Upload'} foto ${material}`}
+      onChange={event => { const choice = event.target.files?.[0]; if (choice) change(choice); event.target.value = ''; }} />)}
+    {file && <Button size="sm" variant="ghost" onClick={() => change()}>Hapus</Button>}
+  </div>;
+}
+
+export default function PublicReceiveForm({ token, entry, onBack }: { token?: string; entry?: ReceiveFormData; onBack?: () => void }) {
+  const [data, setData] = useState(entry);
+  const [error, setError] = useState('');
+  const [reload, setReload] = useState(0);
   const [qty, setQty] = useState<Record<string, string>>({});
+  const [files, setFiles] = useState<Record<string, File | undefined>>({});
   const [pic, setPic] = useState('');
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(() => format(new Date(), 'yyyy-MM-dd'));
+  const [final, setFinal] = useState(false);
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
-  const [photos, setPhotos] = useState<Record<string, { path: string; url: string }>>({});
-  const [uploading, setUploading] = useState<string | null>(null);
+  const pending = useRef(false);
+  const uploads = useRef(new WeakMap<File, string>());
+  const [actionKey, setActionKey] = useState(randomUuid);
 
   useEffect(() => {
+    if (!token) return;
     let active = true;
-    void fetchReceiveForm(token).then(result => {
-      if (!active) return;
-      if (result.error || !result.data) {
-        setError(result.error?.message ?? 'Form tidak ditemukan.');
-        return;
-      }
-      setData(result.data);
-      setPic(result.data.receipt.picId ?? '');
-      if (result.data.receipt.date) setDate(result.data.receipt.date);
-      setQty(Object.fromEntries(result.data.receipt.lines.map(line => [line.material, String(line.qty)])));
-    });
+    void fetchReceiveForm(token).then(result => { if (active) setData(result); })
+      .catch(e => { if (active) setError(e.message); });
     return () => { active = false; };
-  }, [token]);
+  }, [token, reload]);
 
-  const filled = useMemo(() => Object.values(qty).filter(value => Number(value) > 0).length, [qty]);
-
-  async function uploadPhoto(material: string, file: File | null) {
-    if (!file || !data) return;
-    setUploading(material);
-    setFormError(null);
-    const result = await uploadReceiveProof(data.order.id, file);
-    setUploading(null);
-    if (result.error) {
-      setFormError(`Foto ${material} gagal diunggah: ${result.error.message}`);
-      return;
-    }
-    setPhotos(previous => ({ ...previous, [material]: { path: result.path, url: result.url } }));
-  }
+  const rows = (data?.materials ?? []).map((row, i) => ({ ...row, amount: Number(qty[i] ?? ''), file: files[i] }));
+  const filled = rows.filter(row => row.amount > 0);
+  const complete = rows.length > 0 && rows.every(row => row.remaining !== null && row.amount >= row.remaining);
+  const invalid = rows.some(row => !Number.isFinite(row.amount) || row.amount < 0 || row.amount > 1e9 || (!!row.file !== (row.amount > 0)));
+  const canSave = !busy && !invalid && !!pic.trim() && !!date && (filled.length > 0 || (complete && final));
 
   async function submit() {
-    if (!data) return;
-    const lines = data.materials
-      .map(material => ({ material: material.material, unit: material.unit, qty: Number(qty[material.material] ?? 0), photoPath: photos[material.material]?.path ?? null }))
-      .filter(line => Number.isFinite(line.qty) && line.qty > 0);
-    if (lines.length === 0) {
-      setFormError('Isi qty minimal satu material.');
-      return;
-    }
+    if (!canSave || pending.current || !data) return;
+    pending.current = true;
     setBusy(true);
-    setFormError(null);
-    const result = await saveReceiveForm(token, { lines, picId: pic.trim() || null, date: date || null });
-    setBusy(false);
-    if (result.error) {
-      setFormError(result.error.message);
-      return;
-    }
-    setSaved(true);
+    setError('');
+    try {
+      const lines = [];
+      for (const row of filled) {
+        if (!row.file) throw new Error('Bukti foto wajib diisi.');
+        const photoPath = uploads.current.get(row.file) ?? await uploadReceiveProof(data.order.id, row.file, token);
+        uploads.current.set(row.file, photoPath);
+        lines.push({ material: row.material, unit: row.unit, qty: row.amount, photoPath });
+      }
+      await saveReceiveForm(token, { orderId: data.order.id, actionKey, revision: data.revision, lines, picId: pic.trim(), date, final: complete && final });
+      setSaved(true);
+    } catch (e) { setError(e instanceof Error ? e.message : 'Penerimaan belum tersimpan.'); }
+    finally { pending.current = false; setBusy(false); }
   }
 
-  return <div className="min-h-dvh bg-background px-4 py-6 text-foreground">
-    <main className="mx-auto w-full max-w-md space-y-4">
-      <header className="space-y-1">
-        <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Konveksi · Penerimaan Barang</p>
-        <h1 className="text-lg font-semibold leading-tight">{data ? data.order.product : 'Memuat form…'}</h1>
-        {data && <p className="text-[13px] text-muted-foreground">Client: {data.order.brand || '—'}</p>}
-      </header>
-
-      {error && <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-[13px] text-destructive">
-        {error === 'NOT_FOUND' ? 'Tautan form tidak valid atau sudah dicabut.' : error}
-      </div>}
-
-      {!data && !error && <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Loader2 className="h-4 w-4 animate-spin" /> Memuat material client…
-      </p>}
-
-      {data && saved && <div className="space-y-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-5 text-[13px] text-emerald-900">
-        <p className="text-base font-semibold">Penerimaan tersimpan</p>
-        <p>{filled} material tercatat dan langsung masuk ke dashboard produksi. Form ini boleh ditutup.</p>
-        <Button type="button" variant="outline" className="h-9" onClick={() => setSaved(false)}>Isi lagi</Button>
-      </div>}
-
-      {data && !saved && <>
-        <section className="space-y-2">
-          <h2 className="text-[13px] font-semibold">Material dari client</h2>
-          {data.materials.length === 0 && <p className="text-[13px] text-muted-foreground">Order ini tidak punya material yang disediakan client.</p>}
-          <div className="divide-y rounded-lg border">
-            {data.materials.map(material => <div key={material.material} className="flex items-center gap-3 px-3 py-2.5">
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[13px] font-medium">{material.material}</p>
-                <p className="text-[11px] text-muted-foreground">{material.qtyPerPiece.toLocaleString('id-ID')} {material.unit}/pcs</p>
-              </div>
-              <label className="relative flex size-10 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-md border border-dashed border-neutral-400 bg-background">
-                {photos[material.material]
-                  ? <img src={photos[material.material].url} alt={`Foto ${material.material}`} className="size-full object-cover" />
-                  : uploading === material.material
-                    ? <Loader2 className="h-4 w-4 animate-spin text-neutral-500" />
-                    : <Camera className="h-4 w-4 text-neutral-500" />}
-                <input type="file" accept="image/*" capture="environment" className="sr-only"
-                  aria-label={`Foto ${material.material}`}
-                  disabled={uploading === material.material}
-                  onChange={event => { void uploadPhoto(material.material, event.target.files?.[0] ?? null); event.target.value = ''; }} />
-              </label>
-              <Input
-                type="number" inputMode="decimal" min={0} step="0.01"
-                aria-label={`Qty diterima ${material.material}`}
-                value={qty[material.material] ?? ''}
-                onChange={event => setQty(previous => ({ ...previous, [material.material]: event.target.value }))}
-                className="h-10 w-24 text-right text-[13px]"
-                placeholder="0"
-              />
-              <span className="w-8 text-[12px] text-muted-foreground">{material.unit}</span>
-            </div>)}
+  return <main className="mx-auto w-full max-w-md space-y-4 px-4 py-5 text-foreground">
+    {onBack && <Button variant="outline" disabled={busy} onClick={onBack}>Kembali ke antrean</Button>}
+    <header>
+      <h1 className="text-lg font-semibold">{data?.order.product ?? 'Penerimaan Barang'}</h1>
+      {data && <p className="break-words text-sm">{data.order.brand} · {data.order.productionCode}</p>}
+    </header>
+    {!data && !error && <p role="status">Memuat material client…</p>}
+    {saved ? <div className="space-y-3">
+      <p role="status">{final && complete ? 'Penerimaan lengkap. Menunggu persetujuan owner.' : 'Penerimaan tersimpan.'}</p>
+      {!onBack && !final && <Button onClick={() => {
+        setSaved(false); setData(undefined); setFiles({}); setQty({}); setActionKey(randomUuid()); setReload(n => n + 1);
+      }}>Catat pengiriman berikutnya</Button>}
+    </div> : data && (data.order.stage !== 'RECEIVE' || data.final ? <p>Penerimaan ditutup.</p> : !rows.length ? <p>Tidak ada material client.</p> :
+      <fieldset disabled={busy} className="min-w-0 space-y-4">
+        <legend className="text-sm font-semibold">Material dari client</legend>
+        {rows.map((row, i) => <section key={row.material} className="space-y-2 rounded-lg border p-3 text-sm tabular-nums">
+          <h2 className="break-words font-semibold">{row.material}</h2>
+          <div className="grid grid-cols-2 gap-2 text-xs">
+            <span>Kebutuhan: {row.required ?? '—'} {row.bomUnit}</span>
+            <span>Qty kirim: {row.shipped === null ? '—' : `${row.shipped} ${row.unit}`}</span>
+            <span>Diterima: {row.received} {row.unit}</span>
+            <strong>Sisa: {row.remaining === null ? 'Belum diketahui' : `${row.remaining} ${row.unit}`}</strong>
           </div>
-          <p className="text-[11px] text-muted-foreground">{filled}/{data.materials.length} material terisi.</p>
-        </section>
-
-        <section className="grid grid-cols-2 gap-3">
-          <div className="space-y-1.5">
-            <Label htmlFor="pic" className="text-[12px]">Diterima oleh</Label>
-            <Input id="pic" value={pic} onChange={event => setPic(event.target.value)} placeholder="Nama penerima" className="h-10 text-[13px]" />
+          <div className="flex flex-wrap items-center gap-2">
+            <Label htmlFor={`qty-${i}`}>Qty diterima</Label>
+            <Input id={`qty-${i}`} type="number" inputMode="decimal" min={0} max={1e9} step="any" aria-label={`Qty diterima ${row.material}`}
+              value={qty[i] ?? ''} onChange={event => { setFinal(false); setQty({ ...qty, [i]: event.target.value }); }} className="h-10 w-28 text-right" />
+            <span>{row.unit}</span>
           </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="date" className="text-[12px]">Tanggal</Label>
-            <AppDatePicker id="date" value={date} onChange={setDate} className="[&>input]:h-10 [&>input]:text-[13px] [&>button]:h-10" />
-          </div>
-        </section>
-
-        {formError && <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-[13px] text-destructive">{formError}</div>}
-
-        <Button type="button" className="h-11 w-full text-[14px]" disabled={busy || data.materials.length === 0} onClick={() => { void submit(); }}>
-          {busy ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Menyimpan…</> : 'Simpan penerimaan'}
-        </Button>
-      </>}
-    </main>
-  </div>;
+          <ProofPicker material={row.material} file={row.file} change={file => setFiles({ ...files, [i]: file })} />
+          {row.amount > 0 && !row.file && <p className="text-xs text-destructive">Bukti foto wajib diisi.</p>}
+          {((row.file && !row.amount) || row.amount < 0 || row.amount > 1e9) && <p className="text-xs text-destructive">Periksa qty diterima.</p>}
+        </section>)}
+        <div className="grid grid-cols-2 gap-3">
+          <div className="space-y-1.5"><Label htmlFor="pic">Diterima Oleh</Label>
+            <Input id="pic" maxLength={200} value={pic} onChange={event => setPic(event.target.value)} placeholder="Nama penerima" /></div>
+          <div className="space-y-1.5"><Label htmlFor="date">Tanggal</Label>
+            <AppDatePicker id="date" value={date} onChange={setDate} /></div>
+        </div>
+        <Label><input type="checkbox" disabled={!complete} checked={complete && final} onChange={e => setFinal(e.target.checked)} />Semua material client sudah lengkap</Label>
+        <Button className="h-11 w-full" disabled={!canSave} onClick={() => void submit()}>{busy ? 'Menyimpan…' : final && complete ? 'Konfirmasi lengkap' : 'Simpan penerimaan'}</Button>
+      </fieldset>)}
+    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+  </main>;
 }

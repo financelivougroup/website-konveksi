@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { parseSamplingCode } from '@/lib/sampling';
 import type { PostgrestError } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 import type { SamplingAudit, SamplingRequest } from '@/types/sampling';
@@ -50,7 +51,7 @@ const bom = z.strictObject({ revision: positiveRevision, materialSource: materia
  * (supabase/migrations/2026-11-07-sampling-workflow.sql). Only after the parent drops that
  * raise may such rows exist; until then this parser is deliberately ahead of the server.
  */
-const decision = z.strictObject({ value: z.enum(['APPROVED', 'REJECTED']), audit });
+const decision = z.strictObject({ value: z.enum(['APPROVED', 'REJECTED']), audit: audit.extend({ clientReportedDate: date.nullable() }) });
 const mediaRef = z.strictObject({
   path: z.string().regex(/^[0-9a-f-]{36}\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.(jpg|png|webp|mp4|webm)$/),
   contentType: z.enum(['image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'video/webm']),
@@ -63,9 +64,10 @@ const mediaRef = z.strictObject({
     && value.mediaType === (value.contentType.startsWith('video/') ? 'VIDEO' : 'PHOTO');
 });
 const mediaRefs = z.array(mediaRef).refine(values => new Set(values.map(value => value.path)).size === values.length);
+const sampleCode = z.string().refine(code => /^SMP-[1-9][0-9]*$/.test(code) || !!parseSamplingCode(code));
 const attempt = z.strictObject({
   evidenceWaivedForTesting: z.boolean().optional(), evidenceWaivedBy: uuid.nullable().optional(), evidenceWaivedAt: z.iso.datetime({ offset: true }).nullable().optional(),
-  id: uuid, sequence: positiveRevision, stage: z.enum(['PROGRESS', 'WAITING_CONFIRMATION', 'COMPLETED']),
+  id: uuid, sequence: positiveRevision, designVersion: positiveRevision.nullish(), sampleCode: sampleCode.optional(), stage: z.enum(['PROGRESS', 'WAITING_CONFIRMATION', 'COMPLETED']),
   decision: decision.nullable(), bomRevisions: z.array(bom),
   completionDate: date.nullable().default(null), proofPola: z.string().nullable().default(null), polaMaster: z.string().nullable().default(null),
   workNote: z.string().nullable().default(null), mediaRefs: mediaRefs.default([]),
@@ -73,10 +75,11 @@ const attempt = z.strictObject({
 }).superRefine((value, context) => {
   const fail = () => context.addIssue({ code: 'custom', message: 'Inconsistent attempt lifecycle/history' });
   if (value.bomRevisions.some((entry, index) => entry.revision !== index + 1)) fail();
-  if (value.stage === 'PROGRESS' && (value.decision?.value === 'APPROVED' || value.bomRevisions.length > 0)) fail();
+  if (value.stage === 'PROGRESS' && value.decision?.value === 'APPROVED') fail();
   if (value.stage === 'COMPLETED' && !value.decision) fail();
   if (value.stage === 'WAITING_CONFIRMATION' && value.decision?.value === 'REJECTED') fail();
-  if (value.bomRevisions.length && value.decision?.value !== 'APPROVED') fail();
+  // Rejection returns the attempt to Progress, retaining its unconfirmed draft history.
+  if (value.bomRevisions.length && value.stage === 'PROGRESS' && value.decision?.value !== 'REJECTED') fail();
   if ((value.progressRecordedBy === null) !== (value.progressRecordedAt === null)) fail();
   if (value.evidenceWaivedForTesting && (!value.evidenceWaivedBy || !value.evidenceWaivedAt || value.mediaRefs.length > 0 || !value.completionDate || !value.workNote?.trim())) fail();
   if (value.mediaRefs.some(ref => ref.path.split('/')[1] !== value.id)) fail();
@@ -86,13 +89,27 @@ const attempt = z.strictObject({
   } else if (confirmed.length > 0) fail();
 });
 const aggregate = z.strictObject({
-  id: uuid, sampleCode: z.string().regex(/^SMP-[1-9][0-9]*$/), clientId, product: nonblank,
+  id: uuid, sampleCode, clientId, product: nonblank,
   requestDetails: requestDetails.nullable().default(null),
   revision, stage, activeAttemptId: uuid.nullable(), attempts: z.array(attempt),
 }).superRefine((value, context) => {
   const fail = () => context.addIssue({ code: 'custom', message: 'Inconsistent request lifecycle/history' });
   if (new Set(value.attempts.map(entry => entry.id)).size !== value.attempts.length) fail();
   if (value.attempts.some((entry, index) => entry.sequence !== index + 1)) fail();
+  const current = parseSamplingCode(value.sampleCode);
+  let offset = 0;
+  for (const entry of value.attempts) {
+    const code = entry.sampleCode ?? (entry.id === value.activeAttemptId ? value.sampleCode : undefined);
+    if (!code) continue;
+    if (entry.id === value.activeAttemptId && code !== value.sampleCode) fail();
+    if (!current) {
+      if (code !== value.sampleCode) fail();
+      continue;
+    }
+    const parsed = parseSamplingCode(code);
+    if (!parsed || parsed.productCode !== current.productCode || parsed.number - entry.sequence < offset) fail();
+    else offset = parsed.number - entry.sequence;
+  }
   if (value.stage === 'REQUEST') {
     if (value.activeAttemptId !== null || value.attempts.length !== 0 || (value.requestDetails === null && value.revision !== 0)) fail();
   } else {
@@ -112,8 +129,8 @@ const receiptSchema = z.strictObject({ actionKey: uuid, requestId: uuid, applied
   .refine(value => value.requestId === value.request.id && value.appliedRevision === value.request.revision);
 
 /** Server audit is never caller input. Evidence references remain opaque, not fetched URLs. */
-export type SamplingAuditInput = Pick<SamplingAudit, 'clientReportedDate' | 'note' | 'evidenceRef'>;
-const deleteInput = z.strictObject({ actionKey: uuid, requestId: uuid, expectedRevision: revision, confirmationCode: z.string().regex(/^SMP-[1-9][0-9]*$/) });
+export type SamplingAuditInput = Pick<SamplingAudit<string | null>, 'clientReportedDate' | 'note' | 'evidenceRef'>;
+const deleteInput = z.strictObject({ actionKey: uuid, requestId: uuid, expectedRevision: revision, confirmationCode: sampleCode });
 export type DeleteSamplingRequestInput = z.input<typeof deleteInput>;
 const deleteReceipt = z.strictObject({ actionKey: uuid, requestId: uuid, deleted: z.literal(true) });
 /** Terminal receipt is definitive: never read a deleted aggregate or infer success from NOT_FOUND.
@@ -137,20 +154,18 @@ const waitingDetailsInput = z.strictObject({ ...targetFields, proofPola: nonblan
 export type SaveSamplingWaitingDetailsInput = z.input<typeof waitingDetailsInput>;
 const progressInput = z.strictObject({ ...targetFields, completionDate: date.nullable().optional(), note: z.string(), mediaRefs }).refine(value =>
   value.mediaRefs.every(ref => ref.path.startsWith(`${value.requestId}/${value.attemptId}/`)));
-const submitProgressInput = z.strictObject({ ...targetFields, completionDate: date, note: nonblank, mediaRefs, allowMissingEvidenceForTesting: z.boolean().optional() }).refine(value =>
-  (value.mediaRefs.length > 0 || value.allowMissingEvidenceForTesting === true)
+const submitProgressInput = z.strictObject({ ...targetFields, completionDate: date, note: z.string(), mediaRefs, allowMissingEvidenceForTesting: z.boolean().optional() }).refine(value =>
+  (value.mediaRefs.length > 0 || (value.allowMissingEvidenceForTesting === true && !!value.note.trim()))
   && value.mediaRefs.every(ref => ref.path.startsWith(`${value.requestId}/${value.attemptId}/`)));
 export type SaveSamplingProgressInput = z.input<typeof progressInput>;
 export type SubmitSamplingProgressInput = z.input<typeof submitProgressInput>;
-/** Frontend-only relaxation: a rejection may be recorded without a reason while the client
- * form no longer collects note/evidenceRef (audit is sent as `note: ''`, `evidenceRef: null`).
- * TODO(server rule to relax): `public.sampling_mutate` still raises
- * `INVALID_INPUT: rejection reason` for `p_input->>'decision' = 'REJECTED'` with blank note and
- * evidenceRef (supabase/migrations/2026-11-07-sampling-workflow.sql). The parent must drop that
- * raise in SQL before this submission can persist; no migration is applied here.
- */
-const decisionInput = z.strictObject({ ...targetFields, decision: z.enum(['APPROVED', 'REJECTED']), audit: auditInput });
+const decisionInput = z.strictObject({ ...targetFields, decision: z.enum(['APPROVED', 'REJECTED']), audit: auditInput.extend({ clientReportedDate: date.nullable() }) });
 const draftInput = z.strictObject({ ...targetFields, expectedBomRevision: revision, materialSource, lines: draftLines });
+const waitingBundleInput = waitingDetailsInput.extend({
+  draft: draftInput.pick({ expectedBomRevision: true, materialSource: true, lines: true }).nullable(),
+  verdict: decisionInput.pick({ decision: true, audit: true }).nullable(),
+});
+export type WaitingBundleInput = z.input<typeof waitingBundleInput>;
 const confirmInput = z.strictObject({ ...targetFields, bomRevision: positiveRevision, audit: auditInput });
 export type CreateSamplingRequestInput = z.input<typeof createInput>;
 export type StartSamplingAttemptInput = z.input<typeof startInput>;
@@ -247,7 +262,7 @@ export async function actionGet(actionKey: string): Promise<SamplingResult<Sampl
   } catch (error) { return failure(error); }
 }
 
-type MutationInput = SaveSamplingWaitingDetailsInput | SaveSamplingProgressInput | CreateSamplingRequestInput | UpdateSamplingRequestDetailsInput | StartSamplingAttemptInput | RecordSamplingDecisionInput | SaveSamplingBomDraftInput | ConfirmSamplingBomInput;
+type MutationInput = WaitingBundleInput | SaveSamplingWaitingDetailsInput | SaveSamplingProgressInput | CreateSamplingRequestInput | UpdateSamplingRequestDetailsInput | StartSamplingAttemptInput | RecordSamplingDecisionInput | SaveSamplingBomDraftInput | ConfirmSamplingBomInput;
 async function mutate<T extends MutationInput>(name: string, input: T, schema: z.ZodType<T>): Promise<SamplingResult<SamplingMutationReadback>> {
   try {
     // Strict parsing reconstructs only reviewed fields, including nested objects. Never spread caller data into RPCs.
@@ -257,18 +272,56 @@ async function mutate<T extends MutationInput>(name: string, input: T, schema: z
     return await readMutationReceipt(name, payload, result.data);
   } catch (error) { return failure(error); }
 }
+// Older receipts omit the optional projection. Compare the codes separately
+// in matchesSamplingHistory, retaining exact equality for every other field.
+function withoutAttemptCodes(request: SamplingRequest) {
+  return { ...request, attempts: request.attempts.map(entry => ({ ...entry, sampleCode: undefined })) };
+}
+
+function matchesSamplingHistory(saved: SamplingRequest, latest: SamplingRequest): boolean {
+  if (saved.attempts.some((entry, i) => {
+    const actual = latest.attempts[i];
+    const code = entry.sampleCode ?? (entry.id === saved.activeAttemptId ? saved.sampleCode : undefined);
+    return actual?.id !== entry.id || (code && actual.sampleCode && code !== actual.sampleCode);
+  })) return false;
+  const before = parseSamplingCode(saved.sampleCode);
+  const after = parseSamplingCode(latest.sampleCode);
+  if (!before || !after) return saved.sampleCode === latest.sampleCode;
+  // The first start consumes the number reserved at creation. Later starts can skip numbers.
+  if (latest.attempts[0]?.sampleCode && !saved.attempts.length && latest.attempts[0].sampleCode !== saved.sampleCode) return false;
+  const reservedSequence = Math.max(1, saved.attempts.length);
+  for (const entry of latest.attempts.slice(reservedSequence)) {
+    const parsed = parseSamplingCode(entry.sampleCode ?? '');
+    if (parsed && parsed.number - before.number < entry.sequence - reservedSequence) return false;
+  }
+  const retries = latest.attempts.length - reservedSequence;
+  return before.productCode === after.productCode && (retries > 0
+    ? after.number - before.number >= retries : after.number === before.number);
+}
+
 async function readMutationReceipt(name: string, payload: MutationInput, value: unknown): Promise<SamplingResult<SamplingMutationReadback>> {
   try {
     const receipt = parse(receiptSchema, value);
     if (!receipt || receipt.actionKey !== payload.actionKey) throw new SamplingContractError('Receipt action key mismatch');
     if ('requestId' in payload) {
-      if (receipt.requestId !== payload.requestId || receipt.appliedRevision !== payload.expectedRevision + 1
+      if (receipt.requestId !== payload.requestId || receipt.appliedRevision !== payload.expectedRevision + 1 + ('draft' in payload ? Number(!!payload.draft) + Number(!!payload.verdict) : 0)
         || ('attemptId' in payload && receipt.request.activeAttemptId !== payload.attemptId)) throw new SamplingContractError('Receipt operation target/revision mismatch');
       if ('requestDetails' in payload) {
         if (receipt.request.stage !== 'REQUEST' || !sameJson(receipt.request.requestDetails, payload.requestDetails)) throw new SamplingContractError('Request details receipt mismatch');
       } else {
       const active = receipt.request.attempts.at(-1);
       if (!active) throw new SamplingContractError('Receipt missing active attempt');
+      if ('draft' in payload) {
+        const { draft, verdict } = payload;
+        const bom = active.bomRevisions.at(-1);
+        if (active.proofPola !== payload.proofPola || active.polaMaster !== payload.polaMaster
+          || active.stage !== (verdict?.decision === 'REJECTED' ? 'PROGRESS' : 'WAITING_CONFIRMATION')
+          || (verdict ? active.decision?.value !== verdict.decision || !sameAudit(active.decision.audit, verdict.audit) : active.decision !== null)
+          || (draft && (!bom || bom.confirmation || bom.revision !== draft.expectedBomRevision + 1
+            || bom.materialSource !== draft.materialSource || !sameJson(bom.lines, draft.lines)))) {
+          throw new SamplingContractError('Waiting bundle receipt mismatch');
+        }
+      }
       if (name === 'sampling_start_attempt' && (active.decision !== null || active.bomRevisions.length !== 0 || active.stage !== 'PROGRESS')) throw new SamplingContractError('Start receipt mismatch');
       if ('decision' in payload && (active.decision?.value !== payload.decision || !(payload.decision === 'REJECTED' ? ['COMPLETED', 'PROGRESS'].includes(active.stage) : active.stage === 'WAITING_CONFIRMATION') || !sameAudit(active.decision.audit, payload.audit))) throw new SamplingContractError('Decision receipt mismatch');
       if (name === 'sampling_waiting_details_save' && 'proofPola' in payload && (active.proofPola !== payload.proofPola || active.polaMaster !== payload.polaMaster || active.stage !== 'WAITING_CONFIRMATION' || active.decision)) throw new SamplingContractError('Waiting details receipt mismatch');
@@ -281,7 +334,7 @@ async function readMutationReceipt(name: string, payload: MutationInput, value: 
       }
       if ('lines' in payload) {
         const saved = active.bomRevisions.at(-1);
-        if (!saved || saved.revision !== payload.expectedBomRevision + 1 || saved.confirmation !== null || saved.materialSource !== payload.materialSource || !sameJson(saved.lines, payload.lines)) throw new SamplingContractError('BOM draft receipt mismatch');
+        if (active.stage !== 'WAITING_CONFIRMATION' || !saved || saved.revision !== payload.expectedBomRevision + 1 || saved.confirmation !== null || saved.materialSource !== payload.materialSource || !sameJson(saved.lines, payload.lines)) throw new SamplingContractError('BOM draft receipt mismatch');
       }
       if ('bomRevision' in payload) {
         const saved = active.bomRevisions.at(-1);
@@ -294,9 +347,9 @@ async function readMutationReceipt(name: string, payload: MutationInput, value: 
     }
     const latest = await get(receipt.requestId);
     if (latest.error) return { data: null, error: new SamplingReadbackError(receipt, latest.error) };
-    if (!latest.data || latest.data.revision < receipt.appliedRevision || latest.data.sampleCode !== receipt.request.sampleCode
+    if (!latest.data || latest.data.revision < receipt.appliedRevision || !matchesSamplingHistory(receipt.request, latest.data)
       || latest.data.clientId !== receipt.request.clientId || latest.data.product !== receipt.request.product
-      || (latest.data.revision === receipt.appliedRevision && !sameJson(latest.data, receipt.request))) {
+      || (latest.data.revision === receipt.appliedRevision && !sameJson(withoutAttemptCodes(latest.data), withoutAttemptCodes(receipt.request)))) {
       return { data: null, error: new SamplingReadbackError(receipt, new SamplingContractError('Readback regressed or changed immutable identity')) };
     }
     return { data: { receipt, latest: latest.data }, error: null };
@@ -306,6 +359,7 @@ export type SamplingOperation =
   | { kind: 'createRequest'; input: CreateSamplingRequestInput }
   | { kind: 'updateRequestDetails'; input: UpdateSamplingRequestDetailsInput }
   | { kind: 'startAttempt'; input: StartSamplingAttemptInput }
+  | { kind: 'saveWaitingBundle'; input: WaitingBundleInput }
   | { kind: 'saveWaitingDetails'; input: SaveSamplingWaitingDetailsInput }
   | { kind: 'saveProgressDraft'; input: SaveSamplingProgressInput }
   | { kind: 'submitProgress'; input: SubmitSamplingProgressInput }
@@ -319,6 +373,7 @@ export async function recoverOperation(operation: SamplingOperation): Promise<Sa
       createRequest: { name: 'sampling_create_request', schema: createInput },
       updateRequestDetails: { name: 'sampling_request_details_save', schema: detailsInput },
       startAttempt: { name: 'sampling_start_attempt', schema: startInput },
+      saveWaitingBundle: { name: 'sampling_waiting_bundle', schema: waitingBundleInput },
       saveWaitingDetails: { name: 'sampling_waiting_details_save', schema: waitingDetailsInput },
       saveProgressDraft: { name: 'sampling_progress_save', schema: progressInput },
       submitProgress: { name: 'sampling_progress_submit', schema: submitProgressInput },
@@ -351,7 +406,7 @@ function sameJson(actual: unknown, expected: unknown): boolean {
   }
   return false;
 }
-function sameAudit(actual: SamplingAudit, expected: SamplingAuditInput): boolean {
+function sameAudit(actual: SamplingAudit<string | null>, expected: SamplingAuditInput): boolean {
   return actual.clientReportedDate === expected.clientReportedDate && actual.note === expected.note && actual.evidenceRef === expected.evidenceRef;
 }
 /** Caller supplies a stable action key; server allocates code and request UUID. */
@@ -372,3 +427,4 @@ export function saveProgressDraft(input: SaveSamplingProgressInput) { return mut
 export function submitProgress(input: SubmitSamplingProgressInput) { return mutate('sampling_progress_submit', input, submitProgressInput); }
 
 export function saveWaitingDetails(input: SaveSamplingWaitingDetailsInput) { return mutate('sampling_waiting_details_save', input, waitingDetailsInput); }
+export function saveWaitingBundle(input: WaitingBundleInput) { return mutate('sampling_waiting_bundle', input, waitingBundleInput); }

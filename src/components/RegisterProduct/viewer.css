@@ -1,0 +1,65 @@
+.design-viewer {
+  --frame: clamp(500px, 88dvh, min(880px, 67vw));
+  --photo-height: calc(var(--frame) - 8.5rem);
+  grid-template-columns: auto;
+  max-height: 96dvh;
+}
+.design-viewer:has(.design-form) {
+  grid-template-columns: auto auto;
+}
+.design-preview {
+  height: var(--frame);
+  width: max(296px, calc(var(--frame) * 0.5625));
+}
+.design-thumbs {
+  position: absolute;
+  right: calc(100% + 12px);
+  top: 0;
+  max-height: 100%;
+  flex-direction: column;
+}
+.design-form {
+  height: var(--frame);
+  width: min(41vw, calc(var(--frame) * 0.71));
+}
+@media (max-width: 1000px), (max-height: 560px) {
+  .design-viewer {
+    --frame: clamp(500px, 82dvh, 710px);
+  }
+  .design-thumbs {
+    position: static;
+    flex-direction: row;
+    grid-column: 1;
+    grid-row: 2;
+    max-width: max(296px, calc(var(--frame) * 0.5625));
+  }
+  .design-thumbs > button {
+    height: 56px;
+    width: 42px;
+  }
+  .design-viewer {
+    overflow-y: auto;
+  }
+}
+@media (max-width: 800px), (max-height: 560px) {
+  .design-viewer {
+    display: flex;
+    flex-direction: column;
+    width: min(94vw, 420px);
+  }
+  .design-viewer > * {
+    flex-shrink: 0;
+    width: 100%;
+    max-width: 100%;
+  }
+  .design-viewer:has(.design-form) {
+    --frame: clamp(330px, 54dvh, 560px);
+  }
+  .design-form {
+    height: auto;
+  }
+}
+[data-slot="dialog-overlay"]:has(+ .design-create) {
+  background-color: rgb(0 0 0 / 8%);
+  backdrop-filter: blur(12px);
+}

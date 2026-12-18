@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AppDatePicker } from '@/components/AppDatePicker';
 import { ImagePlus, Loader2, Trash2 } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -9,11 +9,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Label } from '@/components/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { BOM_TABLE, BOM_TABLE_CARD, BOM_TABLE_CONTENT } from '@/lib/tableStyles';
-import { productPhotoUrl, uploadProductPhoto } from '@/services/productPhotos';
+import { useProductPhotoUrl } from '@/hooks/useProductPhotoUrl';
+import { uploadProductPhoto } from '@/services/productPhotos';
 import * as service from '@/services/productionOrders';
 import type { ProductionMaterialReceipt } from '@/services/productionOrders';
 import { draftRows, receiptLines, type DraftRow } from '@/lib/materialReceiptDraft';
-import { receiveProofUrl } from '@/services/receiveForm';
+import { ReceiveProof } from './ReceiveProof';
 
 interface Props {
   orderId: string;
@@ -58,7 +59,7 @@ export function ReceivePanel({ orderId, stage, totalPlannedQty, people = [], onS
           return;
         }
         if (receipt.error) setError(receipt.error.message);
-        setRows(draftRows(sourcing.data.rows, receipt.data, totalPlannedQty));
+        setRows(draftRows(sourcing.data.rows, receipt.data));
         setPhotoPath(receipt.data?.photoPath ?? null);
         setPhotos(photosFromReceipt(receipt.data));
         setPicId(receipt.data?.picId ?? null);
@@ -69,7 +70,7 @@ export function ReceivePanel({ orderId, stage, totalPlannedQty, people = [], onS
   }, [orderId, totalPlannedQty]);
 
   /** Foto level receipt lama tetap dipakai sebagai fallback baris tanpa foto. */
-  const savedPhotoUrl = useMemo(() => productPhotoUrl(photoPath), [photoPath]);
+  const savedPhotoUrl = useProductPhotoUrl(photoPath);
 
   async function save() {
     if (readOnly || inFlight.current) return;
@@ -245,7 +246,7 @@ function photosFromReceipt(receipt: ProductionMaterialReceipt | null): Record<st
 
 /** Thumbnail di dalam sel tabel; bukan komponen UI baru, hanya render foto. */
 function RowThumb({ path, alt }: { path: string; alt: string }) {
-  const url = productPhotoUrl(path);
+  const url = useProductPhotoUrl(path);
   if (!url) return <span className="text-[11px] text-muted-foreground">Tanpa URL</span>;
   return <img src={url} alt={alt} className="h-9 w-9 rounded border object-cover" loading="lazy" />;
 }
@@ -322,7 +323,7 @@ export function ReceiveSummary({ orderId, clientName, onOpen }: { orderId: strin
             return <TableRow key={row.materialId}>
               <TableCell className="font-medium">
                 {row.materialId}
-                {received?.photoPath && <a href={receiveProofUrl(received.photoPath)} target="_blank" rel="noreferrer" className="ml-2 text-[11px] font-normal text-blue-600 underline">Foto</a>}
+                {received?.photoPath && <ReceiveProof path={received.photoPath} />}
               </TableCell>
               <TableCell className="text-right tabular-nums">{row.qtyPerPiece.toLocaleString('id-ID')}</TableCell>
               <TableCell>{row.unit}</TableCell>

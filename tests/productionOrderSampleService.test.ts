@@ -33,6 +33,23 @@ test('sample save uses exact reviewed order payload, preserving separate planned
   }, selection } } }]);
 });
 
+test('omitted references keep both RPC signatures intact for a manual client', async () => {
+  for (const sampleSelection of [selection, undefined]) {
+    const h = harness([{ data: { id: 'PO-1', variations: [] }, error: null }]);
+    const result = await h.service.save({ ...input, brand: 'Jojocara', clientProductionCode: undefined, productId: undefined, sampleSelection });
+    assert.equal(result.error, null);
+    const { args } = plain(h.calls[0]);
+    if (sampleSelection) {
+      assert.equal(args.p_input.order.productId, null);
+      assert.equal(args.p_input.order.clientProductionCode, null);
+      assert.deepEqual(args.p_input.selection, selection);
+    } else {
+      assert.equal(args.p_product_id, null);
+      assert.equal(args.p_client_production_code, null);
+    }
+  }
+});
+
 test('blank client references pass through create and legacy edit without changing sample provenance', async () => {
   for (const clientProductionCode of ['', '   ', '  Buyer_REF-01  ']) {
     for (const legacy of [false, true]) {
@@ -79,14 +96,19 @@ test('malformed save responses never masquerade as saved order identities', asyn
   }
 });
 
-test('legacy edits keep their RPC; new creates require eligibility and supplied plans must be positive safe integers', async () => {
+test('legacy edits keep their RPC; draft creates can omit samples and supplied plans must be positive safe integers', async () => {
   const h = harness([{ data: { id: 'old', variations: [] }, error: null }]);
   assert.equal((await h.service.save({ ...input, id: 'old', sampleSelection: undefined })).error, null);
   assert.equal(h.calls[0].name, 'order_entry_save');
   for (const bad of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, NaN, Infinity, '20', '', false, {}]) {
     assert.ok((await h.service.save({ ...input, variations: [{ color: 'Navy', size: 'M', plannedQuantity: bad }] })).error);
   }
-  assert.ok((await h.service.save({ ...input, sampleSelection: undefined })).error);
+  const draft = harness([{ data: { id: 'new', variations: [] }, error: null }]);
+  assert.equal((await draft.service.save({ ...input, sampleSelection: undefined, components: [] })).error, null);
+  assert.equal(draft.calls.length, 1);
+  assert.equal(draft.calls[0].name, 'order_entry_save');
+  assert.deepEqual(plain(draft.calls[0].args).p_components, []);
+  assert.deepEqual(plain(draft.calls[0].args).p_variations, input.variations);
   assert.equal(h.calls.length, 1);
 });
 

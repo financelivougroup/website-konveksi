@@ -61,9 +61,20 @@ test('output numbers come from the saved gelar only, never from the draft', () =
 test('every block is read-only while Prepare is locked', () => {
   const cards = source.split('<MarkerPhotoCard').slice(1);
   assert.equal(cards.length, 3);
-  for (const card of cards) assert.match(card, /locked=\{locked\}/);
+  for (const card of cards) assert.match(card, /locked=\{locked \|\| !!photoBusy\}/);
   assert.match(source, /<GelarKainCard rows=\{rows\} picId=\{picId\} date=\{date\} people=\{people\} locked=\{locked\}/);
-  assert.match(source, /const locked = readOnly \|\| !planComplete \|\| !\['owner', 'inventory'\]\.includes\(role\) \|\| loading;/);
+  assert.match(source, /const locked = readOnly \|\| !planComplete \|\| !\['owner', 'inventory'\]\.includes\(role\) \|\| loading \|\| !!loadError \|\| busy \|\| submitting;/);
+});
+
+test('Cutting is only submitted from current Prepare with saved gelar and no pending work', () => {
+  assert.ok(source.includes('!locked && gelarReady && !photoBusy && !remnantsPending && !accessoryBusy'));
+  assert.ok(source.includes('!!savedGelar && !dirty && !!picId.trim() && !!date && colors.every'));
+  assert.ok(source.includes('disabled={!canSubmit}'));
+  assert.ok(source.includes('if (canSubmit) onSubmitCutting()'));
+  assert.ok(read('pages/ProductionMonitoring.tsx').includes("onSubmitCutting={currentLifecycleStage === 'PREPARE' ? () => { void advanceSelectedStage('CUTTING'); } : undefined}"));
+  for (const card of ['AccessoryBomCard', 'MarkerPhotoCard', 'MarkerOutput']) {
+    assert.ok(read(`components/Production/${card}.tsx`).includes('useProductPhotoUrl(path)'));
+  }
 });
 
 test('gelar table has the sheet columns and an automatic footer', () => {

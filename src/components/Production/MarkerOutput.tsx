@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -12,7 +12,8 @@ import {
   type MarkerOutputPlan,
 } from '@/lib/markerOutput';
 import { SamplingMediaField } from '@/components/Sampling/SamplingMediaField';
-import { productPhotoUrl, uploadMarkerRemnantPhoto } from '@/services/productPhotos';
+import { useProductPhotoUrl } from '@/hooks/useProductPhotoUrl';
+import { uploadMarkerRemnantPhoto } from '@/services/productPhotos';
 import * as orders from '@/services/productionOrders';
 
 export interface MarkerOutputProps {
@@ -32,7 +33,17 @@ export interface MarkerOutputProps {
   totalLembar: number;
   /** Read-only saat panel Prepare terkunci (stage lewat / bukan role tulis). */
   locked?: boolean;
+  onPendingChange?: (pending: boolean) => void;
   onSaved?: (value: orders.MarkerRemnants) => void;
+}
+
+function RemnantPhoto({ path, color }: { path?: string | null; color: string }) {
+  const preview = useProductPhotoUrl(path);
+  return <div className="flex min-h-[160px] items-center justify-center rounded bg-slate-100">
+    {preview
+      ? <img src={preview} alt={`Sisa kain ${color}`} className="max-h-[80vh] max-w-full h-auto object-contain" />
+      : <span className="text-[11px] text-slate-500">Belum ada foto</span>}
+  </div>;
 }
 
 interface RemnantDraft {
@@ -51,7 +62,7 @@ const decimal = (value: number) => value.toLocaleString('id-ID', { minimumFracti
  * dari gelar (`metresPerPiece`), jadi tabel hanya berisi angka setelah gelar
  * tersimpan.
  */
-export function MarkerOutput({ orderId, plans, metresPerPiece, locked = false, onSaved }: MarkerOutputProps) {
+export function MarkerOutput({ orderId, plans, metresPerPiece, locked = false, onPendingChange, onSaved }: MarkerOutputProps) {
   const hasGelar = typeof metresPerPiece === 'number' && Number.isFinite(metresPerPiece) && metresPerPiece > 0;
   const rows = useMemo(
     () => (hasGelar ? markerOutputRows(plans, metresPerPiece) : []),
@@ -65,8 +76,9 @@ export function MarkerOutput({ orderId, plans, metresPerPiece, locked = false, o
   const [busy, setBusy] = useState(false);
   const [uploadingColor, setUploadingColor] = useState<string | null>(null);
   const [error, setError] = useState('');
+  const dirty = useRef(false);
   const [saved, setSaved] = useState(false);
-  const loading = loaded.orderId !== orderId;
+  const loading = loaded.orderId !== orderId || !!loaded.error;
 
   useEffect(() => {
     if (!orderId.trim()) return;
@@ -90,6 +102,8 @@ export function MarkerOutput({ orderId, plans, metresPerPiece, locked = false, o
   if (!hasGelar && colors.length === 0) return null;
 
   function update(color: string, patch: Partial<RemnantDraft>) {
+    dirty.current = true;
+    onPendingChange?.(true);
     setSaved(false);
     setDraft(previous => ({
       ...previous,
@@ -99,6 +113,7 @@ export function MarkerOutput({ orderId, plans, metresPerPiece, locked = false, o
 
   function upload(color: string, file: File) {
     setError('');
+    onPendingChange?.(true);
     setUploadingColor(color);
     void uploadMarkerRemnantPhoto(orderId, color, file)
       .then(result => {
@@ -106,11 +121,14 @@ export function MarkerOutput({ orderId, plans, metresPerPiece, locked = false, o
         update(color, { photoPath: result.filePath });
       })
       .catch((failure: unknown) => setError(failure instanceof Error ? failure.message : 'Upload foto sisa kain gagal'))
-      .finally(() => setUploadingColor(null));
+      .finally(() => {
+        setUploadingColor(null);
+        onPendingChange?.(dirty.current);
+      });
   }
 
   async function save() {
-    if (locked || busy) return;
+    if (locked || loading || busy || uploadingColor !== null) return;
     setError('');
     setSaved(false);
     const payload: orders.MarkerRemnantRow[] = [];
@@ -130,8 +148,12 @@ export function MarkerOutput({ orderId, plans, metresPerPiece, locked = false, o
         setError(result.error?.message ?? 'Sisa kain gagal disimpan');
         return;
       }
+      dirty.current = false;
+      onPendingChange?.(false);
       setSaved(true);
       onSaved?.(result.data);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Sisa kain gagal disimpan');
     } finally {
       setBusy(false);
     }
@@ -185,13 +207,8 @@ export function MarkerOutput({ orderId, plans, metresPerPiece, locked = false, o
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {colors.map(color => {
             const entry = draft[color];
-            const preview = productPhotoUrl(entry?.photoPath ?? null);
             return <div key={color} className="space-y-1.5 rounded-md border p-2">
-              <div className="flex min-h-[160px] items-center justify-center rounded bg-slate-100">
-                {preview
-                  ? <img src={preview} alt={`Sisa kain ${color}`} className="max-h-[80vh] max-w-full h-auto object-contain" />
-                  : <span className="text-[11px] text-slate-500">Belum ada foto</span>}
-              </div>
+              <RemnantPhoto path={entry?.photoPath} color={color} />
               <p className="text-[13px] font-semibold leading-5 text-slate-800">{color}</p>
               <div className="flex items-center gap-2">
                 <Input type="number" min={0} step={0.01} inputMode="decimal"
@@ -213,7 +230,7 @@ export function MarkerOutput({ orderId, plans, metresPerPiece, locked = false, o
           {colors.length === 0 && <p className="text-[12px] text-slate-500">Belum ada warna dari rencana variasi.</p>}
         </div>
         {!locked && colors.length > 0 && <div className="flex items-center gap-3">
-          <Button disabled={busy || loading || uploadingColor !== null} onClick={() => { void save(); }}>
+          <Button type="button" disabled={busy || loading || uploadingColor !== null} onClick={() => { void save(); }}>
             {busy ? 'Menyimpan…' : 'Simpan sisa kain'}
           </Button>
           {saved && <span className="text-xs text-muted-foreground">Sisa kain tersimpan.</span>}

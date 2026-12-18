@@ -117,7 +117,7 @@ export function orderEntryValuesFromDetail(detail: OrderEntryDetail) {
   return {
     productionCode: detail.productionCode,
     clientProductionCode: detail.clientProductionCode ?? '',
-    productId: detail.productId,
+    productId: detail.productId ?? '',
     product: detail.product,
     brand: detail.brand,
     variations: detail.variations.map((variation) => ({
@@ -181,6 +181,8 @@ export function variationPhotoPath(
 
 export function orderEntryErrorMessage(error: Error): string {
   const message = error.message;
+  if (/PDFF_ALREADY_USED|production_orders_client_pdff_unique/.test(message)) return 'PDFF sudah masuk produksi. Pilih PDFF lain.';
+  if (/SAMPLE_IDENTITY_MISMATCH|INELIGIBLE_SAMPLE/.test(message)) return 'Pilih sample Completed yang sesuai dengan client dan produk.';
   if (message.includes('ORDER_EDIT_BLOCKED_BY_PROGRESS')) {
     return 'Order berubah menjadi view-only karena progres produksi atau invoice sudah tercatat.';
   }

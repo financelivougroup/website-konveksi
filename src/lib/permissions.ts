@@ -100,25 +100,9 @@ export function canViewAllStaffMoney(role: AppRole | null | undefined): boolean 
   return role === 'owner' || role === 'finance'
 }
 
-/**
- * Siapa yang boleh mengubah produk di Register Product.
- *
- * Keputusan bisnis (spesifikasi registered product): **Owner, Inventory, dan
- * Finance**. Role lain hanya boleh membaca. Produk sendiri hanya lahir dari
- * sampling approved; tidak ada penambahan manual, jadi daftar ini mengatur
- * edit field non-identitas (kategori, PIC, foto).
- *
- * Seperti aturan role lain di berkas ini, daftarnya allow-list eksplisit agar
- * role baru tidak otomatis mendapat hak tulis. Server tetap wajib menegakkan
- * aturan yang sama; fungsi ini hanya mengatur tampilan tombol/form.
- */
-export const REGISTER_PRODUCT_EDITOR_ROLES: readonly AppRole[] = ['owner', 'inventory', 'finance']
+/** Only owner and inventory may save approved design media and PIC. */
+export const REGISTER_PRODUCT_EDITOR_ROLES: readonly AppRole[] = ['owner', 'inventory']
 
-/** True bila role ini boleh mengubah produk. `null` ditolak. */
 export function canManageRegisterProduct(role: AppRole | null | undefined): boolean {
-  return role === 'owner' || role === 'inventory' || role === 'finance'
+  return role != null && REGISTER_PRODUCT_EDITOR_ROLES.includes(role)
 }
-
-/** Kalimat penjelas untuk pengguna yang tidak berhak mengubah produk. */
-export const REGISTER_PRODUCT_EDIT_HINT =
-  'Hanya role Owner, Inventory, dan Finance yang bisa mengubah produk.'

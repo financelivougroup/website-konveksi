@@ -232,7 +232,8 @@ test('the Request dialog renders one sourcing table and no price or receipt cont
   assert.doesNotMatch(dialogSource, /Komponen harga per potong/);
   assert.doesNotMatch(dialogSource, /name=\{`components\./);
   assert.match(dialogSource, /Disediakan oleh/);
-  assert.match(dialogSource, /Harga satuan/);
+  assert.doesNotMatch(dialogSource, /<TableHead[^>]*>Harga satuan</);
+  assert.match(dialogSource, /unitPrice: row\.unitPrice == null/);
   assert.match(dialogSource, /Tambah material lain/);
   assert.match(dialogSource, /const sourcingEditable = !readOnly && \(EDIT_ANY_STAGE \|\| isNewOrder \|\| \(sourcingStage === 'REQUEST' && detail\?\.canEdit === true\)\)/);
   assert.match(dialogSource, /persistMaterialSourcing\(data\.id\)/);
@@ -240,4 +241,19 @@ test('the Request dialog renders one sourcing table and no price or receipt cont
   assert.doesNotMatch(dialogSource, /persistMaterialReceipt/);
   assert.doesNotMatch(dialogSource, /saveMaterialReceipt/);
   assert.doesNotMatch(dialogSource, /Bukti penerimaan material client/);
+});
+
+test('Request distinguishes shipment from the per-piece BOM and receipt', () => {
+  const drafts = dialogDrafts();
+  const row = { materialId: 'TEST', category: 'fabric', unit: 'm', qtyPerPiece: 1.125, providedBy: 'CLIENT', unitPrice: null, shippedQty: 2.5, shippedUnit: 'roll' };
+  const [draft] = drafts.sourcingRowsFromServer([row]);
+  assert.equal(draft.shippedQty, '2.5');
+  assert.equal(draft.shippedUnit, 'roll');
+  assert.equal(draft.unit, 'm');
+  const parsed = drafts.materialSourcingPayload([{ ...draft, shippedQty: '2,5', qtyPerPiece: '1,125' }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(parsed)), { rows: [row], error: null });
+  assert.match(drafts.materialSourcingPayload([{ ...draft, shippedUnit: '' }]).error, /Qty Kirim/);
+  assert.match(drafts.materialSourcingPayload([{ ...draft, shippedQty: '-1' }]).error, /Qty Kirim/);
+  assert.match(dialogSource, /totalMaterialPlan\(watchedVariations\)/);
+  assert.match(dialogSource, /materialRequirement\(row.qtyPerPiece, materialPlan\)/);
 });

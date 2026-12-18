@@ -115,3 +115,10 @@ test('only three valid manual readiness items select Cutting, without creating e
   }
   assert.equal(derivePreparationStep({ fabric: unready, material: unready, marker: unready }), 'PREPARATION');
 });
+test('production snapshot keeps the approved full code including its attempt', () => {
+  const sampleCode = 'SMPL_CSC-14_AT-8';
+  const request = eligibleRequest();
+  const snapshot = createProductionBomSnapshot('order-1', { ...request, sampleCode,
+    attempts: [{ ...request.attempts[0], sampleCode }] }, selection);
+  assert.equal(snapshot.source.sampleCode, sampleCode);
+});

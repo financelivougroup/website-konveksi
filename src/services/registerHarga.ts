@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase';
+import { registerHargaCodes } from '@/lib/registerHargaCodes';
 import { mergeOrderPriceComponents } from '@/lib/orderEntry';
 import type {
   LastPriceMatch,
@@ -52,8 +53,10 @@ function mapRow(row: Record<string, unknown>): RegisterHargaAliased {
     ...values,
     id: row.id as number,
     productionOrderId: row.production_order_id as string,
-    productionCode: (row.production_code as string | null) ?? null,
-    clientProductionCode: (row.client_production_code as string | null) ?? null,
+    ...registerHargaCodes(
+      (row.production_code as string | null) ?? null,
+      (row.client_production_code as string | null) ?? null,
+    ),
     productId: (row.product_id as string | null) ?? null,
     product: (row.product as string | null) ?? null,
     brand: (row.brand as string | null) ?? null,

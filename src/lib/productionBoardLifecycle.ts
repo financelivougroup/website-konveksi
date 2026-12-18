@@ -58,6 +58,9 @@ export function canApproveProductionReceipt(
  */
 export function productionAdvanceErrorMessage(message: string | null | undefined): string {
   const raw = message?.trim() ?? '';
+  if (/SAMPLE_REQUIRED|SAMPLE_IDENTITY_MISMATCH|INELIGIBLE_SAMPLE/.test(raw)) {
+    return 'Pilih dan simpan sample Completed yang sesuai sebelum Costing.';
+  }
   if (raw.includes('INCOMPLETE_PLANS')) {
     return 'Qty Planning belum lengkap. Isi Qty Planning lebih dari 0 untuk setiap variasi, lalu coba lagi.';
   }

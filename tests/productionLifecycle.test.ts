@@ -48,6 +48,11 @@ test('explicit lifecycle renders seven stages with history selection and no futu
   assert.deepEqual(calls, ['REQUEST', 'COSTING', 'RECEIVE', 'PREPARE', 'CUTTING', 'PROGRESS', 'COMPLETED']);
 });
 
+test('board preview highlights the selected stage, not the earlier persisted stage', () => {
+  const steps = buttons({ lifecycleCurrent: 'REQUEST', lifecycleSelected: 'COSTING', onLifecycleSelect: () => {} });
+  assert.deepEqual(steps.filter(step => step.props['aria-current']).map(step => step.props['aria-label']), ['Costing']);
+});
+
 test('busy navigation disables all buttons and callback guards also block forced clicks', () => {
   let calls = 0;
   for (const props of [

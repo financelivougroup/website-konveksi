@@ -166,6 +166,8 @@ test('owner or supervisor approves receipt, only while the order waits in Receiv
 
 test('server refusals become actionable Indonesian sentences', () => {
   assert.match(productionAdvanceErrorMessage('INCOMPLETE_PLANS: variation without planned quantity'), /Qty Planning[\s\S]*setiap variasi/);
+  assert.match(productionAdvanceErrorMessage('REQUEST_SAMPLE_REQUIRED'), /sample Completed/);
+  assert.match(productionAdvanceErrorMessage('INELIGIBLE_SAMPLE'), /sample Completed/);
   assert.match(productionAdvanceErrorMessage('PRICE_NOT_APPROVABLE'), /Harga per potong belum lengkap/);
   assert.match(productionAdvanceErrorMessage('MATERIAL_NOT_RECEIVED'), /Penerimaan material client belum lengkap/);
   assert.match(productionAdvanceErrorMessage('PREPARATION_NOT_READY'), /Preparation belum siap/);
@@ -193,7 +195,7 @@ function pageHandler() {
   }
   assert.ok(end > open, 'handler body is balanced');
   const source = `function make(ctx) {
-    const { selectedGroup, stageBusy, currentLifecycleStage, productionOrderSvc, productionAdvanceErrorMessage, setStageBusy, setStageError, setLifecycleStages, setViewingStage, showToast, reloadLifecycleStages, reloadIntake } = ctx;
+    const { selectedGroup, stageBusy, requestHasSample, lifecycleBusy, currentLifecycleStage, productionOrderSvc, productionAdvanceErrorMessage, setStageBusy, setStageError, setLifecycleStages, setViewingStage, showToast, reloadLifecycleStages, reloadIntake } = ctx;
     const handler = async (target) => {${page.slice(open + 1, end)}};
     return handler;
   }
@@ -206,7 +208,7 @@ function pageHandler() {
 
 const plain = (value: unknown) => JSON.parse(JSON.stringify(value));
 
-function handlerContext(selectedGroup: KanbanGroup, reply: { data: { stage: string } | null; error: Error | null }) {
+function handlerContext(selectedGroup: KanbanGroup, reply: { data: { stage: string } | null; error: Error | null }, requestHasSample = true) {
   const calls: unknown[] = [];
   const stages: Record<string, string>[] = [];
   const errors: (string | null)[] = [];
@@ -216,7 +218,7 @@ function handlerContext(selectedGroup: KanbanGroup, reply: { data: { stage: stri
   let reloaded = 0;
   const handler = pageHandler()({
     selectedGroup,
-    stageBusy: false,
+    stageBusy: false, requestHasSample, lifecycleBusy: false,
     currentLifecycleStage: 'REQUEST',
     productionOrderSvc: { advanceLifecycle: async (input: unknown) => { calls.push(input); return reply; } },
     productionAdvanceErrorMessage,
@@ -242,6 +244,13 @@ test('clicking Ajukan ke Costing advances the selected order and pins the return
   assert.equal(ctx.reloaded(), 1);
   // The lane moved because the same map feeds productionBoardStageForGroup.
   assert.equal(productionBoardStageForGroup(started(), { 'order-1': snapshot }, ctx.stages[0]), 'COSTING');
+});
+
+test('Costing requires a saved sample, not merely a local selection', async () => {
+  const ctx = handlerContext(started(), { data: { stage: 'COSTING' }, error: null }, false);
+  await ctx.handler('COSTING');
+  assert.deepEqual(ctx.calls, []);
+  assert.match(ctx.errors.at(-1) ?? '', /sample.*Costing/i);
 });
 
 test('an approved receipt advances to Prepare with the stage the user saw', async () => {

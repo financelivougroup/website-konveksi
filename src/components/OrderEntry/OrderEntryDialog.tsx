@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
   AlertCircle,
@@ -14,7 +14,8 @@ import { useFieldArray, useForm } from 'react-hook-form';
 import { z } from 'zod';
 
 import { ClientCombobox } from '@/components/OrderEntry/ClientCombobox';
-import { priceDraftIssue } from '@/lib/orderEntryPriceDraft';
+import { requiresPdff, type PdffOrder } from '@/lib/clientProductionCodes';
+import * as registerClientSvc from '@/services/registerClient';
 import { ClientProductionCodePicker } from '@/components/OrderEntry/ClientProductionCodePicker';
 import { SamplingMediaField } from '@/components/Sampling/SamplingMediaField';
 import {
@@ -39,25 +40,22 @@ import * as samplingSvc from '@/services/sampling';
 import type { SamplingRequest, SamplingProductionSelection, SamplingBomLine } from '@/types/sampling';
 import { cn } from '@/lib/utils';
 import { EDIT_ANY_STAGE } from '@/lib/stageEditing';
+import { materialRequirement, totalMaterialPlan } from '@/lib/materialRequirement';
 import { T_CODE, BOM_TABLE, BOM_TABLE_CARD, BOM_TABLE_CONTENT } from '@/lib/tableStyles';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Card, CardContent } from '@/components/ui/card';
 import {
   emptyOrderEntryValues,
   hasDuplicateVariations,
-  mergeOrderPriceComponents,
   orderEntryErrorMessage,
   orderEntryValuesFromDetail,
-  totalOrderPrice,
   variationCombinationKey,
 } from '@/lib/orderEntry';
 import { buildVariationId } from '@/lib/workOrderIdentity';
 import { productPhotoUrl } from '@/services/productPhotos';
 import * as productionOrderSvc from '@/services/productionOrders';
 import type { MaterialProvidedBy, MaterialSourcingRow } from '@/services/productionOrders';
-import { fetchLastPrice } from '@/services/registerHarga';
 import type {
-  LastPriceMatch,
   OrderEntryDetail,
   OrderEntrySaveInput,
   ProductionOrderVariation,
@@ -79,48 +77,23 @@ const variationSchema = z.object({
   plannedQuantity: z.number().int('Qty rencana harus bilangan bulat').positive('Qty rencana harus positif').max(Number.MAX_SAFE_INTEGER).nullish(),
 });
 
-const componentSchema = z.object({
-  id: z.string().optional(),
-  key: z.enum([
-    'potong',
-    'jahit',
-    'obras',
-    'finishing',
-    'operational',
-    'material_basic',
-    'margin',
-    'jasa_pasang_kancing',
-  ]),
-  label: z.string(),
-  value: z.number().int('Harga harus bilangan bulat').min(0, 'Harga tidak boleh negatif').nullable(),
-  sortOrder: z.number().optional(),
-});
-
 const orderSchema = z.object({
   productionCode: z.string().trim().min(1, 'Kode produksi wajib diisi'),
   clientProductionCode: z.string(),
-  productId: z.string().trim().min(1, 'Product ID wajib diisi'),
+  productId: z.string().trim(),
   product: z.string().trim().min(1, 'Product wajib diisi'),
   brand: z.string().trim().min(1, 'Client wajib diisi'),
   variations: z.array(variationSchema),
-  components: z.array(componentSchema).length(8, 'Delapan komponen harga wajib tersedia'),
 }).superRefine((value, context) => {
+  if (requiresPdff(value.brand)) {
+    if (!value.clientProductionCode.trim()) context.addIssue({ code: 'custom', path: ['clientProductionCode'], message: 'Kode produksi client wajib diisi' });
+    if (!value.productId) context.addIssue({ code: 'custom', path: ['productId'], message: 'Product ID wajib diisi' });
+  }
   if (hasDuplicateVariations(value.variations.filter(v => v.color && v.size))) {
     context.addIssue({
       code: 'custom',
       path: ['variations'],
       message: 'Kombinasi warna dan size tidak boleh duplikat',
-    });
-  }
-  // A Request draft may be saved before any price is known: all-zero (or empty)
-  // components mean "belum diisi", not "harga Rp0". Completeness is only
-  // enforced once the user actually starts entering a price.
-  const priceIssue = priceDraftIssue(value.components, totalOrderPrice(value.components));
-  if (priceIssue) {
-    context.addIssue({
-      code: 'custom',
-      path: ['components'],
-      message: priceIssue,
     });
   }
 });
@@ -134,6 +107,7 @@ export interface OrderPresentationSnapshot {
   productionCode: string;
   clientProductionCode: string;
   displayedPhotoUrl: string | null;
+  sample?: { clientId: string; sampleCode: string };
 }
 
 interface OrderEntryDialogProps {
@@ -169,8 +143,7 @@ function withoutKey<T>(source: Record<string, T>, key: string): Record<string, T
 /**
  * Baris draft tabel material per potong (step Request).
  *
- * Satu baris = satu material BOM: siapa penyedianya, harga satuan (hanya
- * Konveksi), dan — untuk material client — qty yang benar-benar diterima.
+ * Satu baris = satu material BOM dan penyedianya. Harga tersimpan dipertahankan.
  * Angka disimpan sebagai teks karena input yang belum valid tidak boleh
  * dipaksa jadi 0; konversi dan penolakan terjadi saat baris dikirim.
  */
@@ -180,6 +153,8 @@ interface SourcingDraftRow {
   category: string;
   unit: string;
   qtyPerPiece: string;
+  shippedQty: string;
+  shippedUnit: string;
   providedBy: MaterialProvidedBy;
   unitPrice: string;
   /** Baris tambahan buatan user: materialId boleh diketik. */
@@ -201,6 +176,8 @@ function newSourcingRow(seed: Partial<Omit<SourcingDraftRow, 'key'>> = {}): Sour
     category: '',
     unit: '',
     qtyPerPiece: '',
+    shippedQty: '',
+    shippedUnit: '',
     providedBy: 'KONVEKSI',
     unitPrice: '',
     manual: true,
@@ -227,6 +204,8 @@ function sourcingRowsFromServer(rows: readonly MaterialSourcingRow[]): SourcingD
     category: row.category,
     unit: row.unit,
     qtyPerPiece: String(row.qtyPerPiece),
+    shippedQty: row.shippedQty == null ? '' : String(row.shippedQty),
+    shippedUnit: row.shippedUnit ?? '',
     providedBy: row.providedBy,
     unitPrice: row.unitPrice == null ? '' : String(row.unitPrice),
     manual: false,
@@ -248,8 +227,7 @@ function removeSourcingRow(rows: readonly SourcingDraftRow[], key: string): Sour
 /**
  * Payload sourcing `{rows}` — hanya baris yang benar-benar terisi.
  *
- * `unitPrice` selalu null untuk CLIENT (input-nya memang disabled); untuk
- * KONVEKSI harga kosong berarti "belum diisi" dan dikirim sebagai null.
+ * Pertahankan harga yang sudah tersimpan kecuali penyedia berubah menjadi CLIENT.
  */
 function materialSourcingPayload(rows: readonly SourcingDraftRow[]): { rows: MaterialSourcingRow[]; error: string | null } {
   const payload: MaterialSourcingRow[] = [];
@@ -257,26 +235,28 @@ function materialSourcingPayload(rows: readonly SourcingDraftRow[]): { rows: Mat
   for (const [index, row] of rows.entries()) {
     const materialId = row.materialId.trim();
     const unit = row.unit.trim();
-    const qtyText = row.qtyPerPiece.trim();
+    const qtyText = row.qtyPerPiece.trim().replace(',', '.');
+    const shippedText = row.shippedQty?.trim().replace(',', '.') ?? '';
+    const shippedUnit = row.shippedUnit?.trim() ?? '';
+    const shippedQty = Number(shippedText);
+    if ((shippedText || shippedUnit) && (!shippedUnit || shippedUnit.length > 50 || !/^(?:\d+\.?\d*|\.\d+)$/.test(shippedText) || shippedQty > Number.MAX_SAFE_INTEGER)) {
+      return { rows: [], error: `Isi Qty Kirim dan satuan kirim yang valid di baris ${index + 1}` };
+    }
     // Baris manual yang belum disentuh sama sekali tidak dikirim.
-    if (!materialId && !unit && !qtyText) continue;
+    if (!materialId && !unit && !qtyText && !shippedText) continue;
     if (!materialId) return { rows: [], error: `Material baris ${index + 1} wajib diisi` };
     if (seen.has(materialId)) return { rows: [], error: `Material baris ${index + 1} duplikat: ${materialId}` };
     seen.add(materialId);
     if (!unit) return { rows: [], error: `Satuan baris ${index + 1} wajib diisi` };
     const qtyPerPiece = Number(qtyText);
-    if (!qtyText || !Number.isFinite(qtyPerPiece) || qtyPerPiece <= 0) {
+    if (!/^(?:\d+\.?\d*|\.\d+)$/.test(qtyText) || qtyPerPiece > Number.MAX_SAFE_INTEGER || qtyPerPiece <= 0) {
       return { rows: [], error: `Qty/pcs baris ${index + 1} harus angka lebih dari 0` };
     }
-    const priceText = row.providedBy === 'CLIENT' ? '' : row.unitPrice.trim();
-    let unitPrice: number | null = null;
-    if (priceText) {
-      unitPrice = Number(priceText);
-      if (!Number.isFinite(unitPrice) || unitPrice < 0) {
-        return { rows: [], error: `Harga satuan baris ${index + 1} tidak boleh negatif` };
-      }
-    }
-    payload.push({ materialId, category: row.category.trim(), unit, qtyPerPiece, providedBy: row.providedBy, unitPrice });
+    const unitPrice = row.providedBy === 'CLIENT' || !row.unitPrice ? null : Number(row.unitPrice);
+    payload.push({
+      materialId, category: row.category.trim(), unit, qtyPerPiece, providedBy: row.providedBy, unitPrice,
+      ...(shippedText ? { shippedQty, shippedUnit } : {}),
+    });
   }
   return { rows: payload, error: null };
 }
@@ -331,18 +311,11 @@ export function OrderEntryDialog({
   const [photoWarning, setPhotoWarning] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [effectiveMode, setEffectiveMode] = useState<OrderDialogMode>(mode);
-  /**
-   * Dialog "Ambil kode produksi client" dari POS client.
-   *
-   * Datanya masih fixture — keputusan user: **"UI dulu, API menyusul"**. Lihat
-   * `ClientProductionCodePicker` untuk alasan lengkapnya (kredensial belum ada,
-   * dan `api_key` Pancake dikirim sebagai query param sehingga wajib lewat
-   * proxy server-side).
-   */
+  const [pdff, setPdff] = useState<PdffOrder | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
 
   // ===== Sumber material (step Request) =====
-  // Satu tabel per-material: penyedia dan harga satuan (Konveksi). Penerimaan
+  // Satu tabel per-material untuk penyedia. Penerimaan
   // material client — qty diterima dan buktinya — pindah ke step Receive
   // (`ReceivePanel`), karena RPC receipt hanya boleh saat order di Receive.
   // Sourcing disimpan setelah order tersimpan dan hanya dapat diubah selama
@@ -381,10 +354,7 @@ export function OrderEntryDialog({
   >(new Map());
   /** Sedang menyusun kode produksi — dipakai untuk placeholder pada field kode. */
   const [composingCode, setComposingCode] = useState(false);
-  /** Sedang mencari harga produksi terakhir untuk Product ID yang diketik. */
-  const [, setLookingUpPrice] = useState(false);
-  /** Asal harga hasil auto-fill, untuk keterangan di bawah grid komponen. */
-  const [, setPriceSource] = useState<LastPriceMatch | null>(null);
+  const previewGeneration = useRef(0);
 
   const form = useForm<OrderFormValues>({
     resolver: zodResolver(orderSchema),
@@ -398,6 +368,7 @@ export function OrderEntryDialog({
   });
 
   const watchedVariations = form.watch('variations');
+  const materialPlan = totalMaterialPlan(watchedVariations);
   const watchedBrand = form.watch('brand');
   const watchedProductId = form.watch('productId');
   const readOnly = saveUnverified || Boolean(pendingStart) || effectiveMode === 'view' || (!EDIT_ANY_STAGE && !detail?.canEdit && effectiveMode === 'edit');
@@ -405,7 +376,14 @@ export function OrderEntryDialog({
   /** Kode produksi hanya disusun untuk order baru; order lama mempertahankan kodenya. */
   const isNewOrder = effectiveMode === 'create' && !detail;
 
-  const sampleBacked = isNewOrder || Boolean(sampleSelection) || Boolean(detail?.preparation?.snapshot);
+  const sampleBacked = Boolean(sampleSelection || detail?.preparation?.snapshot);
+  const posIdentity = Boolean(pdff || (detail && requiresPdff(detail.brand)));
+  const identityLocked = posIdentity || detail?.status === 'DRAFT';
+  const canChooseSample = isNewOrder || (detail?.status === 'DRAFT' && sourcingStage === 'REQUEST' && !detail.preparation?.snapshot);
+  const product = form.watch('product');
+  const productSamples = samples.filter(sample => !product.trim() || sample.product === product.trim());
+  const matchingSamples = productSamples.filter(sample => clientId && eligibleSample(sample, clientId));
+  const missingSample = isNewOrder && !sampleSelection && !saveUnverified;
 
   /**
    * Sumber material hanya boleh diubah saat order masih Request (atau sebelum
@@ -413,22 +391,36 @@ export function OrderEntryDialog({
    * tidak lagi hidup di sini; step Receive memilikinya.
    */
   const sourcingEditable = !readOnly && (EDIT_ANY_STAGE || isNewOrder || (sourcingStage === 'REQUEST' && detail?.canEdit === true));
+  const sourcingIssue = sourcingEditable ? materialSourcingPayload(sourcingRows).error : null;
+
+  function sampleBlocker(sample: SamplingRequest): string | null {
+    const attempt = sample.attempts.find(entry => entry.id === sample.activeAttemptId);
+    const code = attempt?.sampleCode ?? sample.sampleCode;
+    if (!attempt) return `${code}: belum ada attempt aktif.`;
+    if (attempt.decision?.value === 'REJECTED') return `${code}: ditolak client.`;
+    if (attempt.decision?.value !== 'APPROVED') return `${code}: belum disetujui client (${attempt.stage}).`;
+    const bom = attempt.bomRevisions.at(-1);
+    if (!bom) return `${code}: belum ada BOM.`;
+    if (!bom.confirmation) return `${code}: BOM revisi ${bom.revision} belum dikonfirmasi.`;
+    if (!bom.lines.length) return `${code}: BOM kosong.`;
+    if (sample.stage !== 'COMPLETED' || attempt.stage !== 'COMPLETED') return `${code}: sampling belum Completed.`;
+    return null;
+  }
 
   function eligibleSample(sample: SamplingRequest, identity: string): boolean {
-    const attempt = sample.attempts.find(entry => entry.id === sample.activeAttemptId);
-    return sample.clientId === identity && sample.stage === 'COMPLETED' && attempt?.stage === 'COMPLETED'
-      && attempt.decision?.value === 'APPROVED' && Boolean(attempt.bomRevisions.at(-1)?.confirmation);
+    return sample.clientId === identity && sampleBlocker(sample) === null;
   }
 
   async function loadSamplePage(identity: string, afterRequestId: string | null, generation: number) {
     setSampleLoading(true);
     setSampleError(null);
     try {
-      const result = await samplingSvc.list({ clientId: identity, stage: 'COMPLETED', afterRequestId, limit: 100 });
+      const result = await samplingSvc.list({ clientId: identity, stage: null, afterRequestId, limit: 100 });
       if (generation !== sampleLoadGeneration.current) return;
       if (result.error) { setSampleError(result.error.message); return; }
-      const eligible = result.data.items.filter(sample => eligibleSample(sample, identity));
-      setSamples(current => afterRequestId ? [...current, ...eligible.filter(sample => !current.some(item => item.id === sample.id))] : eligible);
+      // Keep incomplete attempts for diagnostics only, never as selectable options.
+      const page = result.data.items.filter(sample => sample.clientId === identity);
+      setSamples(current => afterRequestId ? [...current, ...page.filter(sample => !current.some(item => item.id === sample.id))] : page);
       setSampleCursor(result.data.nextRequestId);
     } catch (failure) {
       if (generation === sampleLoadGeneration.current) setSampleError(failure instanceof Error ? failure.message : 'Sample tidak dapat dimuat');
@@ -436,6 +428,10 @@ export function OrderEntryDialog({
       if (generation === sampleLoadGeneration.current) setSampleLoading(false);
     }
   }
+
+  const loadSavedSamples = useEffectEvent((identity: string, generation: number) => {
+    void loadSamplePage(identity, null, generation);
+  });
 
   function changeClientIdentity(identity: string | null) {
     const generation = ++sampleLoadGeneration.current;
@@ -445,20 +441,52 @@ export function OrderEntryDialog({
     setSampleCursor(null);
     setSampleLoading(false);
     setSampleError(identity ? null : 'ID client tidak aman; muat ulang data client sebelum memilih sample.');
-    if (!isNewOrder) return;
-    form.setValue('product', '');
+    setSourcingRows([]);
+    setSourcingError(null);
     if (identity) void loadSamplePage(identity, null, generation);
+  }
+
+  function choosePdff(order: PdffOrder) {
+    setPickerOpen(false);
+    if (!isNewOrder || readOnly || saving || order.code === pdff?.code) return;
+    setPdff(order);
+    setError(null);
+    const options = { shouldValidate: true, shouldDirty: true };
+    form.setValue('clientProductionCode', order.code, options);
+    form.setValue('brand', order.brand, options);
+    form.setValue('productId', order.productId, options);
+    form.setValue('product', order.product, options);
+    changeClientIdentity(order.clientId);
+    void refreshProductionCode(order.brand);
+  }
+
+  function changeClient(brand: string, identity: string | null) {
+    if (isNewOrder && requiresPdff(brand)) {
+      setPickerOpen(true);
+      return;
+    }
+    if (brand === watchedBrand && identity === clientId) return;
+    if (pdff) {
+      setPdff(null);
+      form.setValue('clientProductionCode', '');
+      form.setValue('productId', '');
+    }
+    if (pdff || sampleSelection) form.setValue('product', '');
+    form.setValue('brand', brand, { shouldValidate: true, shouldDirty: true });
+    changeClientIdentity(identity);
+    void refreshProductionCode(brand);
   }
 
   function chooseSample(requestId: string) {
     const sample = samples.find(item => item.id === requestId);
+    if (requestId === sampleSelection?.requestId) return;
     if (!sample || !clientId || !eligibleSample(sample, clientId)) return;
+    const expected = pdff?.product ?? form.getValues('product').trim();
+    if (expected && sample.product !== expected) return;
     const attempt = sample.attempts.find(item => item.id === sample.activeAttemptId)!;
     const bom = attempt.bomRevisions.at(-1)!;
     setSampleSelection({ clientId, requestId, attemptId: attempt.id, bomRevision: bom.revision });
-    form.setValue('product', sample.product, { shouldValidate: true, shouldDirty: true });
-    // Order baru belum punya id, jadi baris material disemai dari BOM sample
-    // yang dipilih — default penyedia sama dengan yang diturunkan server.
+    if (!expected) form.setValue('product', sample.product, { shouldValidate: true, shouldDirty: true });
     setSourcingRows(sourcingRowsFromBom(bom.lines));
   }
 
@@ -472,55 +500,13 @@ export function OrderEntryDialog({
    */
   async function refreshProductionCode(brand: string) {
     if (!isNewOrder) return;
+    const generation = ++previewGeneration.current;
     setComposingCode(true);
-    // Product ID ikut dikirim supaya pratinjau P/B memakai counter produk yang benar.
-    const preview = await productionOrderSvc.previewProductionCode(brand, form.getValues('productId'));
+    form.setValue('productionCode', '');
+    const preview = await productionOrderSvc.previewProductionCode(brand, form.getValues('productId')).catch(() => null);
+    if (generation !== previewGeneration.current) return;
     setComposingCode(false);
     form.setValue('productionCode', preview ?? '', { shouldValidate: true });
-  }
-
-  /**
-   * Isi komponen harga dari produksi terakhir yang Product ID-nya sama.
-   *
-   * Dipanggil dari `onBlur` field Product ID dan dari tombol "Isi dari
-   * produksi terakhir", bukan dari efek — alasannya sama dengan
-   * `refreshProductionCode` di atas: memanggil RPC di dalam efek memicu render
-   * cascading dan dilarang aturan `react-hooks/set-state-in-effect`.
-   *
-   * `force = false` (pemicu onBlur) hanya mengisi bila seluruh komponen masih
-   * 0, supaya angka yang sudah diketik user tidak pernah tertimpa saat ia
-   * mengganti Product ID. `force = true` (tombol) selalu mengisi.
-   */
-  async function fillPriceFromLastProduction(force: boolean) {
-    if (readOnly) return;
-
-    const values = form.getValues();
-    const productId = values.productId.trim();
-    const brand = values.brand.trim();
-    const product = values.product.trim();
-    if (!productId && !product) return;
-
-    // Penjaga: jangan timpa harga yang sudah diisi, kecuali diminta lewat tombol.
-    if (!force && totalOrderPrice(form.getValues('components')) !== 0) return;
-
-    setLookingUpPrice(true);
-    const { data } = await fetchLastPrice({
-      productId,
-      brand,
-      product,
-      excludeOrderId: effectiveMode === 'edit' ? orderId : null,
-    });
-    setLookingUpPrice(false);
-
-    if (!data) {
-      if (force) setPriceSource(null);
-      return;
-    }
-
-    form.setValue('components', mergeOrderPriceComponents(data.components), {
-      shouldValidate: true,
-    });
-    setPriceSource(data);
   }
 
   const resetPhotoState = useCallback(() => {
@@ -578,6 +564,10 @@ export function OrderEntryDialog({
     let cancelled = false;
     const sampleGenerationRef = sampleLoadGeneration;
     sampleGenerationRef.current++;
+    previewGeneration.current++;
+    setPickerOpen(false);
+    setPdff(null);
+    setComposingCode(false);
     setClientId(null);
     setSamples([]);
     setSampleSelection(undefined);
@@ -595,7 +585,6 @@ export function OrderEntryDialog({
 
     if (mode === 'create' || !orderId) {
       form.reset(emptyOrderEntryValues());
-      setPriceSource(null);
       return () => { sampleGenerationRef.current++; };
     }
 
@@ -611,7 +600,6 @@ export function OrderEntryDialog({
         setEffectiveMode(mode === 'edit' && !data.canEdit && !EDIT_ANY_STAGE ? 'view' : mode);
         setSampleSelection(data.preparation?.snapshot?.source);
         form.reset({ ...orderEntryValuesFromDetail(data), variations: data.variations.map(v => ({ id: v.id, color: v.color ?? '', size: v.size ?? '', ...(v.plannedQuantity != null ? { plannedQuantity: v.plannedQuantity } : {}) })) });
-        setPriceSource(null);
         setExistingPhotoPath(data.productPhotoPath ?? null);
 
         setSavedVariationIds(mapSavedVariations(data.variations));
@@ -632,6 +620,21 @@ export function OrderEntryDialog({
             }
             const stage = stageResult.data?.[data.id];
             setSourcingStage(typeof stage === 'string' ? stage : null);
+            if (data.status === 'DRAFT' && stage === 'REQUEST' && !data.preparation?.snapshot && mode === 'edit') {
+              const generation = ++sampleGenerationRef.current;
+              setSampleLoading(true);
+              void registerClientSvc.fetchAll().then(result => {
+                if (cancelled || generation !== sampleGenerationRef.current) return;
+                const client = result.data?.find(row => row.namaClient.trim().toLowerCase() === data.brand.trim().toLowerCase());
+                if (!client || !Number.isSafeInteger(client.id)) {
+                  setSampleError('Client untuk sample tidak ditemukan.');
+                  setSampleLoading(false);
+                  return;
+                }
+                setClientId(String(client.id));
+                loadSavedSamples(String(client.id), generation);
+              });
+            }
           })
           .finally(() => {
             if (!cancelled) setSourcingLoading(false);
@@ -650,12 +653,16 @@ export function OrderEntryDialog({
 
   /** Foto produk hanya dari sample/penyimpanan sebelumnya, tidak diunggah di sini. */
   const displayedPhotoUrl = productPhotoUrl(existingPhotoPath);
+  const selectedSample = samples.find(sample => sample.id === sampleSelection?.requestId);
+  const presentationSampleCode = detail?.preparation?.snapshot?.sampleCode ?? selectedSample?.sampleCode;
+  const presentationClientId = sampleSelection?.clientId;
   const presentationProduct = form.watch('product');
   const presentationCode = form.watch('productionCode');
   const presentationClientCode = form.watch('clientProductionCode');
   useEffect(() => {
-    onPresentationChange?.({ product: presentationProduct, brand: watchedBrand, productionCode: presentationCode, clientProductionCode: presentationClientCode, displayedPhotoUrl });
-  }, [onPresentationChange, presentationProduct, watchedBrand, presentationCode, presentationClientCode, displayedPhotoUrl]);
+    onPresentationChange?.({ product: presentationProduct, brand: watchedBrand, productionCode: presentationCode, clientProductionCode: presentationClientCode, displayedPhotoUrl,
+      sample: presentationClientId && presentationSampleCode ? { clientId: presentationClientId, sampleCode: presentationSampleCode } : undefined });
+  }, [onPresentationChange, presentationProduct, watchedBrand, presentationCode, presentationClientCode, displayedPhotoUrl, presentationClientId, presentationSampleCode]);
 
   /**
    * Unggah foto per variasi setelah order tersimpan.
@@ -751,7 +758,6 @@ export function OrderEntryDialog({
       setDetail(data);
       setEffectiveMode('view');
       form.reset(orderEntryValuesFromDetail(data));
-      setPriceSource(null);
     }
     setError(message);
   }
@@ -799,8 +805,14 @@ export function OrderEntryDialog({
     setSaving(true);
     setError(null);
 
-    if (!sampleSaveIntent.current && !detail && !sampleSelection) {
-      setError('Pilih sample Completed dengan BOM terkonfirmasi sebelum menyimpan order baru.');
+    if (!sampleSaveIntent.current && !detail && requiresPdff(values.brand) &&
+      (!pdff || pdff.code !== values.clientProductionCode || pdff.brand !== values.brand ||
+        pdff.productId !== values.productId || pdff.product !== values.product)) {
+      setError('Pilih PDFF Pancake terlebih dahulu.');
+      return;
+    }
+    if (!sampleSaveIntent.current && !detail && effectiveMode === 'create' && !sampleSelection) {
+      setError('Pilih sample dengan BOM terkonfirmasi terlebih dahulu.');
       return;
     }
     if (!sampleSaveIntent.current && values.variations.some(v => v.plannedQuantity != null && (!Number.isSafeInteger(v.plannedQuantity) || v.plannedQuantity <= 0))) {
@@ -825,10 +837,9 @@ export function OrderEntryDialog({
         // tetapi tetap menyimpan rencana qty per variasi.
         plannedQuantity: variation.plannedQuantity ?? null,
       })),
-      components: values.components.filter(component => component.value != null).map((component) => ({
-        key: component.key,
-        value: component.value!,
-      })),
+      // [] is the Request RPC's no-price-write sentinel, even on an existing draft.
+      components: !detail || detail.status === 'DRAFT' ? [] : (detail.pricing?.components ?? []).filter(component => component.value != null)
+        .map(({ key, value }) => ({ key, value })),
       actor,
     };
 
@@ -923,7 +934,7 @@ export function OrderEntryDialog({
         </DialogHeader>
 
         <Form {...form}>
-          <form onSubmit={form.handleSubmit(submit)} className="flex min-h-0 flex-1 flex-col bg-slate-50/60">
+          <form onSubmit={form.handleSubmit(values => { if (!sourcingIssue) return submit(values); })} className="flex min-h-0 flex-1 flex-col bg-slate-50/60">
             <div className={cn('min-h-0 flex-1 overflow-y-auto', embedded ? 'p-4' : 'px-5 py-5 sm:px-6')}>
               <div className={cn('w-full', !embedded && 'mx-auto max-w-5xl')}>
                 {error && (
@@ -964,36 +975,30 @@ export function OrderEntryDialog({
                             </FormItem>
                           )} />
                         </Field>
-                        <Field label="Kode produksi client">
+                        <Field label="Kode produksi client" required={requiresPdff(watchedBrand)}>
                           <FormField control={form.control} name="clientProductionCode" render={({ field }) => (
                             <FormItem className="gap-1">
                               <FormControl>
-                                {/* Masih bisa diketik manual — kode ini milik
-                                    client, dan tidak semua client memakai POS
-                                    yang sama. Tombol di sebelah kanan adalah
-                                    jalan pintas untuk mengambilnya dari POS
-                                    client (permintaan user: "harus ada tOmbOl
-                                    buat ambil kde prduksi client yang dari
-                                    external"). */}
                                 <div className="flex items-center gap-1.5">
                                   <Input
                                     {...field}
                                     disabled={readOnly}
-                                    placeholder="Contoh: PDFF_LVU-PNT-02_B-00_PRDN"
+                                    readOnly={identityLocked}
+                                    placeholder="Pilih PDFF atau isi kode manual"
                                     className={`h-8 flex-1 text-[13px] ${T_CODE}`}
                                   />
-                                  <Button
+                                  {isNewOrder && <Button
                                     type="button"
                                     variant="outline"
                                     size="sm"
-                                    disabled={readOnly}
+                                    disabled={readOnly || saving}
                                     onClick={() => setPickerOpen(true)}
                                     title="Ambil kode produksi dari POS client"
                                     className="h-8 shrink-0 px-2.5 text-[12px]"
                                   >
                                     <CloudDownload className="h-3.5 w-3.5" />
-                                    Ambil
-                                  </Button>
+                                    Pilih PDFF
+                                  </Button>}
                                 </div>
                               </FormControl>
                               <FormMessage className="text-[11px]" />
@@ -1007,33 +1012,27 @@ export function OrderEntryDialog({
                                 <ClientCombobox
                                   id="order-entry-client"
                                   value={field.value}
-                                  onChange={(namaClient) => {
-                                    field.onChange(namaClient);
-                                    void refreshProductionCode(namaClient);
-                                  }}
-                                  onClientIdentityChange={isNewOrder ? changeClientIdentity : undefined}
-                                  disabled={readOnly || Boolean(detail?.preparation?.snapshot)}
+                                  onChange={changeClient}
+                                  disabled={readOnly || saving || Boolean(detail)}
                                 />
                               </FormControl>
                               <FormMessage className="text-[11px]" />
                             </FormItem>
                           )} />
                         </Field>
-                        <Field label="Product ID" required>
+                        <Field label="Product ID" required={requiresPdff(watchedBrand)}>
                           <FormField control={form.control} name="productId" render={({ field }) => (
                             <FormItem className="gap-1">
                               <FormControl>
                                 <Input
                                   {...field}
                                   disabled={readOnly}
-                                  placeholder="Contoh: LVU-TOP-06"
+                                  readOnly={identityLocked}
+                                  placeholder="Product ID"
                                   className="h-8 text-[13px]"
-                                  // Auto-fill saat fokus lepas, bukan saat
-                                  // mengetik: mengetik akan memicu RPC per
-                                  // karakter sebelum Product ID selesai.
                                   onBlur={() => {
                                     field.onBlur();
-                                    void fillPriceFromLastProduction(false);
+                                    if (!identityLocked && watchedBrand) void refreshProductionCode(watchedBrand);
                                   }}
                                 />
                               </FormControl>
@@ -1044,23 +1043,31 @@ export function OrderEntryDialog({
                         <Field label="Product" required>
                           <FormField control={form.control} name="product" render={({ field }) => (
                             <FormItem className="gap-1">
-                              <FormControl><Input {...field} disabled={readOnly || sampleBacked} placeholder={isNewOrder ? "Terisi dari sample" : "Contoh: Mina Top"} className="h-8 text-[13px]" /></FormControl>
+                              <FormControl><Input {...field} disabled={readOnly} readOnly={identityLocked || sampleBacked} placeholder="Product" className="h-8 text-[13px]" /></FormControl>
                               <FormMessage className="text-[11px]" />
                             </FormItem>
                           )} />
                         </Field>
                       </div>
 
-                      {isNewOrder && (
+                      {detail?.preparation?.snapshot && <Field label="Sample"><Input readOnly value={detail.preparation.snapshot.sampleCode} /></Field>}
+                      {canChooseSample && (
                         <div className="mt-4 space-y-2 border-t border-gray-100 pt-3.5">
-                          <Field label="Sample" required>
+                          <Field label="Sample">
                             <Select value={sampleSelection?.requestId ?? ''} onValueChange={chooseSample} disabled={readOnly || !clientId || sampleLoading}>
-                              <SelectTrigger aria-label="Sample"><SelectValue placeholder={sampleLoading ? 'Memuat sample…' : 'Pilih sample client'} /></SelectTrigger>
-                              <SelectContent>{samples.map(sample => <SelectItem key={sample.id} value={sample.id}>{sample.sampleCode} — {sample.product}</SelectItem>)}</SelectContent>
+                              <SelectTrigger aria-label="Sample" aria-required={isNewOrder}><SelectValue placeholder={sampleLoading ? 'Memuat sample…' : isNewOrder ? 'Pilih sample (wajib)' : 'Pilih sample client'} /></SelectTrigger>
+                              <SelectContent>{matchingSamples.map(sample => <SelectItem key={sample.id} value={sample.id}>{sample.attempts.find(attempt => attempt.id === sample.activeAttemptId)?.sampleCode ?? sample.sampleCode}</SelectItem>)}</SelectContent>
                             </Select>
                           </Field>
-                          {!clientId && <p className="text-xs text-slate-500">Pilih client untuk memuat sample yang memenuhi syarat.</p>}
-                          {clientId && !sampleLoading && !sampleError && samples.length === 0 && <p className="text-xs text-slate-500">Belum ada sample Completed dengan approval dan BOM terkonfirmasi untuk client ini.</p>}
+                          {clientId && !sampleLoading && !sampleError && matchingSamples.length === 0 && (
+                            <div role="status" className="max-h-24 overflow-y-auto text-xs text-slate-600">
+                              {product.trim() && productSamples.length > 0
+                                ? productSamples.map(sample => <p key={sample.id}>{sampleBlocker(sample)}</p>)
+                                : !sampleCursor && product.trim()
+                                  ? `Tidak ada workcode Sampling untuk ${watchedBrand} · ${product.trim()}${watchedProductId ? ` (${watchedProductId})` : ''}. Periksa nama produk atau buat Sample di Sampling.`
+                                  : 'Belum ada sample yang memenuhi syarat pada halaman ini.'}
+                            </div>
+                          )}
                           {sampleError && <p role="alert" className="text-xs text-rose-600">{sampleError}</p>}
                           {clientId && (sampleCursor || sampleError) && <Button type="button" variant="outline" size="sm" disabled={sampleLoading || readOnly} onClick={() => void loadSamplePage(clientId, sampleCursor, sampleLoadGeneration.current)}>{sampleError ? 'Coba muat sample lagi' : 'Muat sample berikutnya'}</Button>}
                         </div>
@@ -1086,7 +1093,7 @@ export function OrderEntryDialog({
                           <LockKeyhole className="h-4 w-4" />
                           <AlertTitle className="text-[13px]">Struktur variasi dikunci</AlertTitle>
                           <AlertDescription className="text-[12px]">
-                            Order sudah di-Pull. Identitas dan harga masih dapat diedit selama belum ada progres, tetapi warna dan size tidak dapat diubah.
+                            Order sudah di-Pull. Warna dan size tidak dapat diubah.
                           </AlertDescription>
                         </Alert>
                       )}
@@ -1205,7 +1212,7 @@ export function OrderEntryDialog({
                                   {/* Sel input Quantity dihapus — lihat catatan
                                       pada <th> di atas. */}
                                   <TableCell className="hidden max-w-[240px] truncate px-3 py-1.5 text-[12px] text-slate-500 md:table-cell">
-                                    {buildVariationId(watchedProductId, variation?.color ?? '', variation?.size ?? '') || '—'}
+                                    {buildVariationId(watchedProductId.trim() || presentationCode, variation?.color ?? '', variation?.size ?? '') || '—'}
                                   </TableCell>
                                 </TableRow>
                               );
@@ -1241,20 +1248,24 @@ export function OrderEntryDialog({
                           </p>
                         ) : (
                           <Card className={BOM_TABLE_CARD}><CardContent className={BOM_TABLE_CONTENT}>
-                            <Table className={BOM_TABLE}>
+                            <datalist id="shipment-units">
+                              {['pax', 'roll', 'pcs', 'pack', 'm', 'yard', 'kg', 'lembar'].map(unit => <option key={unit} value={unit} />)}
+                            </datalist>
+                            <Table className={`${BOM_TABLE} min-w-[900px] table-fixed [&_td]:px-2 [&_th]:px-2 [&_td]:[overflow-wrap:anywhere]`}>
                               <TableHeader><TableRow>
                                 <TableHead>Material</TableHead>
-                                <TableHead className="w-24">Kategori</TableHead>
-                                <TableHead className="w-20 !text-right">Qty/pcs</TableHead>
-                                <TableHead className="w-32">Penyedia</TableHead>
-                                <TableHead className="w-28 !text-right">Harga</TableHead>
-                                <TableHead className="w-16">Satuan</TableHead>
-                                {sourcingEditable && <TableHead className="w-10 !text-right">Aksi</TableHead>}
+                                <TableHead className="w-[13%]">Kategori</TableHead>
+                                <TableHead className="w-[12%] !text-right">Qty/pcs</TableHead>
+                                <TableHead className="w-[13%] !text-right">Kebutuhan</TableHead>
+                                <TableHead className="w-[128px]">Penyedia</TableHead>
+                                <TableHead className="w-[12%] !text-right">Qty Kirim</TableHead>
+                                <TableHead className="w-[112px]">Satuan Kirim</TableHead>
+                                {sourcingEditable && <TableHead className="w-12 !text-right">Aksi</TableHead>}
                               </TableRow></TableHeader>
                               <TableBody>
                                 {sourcingRows.length === 0 && (
                                   <TableRow>
-                                    <TableCell colSpan={sourcingEditable ? 7 : 6} className="text-[12px] text-slate-500">
+                                    <TableCell colSpan={sourcingEditable ? 8 : 7} className="text-[12px] text-slate-500">
                                       {sourcingEditable ? (
                                         <span className="flex flex-wrap items-center justify-center gap-2">
                                           Belum ada material pada BOM order ini.
@@ -1278,6 +1289,7 @@ export function OrderEntryDialog({
                                 {sourcingRows.map((row, index) => {
                                   const isClient = row.providedBy === 'CLIENT';
                                   const rowLabel = index + 1;
+                                  const needed = materialRequirement(row.qtyPerPiece, materialPlan);
                                   return (
                                     <TableRow key={row.key}>
                                       <TableCell>
@@ -1308,15 +1320,23 @@ export function OrderEntryDialog({
                                         {sourcingEditable ? (
                                           <Input
                                             aria-label={`Qty per pcs material ${rowLabel}`}
-                                            type="number"
-                                            min={0}
-                                            step="any"
+                                            inputMode="decimal"
                                             value={row.qtyPerPiece}
                                             disabled={sourcingBusy}
-                                            className="ml-auto h-8 w-20 text-right text-[13px] tabular-nums"
+                                            className="px-2 text-right text-xs tabular-nums md:text-xs"
                                             onChange={event => setSourcingRows(rows => updateSourcingRow(rows, row.key, { qtyPerPiece: event.target.value }))}
                                           />
                                         ) : (row.qtyPerPiece || '—')}
+                                      </TableCell>
+                                      <TableCell className="text-right tabular-nums">
+                                        <div className="flex items-center justify-end gap-1">
+                                          <span>{needed}</span>
+                                          {sourcingEditable && row.manual ? (
+                                            <Input aria-label={`Satuan BOM material ${rowLabel}`} placeholder="Unit"
+                                              className="max-w-14 px-1 text-xs md:text-xs" value={row.unit} disabled={sourcingBusy}
+                                              onChange={event => setSourcingRows(rows => updateSourcingRow(rows, row.key, { unit: event.target.value }))} />
+                                          ) : <span>{row.unit}</span>}
+                                        </div>
                                       </TableCell>
                                       <TableCell>
                                         {sourcingEditable ? (
@@ -1339,35 +1359,21 @@ export function OrderEntryDialog({
                                           </Select>
                                         ) : (isClient ? 'Client' : 'Konveksi')}
                                       </TableCell>
-                                      <TableCell className="text-right">
-                                        {sourcingEditable && !isClient ? (
-                                          <div className="relative">
-                                            <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[11px] text-slate-400">Rp</span>
-                                            <Input
-                                              aria-label={`Harga satuan material ${rowLabel}`}
-                                              type="number"
-                                              min={0}
-                                              step="any"
-                                              value={row.unitPrice}
-                                              disabled={sourcingBusy}
-                                              placeholder="opsional"
-                                              className="h-8 w-28 pl-7 text-right text-[13px] tabular-nums"
-                                              onChange={event => setSourcingRows(rows => updateSourcingRow(rows, row.key, { unitPrice: event.target.value }))}
-                                            />
-                                          </div>
-                                        ) : isClient ? (
-                                          <Input
-                                            aria-label={`Harga satuan material ${rowLabel}`}
-                                            value=""
-                                            readOnly
-                                            disabled
-                                            placeholder="—"
-                                            title="Harga satuan hanya untuk material Konveksi"
-                                            className="ml-auto h-8 w-28 text-right text-[13px] tabular-nums"
-                                          />
-                                        ) : (row.unitPrice ? `Rp${row.unitPrice}` : '—')}
+                                      <TableCell className="text-right tabular-nums">
+                                        {sourcingEditable ? (
+                                          <Input aria-label={`Qty Kirim material ${rowLabel}`} inputMode="decimal"
+                                            className="px-2 text-right text-xs tabular-nums md:text-xs" value={row.shippedQty}
+                                            disabled={sourcingBusy} placeholder="—"
+                                            onChange={event => setSourcingRows(rows => updateSourcingRow(rows, row.key, { shippedQty: event.target.value }))} />
+                                        ) : (row.shippedQty || '—')}
                                       </TableCell>
-                                      <TableCell className="text-[12px] text-slate-600">{row.unit || '—'}</TableCell>
+                                      <TableCell>
+                                        {sourcingEditable ? (
+                                          <Input aria-label={`Satuan Kirim material ${rowLabel}`} list="shipment-units" maxLength={50}
+                                            className="px-2 text-xs md:text-xs" value={row.shippedUnit} disabled={sourcingBusy} placeholder="—"
+                                            onChange={event => setSourcingRows(rows => updateSourcingRow(rows, row.key, { shippedUnit: event.target.value }))} />
+                                        ) : (row.shippedUnit || '—')}
+                                      </TableCell>
                                       {sourcingEditable && (
                                         <TableCell className="text-right">
                                           <Button
@@ -1402,7 +1408,7 @@ export function OrderEntryDialog({
                             <Plus className="h-3.5 w-3.5" /> Tambah material lain
                           </Button>
                         )}
-                        {sourcingError && <p role="alert" className="text-[12px] text-rose-600">{sourcingError}</p>}
+                        {(sourcingIssue || sourcingError) && <p role="alert" className="text-[12px] text-rose-600">{sourcingIssue || sourcingError}</p>}
                       </div>
                     </Section>
 
@@ -1429,7 +1435,7 @@ export function OrderEntryDialog({
                       {saving ? 'Memulai produksi…' : 'Coba lagi masuk produksi'}
                     </Button>
                   ) : (!readOnly || saveUnverified) && (
-                    <Button type={saveUnverified ? 'button' : 'submit'} onClick={saveUnverified ? () => void submit(form.getValues()) : undefined} className="h-8 px-4 text-[13px]" disabled={saving || uploadingPhoto || loading}>
+                    <Button type={saveUnverified ? 'button' : 'submit'} onClick={saveUnverified ? () => void submit(form.getValues()) : undefined} className="h-8 px-4 text-[13px]" disabled={saving || uploadingPhoto || loading || composingCode || sourcingLoading || missingSample || (!!sourcingIssue && !saveUnverified)}>
                       {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
                       {saving ? 'Menyimpan…' : saveUnverified ? 'Coba lagi simpan intent asli' : effectiveMode === 'create' ? 'Simpan Order' : 'Simpan perubahan'}
                     </Button>
@@ -1441,23 +1447,7 @@ export function OrderEntryDialog({
         </Form>
       </OrderContent>
 
-      {/* Dialog pemilih kode produksi client dari POS client.
-          Diletakkan di luar <Form> karena ia bukan bagian dari form: ia hanya
-          menulis satu nilai ke field `clientProductionCode` saat user menekan
-          "Pakai kode ini". Bentuknya dialog (bukan combobox di dalam form)
-          supaya tidak menambah field Zod dan tidak ikut tervalidasi. */}
-      <ClientProductionCodePicker
-        open={pickerOpen}
-        onOpenChange={setPickerOpen}
-        clientName={watchedBrand}
-        onSelect={(productNote) => {
-          form.setValue('clientProductionCode', productNote, {
-            shouldValidate: true,
-            shouldDirty: true,
-          });
-          setPickerOpen(false);
-        }}
-      />
+      {pickerOpen && isNewOrder && <ClientProductionCodePicker onOpenChange={setPickerOpen} onSelect={choosePdff} />}
     </OrderShell>
   );
 }

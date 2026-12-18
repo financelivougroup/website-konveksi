@@ -43,7 +43,7 @@ import { formatDateForFilename } from '@/lib/dateFormat';
  */
 const HARGA_FIELDS: FieldOption[] = [
   { key: 'savedAt', label: 'Tanggal' },
-  { key: 'productionCode', label: 'Kode Produksi' },
+  { key: 'productionCode', label: 'Kode Produksi Konveksi' },
   { key: 'clientProductionCode', label: 'Kode Produksi Client' },
   { key: 'productId', label: 'Product ID' },
   { key: 'brand', label: 'Client' },
@@ -243,7 +243,7 @@ export function RegisterHargaPage({
       ),
     },
     {
-      key: 'productionCode', label: 'Kode Produksi', width: '244px',
+      key: 'productionCode', label: 'Kode Produksi Konveksi', width: '244px',
       render: (row: Record<string, unknown>) => (
         <PoCodeCell item={row as unknown as RegisterHargaAliased} onOpenPo={onOpenPo} />
       ),
@@ -318,7 +318,7 @@ export function RegisterHargaPage({
     const exportRows = selectedRows.size > 0 ? rows.filter((r) => selectedRows.has(r.id)) : rows;
     const header = [
       'Tanggal',
-      'Kode Produksi',
+      'Kode Produksi Konveksi',
       'Kode Produksi Client',
       'Product ID',
       'Client',

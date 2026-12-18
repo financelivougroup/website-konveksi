@@ -380,6 +380,9 @@ export interface MaterialSourcingRow {
   category: string;
   unit: string;
   qtyPerPiece: number;
+  /** Independent of BOM consumption and warehouse receipt; omitted as a pair. */
+  shippedQty?: number;
+  shippedUnit?: string;
   providedBy: MaterialProvidedBy;
   /** Only meaningful for KONVEKSI; null means "not priced yet". */
   unitPrice: number | null;
@@ -402,6 +405,8 @@ const sourcingRow = z.strictObject({
   category: z.string().trim(),
   unit: z.string().trim().min(1, 'Satuan material wajib diisi'),
   qtyPerPiece: z.number().positive('Qty per potong harus lebih dari 0').max(Number.MAX_SAFE_INTEGER),
+  shippedQty: z.number().nonnegative('Qty Kirim tidak boleh negatif').max(Number.MAX_SAFE_INTEGER).optional(),
+  shippedUnit: z.string().trim().min(1, 'Satuan kirim wajib diisi').max(50).optional(),
   providedBy: z.enum(['CLIENT', 'KONVEKSI']),
   unitPrice: z.number().nonnegative('Harga satuan tidak boleh negatif').max(Number.MAX_SAFE_INTEGER).nullable(),
 });
@@ -410,6 +415,9 @@ const sourcingRow = z.strictObject({
 const sourcingRows = z.array(sourcingRow).superRefine((rows, context) => {
   const seen = new Set<string>();
   rows.forEach((row, index) => {
+    if ((row.shippedQty === undefined) !== (row.shippedUnit === undefined)) {
+      context.addIssue({ code: 'custom', path: [index], message: 'Isi Qty Kirim beserta satuannya' });
+    }
     if (seen.has(row.materialId)) {
       context.addIssue({ code: 'custom', path: [index, 'materialId'], message: `Material duplikat: ${row.materialId}` });
     }
@@ -861,18 +869,17 @@ export async function fetchSampleAction(actionKey: string): Promise<{ data: Orde
 }
 
 export async function save(input: OrderEntrySaveInput): Promise<{ data: OrderEntryDetail | null; error: Error | null }> {
-  if (!input.id && !input.sampleSelection) return { data: null, error: new Error('Pilih sample Completed dengan BOM terkonfirmasi') };
+  if (input.variations.some(v => v.plannedQuantity != null && (!Number.isSafeInteger(v.plannedQuantity) || v.plannedQuantity <= 0))) {
+    return { data: null, error: new Error('Qty rencana harus bilangan bulat positif') };
+  }
   if (input.sampleSelection) {
-    if (input.variations.some(v => v.plannedQuantity != null && (!Number.isSafeInteger(v.plannedQuantity) || v.plannedQuantity <= 0))) {
-      return { data: null, error: new Error('Qty rencana harus bilangan bulat positif') };
-    }
     if (!input.actionKey || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.actionKey)) {
       return { data: null, error: new Error('Sample order save requires a UUID action key') };
     }
     const { data, error } = await supabase.rpc('order_entry_save_sample_once', { p_input: {
       actionKey: input.actionKey,
-      order: { id: input.id ?? null, productionCode: input.productionCode, clientProductionCode: input.clientProductionCode,
-        productId: input.productId, product: input.product, brand: input.brand,
+      order: { id: input.id ?? null, productionCode: input.productionCode, clientProductionCode: input.clientProductionCode ?? null,
+        productId: input.productId ?? null, product: input.product, brand: input.brand,
         variations: input.variations.filter(v => v.id || v.color?.trim() || v.size?.trim() || v.plannedQuantity != null).map(v => ({ ...(v.id ? { id: v.id } : {}), color: v.color, size: v.size, plannedQuantity: v.plannedQuantity ?? null })),
         components: input.components.map(c => ({ key: c.key, value: c.value })) },
       selection: { clientId: input.sampleSelection.clientId, requestId: input.sampleSelection.requestId,
@@ -884,8 +891,8 @@ export async function save(input: OrderEntrySaveInput): Promise<{ data: OrderEnt
   const { data, error } = await supabase.rpc('order_entry_save', {
     p_order_id: input.id ?? null,
     p_production_code: input.productionCode,
-    p_client_production_code: input.clientProductionCode,
-    p_product_id: input.productId,
+    p_client_production_code: input.clientProductionCode ?? null,
+    p_product_id: input.productId ?? null,
     p_product: input.product,
     p_brand: input.brand,
     p_variations: input.variations,

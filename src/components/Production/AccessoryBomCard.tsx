@@ -4,7 +4,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { SamplingMediaField } from '@/components/Sampling/SamplingMediaField';
 import { BOM_TABLE, BOM_TABLE_CARD, BOM_TABLE_CONTENT } from '@/lib/tableStyles';
-import { productPhotoUrl, uploadAccessoryPhoto } from '@/services/productPhotos';
+import { useProductPhotoUrl } from '@/hooks/useProductPhotoUrl';
+import { uploadAccessoryPhoto } from '@/services/productPhotos';
 import { fetchAccessoryPhotos, saveAccessoryPhotos } from '@/services/productionOrders';
 
 /** Satu baris BOM snapshot; hanya yang non-fabric yang tampil di tabel ini. */
@@ -16,12 +17,21 @@ export interface AccessoryBomLine {
   unit: string;
 }
 
+function AccessoryPhoto({ path, alt }: { path: string | null; alt: string }) {
+  const url = useProductPhotoUrl(path);
+  return url ? <a href={url} target="_blank" rel="noreferrer" className="flex items-center gap-2 text-[11px] font-medium text-primary hover:underline">
+    <img src={url} alt={alt} className="size-10 rounded-md border border-border bg-background object-cover" />
+    Lihat foto
+  </a> : null;
+}
+
 interface Props {
   orderId: string;
   lines: readonly AccessoryBomLine[];
   /** Jumlah pcs rencana; null bila rencana variasi belum lengkap. */
   totalPcs: number | null;
   locked: boolean;
+  onBusyChange?: (busy: boolean) => void;
 }
 
 /**
@@ -45,9 +55,10 @@ function formatQty(value: number): string {
  * Satu foto per material; path disimpan lewat
  * `production_accessory_photos_save` (server menjaga gate sampai PREPARE).
  */
-export function AccessoryBomCard({ orderId, lines, totalPcs, locked }: Props) {
+export function AccessoryBomCard({ orderId, lines, totalPcs, locked, onBusyChange }: Props) {
   const rows = useMemo(() => lines.filter(isAccessoryLine), [lines]);
   const [photos, setPhotos] = useState<Record<string, string>>({});
+  const [loadedId, setLoadedId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState('');
 
@@ -62,11 +73,14 @@ export function AccessoryBomCard({ orderId, lines, totalPcs, locked }: Props) {
         return;
       }
       setPhotos(result.data.photos);
+      setLoadedId(id);
     });
     return () => { active = false; };
   }, [orderId]);
 
   function selectPhoto(line: AccessoryBomLine, file: File) {
+    if (locked || busyId || loadedId !== orderId) return;
+    onBusyChange?.(true);
     setError('');
     setBusyId(line.materialId);
     void (async () => {
@@ -75,10 +89,11 @@ export function AccessoryBomCard({ orderId, lines, totalPcs, locked }: Props) {
       const next = { ...photos, [line.materialId]: upload.filePath };
       const saved = await saveAccessoryPhotos({ orderId, photos: next });
       if (saved.error) throw saved.error;
-      setPhotos(saved.data?.photos ?? next);
+      if (saved.data?.photos[line.materialId] !== upload.filePath) throw new Error('Foto aksesoris belum tersimpan.');
+      setPhotos(saved.data.photos);
     })()
       .catch((failure: unknown) => setError(failure instanceof Error ? failure.message : 'Upload foto aksesoris gagal'))
-      .finally(() => setBusyId(null));
+      .finally(() => { setBusyId(null); onBusyChange?.(false); });
   }
 
   return <Card aria-label="Bill of material (aksesoris)">
@@ -101,7 +116,6 @@ export function AccessoryBomCard({ orderId, lines, totalPcs, locked }: Props) {
             : rows.map(line => {
               const total = totalPcs == null ? null : line.quantity * totalPcs;
               const path = photos[line.materialId] ?? null;
-              const url = productPhotoUrl(path);
               return <TableRow key={line.id} data-material-id={line.materialId}>
                 <TableCell>{line.category?.trim() || '—'}</TableCell>
                 <TableCell>{line.materialId}</TableCell>
@@ -111,15 +125,14 @@ export function AccessoryBomCard({ orderId, lines, totalPcs, locked }: Props) {
                 <TableCell>{line.unit}</TableCell>
                 <TableCell>
                   <div className="flex flex-wrap items-center gap-2">
-                    {url && <img src={url} alt={`Foto ${line.category ?? line.materialId}`} className="size-10 rounded-md border border-border bg-background object-cover" />}
+                    <AccessoryPhoto path={path} alt={`Foto ${line.category ?? line.materialId}`} />
                     <SamplingMediaField id={`accessory-photo-${orderId}-${line.materialId}`} label={`Foto ${line.materialId}`}
                       title={`Foto aksesoris ${line.category ?? line.materialId}`} photosOnly compact
-                      disabled={locked || busyId === line.materialId}
+                      disabled={locked || loadedId !== orderId || busyId !== null}
                       onChange={event => {
                         const file = event.target.files?.[0];
                         if (file) selectPhoto(line, file);
                       }} />
-                    {url && <a href={url} target="_blank" rel="noreferrer" className="text-[11px] font-medium text-primary underline-offset-2 hover:underline">Lihat foto</a>}
                     {busyId === line.materialId && <span className="text-[11px] text-muted-foreground">Mengunggah…</span>}
                   </div>
                 </TableCell>

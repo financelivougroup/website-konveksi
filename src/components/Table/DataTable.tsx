@@ -1233,7 +1233,7 @@ export function DataTable<TId extends string | number = number>({
   );
 
   return (
-    <div className={containerClass}>
+    <div className={containerClass} data-fill-table={(isPlain && fillHeight) || undefined}>
       {hasRowActions && effectiveSelection && effectiveSelection.size > 0 && (
         <div role="toolbar" aria-label="Tindakan baris terpilih" className="mb-2 flex flex-wrap items-center gap-2 rounded-md border bg-muted/30 px-3 py-2">
           <span className="text-xs text-muted-foreground">{effectiveSelection.size} baris dipilih</span>

@@ -1,29 +1,53 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { Trash2 } from 'lucide-react';
 import { AppDatePicker } from '@/components/AppDatePicker';
-import { History } from 'lucide-react';
+import './samplingSettings.css';
 import type { AppRole } from '@/types/pipeline';
 import type { SamplingProgressMediaRef, SamplingAudit, SamplingBomLine, SamplingMaterialSource, SamplingDecision, SamplingRequest, SamplingStage } from '@/types/sampling';
-import { uploadSamplingMedia, samplingMediaUrl } from '@/services/samplingMedia';
+import { uploadSamplingMedia, resolveSamplingMediaUrl } from '@/services/samplingMedia';
+import { uploadProofPola, resolveProofPola } from '@/services/samplingProofPola';
 import * as materialCatalog from '@/services/materialCatalog';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Command, CommandInput, CommandList, CommandEmpty, CommandItem } from '@/components/ui/command';
 import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel, AlertDialogAction } from '@/components/ui/alert-dialog';
-import { canConfirmSamplingBom, canRecordSamplingDecision, samplingAttemptVersion } from '@/lib/sampling';
+import { canConfirmSamplingBom, canRecordSamplingDecision, samplingAttemptNumber } from '@/lib/sampling';
 import { createDraftDiscussionId } from '@/lib/draftDiscussion';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
-import { SamplingMediaField } from './SamplingMediaField';
+import { SamplingMediaField, SamplingMediaPreview } from './SamplingMediaField';
 import { BOM_TABLE, BOM_TABLE_CARD, BOM_TABLE_CONTENT } from '@/lib/tableStyles';
 
+const BOM_CATEGORIES = ['FABRIC', 'LABEL BRAND', 'BENANG JAHIT', 'BENANG OBRAS', 'RESLETING', 'KANCING', 'RENDA', 'PITA', 'KAIN KERAS', 'HAK KAIT', 'KARET'];
+
+function defaultUnit(category: string) {
+  return ['FABRIC', 'BENANG JAHIT', 'BENANG OBRAS', 'RENDA', 'PITA', 'KARET'].includes(category.toUpperCase()) ? 'm' : 'pcs';
+}
+
+function blankLine(): SamplingBomLine {
+  return { id: createDraftDiscussionId(), category: '', materialId: '', quantity: NaN, unit: 'pcs' };
+}
+
+function hasEntry(line: SamplingBomLine) {
+  return Boolean(line.category || line.materialId || !Number.isNaN(line.quantity) || line.unit !== 'pcs');
+}
+
 type SamplingAction = void | Promise<void>;
+
+export interface WaitingBundle {
+  proofPola: string | null;
+  polaMaster: string | null;
+  lines: SamplingBomLine[] | null;
+  materialSource: SamplingMaterialSource | null;
+  decision: SamplingDecision['value'] | null;
+  note: string;
+}
 
 /** Parent handlers capture request/attempt revisions and perform authoritative writes/readback.
  * Role is a display guard only; the backend must derive authenticated actor and role.
@@ -37,19 +61,39 @@ export interface SamplingAttemptPanelProps {
   error?: string;
   onStartAttempt: () => SamplingAction;
   onUploadPendingChange?: (pending: boolean) => void;
-  onSaveProgress?: (note: string, mediaRefs: readonly SamplingProgressMediaRef[], completionDate: string | null) => SamplingAction;
-  onSubmitProgress?: (note: string, mediaRefs: readonly SamplingProgressMediaRef[], completionDate: string, allowMissingEvidenceForTesting: boolean) => SamplingAction;
+  onSaveProgress?: (note: string, mediaRefs: readonly SamplingProgressMediaRef[], completionDate: string) => SamplingAction;
+  onSaveWaitingBundle?: (input: WaitingBundle) => SamplingAction;
   onSaveWaitingDetails?: (proofPola: string | null, polaMaster: string | null) => SamplingAction;
-  onDecision: (decision: SamplingDecision['value'], note: string, clientReportedDate: string, evidenceRef: string | null) => SamplingAction;
+  onDecision?: (decision: SamplingDecision['value'], note: string, clientReportedDate: null, evidenceRef: string | null) => SamplingAction;
   onSaveBom: (lines: readonly (SamplingBomLine & { category: string })[], materialSource: SamplingMaterialSource) => SamplingAction;
   onConfirmBom: (bomRevision: number, note: string, clientReportedDate: string, evidenceRef: string | null) => SamplingAction;
 }
 
-function AuditDetails({ audit }: { audit: SamplingAudit }) {
+function AuditDetails({ audit }: { audit: SamplingAudit<string | null> }) {
   return <dl className="space-y-1 text-xs text-muted-foreground">
     {audit.note && <div><dt className="inline">Catatan: </dt><dd className="inline whitespace-pre-wrap break-words">{audit.note}</dd></div>}
     {audit.evidenceRef && <div><dt className="inline">Referensi bukti: </dt><dd className="inline break-all">{audit.evidenceRef}</dd></div>}
   </dl>;
+}
+
+function evidencePreview(src: string, video: boolean) {
+  return <SamplingMediaPreview src={src} alt={video ? 'Video bukti pengerjaan' : 'Foto bukti pengerjaan'} video={video} />;
+}
+
+/** Keyed by path so a late private URL cannot appear on another attachment. */
+function SavedEvidence({ media }: { media: SamplingProgressMediaRef }) {
+  const { path, mediaType } = media;
+  const [src, setSrc] = useState<string | null>();
+  useEffect(() => {
+    let cancelled = false;
+    void resolveSamplingMediaUrl(path).catch(() => null).then(url => {
+      if (!cancelled) setSrc(url);
+    });
+    return () => { cancelled = true; };
+  }, [path]);
+  return src ? evidencePreview(src, mediaType === 'VIDEO') : <span className="text-xs text-muted-foreground">
+    {src === undefined ? 'Memuat bukti…' : 'Pratinjau bukti tidak tersedia.'}
+  </span>;
 }
 
 /** New authoritative revision resets transient fields; no request data is persisted locally. */
@@ -58,7 +102,7 @@ export function SamplingAttemptPanel(props: SamplingAttemptPanelProps) {
   return <SamplingAttemptEditor key={`${props.request.id}:${props.request.revision}`} {...props} />;
 }
 
-function SamplingAttemptEditor({ request, viewStage = request.stage, role, pending, error, onStartAttempt, onUploadPendingChange, onSaveProgress, onSubmitProgress, onSaveWaitingDetails, onDecision, onSaveBom, onConfirmBom }: SamplingAttemptPanelProps) {
+function SamplingAttemptEditor({ request, viewStage = request.stage, role, pending, error, onStartAttempt, onUploadPendingChange, onSaveProgress, onSaveWaitingBundle, onSaveWaitingDetails, onDecision, onSaveBom, onConfirmBom }: SamplingAttemptPanelProps) {
   const stages: SamplingStage[] = ['REQUEST', 'PROGRESS', 'WAITING_CONFIRMATION', 'COMPLETED'];
   const stage = stages.indexOf(viewStage) <= stages.indexOf(request.stage) ? viewStage : request.stage;
   const currentView = stage === request.stage;
@@ -72,23 +116,52 @@ function SamplingAttemptEditor({ request, viewStage = request.stage, role, pendi
   const reviewVideo = reviewMediaUrl && /\.(mp4|webm)(?:[?#]|$)/i.test(reviewMediaUrl);
   const [completionDate, setCompletionDate] = useState(active?.completionDate ?? '');
   const [polaMaster, setPolaMaster] = useState(active?.polaMaster ?? '');
-  const waitingDirty = polaMaster !== (active?.polaMaster ?? '');
-  const waitingEdits = useRef(false);
+  const savedProof = active?.proofPola ?? null;
+  const [proof, setProof] = useState<{ file: File; src: string; path: string | null } | null>(null);
+  const [savedPreview, setSavedPreview] = useState<string | null>();
+  const proofSrc = proof?.src ?? savedPreview;
+  const proofPola = proof ? proof.path : savedProof;
+  const proofPending = !!proof && !proof.path;
+  const waitingDirty = polaMaster !== (active?.polaMaster ?? '') || proofPola !== savedProof;
+  const localSrc = proof?.src;
+  useEffect(() => {
+    if (localSrc) return () => URL.revokeObjectURL(localSrc);
+  }, [localSrc]);
+  useEffect(() => {
+    if (!showBom || !savedProof) return;
+    let cancelled = false;
+    void resolveProofPola(savedProof).catch(() => null).then(url => {
+      if (!cancelled) setSavedPreview(url);
+    });
+    return () => { cancelled = true; };
+  }, [showBom, savedProof]);
+  const [reason, setReason] = useState('');
+  const [editVersion, setEditVersion] = useState(0);
+  const latestEdit = useRef(0);
+  function markEdited() {
+    setEditVersion(++latestEdit.current);
+  }
   const bom = active?.bomRevisions.at(-1);
   const [workNote, setWorkNote] = useState(active?.workNote ?? '');
-  const [allowMissingEvidenceForTesting, setAllowMissingEvidenceForTesting] = useState(false);
   const [mediaRefs, setMediaRefs] = useState<readonly SamplingProgressMediaRef[]>(active?.mediaRefs ?? []);
-  const [pickedFile, setPickedFile] = useState<File | null>(null);
-  const [lines, setLines] = useState<SamplingBomLine[]>(() => bom?.lines.map(line => ({ ...line })) ?? []);
-  const [materialSource, setMaterialSource] = useState<SamplingMaterialSource | null>(bom?.materialSource ?? null);
+  const [selection, setSelection] = useState<{ file: File; src: string } | null>(null);
+  const unsentFile = useRef<File | null>(null);
+  useEffect(() => {
+    if (selection) return () => URL.revokeObjectURL(selection.src);
+  }, [selection]);
+  // A saved revision owns its source, even if an old revision has none.
+  const initialSource = bom ? bom.materialSource ?? null : request.requestDetails?.materialSource ?? null;
+  const [rows, setRows] = useState<readonly SamplingBomLine[]>(() => bom?.lines.length ? bom.lines : [blankLine()]);
+  const [materialSource, setMaterialSource] = useState<SamplingMaterialSource | null>(initialSource);
+  const bomEdits = useRef(false);
   const [nextSource, setNextSource] = useState<SamplingMaterialSource | null>(null);
   const [catalog, setCatalog] = useState<materialCatalog.MaterialCatalogRow[]>([]);
   const [catalogError, setCatalogError] = useState('');
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [catalogRetry, setCatalogRetry] = useState(0);
-  const [selectedCatalogLines, setSelectedCatalogLines] = useState<Set<string>>(() => new Set());
+  const [openPicker, setOpenPicker] = useState<string | null>(null);
   useEffect(() => {
-    if (materialSource !== 'KONVEKSI') return;
+    if (!showBom || materialSource !== 'KONVEKSI') return;
     let cancelled = false;
     void materialCatalog.list({ includeInactive: false }).then(result => {
       if (cancelled) return;
@@ -97,9 +170,8 @@ function SamplingAttemptEditor({ request, viewStage = request.stage, role, pendi
       else { setCatalog(result.data); setCatalogError(''); }
     });
     return () => { cancelled = true; };
-  }, [materialSource, catalogRetry]);
+  }, [showBom, materialSource, catalogRetry]);
   const [decision, setDecision] = useState<SamplingDecision['value']>('APPROVED');
-  // The client decision form collects only the client-reported date; note/evidence stay empty.
   const [clientReportedDate, setClientReportedDate] = useState('');
   const [localError, setLocalError] = useState('');
   const [working, setWorking] = useState(false);
@@ -109,23 +181,45 @@ function SamplingAttemptEditor({ request, viewStage = request.stage, role, pendi
   const canStart = currentView && canRecordSamplingDecision(role) && ((request.stage === 'REQUEST' && !request.activeAttemptId && request.attempts.length === 0) ||
     (aligned && request.stage === 'COMPLETED' && active?.decision?.value === 'REJECTED'));
   const canEditProgress = aligned && active?.stage === 'PROGRESS' && !active.decision && canRecordSamplingDecision(role);
+  const validCompletion = /^\d{4}-\d{2}-\d{2}$/.test(completionDate) && Number.isFinite(Date.parse(completionDate)) &&
+    new Date(completionDate).toISOString().slice(0, 10) === completionDate;
+  const canSubmitProgress = canEditProgress && !busy && !selection && validCompletion && !!onSaveProgress && mediaRefs.length > 0;
   const canDecide = aligned && active?.stage === 'WAITING_CONFIRMATION' && !active.decision && canRecordSamplingDecision(role);
   // Owner, Inventory and Finance share Sampling start/decision/draft permissions only.
-  const canEditBom = aligned && active?.stage === 'WAITING_CONFIRMATION' && active.decision?.value === 'APPROVED' && canRecordSamplingDecision(role);
-  const dirty = materialSource !== (bom?.materialSource ?? null) || JSON.stringify(lines) !== JSON.stringify(bom?.lines ?? []);
+  const approved = active?.decision?.value === 'APPROVED';
+  const canEditBom = canDecide || (aligned && active?.stage === 'WAITING_CONFIRMATION' && approved && canRecordSamplingDecision(role));
+  const lines = rows.filter(hasEntry);
+  const dirty = bomChanged(lines, materialSource);
   const validLines = lines.length > 0 && new Set(lines.map(line => line.id)).size === lines.length &&
     lines.every(line => line.id.trim() && line.materialId.trim() && line.unit.trim() && Number.isFinite(line.quantity) && line.quantity > 0);
-  const canConfirm = canEditBom && canConfirmSamplingBom(role) && Boolean(bom && !bom.confirmation) && !dirty && validLines;
+  const canConfirm = approved && canEditBom && canConfirmSamplingBom(role) && Boolean(bom && !bom.confirmation) && !dirty && validLines;
   const validDraft = validLines && materialSource !== null && lines.every(line => line.category?.trim()) &&
     (materialSource !== 'KONVEKSI' || (!catalogLoading && !catalogError && lines.every(line =>
-      catalog.some(row => row.active && row.materialId === line.materialId && row.category === line.category && row.unit === line.unit) &&
-      (bom?.materialSource === 'KONVEKSI' || selectedCatalogLines.has(line.id)))));
+      catalog.some(row => row.active && row.materialId === line.materialId && row.category === line.category && row.unit === line.unit))));
+
+  function bomChanged(entries: readonly SamplingBomLine[], source: SamplingMaterialSource | null) {
+    return (entries.length > 0 && source !== initialSource) || JSON.stringify(entries) !== JSON.stringify(bom?.lines ?? []);
+  }
+
+  function editRows(next: readonly SamplingBomLine[], source = materialSource) {
+    // Also guard handlers captured before React commits the next render.
+    markEdited();
+    bomEdits.current = bomChanged(next.filter(hasEntry), source);
+    setRows(next.length ? next : [blankLine()]);
+    if (source !== materialSource) {
+      setCatalogError('');
+      setCatalogLoading(source === 'KONVEKSI');
+    }
+    setMaterialSource(source);
+  }
 
   function changeSource(source: SamplingMaterialSource) {
     if (busy || !canEditBom || source === materialSource) return;
-    if (lines.length > 0) { setNextSource(source); return; }
-    setMaterialSource(source);
-    if (source === 'KONVEKSI') setCatalogLoading(true);
+    if (lines.length && (materialSource || (source === 'KONVEKSI' && lines.some(line => line.materialId)))) {
+      setNextSource(source);
+      return;
+    }
+    editRows(rows, source);
   }
 
   async function run(action: () => SamplingAction) {
@@ -142,30 +236,80 @@ function SamplingAttemptEditor({ request, viewStage = request.stage, role, pendi
     const timestamp = Date.parse(clientReportedDate);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(clientReportedDate) || !Number.isFinite(timestamp) ||
       new Date(timestamp).toISOString().slice(0, 10) !== clientReportedDate) {
-      setLocalError('Isi tanggal keputusan/konfirmasi dari client yang valid.');
+      setLocalError('Isi tanggal konfirmasi dari client yang valid.');
       return false;
     }
     return true;
   }
 
-  function recordDecision() {
-    if (!canDecide || busy || waitingEdits.current || waitingDirty || !auditValid()) return;
-    // A rejection is recorded even without a reason; the audit keys stay present but empty.
-    // TODO(server rule to relax): public.sampling_mutate still raises
-    // 'INVALID_INPUT: rejection reason' for blank note + evidenceRef on REJECTED.
-    void run(() => onDecision(decision, '', clientReportedDate, null));
+  const draftChanged = waitingDirty || dirty;
+  const invalidDraft = dirty && !validDraft;
+  const missingReason = decision === 'REJECTED' && !reason.trim();
+  const canSaveWaiting = canDecide && !busy && !proofPending && draftChanged && !invalidDraft &&
+    Boolean(onSaveWaitingBundle || (waitingDirty ? !dirty && onSaveWaitingDetails : onSaveBom));
+  const canSubmitWaiting = canDecide && !busy && !proofPending && !invalidDraft && !missingReason &&
+    Boolean(onSaveWaitingBundle || (!draftChanged && onDecision));
+
+  function draftLines() {
+    return lines.map(line => ({ ...line, category: line.category!.trim(), materialId: line.materialId.trim(), unit: line.unit.trim() }));
   }
 
-  function pickWorkFile(event: { target: { files: FileList | null } }) {
-    setPickedFile(event.target.files?.[0] ?? null);
+  function saveWaiting(submit: boolean) {
+    if (latestEdit.current !== editVersion || !(submit ? canSubmitWaiting : canSaveWaiting)) return;
+    const note = submit && decision === 'REJECTED' ? reason.trim() : '';
+    if (onSaveWaitingBundle) {
+      void run(() => onSaveWaitingBundle({
+        proofPola, polaMaster: polaMaster || null,
+        lines: dirty ? draftLines() : null, materialSource: dirty ? materialSource : null,
+        decision: submit ? decision : null, note,
+      }));
+    } else if (submit && onDecision) {
+      void run(() => onDecision(decision, note, null, null));
+    } else if (waitingDirty && onSaveWaitingDetails) {
+      void run(() => onSaveWaitingDetails(proofPola, polaMaster || null));
+    } else if (dirty && materialSource) {
+      void run(() => onSaveBom(draftLines(), materialSource));
+    }
+  }
+
+  function uploadPattern(file: File) {
+    if (!canDecide || !active || busy || inFlight.current) return;
+    markEdited();
+    const src = proof?.file === file ? proof.src : URL.createObjectURL(file);
+    setProof({ file, src, path: null });
+    void run(async () => {
+      onUploadPendingChange?.(true);
+      try {
+        const path = await uploadProofPola(request.id, active.id, file);
+        setProof({ file, src, path });
+      } finally { onUploadPendingChange?.(false); }
+    });
+  }
+
+  function uploadWorkFile(file: File) {
+    if (!canEditProgress || !active || busy || inFlight.current) return;
+    if (unsentFile.current !== file) {
+      setSelection({ file, src: URL.createObjectURL(file) });
+      unsentFile.current = file;
+    }
+    void run(async () => {
+      onUploadPendingChange?.(true);
+      try {
+        const { data, error } = await uploadSamplingMedia({ requestId: request.id, attemptId: active.id, file });
+        if (error || !data) throw error ?? new Error('Unggah bukti gagal.');
+        setMediaRefs(current => [...current, data]);
+        unsentFile.current = null;
+        setSelection(null);
+      } finally { onUploadPendingChange?.(false); }
+    });
   }
 
   function updateLine(id: string, change: Partial<SamplingBomLine>) {
-    setLines(current => current.map(line => line.id === id ? { ...line, ...change } : line));
+    editRows(rows.map(line => line.id === id ? { ...line, ...change } : line));
   }
 
-  return <Card className="border-0 shadow-none" aria-label={`Sampling ${request.sampleCode}`} aria-busy={busy}>
-    <CardContent className={stage === 'PROGRESS' ? 'space-y-7 p-0' : 'space-y-4 p-0'}>
+  return <Card className="sampling-settings mx-auto w-full min-w-0 max-w-[650px] border-0 text-sm shadow-none" aria-label={`Sampling ${request.sampleCode}`} aria-busy={busy}>
+    <CardContent className="space-y-7 p-0">
 
       {(error || localError) && <Alert variant="destructive"><AlertDescription>{[error, localError].filter(Boolean).join(' · ')}</AlertDescription></Alert>}
       {busy && <p role="status" className="text-sm text-muted-foreground">Memproses sampling…</p>}
@@ -173,108 +317,164 @@ function SamplingAttemptEditor({ request, viewStage = request.stage, role, pendi
       {stage === 'REQUEST' && <section aria-label="Identitas request" className="space-y-3">
         <h3 className="text-sm font-semibold">Request Sampling</h3>
         <dl className="space-y-2 text-sm"><div><dt>Kode sample</dt><dd>{request.sampleCode}</dd></div><div><dt>Client ID</dt><dd>{request.clientId}</dd></div><div><dt>Produk</dt><dd>{request.product}</dd></div></dl>
-        {canStart && <Button type="button" disabled={busy} onClick={() => { void run(onStartAttempt); }}>Mulai attempt baru</Button>}
+        {canStart && <div className="sampling-actions"><Button type="button" disabled={busy} onClick={() => { void run(onStartAttempt); }}>Mulai attempt baru</Button></div>}
       </section>}
-      {(stage === 'PROGRESS' || stage === 'COMPLETED') && <section aria-label="Review attempt sebelumnya" className="border-b pb-6">
-        <Card className="overflow-hidden rounded-2xl shadow-none">
-          <CardHeader className="h-[53px] flex-row items-center gap-2 space-y-0 border-b px-4 py-0"><History aria-hidden="true" className="size-[18px]" /><CardTitle className="text-base font-semibold">Review attempt sebelumnya</CardTitle></CardHeader>
-          <CardContent className="space-y-7 p-4">
-            <div className="grid gap-6 sm:grid-cols-2">
-              <div className="space-y-2"><Label className="text-sm" htmlFor={`${fieldId}-review-attempt`}>Attempt</Label><Input id={`${fieldId}-review-attempt`} readOnly value={previous ? String(previous.sequence) : 'Belum ada attempt sebelumnya'} /></div>
-              <div className="space-y-2"><Label className="text-sm" htmlFor={`${fieldId}-review-version`}>Version</Label><Input id={`${fieldId}-review-version`} readOnly value={previous ? samplingAttemptVersion(previous) : '—'} /></div>
-            </div>
-            <div className="w-[375px] max-w-full space-y-2"><Label className="text-sm">Foto/Video Review</Label>
-              {reviewPhoto ? <img src={reviewMediaUrl!} alt="Foto review attempt sebelumnya" className="aspect-[3/4] w-full rounded-xl border object-contain" /> : reviewVideo ? <video src={reviewMediaUrl!} controls preload="metadata" className="aspect-[3/4] w-full rounded-xl border object-contain" /> : <p className="break-all text-sm text-muted-foreground">{reviewEvidence || 'Belum ada bukti review'}</p>}
-            </div>
-            <div className="space-y-2"><Label className="text-sm" htmlFor={`${fieldId}-review-note`}>Catatan Penerimaan Sampel</Label><Textarea id={`${fieldId}-review-note`} readOnly className="h-[175px] min-h-[175px] resize-none rounded-[14px] text-sm" value={previous?.decision?.audit.note || ''} placeholder="Belum ada catatan penerimaan" /></div>
-          </CardContent>
-        </Card>
+      {(stage === 'PROGRESS' || stage === 'COMPLETED') && <section aria-label="Review attempt sebelumnya">
+        <h3 className="text-sm font-semibold">Review attempt sebelumnya</h3>
+        <div className="sampling-row"><Label className="text-sm" htmlFor={`${fieldId}-review-attempt`}>Attempt</Label><Input id={`${fieldId}-review-attempt`} readOnly value={previous ? samplingAttemptNumber(previous, request.sampleCode, request.attempts) : 'Belum ada attempt sebelumnya'} /></div>
+        <div className="sampling-row"><Label className="text-sm" htmlFor={`${fieldId}-review-version`}>Version</Label><Input id={`${fieldId}-review-version`} readOnly value={String(previous?.designVersion ?? '—')} /></div>
+        <div className="sampling-row"><Label className="text-sm">Foto/Video Review</Label>
+          {reviewPhoto ? <img src={reviewMediaUrl!} alt="Foto review attempt sebelumnya" className="aspect-[3/4] w-full rounded-xl border object-contain" /> : reviewVideo ? <video src={reviewMediaUrl!} controls preload="metadata" className="aspect-[3/4] w-full rounded-xl border object-contain" /> : <p className="break-all text-sm text-muted-foreground">{reviewEvidence || 'Belum ada bukti review'}</p>}
+        </div>
+        <div className="sampling-row"><Label className="text-sm" htmlFor={`${fieldId}-review-note`}>Catatan Penerimaan Sampel</Label><Textarea id={`${fieldId}-review-note`} readOnly className="text-sm" value={previous?.decision?.audit.note || ''} placeholder="Belum ada catatan penerimaan" /></div>
       </section>}
 
-      {(stage === 'PROGRESS' || stage === 'COMPLETED') && active && <section aria-label="Pengerjaan Sampel" className="space-y-7">
-        <div className="space-y-2"><Label className="text-sm" htmlFor={`${fieldId}-work-note`}>Catatan Pengerjaan</Label>
-        <Textarea id={`${fieldId}-work-note`} className="h-[140px] min-h-[140px] rounded-[14px] text-sm" value={workNote} readOnly={!canEditProgress} disabled={busy} onChange={event => setWorkNote(event.target.value)} /></div>
-        {!canEditProgress && <div className="space-y-2"><SamplingMediaField id={`${fieldId}-work-media`} cameraId={`${fieldId}-work-camera`} label="Bukti Pengerjaan Sampel (Foto/Video)" disabled title="Bukti pengerjaan hanya dapat diubah pada Progress aktif" />{active.evidenceWaivedForTesting && <Badge variant="secondary">Tanpa bukti (testing)</Badge>}</div>}
-        {canEditProgress && <>
-          <SamplingMediaField id={`${fieldId}-work-media`} cameraId={`${fieldId}-work-camera`} label="Bukti Pengerjaan Sampel (Foto/Video)" disabled={busy} onChange={pickWorkFile} />
-          {pickedFile && <p className="text-xs">Belum diunggah: {pickedFile.name}</p>}
-          {pickedFile && <Button type="button" variant="outline" disabled={busy} onClick={() => { if (!canEditProgress || !pickedFile) return; const file = pickedFile; void run(async () => {
-            onUploadPendingChange?.(true);
-            try {
-            const result = await uploadSamplingMedia({ requestId: request.id, attemptId: active.id, file });
-            if (result.error || !result.data) throw new Error(`${result.error?.message ?? 'Unggah gagal'}. File tetap dipilih. Ulangi unggah; tahap belum berubah.`);
-            setMediaRefs(current => [...current, result.data!]); setPickedFile(null);
-            } finally { onUploadPendingChange?.(false); }
-          }); }}>Unggah bukti</Button>}
-        </>}
+      {(stage === 'PROGRESS' || stage === 'COMPLETED') && active && <section aria-label="Pengerjaan Sampel">
+        <h3 className="text-sm font-semibold">Pengerjaan Sampel</h3>
+        {stage === 'PROGRESS' && active.polaMaster && <div className="sampling-row"><Label htmlFor={`${fieldId}-pola-master`}>Pola Master</Label><Input id={`${fieldId}-pola-master`} readOnly value={active.polaMaster} /></div>}
+        <div className="sampling-row"><Label className="text-sm" htmlFor={`${fieldId}-work-note`}>Catatan Pengerjaan</Label>
+        <Textarea id={`${fieldId}-work-note`} className="text-sm" value={workNote} readOnly={!canEditProgress} disabled={busy} onChange={event => setWorkNote(event.target.value)} /></div>
+        {!canEditProgress && active.evidenceWaivedForTesting && <Badge variant="secondary">Tanpa bukti (testing)</Badge>}
+        <SamplingMediaField settingsRow id={`${fieldId}-work-media`} cameraId={`${fieldId}-work-camera`} label="Bukti Pengerjaan Sampel (Foto/Video)" disabled={!canEditProgress || busy} title={canEditProgress ? undefined : 'Bukti pengerjaan hanya dapat diubah pada Progress aktif'} onChange={canEditProgress ? event => {
+            const file = event.target.files?.[0];
+            if (file) uploadWorkFile(file);
+          } : undefined} attachments={selection || mediaRefs.length ? <>
+          {selection && <div className="space-y-2 pt-2">
+            {evidencePreview(selection.src, selection.file.type.startsWith('video/'))}
+            <div className="flex items-center gap-2 text-xs">
+              <span className="min-w-0 truncate">{selection.file.name}</span>
+              {busy ? <span role="status">Mengunggah…</span> : <>
+                <Button type="button" variant="outline" size="sm" onClick={() => uploadWorkFile(selection.file)}>Coba lagi</Button>
+                <Button type="button" variant="ghost" size="sm" onClick={() => {
+                  if (inFlight.current) return;
+                  unsentFile.current = null;
+                  setSelection(null);
+                  setLocalError('');
+                }}>Batal</Button>
+              </>}
+            </div>
+          </div>}
+          {mediaRefs.map(ref => <SavedEvidence key={ref.path} media={ref} />)}
+        </> : null} />
 
-        {mediaRefs.length > 0 && <ul className="space-y-2">{mediaRefs.map(ref => <li key={ref.path} className="break-all text-xs">{samplingMediaUrl(ref.path) ? <a href={samplingMediaUrl(ref.path)!} target="_blank" rel="noreferrer">{ref.mediaType === 'PHOTO' ? 'Foto' : 'Video'} · {ref.path}</a> : ref.path}</li>)}</ul>}
-
-        <div className="grid gap-6 pt-3 sm:grid-cols-2"><div className="space-y-2"><Label className="text-sm" htmlFor={`${fieldId}-completion-date`}>Tanggal Selesai</Label>{canEditProgress ? <AppDatePicker id={`${fieldId}-completion-date`} value={completionDate} disabled={busy} onChange={setCompletionDate} /> : <Input id={`${fieldId}-completion-date`} readOnly value={completionDate || '—'} />}</div></div>
-        {canEditProgress && <div data-sampling-progress-footer className="sticky -bottom-4 -mx-4 flex min-h-[72px] flex-wrap items-center justify-end gap-2 border-t bg-background px-4 py-[11px] sm:-bottom-8 sm:-mx-8 sm:px-8">
-          <Button type="button" className="h-[50px] min-w-[109px]" variant="outline" disabled={busy || !onSaveProgress || !!pickedFile} onClick={() => { if (onSaveProgress) void run(() => onSaveProgress(workNote, mediaRefs, completionDate || null)); }}>Simpan draft Progress</Button>
-          {mediaRefs.length === 0 && <div className="flex items-center gap-2 text-xs"><Checkbox id={`${fieldId}-testing-waiver`} checked={allowMissingEvidenceForTesting} disabled={busy} onCheckedChange={value => setAllowMissingEvidenceForTesting(value === true)} /><Label htmlFor={`${fieldId}-testing-waiver`}>Testing: lanjut tanpa bukti foto/video</Label></div>}
-          <Button type="button" className="h-[50px]" disabled={busy || !onSubmitProgress || !completionDate || !workNote.trim() || (mediaRefs.length === 0 && !allowMissingEvidenceForTesting) || !!pickedFile} onClick={() => { if (onSubmitProgress && completionDate && workNote.trim() && (mediaRefs.length > 0 || allowMissingEvidenceForTesting) && !pickedFile) void run(() => onSubmitProgress(workNote, mediaRefs, completionDate, mediaRefs.length === 0 && allowMissingEvidenceForTesting)); }}>Kirim ke Waiting Confirmation</Button>
+        <div className="sampling-row"><Label className="text-sm" htmlFor={`${fieldId}-completion-date`}>Tanggal Selesai</Label>{canEditProgress ? <AppDatePicker required id={`${fieldId}-completion-date`} value={completionDate} disabled={busy} onChange={setCompletionDate} /> : <Input id={`${fieldId}-completion-date`} readOnly value={completionDate || '—'} />}</div>
+        {canEditProgress && <div data-sampling-progress-footer className="sampling-actions">
+          <Button type="button" disabled={!canSubmitProgress} onClick={() => {
+            if (canSubmitProgress && !unsentFile.current) void run(() => onSaveProgress(workNote, mediaRefs, completionDate));
+          }}>Submit</Button>
         </div>}
       </section>}
 
-      {showBom && active && <section aria-label="Detail Waiting Confirmation" className="space-y-4">
+      {showBom && active && <section aria-label="Detail Waiting Confirmation">
+        <h3 className="text-sm font-semibold">Detail Waiting Confirmation</h3>
 
-        <div className="space-y-2">{canDecide ? <SamplingMediaField id={`${fieldId}-pola-file`} cameraId={`${fieldId}-pola-camera`} label="Proof Pola" photosOnly disabled title="Upload Proof Pola ditunda sampai integrasi Cloudflare" /> : <Label>Proof Pola</Label>}<p className="break-all text-sm">{active.proofPola || 'Belum ada bukti pola tersimpan.'}</p></div>
-        <div className="grid gap-4 sm:grid-cols-2"><div className="space-y-2"><Label htmlFor={`${fieldId}-pola-master`}>Pola Master</Label>{canDecide ? <Textarea id={`${fieldId}-pola-master`} value={polaMaster} disabled={busy} onChange={event => { waitingEdits.current = event.target.value !== (active.polaMaster ?? ''); setPolaMaster(event.target.value); }} /> : <Input id={`${fieldId}-pola-master`} readOnly value={polaMaster.trim() ? polaMaster : '—'} />}</div><div className="space-y-2">
+        <SamplingMediaField settingsRow id={`${fieldId}-pola-file`} cameraId={`${fieldId}-pola-camera`}
+          label="Proof Pola" photosOnly disabled={!canDecide || busy}
+          onChange={event => {
+            const file = event.target.files?.[0];
+            if (file) uploadPattern(file);
+          }}
+          preview={proofSrc ? {
+            src: proofSrc, alt: 'Proof Pola', removeLabel: 'Batalkan foto pola',
+            onRemove: proof && canDecide && !busy ? () => { markEdited(); setProof(null); setLocalError(''); } : undefined,
+          } : null}
+        />
+        {!proof && savedProof && !savedPreview && <p role="status">{savedPreview === undefined ? 'Memuat bukti…' : 'Pratinjau bukti tidak tersedia.'}</p>}
+        {proof && proofPending && !busy && canDecide && <Button type="button" variant="outline" onClick={() => uploadPattern(proof.file)}>Coba lagi</Button>}
+        <div className="sampling-row"><Label htmlFor={`${fieldId}-pola-master`}>Pola Master</Label>{canDecide ? <Textarea id={`${fieldId}-pola-master`} value={polaMaster} disabled={busy} onChange={event => { markEdited(); setPolaMaster(event.target.value); }} /> : <Input id={`${fieldId}-pola-master`} readOnly value={active.polaMaster || '—'} />}</div>
+        <div className="sampling-row">
           <Label htmlFor={`${fieldId}-decision`}>Keputusan client</Label>
-          {canDecide ? <Select value={decision} disabled={busy} onValueChange={value => { if (value === 'APPROVED' || value === 'REJECTED') setDecision(value); }}><SelectTrigger id={`${fieldId}-decision`}><SelectValue /></SelectTrigger><SelectContent><SelectItem value="APPROVED">Approved</SelectItem><SelectItem value="REJECTED">Rejected</SelectItem></SelectContent></Select> : <Input id={`${fieldId}-decision`} readOnly value={active.decision?.value === 'REJECTED' ? 'Rejected' : active.decision?.value === 'APPROVED' ? 'Approved' : '—'} />}
-        </div></div>
-        {canDecide && <Button type="button" variant="outline" disabled={busy || !onSaveWaitingDetails || !waitingDirty} onClick={() => { if (onSaveWaitingDetails && waitingDirty) void run(() => onSaveWaitingDetails(active.proofPola ?? null, polaMaster || null)); }}>Simpan detail Waiting</Button>}
+          {canDecide ? <Select value={decision} disabled={busy} onValueChange={value => { if (value === 'APPROVED' || value === 'REJECTED') { markEdited(); setDecision(value); } }}><SelectTrigger id={`${fieldId}-decision`}><SelectValue /></SelectTrigger><SelectContent><SelectItem value="APPROVED">Approved</SelectItem><SelectItem value="REJECTED">Rejected</SelectItem></SelectContent></Select> : <Input id={`${fieldId}-decision`} readOnly value={active.decision?.value === 'REJECTED' ? 'Rejected' : active.decision?.value === 'APPROVED' ? 'Approved' : '—'} />}
+        </div>
+        {canDecide && decision === 'REJECTED' && <div className="sampling-row">
+          <Label htmlFor={`${fieldId}-reason`}>Alasan penolakan (wajib)</Label>
+          <Textarea id={`${fieldId}-reason`} required aria-invalid={missingReason} value={reason} disabled={busy} onChange={event => { markEdited(); setReason(event.target.value); }} />
+        </div>}
         {active.decision && <AuditDetails audit={active.decision.audit} />}
-        {canStart && <Button type="button" disabled={busy} onClick={() => { void run(onStartAttempt); }}>Mulai attempt baru</Button>}
+        {canStart && <div className="sampling-actions"><Button type="button" disabled={busy} onClick={() => { void run(onStartAttempt); }}>Mulai attempt baru</Button></div>}
       </section>}
 
       {showBom && active && active.decision?.value !== 'REJECTED' && <section aria-label="BOM per pcs" className="space-y-3">
         <h3 className="text-sm font-semibold">BOM</h3>
+        <div className="sampling-row">
         <Label htmlFor={`${fieldId}-source`}>Sumber material</Label>
         {canEditBom ? <Select value={materialSource ?? ''} disabled={busy} onValueChange={value => { if (value === 'CLIENT' || value === 'KONVEKSI') changeSource(value); }}>
           <SelectTrigger id={`${fieldId}-source`}><SelectValue placeholder="Pilih sumber material" /></SelectTrigger>
           <SelectContent><SelectItem value="CLIENT">Client</SelectItem><SelectItem value="KONVEKSI">Konveksi</SelectItem></SelectContent>
         </Select> : <Input id={`${fieldId}-source`} readOnly value={materialSource === 'CLIENT' ? 'Client' : materialSource === 'KONVEKSI' ? 'Konveksi' : '—'} />}
+        </div>
         {canEditBom && materialSource === 'KONVEKSI' && <>
           {catalogLoading && <p role="status">Memuat material…</p>}
           {catalogError && <Alert variant="destructive"><AlertDescription>{catalogError}<Button type="button" variant="outline" disabled={busy} onClick={() => { setCatalogLoading(true); setCatalogRetry(value => value + 1); }}>Muat ulang material</Button></AlertDescription></Alert>}
         </>}
-        {(canEditBom || lines.length > 0) && <Card className={BOM_TABLE_CARD}><CardContent className={BOM_TABLE_CONTENT}><Table className={BOM_TABLE}>
-          <TableHeader><TableRow><TableHead className="w-40">Kategori</TableHead><TableHead className="min-w-[200px]">Material</TableHead><TableHead className="w-28 !text-right">Qty</TableHead><TableHead className="w-28">Satuan</TableHead>{canEditBom && <TableHead className="w-20 !text-right">Aksi</TableHead>}</TableRow></TableHeader>
-          <TableBody>{canEditBom && lines.length === 0 && <TableRow><TableCell colSpan={5} className="text-muted-foreground">{materialSource ? 'Tambah material untuk mengisi BOM.' : 'Pilih sumber material, lalu tambah material.'}</TableCell></TableRow>}{lines.map((line, index) => <TableRow key={line.id}>
-            <TableCell>{canEditBom && materialSource === 'CLIENT' ? <Input aria-label={`Kategori baris ${index + 1}`} value={line.category ?? ''} disabled={busy} onChange={event => updateLine(line.id, { category: event.target.value })} /> : line.category ?? '—'}</TableCell>
-            <TableCell>{canEditBom && materialSource === 'KONVEKSI' ? <Popover><PopoverTrigger asChild><Button type="button" variant="outline" className="h-8 w-full min-w-0 justify-start truncate" role="combobox" aria-label={`Material ID baris ${index + 1}`} disabled={busy || catalogLoading || !!catalogError}>{line.materialId || 'Pilih material'}</Button></PopoverTrigger><PopoverContent className="w-80 p-0"><Command><CommandInput aria-label={`Cari material baris ${index + 1}`} placeholder="Cari ID, nama, kategori…" className="h-9 py-1 outline-none focus-visible:ring-1 focus-visible:ring-inset" /><CommandList><CommandEmpty>Material tidak ditemukan.</CommandEmpty>{catalog.filter(row => row.active).map(row => <CommandItem key={row.id} value={`${row.materialId} ${row.name} ${row.category}`} disabled={busy} onSelect={() => {
-              if (busy) return;
-              updateLine(line.id, { materialId: row.materialId, category: row.category, unit: row.unit });
-              setSelectedCatalogLines(current => new Set([...current, line.id]));
-            }}>{row.materialId} · {row.name} · {row.category}</CommandItem>)}</CommandList></Command></PopoverContent></Popover> : canEditBom && materialSource === 'CLIENT' ? <Input aria-label={`Material ID baris ${index + 1}`} value={line.materialId} disabled={busy} onChange={event => updateLine(line.id, { materialId: event.target.value })} /> : line.materialId}</TableCell>
-            <TableCell className="text-right tabular-nums">{canEditBom ? <Input aria-label={`Qty per pcs baris ${index + 1}`} type="number" min="0" step="any" value={Number.isFinite(line.quantity) ? line.quantity : ''} disabled={busy} onChange={event => updateLine(line.id, { quantity: event.target.value === '' ? NaN : Number(event.target.value) })} /> : line.quantity}</TableCell>
-            <TableCell>{canEditBom && materialSource === 'CLIENT' ? <Input aria-label={`Unit baris ${index + 1}`} value={line.unit} disabled={busy} onChange={event => updateLine(line.id, { unit: event.target.value })} /> : line.unit}</TableCell>
-            {canEditBom && <TableCell className="text-right"><Button type="button" variant="ghost" size="sm" className="h-7 px-2" disabled={busy} aria-label={`Hapus BOM baris ${index + 1}`} onClick={() => setLines(current => current.filter(item => item.id !== line.id))}>Hapus</Button></TableCell>}
-          </TableRow>)}</TableBody>
-        </Table></CardContent></Card>}
+        {(canEditBom || lines.length > 0) && <Card className={BOM_TABLE_CARD}><CardContent className={BOM_TABLE_CONTENT}>
+          <Table className={`${BOM_TABLE} sampling-bom`}>
+            <TableHeader><TableRow><TableHead>CATEGORY</TableHead><TableHead>NAME</TableHead><TableHead>QTY</TableHead></TableRow></TableHeader>
+            <TableBody>{(canEditBom ? rows : lines).map((line, index) => {
+              const category = line.category ?? '';
+              const master = materialSource === 'KONVEKSI';
+              const name = master ? catalog.find(row => row.materialId === line.materialId)?.name ?? line.materialId : line.materialId;
+              const label = `baris ${index + 1}`;
+              return <TableRow key={line.id}>
+                <TableCell>{canEditBom ? <Select value={category} disabled={busy} onValueChange={value => {
+                  if (value === category) return;
+                  updateLine(line.id, master ? { category: value, materialId: '', unit: '' } : {
+                    category: value, unit: line.unit === defaultUnit(category) ? defaultUnit(value) : line.unit,
+                  });
+                }}>
+                  <SelectTrigger aria-label={`Kategori ${label}`} title={category}><SelectValue placeholder="Pilih">{category || undefined}</SelectValue></SelectTrigger>
+                  <SelectContent>{BOM_CATEGORIES.map(value => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent>
+                </Select> : category || '—'}</TableCell>
+                <TableCell>{!canEditBom ? name : master ? <Popover open={openPicker === line.id} onOpenChange={open => setOpenPicker(open ? line.id : null)}>
+                  <PopoverTrigger asChild><Button type="button" variant="outline" className="w-full min-w-0 justify-start" role="combobox" aria-label={`Nama ${label}`} title={name} disabled={busy || catalogLoading || !!catalogError || !category}>
+                    <span className="truncate">{name || 'Pilih material'}</span>
+                  </Button></PopoverTrigger>
+                  <PopoverContent className="w-80 max-w-[90vw] p-0"><Command>
+                    <CommandInput aria-label={`Cari material ${label}`} placeholder="Cari ID, nama…" className="h-9 py-1 outline-none focus-visible:ring-1 focus-visible:ring-inset" />
+                    <CommandList><CommandEmpty>Material tidak ditemukan.</CommandEmpty>
+                      {catalog.filter(row => row.active && row.category.toUpperCase() === category.toUpperCase()).map(row =>
+                        <CommandItem key={row.id} value={`${row.materialId} ${row.name}`} disabled={busy} onSelect={() => {
+                          if (busy) return;
+                          updateLine(line.id, { materialId: row.materialId, category: row.category, unit: row.unit });
+                          setOpenPicker(null);
+                        }}>{row.name} · {row.materialId}</CommandItem>)}
+                    </CommandList>
+                  </Command></PopoverContent>
+                </Popover> : <Input aria-label={`Nama ${label}`} value={line.materialId} disabled={busy} onChange={event => updateLine(line.id, { materialId: event.target.value })} />}</TableCell>
+                <TableCell>{canEditBom ? <div className="sampling-bom-qty">
+                  <Input aria-label={`Qty per pcs ${label}`} type="number" inputMode="decimal" min="0" step="any" value={Number.isFinite(line.quantity) ? line.quantity : ''} aria-invalid={Number.isFinite(line.quantity) && line.quantity <= 0} disabled={busy} onChange={event => updateLine(line.id, { quantity: event.target.value === '' ? NaN : Number(event.target.value) })} />
+                  {master ? <span className="truncate" title={line.unit}>{line.materialId && line.unit}</span> : <Input aria-label={`Unit ${label}`} value={line.unit} disabled={busy} onChange={event => updateLine(line.id, { unit: event.target.value })} />}
+                  <Button type="button" variant="ghost" size="icon" disabled={busy} aria-label={`Hapus BOM ${label}`} onClick={() => editRows(rows.filter(item => item.id !== line.id))}><Trash2 className="size-4" /></Button>
+                </div> : `${line.quantity} ${line.unit}`}</TableCell>
+              </TableRow>;
+            })}</TableBody>
+          </Table>
+        </CardContent></Card>}
         {stage !== 'WAITING_CONFIRMATION' && lines.length === 0 && <p className="text-sm text-muted-foreground">Belum ada material BOM.</p>}
-        {canEditBom && <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="outline" disabled={busy || !materialSource} onClick={() => setLines(current => [...current, { id: createDraftDiscussionId(), category: '', materialId: '', quantity: NaN, unit: '' }])}>Tambah material</Button>
-          <Button type="button" disabled={busy || !dirty || !validDraft} onClick={() => { if (canEditBom && validDraft && dirty && materialSource) void run(() => onSaveBom(lines.map(line => ({ ...line, category: line.category!.trim(), materialId: line.materialId.trim(), unit: line.unit.trim() })), materialSource)); }}>Simpan revisi BOM</Button>
+        {canEditBom && <div className="sampling-actions">
+          {dirty && <Button type="button" variant="ghost" disabled={busy} onClick={() => editRows(bom?.lines ?? [], initialSource)}>Batalkan perubahan BOM</Button>}
+          <Button type="button" variant="outline" disabled={busy} onClick={() => editRows([...rows, blankLine()])}>Tambah material</Button>
+          {approved && <Button type="button" disabled={busy || !dirty || !validDraft} onClick={() => {
+            if (!busy && latestEdit.current === editVersion && validDraft && dirty && materialSource) void run(() => onSaveBom(draftLines(), materialSource));
+          }}>Simpan revisi BOM</Button>}
         </div>}
-        {dirty && canEditBom && <p className="text-xs text-muted-foreground">Perubahan belum tersimpan. Simpan revisi, lalu konfirmasi revisi yang dikembalikan oleh server.</p>}
+        {dirty && canEditBom && <p className="text-xs text-muted-foreground">{!materialSource ? 'Pilih sumber material.' : invalidDraft ? 'Lengkapi kategori, nama, jumlah positif, dan satuan BOM.' : 'Perubahan belum tersimpan.'}</p>}
         {bom?.confirmation && <AuditDetails audit={bom.confirmation} />}
       </section>}
 
-      {(canDecide || canEditBom) && <section aria-label="Audit keputusan atau konfirmasi" className="space-y-3">
-        {stage !== 'WAITING_CONFIRMATION' && <p className="text-xs text-muted-foreground">Dicatat secara internal. Identitas pencatat dan waktu rekam ditentukan oleh server.</p>}
-        <div className="space-y-1"><Label htmlFor={`${fieldId}-date`}>Tanggal dari client (wajib)</Label><AppDatePicker id={`${fieldId}-date`} value={clientReportedDate} disabled={busy} required onChange={setClientReportedDate} /></div>
-        {canDecide && <Button type="button" disabled={busy || waitingDirty} title={waitingDirty ? 'Simpan detail Waiting terlebih dahulu' : undefined} onClick={recordDecision}>Catat keputusan client</Button>}
-        {canEditBom && <Button type="button" disabled={busy || !canConfirm} onClick={() => { if (canConfirm && bom && !busy && auditValid()) void run(() => onConfirmBom(bom.revision, '', clientReportedDate, null)); }}>Konfirmasi BOM revisi {bom?.revision ?? '—'}</Button>}
+      {canDecide && <div className="sampling-actions">
+        <Button type="button" variant="outline" disabled={!canSaveWaiting} onClick={() => saveWaiting(false)}>Simpan draft Waiting</Button>
+        <Button type="button" disabled={!canSubmitWaiting} onClick={() => saveWaiting(true)}>Submit</Button>
+      </div>}
+      {approved && canEditBom && <section aria-label="Konfirmasi BOM" className="space-y-3">
+        <h3 className="text-sm font-semibold">Konfirmasi BOM</h3>
+        <div className="sampling-row"><Label htmlFor={`${fieldId}-date`}>Tanggal dari client (wajib)</Label><AppDatePicker id={`${fieldId}-date`} value={clientReportedDate} disabled={busy} required onChange={setClientReportedDate} /></div>
+        <div className="sampling-actions"><Button type="button" disabled={busy || !canConfirm} onClick={() => { if (canConfirm && !bomEdits.current && bom && !busy && auditValid()) void run(() => onConfirmBom(bom.revision, '', clientReportedDate, null)); }}>Konfirmasi BOM revisi {bom?.revision ?? '—'}</Button></div>
       </section>}
 
       <AlertDialog open={nextSource !== null} onOpenChange={open => { if (!open && !busy) setNextSource(null); }}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Ganti sumber material?</AlertDialogTitle><AlertDialogDescription>Seluruh baris BOM pada editor akan dikosongkan. Revisi tersimpan tidak berubah. Pilih ulang material untuk sumber baru.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel disabled={busy}>Batal</AlertDialogCancel><AlertDialogAction disabled={busy} onClick={() => {
         if (busy || !nextSource) return;
-        setMaterialSource(nextSource); setLines([]); setSelectedCatalogLines(new Set()); setCatalogError('');
-        setCatalogLoading(nextSource === 'KONVEKSI'); setNextSource(null);
+        editRows([], nextSource); setNextSource(null);
       }}>Ganti dan kosongkan baris</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>
     </CardContent>
   </Card>;

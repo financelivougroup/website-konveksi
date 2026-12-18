@@ -5,6 +5,7 @@ import { ThemeProvider } from 'next-themes'
 import { QR_CUSTOMER_PATH, QrCustomerRoute } from './pages/qrCustomerRoute'
 import { PublicScanRoute, publicScanTokenFromPath } from './pages/publicScanRoute'
 import './index.css'
+import './kanban-mobile.css'
 
 // Do not even initialize dashboard auth/Supabase on a public QR entry.
 const AppEntry = QrCustomerRoute && window.location.pathname === QR_CUSTOMER_PATH

@@ -1,0 +1,104 @@
+/* Keep the desktop panel widths and the mounted form state when rotating. */
+.kanban-phone-only { display: none; }
+
+@media screen and (max-width: 767px), screen and (orientation: landscape) and (max-height: 500px) and (max-width: 1024px) and (pointer: coarse) {
+  [data-workspace] > header:has([data-sidebar="trigger"]) { display: flex; height: 2.5rem; }
+  [data-workspace] [data-sidebar="trigger"] { width: 2.5rem; height: 2.5rem; }
+  [data-mobile="true"] [data-module-rail] { overflow-y: auto; }
+  [data-mobile="true"] [data-module-rail] > * { flex-shrink: 0; }
+  [data-mobile-module-panel] [data-module-menu] > :first-child { padding-right: 2rem; }
+
+  [data-sampling-board], [data-production-workspace] > div { padding-inline: .75rem; }
+  [data-sampling-board] { gap: .625rem; }
+  [data-sampling-board] h1 { font-size: 1.0625rem; }
+  [data-production-workspace] > :first-child { flex-shrink: 0; }
+  [data-production-workspace] > :first-child [role="tablist"] {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: .375rem;
+  }
+  [data-production-workspace] [role="tab"] { flex-shrink: 0; padding-inline: .75rem; }
+  [data-production-workspace] > :has(> .production-kanban),
+  [data-sampling-board] > section { min-height: 20rem; }
+  [data-sampling-board] input, .production-kanban input { height: 2.25rem; font-size: 1rem; }
+
+  [data-slot="dialog-content"]:has(> :is([data-kanban-layout], [data-sampling-detail-layout], [data-sampling-create-layout])) {
+    width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    padding: var(--kanban-top, .375rem) .375rem .375rem;
+    border-radius: 0;
+  }
+  [data-slot="dialog-content"]:has(> :is([data-kanban-layout], [data-sampling-detail-layout])) > [data-slot="dialog-close"],
+  [data-sampling-close] {
+    position: absolute;
+    top: .5rem;
+    right: .5rem;
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    width: 2.5rem;
+    height: 2.5rem;
+  }
+  [data-kanban-layout], [data-sampling-detail-layout] {
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  }
+  :is([data-kanban-layout], [data-sampling-detail-layout]) > aside { display: none; }
+  .kanban-phone-only { display: block; }
+  [data-order-toolbar] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    padding: .375rem .5rem;
+    gap: .25rem;
+  }
+  [data-order-toolbar] > .kanban-phone-only {
+    overflow: auto;
+    text-overflow: clip;
+    scrollbar-width: none;
+  }
+  [data-order-actions] { position: static; grid-area: 1 / 2; margin-right: 2.25rem; }
+  [data-order-actions] > div > div { flex-wrap: wrap; justify-content: end; }
+  [data-order-actions] [role="alert"] { max-height: 3rem; overflow: auto; }
+  /* All seven stages stay reachable without a horizontal swipe. */
+  [data-order-toolbar] nav { grid-column: 1 / -1; }
+  [data-order-toolbar] nav > div { flex: 1 1 0; justify-content: center; }
+  [data-order-toolbar] nav > div > div { padding: 0; gap: 0; }
+  [data-order-toolbar] nav button { width: clamp(1.75rem, 9vw, 2.25rem); height: clamp(1.75rem, 9vw, 2.25rem); }
+  [data-order-toolbar] nav span.truncate, [data-order-toolbar] nav span[aria-hidden] { display: none; }
+  [data-order-toolbar] nav > div:has([aria-current]) { flex: 0 0 auto; }
+  [data-order-toolbar] nav [aria-current] + span.truncate { display: block; padding-inline: .375rem; font-size: .75rem; }
+  [data-kanban-layout] form > .overflow-y-auto { padding: .625rem; }
+  [data-kanban-layout] form section > div { padding-inline: .625rem; }
+  :is([data-kanban-layout], [data-sampling-detail-layout], [data-sampling-create-layout]) :is(input, textarea):not([type=file], [type=hidden], table *) { font-size: 1rem; }
+  [data-kanban-layout] footer > div > div { flex-wrap: wrap; }
+  [data-kanban-layout] footer button { height: auto; min-height: 2rem; white-space: normal; }
+  /* Replace the workspace visually without unmounting the draft. */
+  [data-kanban-layout]:has(#kanban-discussion-panel) > section:first-of-type { display: none; }
+  #kanban-discussion-panel > :first-child { padding-right: 3.25rem; }
+  #kanban-discussion-panel { overflow-y: auto; }
+  #kanban-discussion-panel > .overflow-y-auto { min-height: 4rem; }
+
+  [data-slot="dialog-title"][data-sampling-title] {
+    @apply not-sr-only truncate;
+    padding: .625rem 3rem .625rem .75rem;
+    font-size: .875rem;
+    line-height: 1.25rem;
+  }
+  [data-sampling-detail-layout] section:has(> [data-sampling-detail-scroll]) > :first-child { padding: .625rem .25rem; }
+  [data-sampling-step] > span:last-child { font-size: clamp(.625rem, 2.9vw, .8125rem); }
+  [data-sampling-detail-scroll] { padding: .75rem; }
+  [data-sampling-detail-scroll] .sticky { position: static; }
+  [data-sampling-confirm] { max-height: 94dvh; overflow-y: auto; overflow-wrap: anywhere; }
+  [data-sampling-confirm] > button:not([data-slot="dialog-close"]) { height: auto; white-space: normal; }
+
+  /* Create has real inputs in its first panel. Keep a single scroll owner. */
+  [data-sampling-create] { --kanban-top: 3rem; }
+  [data-sampling-create-layout] { display: flex; flex-direction: column; overflow-y: auto; }
+  [data-sampling-create-layout] > * { flex: none; min-height: auto; }
+  [data-sampling-create-layout] > aside, [data-sampling-create-layout] > section:last-child,
+  #sampling-create, [data-sampling-create-scroll] { flex: none; overflow: visible; }
+  [data-sampling-create-layout] [data-slot="dialog-title"] { position: absolute; top: 1rem; left: 1rem; }
+  [data-sampling-create-layout] [data-sampling-photo] { min-height: 6rem; }
+  #sampling-create footer { padding-inline: 1rem; }
+}

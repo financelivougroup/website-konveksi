@@ -108,6 +108,7 @@ test('uploadAccessoryPhoto writes to accessory-photos/<orderId>/<materialId>-<ts
   const uploads: { logicalBucket: string; path: string; file: unknown }[] = [];
   const { service } = serviceHarness('services/productPhotos.ts', {
     '@/lib/orderEntry': { productPhotoPath: () => '', variationPhotoPath: () => '' },
+    '@/services/localProductionMedia': { localProductionMediaEnabled: () => false },
     '@/services/r2Storage': {
       publicUrlFor: () => null,
       removeFromR2: async () => ({ error: null }),
@@ -160,13 +161,13 @@ test('photo cell uploads per row and is read-only when locked', () => {
   assert.match(card, /saveAccessoryPhotos\(\{ orderId, photos: next \}\)/);
   assert.match(card, /<SamplingMediaField[^>]*photosOnly compact/);
   assert.match(card, /Lihat foto/);
-  assert.match(card, /disabled=\{locked \|\| busyId === line\.materialId\}/);
+  assert.match(card, /disabled=\{locked \|\| loadedId !== orderId \|\| busyId !== null\}/);
   assert.match(card, /fetchAccessoryPhotos\(id\)/);
 });
 
 test('Prepare renders the accessory BOM last with orderId, lines, totalPcs and locked', () => {
   // Order hasil import tidak punya snapshot sampling; BOM tetap dirender kosong.
-  assert.match(panel, /<AccessoryBomCard orderId=\{orderId\} lines=\{value\.snapshot\?\.lines \?\? \[\]\} totalPcs=\{totalPcs\} locked=\{locked\} \/>/);
+  assert.match(panel, /<AccessoryBomCard orderId=\{orderId\} lines=\{value\.snapshot\?\.lines \?\? \[\]\} totalPcs=\{totalPcs\} locked=\{locked\} onBusyChange=\{setAccessoryBusy\} \/>/);
   assert.ok(panel.indexOf('<MarkerOutput') < panel.indexOf('<AccessoryBomCard'));
   assert.doesNotMatch(panel, /aria-label="Bill of material"/);
 });

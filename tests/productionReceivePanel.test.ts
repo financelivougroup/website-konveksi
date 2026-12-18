@@ -9,24 +9,24 @@ const sourcing = [
 ] as const;
 
 test('Receive only offers material the client provides', () => {
-  const rows = draftRows(sourcing as never, null, 100);
+  const rows = draftRows(sourcing as never, null);
   assert.deepEqual(rows.map(row => row.material), ['FABRIC-1']);
 });
 
-test('qty prefill is qtyPerPiece × total planned qty and stays editable text', () => {
-  const rows = draftRows(sourcing as never, null, 100);
-  assert.equal(rows[0].qty, '150');
+test('actual delivery starts blank, never inferred from per-piece consumption', () => {
+  const rows = draftRows(sourcing as never, null);
+  assert.equal(rows[0].qty, '');
   assert.equal(rows[0].unit, 'm');
   assert.equal(rows[0].manual, false);
   // Plans incomplete → no invented quantity.
-  assert.equal(draftRows(sourcing as never, null, null)[0].qty, '');
+  assert.equal(draftRows(sourcing as never, null)[0].qty, '');
 });
 
 test('a saved receipt overrides the estimate instead of being recalculated', () => {
   const rows = draftRows(sourcing as never, {
     orderId: 'order-1', lines: [{ material: 'FABRIC-1', qty: 142, unit: 'm' }],
     photoPath: 'order/receipt.jpg', updatedBy: 'Owner', updatedAt: '2026-11-23T00:00:00Z',
-  }, 100);
+  });
   assert.equal(rows[0].qty, '142');
   assert.equal(rows[0].unit, 'm');
 });

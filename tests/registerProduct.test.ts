@@ -68,10 +68,10 @@ test('client id parsing rejects anything that is not a positive safe integer str
   }
 });
 
-test('only owner, inventory and finance may edit registered products', () => {
-  assert.deepEqual([...REGISTER_PRODUCT_EDITOR_ROLES], ['owner', 'inventory', 'finance']);
-  for (const role of ['owner', 'inventory', 'finance'] as const) assert.equal(canManageRegisterProduct(role), true);
-  for (const role of ['staff', 'supervisor', null, undefined] as const) assert.equal(canManageRegisterProduct(role), false);
+test('only owner and inventory may edit registered products', () => {
+  assert.deepEqual([...REGISTER_PRODUCT_EDITOR_ROLES], ['owner', 'inventory']);
+  for (const role of ['owner', 'inventory'] as const) assert.equal(canManageRegisterProduct(role), true);
+  for (const role of ['staff', 'supervisor', 'finance', null, undefined] as const) assert.equal(canManageRegisterProduct(role), false);
 });
 
 test('pending-code hint explains why the number cannot move, without inventing a date', () => {

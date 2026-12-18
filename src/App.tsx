@@ -92,8 +92,11 @@ export default function App() {
   if (!qrUnresolved && PublicScanRoute && publicScanTokenFromPath(pathname) !== null) {
     return <Suspense fallback={null}><PublicScanRoute /></Suspense>;
   }
+  if (!qrUnresolved && (pathname === '/terima' || pathname === '/terima/')) {
+    return <AuthGate><ReceiveBarangPage /></AuthGate>;
+  }
   if (!qrUnresolved && pathname.startsWith('/terima/')) {
-    return <PublicReceiveForm token={decodeURIComponent(pathname.split('/')[2] ?? '')} />;
+    return <PublicReceiveForm key={pathname} token={pathname.split('/')[2]} />;
   }
   return <AuthGate><AuthenticatedApp qrUnresolved={qrUnresolved} setQrUnresolved={setQrUnresolved} /></AuthGate>;
 }
@@ -683,7 +686,7 @@ function AuthenticatedApp({ qrUnresolved, setQrUnresolved }: {
               qrPrototypeLabel={qrEnabled ? 'Stasiun QR (Demo)' : undefined}
               subtitle={qrContact ? 'Contact' : undefined}
             />
-            <SidebarInset className="min-h-0 overflow-hidden">
+            <SidebarInset data-workspace="" className="min-h-0 overflow-hidden">
               {/* Bilah atas 64px berisi breadcrumb "Dashboard > …" DIHAPUS
                   (2026-09-29) atas permintaan user. Judul halaman sudah ada di
                   header tiap halaman, jadi bilah itu hanya memakan tinggi dan
