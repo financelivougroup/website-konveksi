@@ -1,3 +1,4 @@
+import { localProductionMediaEnabled, saveLocalPhoto } from '@/services/localProductionMedia';
 import { productPhotoPath, variationPhotoPath } from '@/lib/orderEntry';
 import { publicUrlFor, removeFromR2, uploadToR2 } from '@/services/r2Storage';
 
@@ -37,6 +38,7 @@ export async function uploadProductPhoto(
   input: UploadProductPhotoInput,
 ): Promise<UploadProductPhotoResult> {
   const filePath = productPhotoPath(input.orderId, input.file.name, Date.now());
+  if (localProductionMediaEnabled()) return saveLocalPhoto(filePath, input.file);
   const { error } = await uploadToR2({ logicalBucket: 'product-photos', path: filePath, file: input.file });
   if (error) return { filePath, error };
   return { filePath, error: null };
@@ -48,6 +50,7 @@ export async function uploadProductPhoto(
  */
 export async function uploadMarkerProof(orderId: string, file: File): Promise<UploadProductPhotoResult> {
   const filePath = `marker/${orderId}/${Date.now()}-${file.name.replace(/[^A-Za-z0-9._-]/g, '_')}`;
+  if (localProductionMediaEnabled()) return saveLocalPhoto(filePath, file);
   const { error } = await uploadToR2({ logicalBucket: 'product-photos', path: filePath, file });
   return { filePath, error };
 }
@@ -65,6 +68,7 @@ export async function uploadMarkerRemnantPhoto(
   const safeColor = color.trim().replace(/[^A-Za-z0-9._-]/g, '_') || 'warna';
   const safeName = file.name.replace(/[^A-Za-z0-9._-]/g, '_');
   const filePath = `marker-remnants/${orderId.trim()}/${safeColor}-${Date.now()}-${safeName}`;
+  if (localProductionMediaEnabled()) return saveLocalPhoto(filePath, file);
   const { error } = await uploadToR2({ logicalBucket: 'product-photos', path: filePath, file });
   return { filePath, error };
 }
@@ -89,6 +93,7 @@ export async function uploadMarkerGelarPhoto(
   const id = orderId.trim();
   const safeName = file.name.replace(/[^A-Za-z0-9._-]/g, '_');
   const filePath = `marker/${id}/${kind}-${Date.now()}-${safeName}`;
+  if (localProductionMediaEnabled()) return saveLocalPhoto(filePath, file);
   const { error } = await uploadToR2({ logicalBucket: 'product-photos', path: filePath, file });
   return { filePath, error };
 }
@@ -109,6 +114,7 @@ export async function uploadAccessoryPhoto(
   const safeMaterial = materialId.trim().replace(/[^A-Za-z0-9._-]/g, '_') || 'material';
   const safeName = file.name.replace(/[^A-Za-z0-9._-]/g, '_');
   const filePath = `accessory-photos/${id}/${safeMaterial}-${Date.now()}-${safeName}`;
+  if (localProductionMediaEnabled()) return saveLocalPhoto(filePath, file);
   const { error } = await uploadToR2({ logicalBucket: 'product-photos', path: filePath, file });
   return { filePath, error };
 }

@@ -317,6 +317,27 @@ select.form-input {
   letter-spacing: -0.02em;
 }
 
+/* On short touch screens let the menu, filters, rows and footer scroll together.
+   Leave split-panel workflows in their own bounded panes. */
+@media screen and (orientation: landscape) and (max-height: 500px) and (max-width: 1024px) and (pointer: coarse) {
+  [data-workspace]:has([data-fill-table]):not(:has([data-slot="resizable-panel-group"])) {
+    overflow-y: auto;
+
+    /* Release only the flex chain leading to the grid, not its rows or toolbar. */
+    & :has([data-fill-table]),
+    & [data-fill-table],
+    & [data-fill-table] :has([data-slot="scroll-area-viewport"]) {
+      flex: none;
+      height: auto;
+    }
+
+    & [data-fill-table] [data-slot="scroll-area-viewport"] {
+      height: auto;
+      overflow-y: hidden !important; /* Override Radix inline scroll; retain horizontal swipe. */
+    }
+  }
+}
+
 @media (prefers-reduced-transparency: reduce) {
   .glass,
   .glass-strong {

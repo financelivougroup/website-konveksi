@@ -63,3 +63,11 @@ test('billed candidates must match persisted invoice amount and identity', async
   const bad = harness(() => ({ candidates: [{ ...candidate, amountRupiah: 2 }], invoices: [invoice] }));
   assert.ok((await bad.service.get(id)).error);
 });
+test('invoice and candidate preserve the billed attempt code', async () => {
+  const sampleCode = 'SMPL_CSC-14_AT-8';
+  const item = { ...invoice.items[0], sampleCode };
+  const h = harness(() => ({ candidates: [{ ...item, clientId: '12', billed: true }], invoices: [{ ...invoice, items: [item] }] }));
+  const result = await h.service.get(id);
+  assert.equal(result.error, null);
+  assert.deepEqual(JSON.parse(JSON.stringify(result.data)).invoices[0].items, [item]);
+});

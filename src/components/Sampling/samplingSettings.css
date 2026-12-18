@@ -1,0 +1,97 @@
+/* Use the panel width, not the viewport: create shares a dialog with two other panels. */
+.sampling-settings {
+  container-type: inline-size;
+}
+
+.sampling-settings :is(.sampling-row, .sampling-slot > div) {
+  @apply grid min-w-0 grid-cols-1 items-start gap-y-2 border-b border-border/60 py-3 text-[13px] leading-5;
+}
+
+.sampling-settings :is(.sampling-row, .sampling-slot > div) > * {
+  min-width: 0;
+  margin-block: 0;
+}
+
+.sampling-settings :is(.sampling-row, .sampling-slot > div) > label {
+  @apply text-[13px] font-medium leading-5;
+}
+
+.sampling-settings :is(input:not([type=file]), [role=combobox], textarea, button:not([role=checkbox])) {
+  @apply rounded-xl text-[13px] shadow-none;
+}
+
+.sampling-settings :is(input:not([type=file]), [role=combobox], button:not([role=checkbox])) {
+  @apply h-10;
+}
+
+.sampling-settings textarea {
+  @apply min-h-28 resize-y px-3 py-2.5;
+}
+
+/* :disabled also matches controls locked by a parent fieldset. */
+:is(.sampling-settings, [data-sampling-create-layout]) :is(
+  input:not([type=file], [type=hidden], [type=checkbox], [type=radio], [type=button], [type=submit], [type=reset]),
+  textarea,
+  select,
+  [role=combobox]
+):is(:disabled, [readonly], [aria-disabled=true]) {
+  @apply border-slate-300 bg-background text-foreground opacity-100 dark:border-slate-600;
+  -webkit-text-fill-color: currentColor;
+}
+
+.sampling-settings .sampling-actions {
+  @apply flex flex-wrap items-center justify-end gap-2 pt-3;
+}
+
+.sampling-settings .sampling-actions > button {
+  @apply max-w-full whitespace-normal;
+}
+
+@container (min-width: 25rem) {
+  .sampling-settings :is(.sampling-row, .sampling-slot > div) {
+    grid-template-columns: minmax(0, 42fr) minmax(0, 58fr);
+    column-gap: 1.5rem;
+  }
+
+  .sampling-settings :is(.sampling-row, .sampling-slot > div) > :first-child {
+    padding-top: 0.625rem;
+  }
+
+  .sampling-settings :is(.sampling-row, .sampling-slot > div) > :not(:first-child) {
+    grid-column: 2;
+  }
+}
+/* Override the shared wide BOM table only inside the Sampling editor. */
+.sampling-settings table.sampling-bom {
+  min-width: 0;
+  table-layout: fixed;
+}
+
+.sampling-settings .sampling-bom :is(th, td) {
+  padding-inline: clamp(2px, 1cqi, 6px);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.sampling-settings .sampling-bom th:first-child { width: 30%; }
+.sampling-settings .sampling-bom th:last-child { width: clamp(36%, 9.5rem, 43%); }
+
+.sampling-settings table.sampling-bom :is(input:not([type=file]), button:not([role=checkbox])) {
+  @apply h-8 min-w-0 rounded-md px-1 text-xs;
+}
+
+.sampling-settings .sampling-bom-qty {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 34%) 1.5rem;
+  align-items: center;
+  gap: 2px;
+}
+
+.sampling-settings .sampling-bom-qty button { width: 100%; }
+.sampling-settings .sampling-bom-qty input[type=number] { appearance: textfield; }
+.sampling-settings .sampling-bom-qty input::-webkit-inner-spin-button { appearance: none; }
+
+/* Keep overlay controls smaller than the standard 40px settings inputs. */
+.sampling-settings .sampling-media-tile > button {
+  @apply size-8 rounded-lg p-0;
+}

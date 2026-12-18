@@ -14,6 +14,7 @@ function harness(uploadError: Error | null = null) {
   vm.runInNewContext(ts.transpileModule(readFileSync(new URL('../src/services/samplingMedia.ts', import.meta.url), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText, { exports, Error, crypto: { randomUUID: () => fileId }, require(name: string) {
+    if (name === './samplingDevEvidence') return { useDevEvidence: false };
     if (name === '@/lib/r2') return r2;
     if (name === '@/lib/utils') return { randomUuid: () => fileId };
     if (name === '@/services/r2Storage') return {

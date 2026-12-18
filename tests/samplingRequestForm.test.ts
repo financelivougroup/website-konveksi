@@ -4,64 +4,73 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 import * as jsx from 'react/jsx-runtime';
-import { samplingAttemptVersion } from '../src/lib/sampling.ts';
+import { samplingAttemptNumber, samplingProductCode } from '../src/lib/sampling.ts';
 import * as samplingFormErrors from '../src/lib/samplingFormErrors.ts';
-import { renderSamplingMediaField } from './samplingMediaHarness.ts';
 
 type Element = { type: unknown; props: Record<string, unknown> };
 function nodes(value: unknown): Element[] {
   if (Array.isArray(value)) return value.flatMap(nodes);
   if (!value || typeof value !== 'object' || !('props' in value)) return [];
   const element = value as Element;
-  if (element.type === renderSamplingMediaField) return nodes(renderSamplingMediaField(element.props));
   return [element, ...nodes(element.props.children)];
 }
 function harness(disabled = false, showFieldErrors = false) {
   const exports: Record<string, (props: unknown) => Element> = {};
   vm.runInNewContext(ts.transpileModule(readFileSync(new URL('../src/components/Sampling/SamplingRequestDetailsForm.tsx', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText, {
     exports, require(name: string) {
+      if (name === './samplingSettings.css') return {};
       if (name === 'react/jsx-runtime') return jsx;
       if (name === 'react') return { useState: (initial: unknown) => [initial, () => {}], useEffect: () => {} };
-      if (name === '@/lib/sampling') return { samplingAttemptVersion };
+      if (name === '@/lib/sampling') return { samplingAttemptNumber, samplingProductCode };
       if (name === '@/lib/samplingFormErrors') return samplingFormErrors;
       if (name === '@/services/materialCatalog') return {};
       if (name.startsWith('@/components/ui/')) return new Proxy({}, { get: (_, key) => String(key) });
-      if (name === './SamplingMediaField') return { SamplingMediaField: renderSamplingMediaField };
       throw new Error(name);
     },
   });
   const changes: unknown[] = [];
   const value = { size: 'L', requestDate: '2026-11-12', materialSource: 'CLIENT', materials: [{ materialId: 'fabric', name: 'Cotton', category: 'Fabric', quantity: 2, unit: 'YARD' }], additionalItems: '' };
-  const render = (attempt: { sequence: number } | null = null, sampleCode: string | undefined = 'SMP-91') => exports.SamplingRequestDetailsForm({ value, disabled, showFieldErrors, onChange: (next: unknown) => changes.push(next), children: ['Product control', 'Client control'], sampleCode, clientCode: '01-LVU', attempt });
+  const render = (attempt: { sequence: number; designVersion?: number | null } | null = null, sampleCode: string | undefined = 'SMP-91', compactCreate = false) => exports.SamplingRequestDetailsForm({ value, disabled, compactCreate, showFieldErrors, onChange: (next: unknown) => changes.push(next), children: [jsx.jsx('input', { id: 'product' }), jsx.jsx('input', { id: 'client' })], sampleCode, clientCode: '01-LVU', attempt });
   return { render, changes, value };
 }
 
-test('Request renders approved row order, retained unit and explicit disabled media controls', () => {
+test('Request renders approved row order, retained unit and no duplicate design upload', () => {
   const tree = harness().render();
   assert.deepEqual(nodes(tree).filter(node => node.props['data-request-row']).map(node => node.props['data-request-row']), ['product-size', 'attempt-code', 'version-date', 'fabric-details', 'additional-items', 'fabric-category-quantity', 'client-code', 'pic-client', 'workcode-design']);
-  // Document Sample is removed entirely; the design picker is wired (page owns it),
-  // so without a page handler it stays enabled-by-default rather than force-disabled.
-  assert.equal(nodes(tree).some(node => node.props.id === 'sampling-document'), false);
-  const input = nodes(tree).find(node => node.props.id === 'sampling-design-photo')!;
-  assert.equal(input.props.type, 'file');
-  assert.notEqual(input.props.disabled, true);
-  assert.doesNotMatch(String(input.props.title ?? ''), /Upload (belum tersedia|Request ditunda)/);
+  assert.ok(!nodes(tree).some(node => node.props.type === 'file' || node.props.id === 'sampling-design-photo'));
   const labels = nodes(tree).filter(node => node.type === 'Label');
   assert.ok(labels.some(node => Array.isArray(node.props.children) && node.props.children.join('') === 'Jumlah Kain (YARD)'));
-  assert.equal(nodes(tree).find(node => node.props.id === 'sampling-version')?.props.value, 'Belum ada attempt');
-  assert.equal(nodes(harness().render({ sequence: 2 })).find(node => node.props.id === 'sampling-version')?.props.value, '2');
+  assert.equal(nodes(tree).find(node => node.props.id === 'sampling-version')?.props.value, '—');
+  for (const designVersion of [undefined, null, 3]) {
+    const fields = nodes(harness().render({ sequence: 1, designVersion }, 'SMPL_LVU-06_AT-14'));
+    assert.equal(fields.find(node => node.props.id === 'sampling-code')?.props.value, 'SMPL_LVU-06');
+    assert.equal(fields.find(node => node.props.id === 'sampling-workcode')?.props.value, 'SMPL_LVU-06_AT-14');
+    assert.equal(fields.find(node => node.props.id === 'sampling-attempt')?.props.value, '14');
+    assert.equal(fields.find(node => node.props.id === 'sampling-version')?.props.value, designVersion == null ? '—' : '3');
+  }
 });
 
-test('Request labels Code separately from Kode Client and divides identity from version/date', () => {
+test('Request labels Code separately from Kode Client and groups the settings fields', () => {
   const tree = harness().render();
   const all = nodes(tree);
   assert.equal(all.find(node => node.type === 'Label' && node.props.htmlFor === 'sampling-code')?.props.children, 'Code');
   assert.equal(all.find(node => node.type === 'Label' && node.props.htmlFor === 'sampling-client-code')?.props.children, 'Kode Client');
-  const children = tree.props.children as Element[];
-  const attemptIndex = children.findIndex(node => node.props['data-request-row'] === 'attempt-code');
-  assert.equal(children[attemptIndex + 1].type, 'Separator');
-  assert.equal(children[attemptIndex + 1].props.orientation, 'horizontal');
-  assert.equal(children[attemptIndex + 2].props['data-request-row'], 'version-date');
+  assert.deepEqual(all.filter(node => node.type === 'h3').map(node => node.props.children), ['Detail Request', 'Material', 'Client', 'Identitas Sample']);
+  assert.match(String(tree.props.className), /max-w-\[650px\]/);
+  assert.ok(all.some(node => node.props.id === 'product'));
+});
+
+test('compact create leaves product and photo to the parent, retaining client and editable fields', () => {
+  const h = harness();
+  const fields = nodes(h.render(null, '', true));
+  assert.ok(!fields.some(node => node.props.id === 'product' || node.props.type === 'file'));
+  assert.equal(fields.find(node => node.props.id === 'sampling-version')?.props.value, '1');
+  for (const id of ['client', 'sampling-size', 'sampling-request-date', 'sampling-pic-client']) {
+    assert.equal(fields.filter(node => node.props.id === id).length, 1);
+  }
+  const size = fields.find(node => node.props.id === 'sampling-size')!;
+  (size.props.onChange as (event: unknown) => void)({ target: { value: 'XL' } });
+  assert.deepEqual({ ...h.changes[0] as typeof h.value }, { ...h.value, size: 'XL' });
 });
 
 test('Request shows one Detail Kain editor, compact units and no instructional paragraphs', () => {
@@ -84,7 +93,7 @@ test('Request shows one Detail Kain editor, compact units and no instructional p
   assert.equal(unit.props['aria-label'], 'Satuan jumlah kain 1');
 });
 
-test('Request pairs one source column with repeated fabric details on desktop and stacks on mobile', () => {
+test('Request stacks one source above repeated fabric details', () => {
   for (const materialSource of ['CLIENT', 'KONVEKSI']) {
     for (const disabled of [false, true]) {
       const h = harness(disabled);
@@ -92,7 +101,7 @@ test('Request pairs one source column with repeated fabric details on desktop an
       h.value.materials.push({ materialId: 'linen', name: 'Linen', category: 'Fabric', quantity: 3, unit: 'METER' });
       const tree = h.render();
       const row = nodes(tree).find(node => node.props['data-request-row'] === 'fabric-details')!;
-      assert.equal(row.props.className, 'grid gap-3 sm:grid-cols-2');
+      assert.doesNotMatch(String(row.props.className), /grid-cols/);
       const columns = row.props.children as Element[];
       assert.equal(columns.length, 2);
       assert.ok(nodes(columns[0]).some(node => node.props.id === 'sampling-request-source'));

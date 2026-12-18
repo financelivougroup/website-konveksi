@@ -146,9 +146,9 @@ export interface LastPriceMatch {
 export interface OrderEntryOverview {
   id: string;
   productionCode: string;
-  /** Kode produksi milik client (mis. `PDFF_…`), diketik manual saat order dibuat. */
+  /** Referensi client; wajib dari PDFF untuk Livou/Cassca, opsional untuk client lain. */
   clientProductionCode: string | null;
-  productId: string;
+  productId: string | null;
   product: string;
   brand: string;
   status: ProductionOrderLifecycle;
@@ -188,9 +188,9 @@ export interface OrderEntryDetail {
   preparation?: OrderPreparationMetadata;
   id: string;
   productionCode: string;
-  /** Kode produksi milik client (mis. `PDFF_…`), diketik manual saat order dibuat. */
+  /** Referensi client; wajib dari PDFF untuk Livou/Cassca, opsional untuk client lain. */
   clientProductionCode: string | null;
-  productId: string;
+  productId: string | null;
   product: string;
   brand: string;
   status: ProductionOrderLifecycle;
@@ -214,8 +214,8 @@ export interface OrderEntrySaveInput {
   actionKey?: string;
   id?: string;
   productionCode: string;
-  clientProductionCode: string;
-  productId: string;
+  clientProductionCode?: string | null;
+  productId?: string | null;
   product: string;
   brand: string;
   /**

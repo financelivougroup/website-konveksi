@@ -45,6 +45,15 @@ function approvedRequest() {
   return recordSamplingDecision(waitingRequest(), { expectedRevision: 3, attemptId: 'attempt-1', role: 'owner', decision: 'APPROVED', audit });
 }
 
+test('Waiting can draft before decision but cannot confirm or start production', () => {
+  const draft = saveSamplingBomDraft(waitingRequest(), { expectedRevision: 3, attemptId: 'attempt-1', materialSource: 'CLIENT', expectedBomRevision: 0, lines });
+  assert.equal(draft.attempts[0].decision, null);
+  assert.equal(isSamplingProductionEligible(draft, selection), false);
+  assert.throws(() => confirmSamplingBom(draft, { expectedRevision: 4, attemptId: 'attempt-1', bomRevision: 1, role: 'owner', audit }));
+  const approved = recordSamplingDecision(draft, { expectedRevision: 4, attemptId: 'attempt-1', role: 'owner', decision: 'APPROVED', audit });
+  assert.equal(confirmSamplingBom(approved, { expectedRevision: 5, attemptId: 'attempt-1', bomRevision: 1, role: 'owner', audit }).stage, 'COMPLETED');
+});
+
 test('approval and saving draft do not complete; exact valid confirmed BOM alone enables production', () => {
   const approved = approvedRequest();
   assert.equal(approved.stage, 'WAITING_CONFIRMATION');
@@ -141,7 +150,7 @@ test('request has no automatic attempt; explicit start preserves stable identity
 
 function waitingRequest() {
   const started = startedRequest();
-  const saved = saveSamplingProgressDraft(started, { expectedRevision: 1, attemptId: 'attempt-1', note: 'Work done', mediaRefs: [{ path: 'request-1/attempt-1/photo.jpg', contentType: 'image/jpeg', mediaType: 'PHOTO', sizeBytes: 10 }] });
+  const saved = saveSamplingProgressDraft(started, { expectedRevision: 1, attemptId: 'attempt-1', note: '', mediaRefs: [{ path: 'request-1/attempt-1/photo.jpg', contentType: 'image/jpeg', mediaType: 'PHOTO', sizeBytes: 10 }] });
   return submitSamplingProgress(saved, { expectedRevision: 2, attemptId: 'attempt-1' });
 }
 test('draft permits incomplete work, submit blocks missing evidence and decisions require Waiting', () => {
@@ -150,5 +159,9 @@ test('draft permits incomplete work, submit blocks missing evidence and decision
   const empty = saveSamplingProgressDraft(started, { expectedRevision: 1, attemptId: 'attempt-1', note: '', mediaRefs: [] });
   assert.equal(empty.stage, 'PROGRESS');
   assert.throws(() => submitSamplingProgress(empty, { expectedRevision: 2, attemptId: 'attempt-1' }));
-  assert.equal(waitingRequest().attempts[0].decision, null);
+  const waiting = waitingRequest();
+  assert.equal(waiting.attempts[0].decision, null);
+  assert.equal(waiting.attempts[0].workNote, '');
+  const approved = recordSamplingDecision(waiting, { expectedRevision: 3, attemptId: 'attempt-1', role: 'owner', decision: 'APPROVED', audit: { ...audit, clientReportedDate: null } });
+  assert.equal(approved.attempts[0].decision?.audit.clientReportedDate, null);
 });

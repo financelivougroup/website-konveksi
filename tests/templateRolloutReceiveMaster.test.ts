@@ -89,7 +89,7 @@ test('ReceiveBarangPage tabel histori BOM native menerapkan template manual', ()
   const native = code.slice(nativeStart);
 
   // Header: bg #F2F4F7, teks #101828, font-medium 12px, tinggi 40px (h-10), sticky.
-  for (const label of ['Tanggal', 'Order', 'Material', 'Qty', 'Satuan', 'Foto', 'Diterima oleh']) {
+  for (const label of ['Tanggal', 'Kode Produksi Konveksi', 'Client', 'Order', 'Material', 'Qty', 'Satuan', 'Bukti Foto', 'Diterima Oleh']) {
     assert.match(
       native,
       new RegExp(`<TableHead[^>]*bg-\\[#F2F4F7\\][^>]*>${label}</TableHead>`),
@@ -117,8 +117,9 @@ test('ReceiveBarangPage tabel histori BOM native menerapkan template manual', ()
   // Body: 12px font-normal text-neutral-950; tabular-nums angka & link Lihat dipertahankan.
   assert.match(native, /<TableCell className="px-3 py-2 text-\[12px\] font-normal text-neutral-950/, 'body 12px font-normal text-neutral-950, sel px-3 py-2');
   assert.match(native, /text-right text-\[12px\] font-normal text-neutral-950 tabular-nums/, 'qty tabular-nums dipertahankan');
-  assert.match(native, />Lihat<\/a>/, 'link Lihat foto dipertahankan');
-  assert.match(native, /receiveProofUrl\(line\.photoPath\)/, 'query/logika histori tidak berubah (receiveProofUrl tetap)');
+  assert.match(native, /<ReceiveProof path=\{line.photoPath\}/);
+  assert.doesNotMatch(code, /label: 'Link form'/);
+  assert.match(code, /Salin link gudang/);
 
   // Wrapper luar tanpa border terlihat — rounded-lg overflow-hidden saja (clipping).
   // Div ini mengapit `<Table>`, jadi dicari di kode penuh (bukan irisan mulai `<Table`).
@@ -139,7 +140,7 @@ test('lebar kolom rawan dari teks nyata terpanjang DB lokal tidak terpotong', ()
   //   kolom lama 200px sudah muat, diselaraskan header "Nama Karyawan" -> 215px.
   // - vendors & expense_categories KOSONG di DB lokal (0 baris) -> lebar TIDAK diubah
   //   dari tebakan; cukup pengaman truncate pemain di semua tabel.
-  assert.match(src.registerHarga, /key: 'productionCode', label: 'Kode Produksi', width: '244px'/, 'Register Harga productionCode 244px dari kode nyata terpanjang 28 char');
+  assert.match(src.registerHarga, /key: 'productionCode', label: 'Kode Produksi Konveksi', width: '244px'/, 'Register Harga productionCode 244px dari kode nyata terpanjang 28 char');
   assert.match(src.receive, /key: 'productionCode', label: 'Kode Produksi', width: '244px'/, 'Receive productionCode 244px dari basis yang sama');
   assert.match(src.registerHarga, /key: 'product', label: 'Produk', width: '175px'/, 'Register Harga Produk 175px dari teks nyata 21 char');
   assert.match(src.registerHarga, /key: 'actor', label: 'Diinput Oleh', width: '165px'/, 'Register Harga actor 165px dari teks nyata terpanjang');

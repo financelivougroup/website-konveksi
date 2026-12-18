@@ -42,7 +42,7 @@ export function AppSidebar({
   qrUnresolved = false,
   subtitle,
 }: AppSidebarProps) {
-  const { state, isMobile } = useSidebar();
+  const { state, isMobile, setOpenMobile } = useSidebar();
 
   const activeView = samplingActive ? 'sampling' : currentView;
   const activeModule = moduleForView(activeView);
@@ -96,6 +96,7 @@ export function AppSidebar({
               qrPrototypeLabel={qrPrototypeLabel}
               qrOperatorEnabled={qrOperatorEnabled}
               onSwitchView={onSwitchView}
+              onNavigate={() => setOpenMobile(false)}
               renames={renames}
             />
           </div>

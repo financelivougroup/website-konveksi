@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
+import { ProductionDesignImage, type ProductionDesign } from '@/components/Production/ProductionDesignImage';
 import { OrderLifecycleResult } from '@/components/Production/OrderLifecycleResult';
 import { Image as ImageIcon, ImageOff } from 'lucide-react';
 import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from 'recharts';
@@ -75,6 +76,7 @@ function formatAngka(v: number): string {
 }
 
 interface Props {
+  sample?: ProductionDesign;
   group: KanbanGroup;
   lifecycleStage?: ProductionLifecycleStage | 'NEW';
   newContent?: ReactNode;
@@ -96,7 +98,7 @@ interface Props {
 }
 
 export function KanbanCardDetail({
-  group,
+  group, sample,
   lifecycleStage = 'PROGRESS',
   newContent,
   costingContent,
@@ -295,17 +297,19 @@ export function KanbanCardDetail({
       <aside aria-label="Identitas produksi" className="relative min-h-0 min-w-0 overflow-hidden rounded-xl border bg-background">
         {/* Foto mengisi penuh panel; identitas jadi overlay transparan di atas foto. */}
         <div className="absolute inset-0 h-full w-full overflow-hidden rounded-xl border border-border bg-slate-100" data-production-photo>
-          {group.photoUrl ? (
-            <img
-              src={group.photoUrl}
-              alt={group.product}
-              className="h-full w-full object-cover"
-            />
-          ) : (
-            <div className="flex h-full w-full items-center justify-center pb-28">
-              <ImageOff className="w-8 h-8 text-slate-300" />
-            </div>
-          )}
+          <ProductionDesignImage sample={sample} alt={group.product} className="h-full w-full object-cover">
+            {group.photoUrl ? (
+              <img
+                src={group.photoUrl}
+                alt={group.product}
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <div className="flex h-full w-full items-center justify-center pb-28">
+                <ImageOff className="w-8 h-8 text-slate-300" />
+              </div>
+            )}
+          </ProductionDesignImage>
         </div>
 
         <div className="absolute inset-x-0 bottom-0 space-y-2 rounded-b-xl bg-gradient-to-t from-black/80 via-black/50 to-transparent px-3 pb-3 pt-10">
@@ -324,9 +328,12 @@ export function KanbanCardDetail({
       </aside>
 
       <section aria-label="Konten lifecycle" className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border bg-background">
-        <div className="relative shrink-0 border-b px-24 py-3">
+        <div data-order-toolbar className="relative shrink-0 border-b px-24 py-3">
+          <div className="kanban-phone-only min-w-0 truncate text-xs font-medium">
+            {group.product} · {group.productNote}{group.clientProductionCode && ` · ${group.clientProductionCode}`}
+          </div>
           {lifecycleNavigation}
-          <div className="absolute right-12 top-3">{lifecycleActions}</div>
+          <div data-order-actions className="absolute right-12 top-3">{lifecycleActions}</div>
         </div>
         {lifecycleStage === 'PROGRESS' ? <div className="min-h-0 flex-1 overflow-y-auto p-4 flex flex-col gap-4">
           {/* Tabel variasi */}

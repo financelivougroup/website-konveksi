@@ -55,7 +55,7 @@ test('surface grid Production Order List putih eksplisit dan scoped hanya di hal
   // Jarak pinggir: wrapper konten cabang List ALL px-3 (12px), turun dari
   // px-6 lama (24px). Cabang lain (two-panel & scroll) tetap px-6.
   assert.match(page, /\(activeTab === 'all' && allView === 'list'\) \? 'px-3 pb-5 flex flex-col overflow-hidden'/, 'padding horizontal List ALL = px-3 (12px), dari px-6 (24px)');
-  assert.match(page, /isTwoPanel \? 'px-6 pb-5 flex flex-col overflow-hidden' : 'px-6 pb-5 overflow-auto'/, 'tab lain tetap px-6');
+  assert.match(page, /isTwoPanel \|\| \(activeTab === 'all' && allView === 'board'\) \? 'px-6 pb-5 flex flex-col overflow-hidden' : 'px-6 pb-5 overflow-auto'/, 'tab lain tetap px-6');
 });
 
 test('teks data utama hitam pekat font-normal tanpa bold; placeholder tetap muted', () => {

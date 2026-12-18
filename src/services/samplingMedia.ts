@@ -7,6 +7,12 @@ import {
 } from '@/lib/r2';
 import { publicUrlFor, uploadToR2 } from '@/services/r2Storage';
 import { randomUuid } from '@/lib/utils';
+import { getDevEvidence, putDevEvidence, useDevEvidence } from './samplingDevEvidence';
+
+export async function resolveSamplingMediaUrl(path: string): Promise<string | null> {
+  if (!isSamplingMediaPath(path)) return null;
+  return useDevEvidence ? getDevEvidence(path) : samplingMediaUrl(path);
+}
 
 /** Upload output only: the Progress mutation must persist and read back the reference. */
 export interface UploadedSamplingMedia {
@@ -39,8 +45,12 @@ export async function uploadSamplingMedia(input: {
     if (!isSamplingMediaPath(path)) throw new Error('Identitas Request/attempt Sampling tidak valid.');
     paths.set(scope, path);
     uploadPaths.set(file, paths);
-    const { error } = await uploadToR2({ logicalBucket: 'sampling-evidence', path, file });
-    if (error) return { data: null, error };
+    if (useDevEvidence) {
+      await putDevEvidence(requestId, attemptId, path, file);
+    } else {
+      const { error } = await uploadToR2({ logicalBucket: 'sampling-evidence', path, file });
+      if (error) return { data: null, error };
+    }
     return {
       data: { path, contentType: file.type, mediaType: file.type.startsWith('video/') ? 'VIDEO' : 'PHOTO', sizeBytes: file.size },
       error: null,

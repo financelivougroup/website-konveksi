@@ -14,6 +14,8 @@ import type { RegisterPenjahitRow } from '@/services/registerPenjahit';
 
 interface Props {
   readOnly?: boolean;
+  onSubmitCutting?: () => void;
+  submitting?: boolean;
   value: ProductionPreparation;
   role: AppRole;
   people: RegisterPenjahitRow[];
@@ -72,7 +74,7 @@ function draftRows(saved: readonly orders.MarkerGelarRow[], colors: readonly str
  * cutting sudah dihapus: kesiapan Cutting sekarang dibuktikan baris gelar di server
  * (`MARKER_NOT_READY`), dan konsumsi kain diturunkan dari gelar.
  */
-export function PreparationPanel({ value, role, people, onRemnantsSaved, readOnly = false }: Props) {
+export function PreparationPanel({ value, role, people, onSubmitCutting, submitting = false, onRemnantsSaved, readOnly = false }: Props) {
   const orderId = value.orderId;
   const colors = useMemo(() => planColors(value.plans), [value.plans]);
   const [rows, setRows] = useState<GelarDraftRow[]>(() => colors.map(blankGelarRow));
@@ -85,6 +87,9 @@ export function PreparationPanel({ value, role, people, onRemnantsSaved, readOnl
   const [busy, setBusy] = useState(false);
   const [photoBusy, setPhotoBusy] = useState<orders.MarkerGelarPhotoKey | null>(null);
   const [error, setError] = useState('');
+  const [remnantsPending, setRemnantsPending] = useState(false);
+  const [accessoryBusy, setAccessoryBusy] = useState(false);
+  const [dirty, setDirty] = useState(false);
   const [savedNote, setSavedNote] = useState(false);
   const inFlight = useRef(false);
   // Rencana dibaca lewat ref agar effect hanya berjalan sekali per order:
@@ -117,7 +122,15 @@ export function PreparationPanel({ value, role, people, onRemnantsSaved, readOnl
   }, [orderId]);
 
   const planComplete = value.plans.length > 0 && value.plans.every(plan => plan.color?.trim() && plan.size?.trim() && plan.plannedQuantity != null && plan.plannedQuantity > 0);
-  const locked = readOnly || !planComplete || !['owner', 'inventory'].includes(role) || loading;
+  const locked = readOnly || !planComplete || !['owner', 'inventory'].includes(role) || loading || !!loadError || busy || submitting;
+  const gelarReady = !!savedGelar && !dirty && !!picId.trim() && !!date && colors.every(color =>
+    savedGelar.rows.some(row => row.color.toLowerCase() === color.toLowerCase() && row.panjangPerGelar > 0 && row.jumlahGelar > 0));
+  const canSubmit = !locked && gelarReady && !photoBusy && !remnantsPending && !accessoryBusy;
+
+  function markDirty() {
+    setDirty(true);
+    setSavedNote(false);
+  }
 
   const totalPcs = value.plans.every(plan => plan.plannedQuantity != null)
     ? value.plans.reduce((total, plan) => total + (plan.plannedQuantity ?? 0), 0)
@@ -130,25 +143,26 @@ export function PreparationPanel({ value, role, people, onRemnantsSaved, readOnl
   const metresPerPiece = savedGelar ? gelarMetresPerPiece(savedGelar.rows, totalPcs) : null;
 
   function updateRow(index: number, patch: Partial<GelarDraftRow>) {
-    setSavedNote(false);
+    markDirty();
     setRows(previous => previous.map((row, i) => (i === index ? { ...row, ...patch } : row)));
   }
 
   function selectPhoto(kind: orders.MarkerGelarPhotoKey, file: File) {
     setError('');
+    if (locked || photoBusy) return;
     setPhotoBusy(kind);
     void uploadMarkerGelarPhoto(orderId, kind, file)
       .then(result => {
         if (result.error) throw result.error;
         setPhotos(previous => ({ ...previous, [kind]: result.filePath }));
-        setSavedNote(false);
+        markDirty();
       })
       .catch((failure: unknown) => setError(failure instanceof Error ? failure.message : 'Upload foto gagal'))
       .finally(() => setPhotoBusy(null));
   }
 
   async function saveGelar() {
-    if (locked || inFlight.current) return;
+    if (locked || photoBusy || inFlight.current) return;
     setError('');
     if (!picId.trim()) { setError('Pilih person in charge gelar.'); return; }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { setError('Isi tanggal gelar.'); return; }
@@ -186,6 +200,7 @@ export function PreparationPanel({ value, role, people, onRemnantsSaved, readOnl
       setPhotos(gelar.photos);
       setRows(draftRows(gelar.rows, planColors(plansRef.current)));
       setSavedGelar(gelar.rows.length > 0 ? { rows: gelar.rows, date: gelar.date } : null);
+      setDirty(false);
       setSavedNote(true);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Gelar kain gagal disimpan');
@@ -198,36 +213,48 @@ export function PreparationPanel({ value, role, people, onRemnantsSaved, readOnl
   // Order hasil import tidak punya snapshot BOM sampling. Panel tetap dirender
   // supaya foto marker, gelar kain, dan output bisa diisi manual.
   return <section aria-label="Preparation produksi" className="space-y-4">
-    {(error || loadError) && <Alert variant="destructive"><AlertDescription>{error || loadError}</AlertDescription></Alert>}
+    {loadError && <Alert variant="destructive"><AlertDescription>{loadError}</AlertDescription></Alert>}
 
     <MarkerPhotoCard id={`marker-photo-${orderId}`} title="Foto | Marker" path={photos.marker} alt="Foto marker"
-      locked={locked} busy={photoBusy === 'marker'} onSelect={file => selectPhoto('marker', file)}
-      onRemove={() => setPhotos(previous => ({ ...previous, marker: null }))} />
+      locked={locked || !!photoBusy} busy={photoBusy === 'marker'} onSelect={file => selectPhoto('marker', file)}
+      onRemove={() => { markDirty(); setPhotos(previous => ({ ...previous, marker: null })); }} />
 
     <div className="space-y-2">
       <GelarKainCard rows={rows} picId={picId} date={date} people={people} locked={locked}
-        onRowChange={updateRow} onPicChange={setPicId} onDateChange={setDate} />
-      {!locked && <div className="flex flex-wrap items-center gap-3">
-        <Button disabled={busy || photoBusy !== null} onClick={() => { void saveGelar(); }}>
-          {busy ? 'Menyimpan…' : 'Simpan gelar'}
-        </Button>
-        {savedNote && <span className="text-xs text-muted-foreground">Gelar kain tersimpan.</span>}
-      </div>}
+        onRowChange={updateRow} onPicChange={id => { markDirty(); setPicId(id); }} onDateChange={day => { markDirty(); setDate(day); }} />
     </div>
 
     <MarkerPhotoCard id={`marker-on-fabric-photo-${orderId}`} title="Foto | Marker di atas kain sudah gelar" path={photos.onFabric}
-      alt="Foto marker di atas kain sudah gelar" locked={locked} busy={photoBusy === 'onFabric'}
+      alt="Foto marker di atas kain sudah gelar" locked={locked || !!photoBusy} busy={photoBusy === 'onFabric'}
       onSelect={file => selectPhoto('onFabric', file)}
-      onRemove={() => setPhotos(previous => ({ ...previous, onFabric: null }))} />
+      onRemove={() => { markDirty(); setPhotos(previous => ({ ...previous, onFabric: null })); }} />
 
     <MarkerPhotoCard id={`cut-result-photo-${orderId}`} title="Foto | Selesai potong" path={photos.cutResult}
-      alt="Foto selesai potong" locked={locked} busy={photoBusy === 'cutResult'}
+      alt="Foto selesai potong" locked={locked || !!photoBusy} busy={photoBusy === 'cutResult'}
       onSelect={file => selectPhoto('cutResult', file)}
-      onRemove={() => setPhotos(previous => ({ ...previous, cutResult: null }))} />
+      onRemove={() => { markDirty(); setPhotos(previous => ({ ...previous, cutResult: null })); }} />
 
-    <MarkerOutput orderId={orderId} plans={value.plans}
+    {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
+    {(!locked || busy) && <div className="flex flex-wrap items-center gap-3">
+      <Button type="button" disabled={busy || photoBusy !== null} onClick={() => { void saveGelar(); }}>
+        {busy ? 'Menyimpan…' : 'Simpan gelar'}
+      </Button>
+      {savedNote && <span className="text-xs text-muted-foreground">Gelar kain tersimpan.</span>}
+    </div>}
+
+    <MarkerOutput onPendingChange={setRemnantsPending} orderId={orderId} plans={value.plans}
       metresPerPiece={metresPerPiece} totalPanjang={savedTotals.meter} totalLembar={savedTotals.lembar} locked={locked} onSaved={onRemnantsSaved} />
 
-    <AccessoryBomCard orderId={orderId} lines={value.snapshot?.lines ?? []} totalPcs={totalPcs} locked={locked} />
+    <AccessoryBomCard orderId={orderId} lines={value.snapshot?.lines ?? []} totalPcs={totalPcs} locked={locked} onBusyChange={setAccessoryBusy} />
+
+    {onSubmitCutting && !readOnly && ['owner', 'inventory'].includes(role) && <div className="flex flex-wrap items-center justify-end gap-3">
+      {!canSubmit && !submitting && <span role="status" className="text-xs text-muted-foreground">
+        {loading || busy || photoBusy || accessoryBusy ? 'Memproses…' : !planComplete ? 'Lengkapi Qty Planning setiap variasi.'
+          : !gelarReady ? 'Simpan gelar untuk setiap warna terlebih dahulu.' : 'Simpan sisa kain terlebih dahulu.'}
+      </span>}
+      <Button type="button" disabled={!canSubmit} onClick={() => { if (canSubmit) onSubmitCutting(); }}>
+        {submitting ? 'Mengirim…' : 'Submit ke Cutting'}
+      </Button>
+    </div>}
   </section>;
 }

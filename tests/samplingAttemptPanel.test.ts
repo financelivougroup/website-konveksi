@@ -10,7 +10,7 @@ import { twMerge } from 'tailwind-merge';
 import { createSamplingRequest, startSamplingAttempt, recordSamplingDecision, saveSamplingBomDraft, confirmSamplingBom } from '../src/lib/sampling.ts';
 import * as samplingFormErrors from '../src/lib/samplingFormErrors.ts';
 import type { SamplingRequest } from '../src/types/sampling.ts';
-import { renderSamplingMediaField } from './samplingMediaHarness.ts';
+import { renderSamplingMediaField, renderSamplingMediaPreview } from './samplingMediaHarness.ts';
 
 // Stub for AppDatePicker in this DOM-less harness: renders an Input whose
 // typed text is the dd/MM/yyyy display of the controlled ISO value, and whose
@@ -36,6 +36,7 @@ function renderAppDatePickerStub(props: Record<string, unknown>) {
 function harness(request: SamplingRequest, overrides: Record<string, unknown> = {}, catalog: unknown[] = []) {
   const states: unknown[] = [];
   let cursor = 0;
+  let nextId = 0;
   const domainExports = {};
   vm.runInNewContext(ts.transpileModule(readFileSync(new URL('../src/lib/sampling.ts', import.meta.url), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
@@ -43,9 +44,10 @@ function harness(request: SamplingRequest, overrides: Record<string, unknown> = 
   const exports: Record<string, (props: unknown) => Element> = {};
   vm.runInNewContext(ts.transpileModule(readFileSync(new URL('../src/components/Sampling/SamplingAttemptPanel.tsx', import.meta.url), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
-  }).outputText, { exports, Error, require: (name: string) => {
+  }).outputText, { exports, Error, URL: { createObjectURL: (file: File) => `blob:${file.name}`, revokeObjectURL() {} }, require: (name: string) => {
+    if (name === './samplingSettings.css') return {};
     if (name === 'react/jsx-runtime') return jsxRuntime;
-    if (name === 'lucide-react') return { History: 'History' };
+    if (name === 'lucide-react') return { Trash2: 'Trash2' };
     if (name === 'react') return {
       useId: () => 'test',
       useEffect: (effect: () => void) => { const index = cursor++; if (!(index in states)) { states[index] = true; effect(); } },
@@ -54,11 +56,12 @@ function harness(request: SamplingRequest, overrides: Record<string, unknown> = 
     };
     if (name === '@/lib/sampling') return domainExports;
     if (name === '@/lib/tableStyles') return { BOM_TABLE: 'bom-table', BOM_TABLE_CARD: 'bom-card', BOM_TABLE_CONTENT: 'p-0' };
-    if (name === '@/services/samplingMedia') return { samplingMediaUrl: () => null, uploadSamplingMedia: overrides.uploadSamplingMedia ?? (async () => ({ data: null, error: new Error('503 Sampling upload unavailable') })) };
+    if (name === '@/services/samplingMedia') return { samplingMediaUrl: () => null, resolveSamplingMediaUrl: overrides.resolveSamplingMediaUrl ?? (async () => null), uploadSamplingMedia: overrides.uploadSamplingMedia ?? (async () => ({ data: null, error: new Error('503 Sampling upload unavailable') })) };
+    if (name === '@/services/samplingProofPola') return { uploadProofPola: overrides.uploadProofPola ?? assert.fail, resolveProofPola: overrides.resolveProofPola ?? (async () => null) };
     if (name === '@/services/materialCatalog') return { list: async () => ({ data: catalog, error: null }) };
-    if (name === '@/lib/draftDiscussion') return { createDraftDiscussionId: () => 'local-safe-id' };
+    if (name === '@/lib/draftDiscussion') return { createDraftDiscussionId: () => `local-safe-id-${++nextId}` };
     if (name.startsWith('@/components/ui/')) return new Proxy({}, { get: (_, key) => String(key) });
-    if (name === './SamplingMediaField') return { SamplingMediaField: renderSamplingMediaField };
+    if (name === './SamplingMediaField') return { SamplingMediaField: renderSamplingMediaField, SamplingMediaPreview: renderSamplingMediaPreview };
     if (name === '@/components/AppDatePicker') return { AppDatePicker: renderAppDatePickerStub };
     throw new Error(`Unexpected import ${name}`);
   } });
@@ -74,7 +77,9 @@ function elements(node: unknown): Element[] {
   if (Array.isArray(node)) return node.flatMap(elements);
   if (!node || typeof node !== 'object' || !('props' in node)) return [];
   const element = node as Element;
+  if (element.type === renderSamplingMediaPreview) return elements(renderSamplingMediaPreview(element.props));
   if (element.type === renderSamplingMediaField) return elements(renderSamplingMediaField(element.props));
+  if (typeof element.type === 'function' && element.type.name === 'SamplingMediaPreview') return elements((element.type as (props: unknown) => unknown)(element.props));
   if (element.type === renderAppDatePickerStub) return elements(renderAppDatePickerStub(element.props));
   return [element, ...elements(element.props.children)];
 }
@@ -86,7 +91,7 @@ function text(node: unknown): string {
 }
 function button(tree: Element, label: string) {
   const result = elements(tree).find(item => item.type === 'Button' && text(item).includes(label));
-  assert.ok(result, `Button ${label} exists`);
+  if (!result) throw new Error(`Missing button: ${label}`);
   return result;
 }
 function click(element: Element) { (element.props.onClick as () => void)(); }
@@ -128,6 +133,7 @@ test('review and completion fields render exactly the standard Kode Client Input
     vm.runInNewContext(ts.transpileModule(readFileSync(new URL(path, import.meta.url), 'utf8'), {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
     }).outputText, { exports, require: (name: string) => {
+      if (name === './samplingSettings.css') return {};
       if (name === 'react/jsx-runtime') return jsxRuntime;
       if (name in dependencies) return dependencies[name];
       if (name.startsWith('@/components/ui/')) return new Proxy({}, { get: (_, key) => String(key) });
@@ -140,9 +146,9 @@ test('review and completion fields render exactly the standard Kode Client Input
   }) as { Input: { render: (props: Record<string, unknown>, ref: null) => Element } };
   const { SamplingRequestDetailsForm } = loadComponent('../src/components/Sampling/SamplingRequestDetailsForm.tsx', {
     react: { useState: (value: unknown) => [value, () => {}], useEffect: () => {} },
-    '@/lib/sampling': { samplingAttemptVersion: () => '1' },
+    '@/lib/sampling': { samplingAttemptNumber: () => '1' },
     '@/lib/samplingFormErrors': samplingFormErrors,
-    '@/services/materialCatalog': {}, './SamplingMediaField': { SamplingMediaField: renderSamplingMediaField },
+    '@/services/materialCatalog': {}, './SamplingMediaField': { SamplingMediaField: renderSamplingMediaField, SamplingMediaPreview: renderSamplingMediaPreview },
   }) as { SamplingRequestDetailsForm: (props: unknown) => Element };
   const reference = elements(SamplingRequestDetailsForm({ value: { materials: [], materialSource: 'CLIENT' }, disabled: true, clientCode: '001-LVU', onChange() {} }))
     .find(item => item.props.id === 'sampling-client-code')!;
@@ -193,7 +199,7 @@ test('Waiting omits redundant BOM explanations while preserving saved values, co
       assert.ok(content.includes('Pola Master'));
       assert.ok(content.includes('Keputusan client'));
       if (request === saved || request === confirmed) {
-        assert.ok(content.includes('MaterialQtySatuan'));
+        assert.ok(content.includes('CATEGORYNAMEQTY'));
         assert.ok(!content.includes('Attempt 1 · BOM revisi 1 · CLIENT'));
         assert.ok(elements(tree).some(item => (item.props.audit as typeof audit | undefined)?.recordedBy === audit.recordedBy));
       }
@@ -209,7 +215,7 @@ test('Waiting omits redundant BOM explanations while preserving saved values, co
   assert.ok(!text(waivedTree).includes('Tanpa bukti (testing)'));
   assert.ok(!text(waivedTree).includes('Bukti Pengerjaan Sampel (Foto/Video)'));
   assert.ok(text(waivedTree).includes('Proof Pola'));
-  assert.ok(text(waivedTree).includes('Tanggal dari client (wajib)'));
+  assert.ok(!text(waivedTree).includes('Tanggal dari client (wajib)'));
   assert.ok(!text(waivedTree).includes('Catatan Penerimaan Sampel / alasan penolakan'));
 });
 
@@ -225,37 +231,110 @@ test('Rejected Completed omits BOM while approved Completed retains saved BOM ex
   assert.ok(!text(harness(confirmed)()).includes('Kuantitas untuk satu pakaian'));
 });
 
-test('approved Waiting shows BOM table before rows and requires explicit source before adding blank materials', () => {
-  const render = harness(approved);
-  const section = elements(render()).find(item => item.props['aria-label'] === 'BOM per pcs');
-  assert.ok(section);
-  assert.equal(text(elements(section).find(item => item.type === 'h3')), 'BOM');
-  assert.equal(elements(section).filter(item => item.type === 'Table').length, 1);
-  assert.deepEqual(elements(section).filter(item => item.type === 'TableHead').map(text), ['Kategori', 'Material', 'Qty', 'Satuan', 'Aksi']);
-  assert.equal(button(render(), 'Tambah material').props.disabled, true);
-  assert.equal(button(render(), 'Simpan revisi BOM').props.disabled, true);
-  const source = elements(render()).find(item => item.type === 'Select' && item.props.value === '');
-  assert.ok(source);
-  (source.props.onValueChange as (value: string) => void)('CLIENT');
-  assert.equal(button(render(), 'Tambah material').props.disabled, false);
+function field(tree: Element, label: string) {
+  const control = elements(tree).find(item => item.props['aria-label'] === label);
+  if (!control) throw new Error(`Missing field: ${label}`);
+  return control;
+}
+function change(tree: Element, label: string, value: string) {
+  (field(tree, label).props.onChange as (event: unknown) => void)({ target: { value } });
+}
+function selectFor(tree: Element, id: string) {
+  const select = elements(tree).find(item => item.type === 'Select' && elements(item).some(child => child.props.id === id));
+  if (!select) throw new Error(`Missing select: ${id}`);
+  return select;
+}
+function choose(select: Element, value: string) {
+  (select.props.onValueChange as (value: string) => void)(value);
+}
+
+test('Waiting opens a three-column editable blank row without source or saved approval', () => {
+  for (const request of [waiting, approved]) {
+    const render = harness(request);
+    const section = field(render(), 'BOM per pcs');
+    assert.deepEqual(elements(section).filter(item => item.type === 'TableHead').map(text), ['CATEGORY', 'NAME', 'QTY']);
+    const cells = elements(section).filter(item => item.type === 'TableCell');
+    assert.equal(cells.length, 3);
+    assert.deepEqual(elements(cells[0]).filter(item => item.type === 'SelectItem').map(text),
+      ['FABRIC', 'LABEL BRAND', 'BENANG JAHIT', 'BENANG OBRAS', 'RESLETING', 'KANCING', 'RENDA', 'PITA', 'KAIN KERAS', 'HAK KAIT', 'KARET']);
+    assert.equal(field(cells[1], 'Nama baris 1').props.value, '');
+    assert.equal(field(cells[2], 'Qty per pcs baris 1').props.value, '');
+    assert.equal(field(cells[2], 'Unit baris 1').props.value, 'pcs');
+    assert.equal(text(field(cells[2], 'Hapus BOM baris 1')), '');
+    assert.equal(button(render(), request === waiting ? 'Simpan draft Waiting' : 'Simpan revisi BOM').props.disabled, true);
+    assert.ok(!text(section).includes('Perubahan belum tersimpan'));
+    if (request === waiting) {
+      assert.equal(button(render(), 'Submit').props.disabled, false);
+      assert.ok(!text(render()).includes('Konfirmasi BOM'));
+    }
+  }
+});
+
+function categoryControl(tree: Element) {
+  const category = elements(tree).find(item => item.type === 'Select' && elements(item).some(child => child.props['aria-label'] === 'Kategori baris 1'));
+  if (!category) throw new Error('Missing category select');
+  return category;
+}
+
+test('unsourced entries survive choosing Client and only valid nonempty rows save before approval', async () => {
+  const calls: unknown[][] = [];
+  const render = harness(waiting, { onSaveBom: (...args: unknown[]) => calls.push(args) });
+  for (const category of ['FABRIC', 'BENANG JAHIT', 'BENANG OBRAS', 'RENDA', 'PITA', 'KARET', 'KANCING']) {
+    choose(categoryControl(render()), category);
+    assert.equal(field(render(), 'Unit baris 1').props.value, category === 'KANCING' ? 'pcs' : 'm');
+  }
+  change(render(), 'Nama baris 1', ' Pearl ');
+  change(render(), 'Unit baris 1', 'set');
+  change(render(), 'Qty per pcs baris 1', '0.25');
+  assert.equal(button(render(), 'Simpan draft Waiting').props.disabled, true);
+  choose(selectFor(render(), 'test-source'), 'CLIENT');
+  for (const value of ['0', '-1', '']) {
+    change(render(), 'Qty per pcs baris 1', value);
+    assert.equal(button(render(), 'Simpan draft Waiting').props.disabled, true);
+  }
+  change(render(), 'Qty per pcs baris 1', '0.25');
   click(button(render(), 'Tambah material'));
-  const fields = elements(render());
-  for (const label of ['Kategori baris 1', 'Material ID baris 1', 'Qty per pcs baris 1', 'Unit baris 1']) {
-    assert.equal(fields.find(item => item.props['aria-label'] === label)?.props.value, '');
-  }
-  const row = fields.find(item => item.type === 'TableRow' && elements(item).some(child => child.props['aria-label'] === 'Kategori baris 1'));
-  assert.ok(row);
-  const cells = elements(row).filter(item => item.type === 'TableCell');
-  assert.equal(cells.length, 5);
-  for (const [index, label] of ['Kategori baris 1', 'Material ID baris 1', 'Qty per pcs baris 1', 'Unit baris 1', 'Hapus BOM baris 1'].entries()) {
-    assert.ok(elements(cells[index]).some(item => item.props['aria-label'] === label), `${label} has its own column`);
-  }
-  assert.equal(button(render(), 'Simpan revisi BOM').props.disabled, true);
-  const remove = elements(render()).find(item => item.props['aria-label'] === 'Hapus BOM baris 1');
-  assert.ok(remove);
-  click(remove);
-  assert.equal(elements(render()).filter(item => item.type === 'Table').length, 1);
-  assert.equal(elements(render()).some(item => item.props['aria-label'] === 'Kategori baris 1'), false);
+  assert.equal(button(render(), 'Simpan draft Waiting').props.disabled, false);
+  click(button(render(), 'Simpan draft Waiting'));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(structuredClone(calls), [[[{ id: 'local-safe-id-1', category: 'KANCING', materialId: 'Pearl', quantity: 0.25, unit: 'set' }], 'CLIENT']]);
+  assert.equal(button(render(), 'Submit').props.disabled, true);
+});
+
+test('dirty BOM blocks decision and Waiting save even for captured handlers; deleting the draft unblocks', () => {
+  const calls: string[] = [];
+  const request = { ...waiting, requestDetails: { materialSource: 'CLIENT' as const, size: 'M', requestDate: '2026-11-01', materials: [], additionalItems: '' } };
+  const render = harness(request, { onDecision: () => calls.push('decision'), onSaveWaitingDetails: () => calls.push('waiting') });
+  assert.equal(selectFor(render(), 'test-source').props.value, 'CLIENT');
+  const decision = button(render(), 'Submit');
+  const pola = elements(render()).find(item => item.props.id === 'test-pola-master')!;
+  (pola.props.onChange as (event: unknown) => void)({ target: { value: 'Master' } });
+  const saveWaiting = button(render(), 'Simpan draft Waiting');
+  change(render(), 'Nama baris 1', 'Linen');
+  click(saveWaiting);
+  assert.equal(button(render(), 'Simpan draft Waiting').props.disabled, true);
+  (pola.props.onChange as (event: unknown) => void)({ target: { value: '' } });
+  click(decision);
+  assert.deepEqual(calls, []);
+  assert.equal(button(render(), 'Submit').props.disabled, true);
+  click(field(render(), 'Hapus BOM baris 1'));
+  assert.equal(button(render(), 'Submit').props.disabled, false);
+  assert.equal(field(render(), 'Nama baris 1').props.value, '');
+});
+
+test('a saved pre-decision BOM permits a decision but never confirmation or a stale draft overwrite', () => {
+  const request = { ...waiting, attempts: waiting.attempts.map(attempt => ({ ...attempt, bomRevisions: saved.attempts[0].bomRevisions })) };
+  const render = harness(request);
+  assert.equal(field(render(), 'Nama baris 1').props.value, 'fabric');
+  assert.equal(button(render(), 'Submit').props.disabled, false);
+  assert.ok(!text(render()).includes('Konfirmasi BOM'));
+  click(button(render(), 'Tambah material'));
+  assert.equal(button(render(), 'Submit').props.disabled, false);
+  click(field(render(), 'Hapus BOM baris 1'));
+  assert.equal(button(render(), 'Submit').props.disabled, true);
+  click(button(render(), 'Batalkan perubahan BOM'));
+  assert.equal(field(render(), 'Nama baris 1').props.value, 'fabric');
+  assert.equal(button(render(), 'Submit').props.disabled, false);
 });
 
 test('saved historical and completed BOM tables retain values without edit controls', () => {
@@ -276,8 +355,9 @@ test('Konveksi picker uses active master records and snapshots category/unit wit
   Object.assign(source.attempts[0].bomRevisions[0], { materialSource: 'KONVEKSI' });
   const calls: unknown[][] = [];
   const render = harness(source, { onSaveBom: (...args: unknown[]) => { calls.push(args); } }, [
-    { id: 'catalog', materialId: 'MASTER', name: 'Master fabric', category: 'Kain', unit: 'yard', active: true },
-    { id: 'inactive', materialId: 'INACTIVE', name: 'Old', category: 'Old', unit: 'm', active: false },
+    { id: 'catalog', materialId: 'MASTER', name: 'Master fabric', category: 'Fabric', unit: 'yard', active: true },
+    { id: 'inactive', materialId: 'INACTIVE', name: 'Old', category: 'FABRIC', unit: 'm', active: false },
+    { id: 'other', materialId: 'OTHER', name: 'Other', category: 'PITA', unit: 'm', active: true },
   ]);
   render();
   await new Promise(resolve => setImmediate(resolve));
@@ -285,14 +365,14 @@ test('Konveksi picker uses active master records and snapshots category/unit wit
   assert.equal(items.length, 1);
   (items[0].props.onSelect as () => void)();
   const tree = render();
-  assert.equal(elements(tree).some(item => item.type === 'Input' && ['Kategori baris 1', 'Unit baris 1', 'Material ID baris 1'].includes(String(item.props['aria-label']))), false);
-  assert.ok(text(tree).includes('Kain'));
+  assert.equal(elements(tree).some(item => item.type === 'Input' && ['Kategori baris 1', 'Unit baris 1', 'Nama baris 1'].includes(String(item.props['aria-label']))), false);
+  assert.equal(text(field(tree, 'Nama baris 1')), 'Master fabric');
   assert.ok(text(tree).includes('yard'));
   click(button(tree, 'Simpan revisi BOM'));
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(calls.length, 1);
   assert.equal(calls[0][1], 'KONVEKSI');
-  assert.equal((calls[0][0] as { category: string }[])[0].category, 'Kain');
+  assert.deepEqual(structuredClone(calls[0][0]), [{ id: 'line', category: 'Fabric', materialId: 'MASTER', quantity: 1.5, unit: 'yard' }]);
 });
 
 test('source switch requires explicit destructive confirmation, clears rows and never reinterprets manual data', () => {
@@ -304,7 +384,8 @@ test('source switch requires explicit destructive confirmation, clears rows and 
   const confirm = elements(render()).find(item => item.type === 'AlertDialogAction');
   assert.ok(confirm);
   click(confirm);
-  assert.equal(elements(render()).some(item => item.props['aria-label'] === 'Kategori baris 1'), false);
+  assert.equal(field(render(), 'Kategori baris 1').props.title, '');
+  assert.equal(field(render(), 'Nama baris 1').props.disabled, true);
   assert.equal(button(render(), 'Simpan revisi BOM').props.disabled, true);
   assert.equal(button(render(), 'Konfirmasi BOM').props.disabled, true);
 });
@@ -399,12 +480,9 @@ test('Finance can manually start/retry, record decisions, save BOM edits and con
 
   const decisions: unknown[][] = [];
   const decide = harness(waiting, { role: 'finance', onDecision: (...args: unknown[]) => { decisions.push(args); } });
-  const date = elements(decide()).find(item => String(item.props.id).endsWith('-date'));
-  assert.ok(date);
-  (date.props.onChange as (event: unknown) => void)({ target: { value: '07/11/2026' } });
-  click(button(decide(), 'Catat keputusan client'));
+  click(button(decide(), 'Submit'));
   await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(decisions, [['APPROVED', '', '2026-11-07', null]]);
+  assert.deepEqual(decisions, [['APPROVED', '', null, null]]);
 
   const rejected = recordSamplingDecision(waiting, { expectedRevision: 1, attemptId: 'attempt', role: 'finance', decision: 'REJECTED', audit });
   const retry = harness(rejected, { role: 'finance', onStartAttempt: () => { starts++; } });
@@ -449,10 +527,10 @@ test('Staff and Supervisor have no start, decision or BOM mutation controls at a
   assert.equal(elements(harness(confirmed, { role: 'finance' })()).filter(item => item.type === 'Button' && !item.props.disabled).length, 0);
 });
 
-test('decision audit requires explicit date; unauthorized and confirmed views have no mutation controls', () => {
+test('BOM confirmation requires explicit date; unauthorized and confirmed views have no mutation controls', () => {
   let calls = 0;
-  const render = harness(waiting, { onDecision: () => { calls++; } });
-  click(button(render(), 'Catat keputusan client'));
+  const render = harness(saved, { onConfirmBom: () => { calls++; } });
+  click(button(render(), 'Konfirmasi BOM'));
   assert.equal(calls, 0);
   assert.ok(text(render()).includes('Isi tanggal'));
   const staffTree = harness(saved, { role: 'staff' })();
@@ -465,42 +543,33 @@ test('decision audit requires explicit date; unauthorized and confirmed views ha
   assert.ok(elements(pending).filter(item => item.type === 'Button' || item.type === 'Input').every(item => item.props.disabled === true || item.props.readOnly === true));
 });
 
-test('decision form collects only the required client date; reason and evidence inputs are gone for both decisions', async () => {
+test('decision form sends no client date; only rejection requires a reason', async () => {
   const decisions: unknown[][] = [];
   const render = harness(waiting, { onDecision: (...args: unknown[]) => { decisions.push(args); } });
   const decisionSelect = (tree: Element) => elements(tree).find(item => item.type === 'Select' && (item.props.value === 'APPROVED' || item.props.value === 'REJECTED'))!;
   for (const value of ['APPROVED', 'REJECTED']) {
     const before = decisions.length;
     (decisionSelect(render()).props.onValueChange as (value: string) => void)(value);
-    // Reset the date each round: state deliberately survives re-renders in this harness.
-    (elements(render()).find(item => item.props.id === 'test-date')!.props.onChange as (event: unknown) => void)({ target: { value: '' } });
     const tree = render();
     const content = text(tree);
-    assert.ok(content.includes('Tanggal dari client (wajib)'));
+    assert.ok(!content.includes('Tanggal dari client (wajib)'));
+    assert.ok(!elements(tree).some(node => node.type === 'h3' && text(node) === 'Keputusan'));
     assert.ok(!content.includes('Referensi bukti'));
     assert.ok(!content.includes('Catatan Penerimaan Sampel'));
     for (const suffix of ['-evidence', '-note']) {
       assert.equal(elements(tree).some(item => item.props.id === `test${suffix}`), false, suffix);
       assert.equal(elements(tree).some(item => item.props.htmlFor === `test${suffix}`), false, suffix);
     }
-    const date = elements(tree).find(item => item.type === 'Input' && item.props.id === 'test-date')!;
-    assert.ok(date); assert.equal(date.props.type, 'text'); assert.equal(date.props.required, true);
-    assert.equal(date.props['aria-required'], true);
-
-    click(button(tree, 'Catat keputusan client'));
-    await new Promise(resolve => setImmediate(resolve));
-    assert.equal(decisions.length, before, 'blank date blocks submission');
-    assert.ok(text(render()).includes('Isi tanggal'));
-
-    (elements(render()).find(item => item.props.id === 'test-date')!.props.onChange as (event: unknown) => void)({ target: { value: '30/02/2026' } });
-    click(button(render(), 'Catat keputusan client'));
-    await new Promise(resolve => setImmediate(resolve));
-    assert.equal(decisions.length, before, 'invalid calendar date blocks submission');
-
-    (elements(render()).find(item => item.props.id === 'test-date')!.props.onChange as (event: unknown) => void)({ target: { value: '07/11/2026' } });
-    click(button(render(), 'Catat keputusan client'));
-    await new Promise(resolve => setImmediate(resolve));
-    assert.deepEqual(decisions.at(-1), [value, '', '2026-11-07', null]);
+    assert.ok(!elements(tree).some(item => item.props.id === 'test-date'));
+    if (value === 'REJECTED') {
+      changeWork(render(), '-reason', { value: '  ' });
+      assert.equal(button(render(), 'Submit').props.disabled, true);
+      click(button(render(), 'Submit'));
+      changeWork(render(), '-reason', { value: ' Fit too small ' });
+    } else assert.ok(!content.includes('Alasan penolakan'));
+    click(button(render(), 'Submit'));
+    await flush();
+    assert.deepEqual(decisions.at(-1), [value, value === 'REJECTED' ? 'Fit too small' : '', null, null]);
     assert.equal(decisions.length, before + 1);
   }
 });
@@ -516,106 +585,147 @@ test('historical decision audit keeps rendering saved note and evidence without 
     assert.equal(elements(tree).filter(item => item.type === 'Button' && !item.props.disabled).length, viewStage === 'COMPLETED' ? 1 : 0);
   }
   const staff = harness(waiting, { role: 'staff' })();
-  assert.equal(elements(staff).some(item => item.type === 'Button' && text(item).includes('Catat keputusan client')), false);
+  assert.equal(elements(staff).some(item => item.type === 'Button' && text(item).includes('Submit')), false);
   assert.equal(elements(staff).some(item => item.props.id === 'test-date'), false);
 });
 
-test('explicit testing opt-in enables empty-evidence submit only with manual date and note', async () => {
-  const submitted: unknown[][] = [];
-  const render = harness(progress, { onSubmitProgress: (...args: unknown[]) => { submitted.push(args); } });
-  assert.equal(button(render(), 'Kirim ke Waiting').props.disabled, true);
-  (elements(render()).find(item => String(item.props.id).endsWith('-testing-waiver'))!.props.onCheckedChange as (value: boolean) => void)(true);
-  assert.equal(button(render(), 'Kirim ke Waiting').props.disabled, true);
-  (elements(render()).find(item => String(item.props.id).endsWith('-work-note'))!.props.onChange as (e: unknown) => void)({ target: { value: 'Testing selesai' } });
-  (elements(render()).find(item => String(item.props.id).endsWith('-completion-date'))!.props.onChange as (e: unknown) => void)({ target: { value: '13/11/2026' } });
-  assert.equal(button(render(), 'Kirim ke Waiting').props.disabled, false);
-  click(button(render(), 'Kirim ke Waiting'));
-  await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(JSON.parse(JSON.stringify(submitted)), [['Testing selesai', [], '2026-11-13', true]]);
+const flush = () => new Promise(resolve => setImmediate(resolve));
+const receipt = { path: 'verified.png', contentType: 'image/png', mediaType: 'PHOTO', sizeBytes: 8 } as const;
+function changeWork(tree: Element, suffix: string, target: unknown) {
+  const control = elements(tree).find(item => String(item.props.id).endsWith(suffix))!;
+  (control.props.onChange as (event: unknown) => void)({ target });
+}
+
+test('Progress requires actual evidence even with date and note, no bypass or draft', () => {
+  const render = harness(progress, { onSaveProgress: assert.fail });
+  changeWork(render(), '-completion-date', { value: '2026-11-13' });
+  changeWork(render(), '-work-note', { value: 'Selesai' });
+  assert.doesNotMatch(text(render()), /Testing:|Kirim ke Waiting|Simpan draft Progress|Unggah bukti/i);
+  assert.equal(elements(render()).some(item => item.type === 'Checkbox'), false);
+  assert.equal(button(render(), 'Submit').props.disabled, true);
+  click(button(render(), 'Submit'));
 });
 
-test('successful upload locks navigation while pending and forwards verified evidence to submit', async () => {
+test('camera uploads immediately, locks navigation, requires date and retries Submit without uploading again', async () => {
   const locks: boolean[] = [];
   const submitted: unknown[][] = [];
   let finish!: (value: unknown) => void;
-  const receipt = { path: 'verified.png', contentType: 'image/png', mediaType: 'PHOTO', sizeBytes: 8 };
+  let uploads = 0;
   const render = harness(progress, {
-    uploadSamplingMedia: () => new Promise(resolve => { finish = resolve; }),
+    uploadSamplingMedia: () => new Promise(resolve => { uploads++; finish = resolve; }),
     onUploadPendingChange: (value: boolean) => locks.push(value),
-    onSubmitProgress: (...args: unknown[]) => submitted.push(args),
+    onSaveProgress: async (...args: unknown[]) => { submitted.push(args); if (submitted.length === 1) throw new Error('Offline'); },
   });
-  (elements(render()).find(item => item.type === 'Textarea' && String(item.props.id).endsWith('-work-note'))!.props.onChange as (e: unknown) => void)({ target: { value: 'Finished' } });
-  (elements(render()).find(item => item.props.type === 'file')!.props.onChange as (e: unknown) => void)({ target: { files: [{ name: 'evidence.png' }] } });
-  (elements(render()).find(item => String(item.props.id).endsWith('-completion-date'))!.props.onChange as (e: unknown) => void)({ target: { value: '13/11/2026' } });
-  click(button(render(), 'Unggah bukti'));
+  changeWork(render(), '-work-camera', { files: [{ name: 'evidence.png', type: 'image/png' }] });
   assert.deepEqual(locks, [true]);
-  assert.equal(button(render(), 'Kirim ke Waiting').props.disabled, true);
+  assert.ok(elements(render()).some(item => item.type === 'img' && item.props.src === 'blob:evidence.png'));
+  assert.equal(button(render(), 'Submit').props.disabled, true);
   finish({ data: receipt, error: null });
-  await new Promise(resolve => setImmediate(resolve));
+  await flush();
   assert.deepEqual(locks, [true, false]);
-  assert.equal(button(render(), 'Kirim ke Waiting').props.disabled, false);
-  click(button(render(), 'Kirim ke Waiting'));
-  await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(JSON.parse(JSON.stringify(submitted)), [['Finished', [receipt], '2026-11-13', false]]);
+  assert.equal(button(render(), 'Submit').props.disabled, true);
+  changeWork(render(), '-completion-date', { value: '2026-02-30' });
+  assert.equal(button(render(), 'Submit').props.disabled, true);
+  changeWork(render(), '-completion-date', { value: '13/11/2026' });
+  const submit = button(render(), 'Submit');
+  assert.equal(submit.props.disabled, false);
+  click(submit); click(submit);
+  await flush();
+  assert.match(text(render()), /Offline/);
+  click(button(render(), 'Submit'));
+  await flush();
+  assert.equal(uploads, 1);
+  assert.deepEqual(JSON.parse(JSON.stringify(submitted)), Array(2).fill(['', [receipt], '2026-11-13']));
 });
 
-test('Progress draft can save empty work but picking a file cannot submit; failed upload retains selection and note', async () => {
+test('video preview survives failure, stale Submit blocked even with saved proof, retry reuses File', async () => {
+  const request = { ...progress, attempts: progress.attempts.map(a => ({ ...a, completionDate: '2026-11-13', mediaRefs: [receipt] })) };
+  const file = { name: 'video.mp4', type: 'video/mp4' };
+  const video = { ...receipt, path: 'verified.mp4', mediaType: 'VIDEO', contentType: file.type };
+  const files: unknown[] = [];
   const saves: unknown[][] = [];
-  const render = harness(progress, { onSaveProgress: (...args: unknown[]) => { saves.push(args); }, onSubmitProgress() {} });
-  assert.equal(button(render(), 'Kirim ke Waiting').props.disabled, true);
-  click(button(render(), 'Simpan draft Progress'));
-  await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(saves, [['', [], null]]);
-  const note = elements(render()).find(item => item.type === 'Textarea' && String(item.props.id).endsWith('-work-note'))!;
-  (note.props.onChange as (event: unknown) => void)({ target: { value: 'Jahitan selesai' } });
-  const file = elements(render()).find(item => item.props.type === 'file')!;
-  (file.props.onChange as (event: unknown) => void)({ target: { files: [{ name: 'bukti.jpg' }] } });
-  assert.equal(button(render(), 'Kirim ke Waiting').props.disabled, true);
-  click(button(render(), 'Unggah bukti'));
-  await new Promise(resolve => setImmediate(resolve));
-  assert.ok(text(render()).includes('503'));
-  assert.ok(text(render()).includes('bukti.jpg'));
-  assert.equal(elements(render()).find(item => item.type === 'Textarea' && String(item.props.id).endsWith('-work-note'))?.props.value, 'Jahitan selesai');
-  assert.equal(button(render(), 'Kirim ke Waiting').props.disabled, true);
-  assert.equal(elements(render()).some(item => item.type === 'Button' && text(item).includes('Catat keputusan')), false);
+  const render = harness(request, {
+    uploadSamplingMedia: async (input: { file: unknown }) => {
+      files.push(input.file);
+      return files.length === 1 ? { error: new Error('503') } : { data: video };
+    },
+    onSaveProgress: (...args: unknown[]) => saves.push(args),
+  });
+  changeWork(render(), '-work-note', { value: 'Selesai' });
+  const stale = button(render(), 'Submit');
+  changeWork(render(), '-work-media', { files: [file] });
+  click(stale);
+  await flush();
+  assert.match(text(render()), /503/);
+  assert.ok(elements(render()).some(item => item.type === 'video' && item.props.src === 'blob:video.mp4' && item.props.controls));
+  assert.equal(button(render(), 'Submit').props.disabled, true);
+  click(stale);
+  click(button(render(), 'Coba lagi'));
+  await flush();
+  assert.equal(files.length, 2);
+  assert.ok(files.every(entry => entry === file));
+  assert.equal(button(render(), 'Submit').props.disabled, false);
+  click(button(render(), 'Submit'));
+  await flush();
+  assert.deepEqual(JSON.parse(JSON.stringify(saves)), [['Selesai', [receipt, video], '2026-11-13']]);
 });
 
+test('historical proof resolves private photos and production videos without displaying storage paths', async () => {
+  for (const [mediaType, src] of [['PHOTO', 'data:image/png;base64,AA=='], ['VIDEO', 'https://example.test/proof.mp4']] as const) {
+    const media = { ...receipt, mediaType };
+    const request = { ...waiting, attempts: waiting.attempts.map(a => ({ ...a, mediaRefs: [media] })) };
+    const calls: string[] = [];
+    const render = harness(request, { viewStage: 'PROGRESS', resolveSamplingMediaUrl: async (path: string) => { calls.push(path); return src; } });
+    const preview = () => {
+      const item = elements(render()).find(node => node.props.media === media)!;
+      return (item.type as (props: unknown) => Element)(item.props);
+    };
+    assert.match(text(preview()), /Memuat/);
+    await flush();
+    const resolved = preview();
+    assert.equal(resolved.type, renderSamplingMediaPreview);
+    const tag = mediaType === 'PHOTO' ? 'img' : 'video';
+    assert.ok(elements(resolved).some(item => item.type === tag && item.props.src === src));
+    assert.deepEqual(calls, [media.path]);
+    assert.ok(!text(resolved).includes(media.path));
+  }
+});
 
 test('previous review uses exact prior decision feedback rather than prior work note', () => {
   const rejected = recordSamplingDecision(waiting, { expectedRevision: 1, attemptId: 'attempt', role: 'owner', decision: 'REJECTED', audit: { ...audit, note: 'Client feedback', evidenceRef: 'client-video-reference' } });
   const retry = startSamplingAttempt(rejected, { expectedRevision: rejected.revision, attemptId: 'retry' });
-  const tree = harness({ ...retry, attempts: retry.attempts.map((attempt, index) => index ? attempt : { ...attempt, workNote: 'NOT client feedback' }) })();
+  const tree = harness({ ...retry, attempts: retry.attempts.map((attempt, index) => index ? { ...attempt, designVersion: 4 } : { ...attempt, designVersion: 3, workNote: 'NOT client feedback' }) })();
   assert.ok(elements(tree).some(item => item.type === 'Textarea' && item.props.value === 'Client feedback' && item.props.readOnly));
   assert.ok(text(tree).includes('client-video-reference'));
   assert.ok(!text(tree).includes('NOT client feedback'));
-  assert.ok(elements(tree).some(item => item.props.value === '1'));
-  assert.ok(elements(tree).some(item => item.props.value === '1'));
+  assert.equal(elements(tree).find(item => String(item.props.id).endsWith('-review-attempt'))?.props.value, '1');
+  assert.equal(elements(tree).find(item => String(item.props.id).endsWith('-review-version'))?.props.value, '3');
 });
 
-test('Progress stacks review media above full-width feedback with reference field heights and distinct sticky actions', () => {
-  const tree = harness(progress, { onSaveProgress() {}, onSubmitProgress() {} })();
+test('stage forms use a centered settings column and leave scrolling to the parent', () => {
+  const completed = confirmSamplingBom(saved, { expectedRevision: 3, attemptId: 'attempt', bomRevision: 1, role: 'owner', audit });
+  for (const request of [progress, waiting, saved, completed]) {
+    const tree = harness(request)();
+    const form = elements(tree).find(item => String(item.props.className).includes('sampling-settings'))!;
+    assert.match(String(form.props.className), /mx-auto.*max-w-\[650px\]/);
+    assert.ok(!elements(form).some(item => /overflow-y-|sm:grid-cols-2/.test(String(item.props.className))));
+    assert.ok(elements(form).some(item => item.type === 'h3'));
+    assert.ok(elements(form).some(item => item.props.className === 'sampling-row'));
+  }
+});
+
+test('Progress stacks previous feedback before work notes and has a single action', () => {
+  const tree = harness(progress, { onSaveProgress() {} })();
   const review = elements(tree).find(item => item.props['aria-label'] === 'Review attempt sebelumnya')!;
-  assert.ok(elements(review).some(item => item.type === 'CardHeader' && String(item.props.className).includes('h-[53px]')));
   const note = elements(review).find(item => String(item.props.id).endsWith('-review-note'))!;
   assert.equal(note.props.readOnly, true);
-  assert.ok(String(note.props.className).includes('h-[175px]'));
   assert.equal(elements(review).some(item => item.type === 'img' || item.type === 'video'), false);
-  const content = elements(review).find(item => item.type === 'CardContent')!;
-  const children = content.props.children as Element[];
-  assert.equal(children[1].props.className, 'w-[375px] max-w-full space-y-2');
-  assert.ok(elements(children[2]).includes(note));
-  assert.ok(String(elements(tree).find(item => String(item.props.id).endsWith('-work-note'))!.props.className).includes('h-[140px]'));
-  for (const suffix of ['-review-attempt', '-review-version', '-completion-date']) {
-    const field = elements(tree).find(item => String(item.props.id).endsWith(suffix))!;
-    assert.equal(field.props.className, undefined, `${suffix} uses the unmodified standard Input`);
-    assert.ok(!String(field.props.className).includes('54px'));
-  }
-  assert.equal(content.props.className, 'space-y-7 p-4');
+  const work = elements(tree).find(item => String(item.props.id).endsWith('-work-note'))!;
+  assert.ok(elements(tree).indexOf(note) < elements(tree).indexOf(work));
   const footer = elements(tree).find(item => 'data-sampling-progress-footer' in item.props)!;
-  assert.ok(String(footer.props.className).includes('sticky'));
-  assert.ok(String(footer.props.className).includes('min-h-[72px]'));
-  assert.equal(button(tree, 'Simpan draft Progress').props.disabled, false);
-  assert.equal(button(tree, 'Kirim ke Waiting').props.disabled, true);
+  assert.doesNotMatch(String(footer.props.className), /sticky/);
+  assert.equal(elements(footer).filter(item => item.type === 'Button').length, 1);
+  assert.equal(button(footer, 'Submit').props.disabled, true);
 });
 
 test('camera and file picker share the same work upload pipeline; video stays a normal picker', () => {
@@ -643,21 +753,87 @@ test('historical empty Progress and Completed retain full disabled evidence fiel
     assert.ok(String(work.props.className).includes('text-sm'));
     assert.equal(work.props.readOnly, true);
     assert.ok(elements(tree).filter(item => item.type === 'Label' && String(item.props.className).includes('text-lg')).length === 0);
-    assert.ok(elements(tree).some(item => item.type === 'CardTitle' && String(item.props.className).includes('text-base')));
+    assert.ok(elements(tree).some(item => item.type === 'h3' && String(item.props.className).includes('text-sm')));
   }
 });
 
-test('Waiting saves nullable proof and text before decision, and proof upload stays disabled', async () => {
-  const calls: unknown[][] = [];
-  const render = harness(waiting, { onSaveWaitingDetails: (...args: unknown[]) => calls.push(args) });
-  const capturedDecision = button(render(), 'Catat keputusan client');
-  const textarea = elements(render()).find(item => String(item.props.id).endsWith('-pola-master'))!;
-  (textarea.props.onChange as (event: unknown) => void)({ target: { value: 'Master pattern text' } });
-  click(capturedDecision);
-  assert.equal(button(render(), 'Catat keputusan client').props.disabled, true);
-  assert.ok(elements(render()).filter(item => item.props.type === 'file').every(item => item.props.disabled));
-  click(button(render(), 'Simpan detail Waiting'));
-  await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(calls, [[null, 'Master pattern text']]);
-  assert.equal(button(render(), 'Catat keputusan client').props.disabled, true);
+test('reopening a rejected Progress shows only the stored active Pola Master', () => {
+  for (const polaMaster of ['Master CSC', null]) {
+    const request = { ...progress, attempts: progress.attempts.map(entry => ({ ...entry, polaMaster, decision: { value: 'REJECTED' as const, audit } })) };
+    for (const role of ['owner', 'staff']) {
+      const field = elements(harness(request, { role })()).find(item => item.props.id === 'test-pola-master');
+      assert.equal(field?.props.value, polaMaster ?? undefined);
+      if (polaMaster) assert.equal(field?.props.readOnly, true);
+    }
+  }
+});
+
+test('Waiting saves a combined draft or submits all edits once, without confirming BOM', async () => {
+  const calls: unknown[] = [];
+  const render = harness(waiting, { onSaveWaitingBundle: (bundle: unknown) => calls.push(bundle), onDecision: assert.fail, onSaveBom: assert.fail });
+  assert.equal(elements(render()).filter(item => item.type === 'Button' && text(item) === 'Submit').length, 1);
+  const stale = button(render(), 'Submit');
+  changeWork(render(), '-pola-master', { value: 'Master pattern text' });
+  choose(selectFor(render(), 'test-source'), 'CLIENT');
+  choose(categoryControl(render()), 'BENANG JAHIT');
+  change(render(), 'Nama baris 1', ' Nylon ');
+  assert.equal(button(render(), 'Submit').props.disabled, true);
+  change(render(), 'Qty per pcs baris 1', '0.5');
+  click(stale);
+  const draft = { proofPola: null, polaMaster: 'Master pattern text', lines: [{ id: 'local-safe-id-1', category: 'BENANG JAHIT', materialId: 'Nylon', quantity: 0.5, unit: 'm' }], materialSource: 'CLIENT', decision: null, note: '' };
+  assert.equal(button(render(), 'Simpan draft Waiting').props.disabled, false);
+  click(button(render(), 'Simpan draft Waiting'));
+  await flush();
+  assert.deepEqual(structuredClone(calls), [draft]);
+  choose(selectFor(render(), 'test-decision'), 'REJECTED');
+  click(button(render(), 'Submit'));
+  changeWork(render(), '-reason', { value: ' Too short ' });
+  const submit = button(render(), 'Submit');
+  assert.equal(submit.props.disabled, false);
+  click(submit); click(submit);
+  await flush();
+  assert.deepEqual(structuredClone(calls), [draft, { ...draft, decision: 'REJECTED', note: 'Too short' }]);
+});
+
+test('Proof Pola previews locally, retries failed upload and submits its path without losing edits', async () => {
+  const file = { name: 'pattern.png', type: 'image/png' };
+  const locks: boolean[] = [];
+  const uploads: unknown[][] = [];
+  const calls: unknown[] = [];
+  const render = harness(waiting, {
+    onUploadPendingChange: (value: boolean) => locks.push(value),
+    uploadProofPola: async (...args: unknown[]) => {
+      uploads.push(args);
+      if (uploads.length === 1) throw new Error('Offline');
+      return 'private/pattern.png';
+    },
+    onSaveWaitingBundle: (input: unknown) => calls.push(input),
+  });
+  changeWork(render(), '-pola-master', { value: 'Master 4' });
+  const stale = button(render(), 'Submit');
+  changeWork(render(), '-pola-camera', { files: [file] });
+  assert.deepEqual(locks, [true]);
+  assert.ok(elements(render()).some(node => node.type === 'img' && node.props.src === 'blob:pattern.png'));
+  await flush();
+  assert.match(text(render()), /Offline/);
+  click(stale);
+  assert.equal(button(render(), 'Submit').props.disabled, true);
+  assert.equal(button(render(), 'Simpan draft Waiting').props.disabled, true);
+  click(button(render(), 'Coba lagi'));
+  await flush();
+  assert.deepEqual(locks, [true, false, true, false]);
+  assert.deepEqual(uploads, [['req', 'attempt', file], ['req', 'attempt', file]]);
+  assert.equal(button(render(), 'Submit').props.disabled, false);
+  click(button(render(), 'Submit'));
+  await flush();
+  assert.deepEqual(structuredClone(calls), [{ proofPola: 'private/pattern.png', polaMaster: 'Master 4', lines: null, materialSource: null, decision: 'APPROVED', note: '' }]);
+});
+
+test('read-only Waiting resolves saved proof without printing a private path or enabling uploads', async () => {
+  const request = { ...waiting, attempts: waiting.attempts.map(attempt => ({ ...attempt, proofPola: 'private/pattern.png' })) };
+  const render = harness(request, { role: 'staff', resolveProofPola: async (path: string) => path === 'private/pattern.png' ? 'https://signed.test/pattern.png' : null });
+  assert.doesNotMatch(text(render()), /private\/pattern/);
+  await flush();
+  assert.ok(elements(render()).some(node => node.type === 'img' && node.props.src === 'https://signed.test/pattern.png'));
+  assert.ok(!elements(render()).some(node => node.props.type === 'file' && !node.props.disabled));
 });

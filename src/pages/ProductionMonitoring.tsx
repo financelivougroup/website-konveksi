@@ -1,4 +1,5 @@
 import { lazy, Suspense, useState, useMemo, useEffect, useCallback, useRef } from 'react';
+import { KanbanPagination } from '@/components/KanbanPagination';
 import { AppDatePicker } from '@/components/AppDatePicker';
 import { PreparationPanel } from '@/components/Production/PreparationPanel';
 import { CuttingEvidenceDialog, type CuttingEvidence } from '@/components/Production/CuttingEvidenceDialog';
@@ -60,6 +61,8 @@ import type { WorkOrder, SewingRecord, CuttingRecord, FinishingRecord, KancingRe
 import { productionStatusLabel } from '@/types/pipeline';
 import { deriveStatus, monitoringProductionStatus, deriveVariasiStatuses, variasiStatusText, posUpdateLabel, NEED_UP_POS_LABEL } from '@/lib/productionStatus';
 import { VariasiStatusBadge } from '@/components/Production/VariasiStatusBadge';
+import { ProductionDesignImage, type ProductionDesign } from '@/components/Production/ProductionDesignImage';
+import { productionDesign } from '@/lib/productionDesign';
 import { buildKanbanGroups, type KanbanGroup } from '@/lib/kanban';
 import { matchesPoJump } from '@/lib/poJump';
 import { PoFilterBanner } from '@/components/Table/PoFilterBanner';
@@ -152,7 +155,7 @@ const BOARD_DOTS: Record<ProductionLifecycleStage, string> = {
   PREPARE: 'bg-amber-500', CUTTING: 'bg-violet-500', PROGRESS: 'bg-blue-500', COMPLETED: 'bg-emerald-500',
 };
 
-function BoardCardContent({ group, draft }: { group: KanbanGroup; draft?: OrderEntryOverview }) {
+function BoardCardContent({ group, draft, sample }: { group: KanbanGroup; sample?: ProductionDesign; draft?: OrderEntryOverview }) {
   // The first (newest) variation supplies recorded creation metadata, not an assignee.
   const source = draft ?? group.workOrders[0];
   const author = source?.createdBy;
@@ -160,6 +163,9 @@ function BoardCardContent({ group, draft }: { group: KanbanGroup; draft?: OrderE
   // tata letak kartu sendiri tidak diubah.
   const CARD_TEXT = 'text-[12px] leading-[18px] text-foreground';
   return <>
+    <ProductionDesignImage sample={sample} alt={group.product} className="mb-3 h-40 w-full rounded-lg object-cover">
+      {group.photoUrl && <img src={group.photoUrl} alt={group.product} className="mb-3 h-40 w-full rounded-lg object-cover" />}
+    </ProductionDesignImage>
     <div className="flex items-start justify-between gap-3">
       <span className={cn(CARD_TEXT, 'min-w-0 font-semibold break-words')}>{group.product || '—'}</span>
       <BrandBadge brand={group.brand} className="max-w-[40%] self-start text-[12px]" />
@@ -176,7 +182,7 @@ function BoardCardContent({ group, draft }: { group: KanbanGroup; draft?: OrderE
         <div className={cn(CARD_TEXT, 'mt-1 font-semibold tabular-nums')}>{draft ? draft.variationCount : group.workOrders.length} <span className="font-medium">variasi</span></div>
       </div>
     </div>
-    {draft && <Badge variant="secondary" className="mb-3 max-w-full rounded-md px-2 py-1 text-[12px] font-medium leading-[18px] whitespace-normal">Draft · {draft.legacyNeedsReview ? 'Periksa variasi' : !draft.priceComplete ? 'Lengkapi harga' : 'Belum masuk produksi'}</Badge>}
+    {draft && <Badge variant="secondary" className="mb-3 max-w-full rounded-md px-2 py-1 text-[12px] font-medium leading-[18px] whitespace-normal">Draft · {draft.legacyNeedsReview ? 'Periksa variasi' : 'Belum masuk produksi'}</Badge>}
     <div className={cn(CARD_TEXT, 'flex items-center justify-between gap-2 border-t border-border/60 pt-2.5')}>
       <span className="shrink-0" title="Tanggal dibuat">{source?.createdAt ? formatDate(source.createdAt) : '—'}</span>
       {author && <span className="flex min-w-0 items-center gap-1.5" title={`Dibuat oleh ${author}`}>
@@ -187,30 +193,64 @@ function BoardCardContent({ group, draft }: { group: KanbanGroup; draft?: OrderE
   </>;
 }
 
-function KanbanCard({ group, onOpen }: { group: KanbanGroup; onOpen: (g: KanbanGroup) => void }) {
+function KanbanCard({ group, sample, onOpen }: { group: KanbanGroup; sample?: ProductionDesign; onOpen: (g: KanbanGroup) => void }) {
   return <Card role="button" tabIndex={0}
     aria-label={`Buka ${group.product} · ${group.productNote}`}
     onClick={(event) => { event.stopPropagation(); event.preventDefault(); onOpen(group); }}
     onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onOpen(group); } }}
     className="w-full cursor-pointer rounded-xl border-border bg-card p-3 shadow-none transition-colors hover:border-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-    <BoardCardContent group={group} />
+    <BoardCardContent group={group} sample={sample} />
   </Card>;
 }
 
 // ===== KanbanColumn =====
-function KanbanColumn({ status, label, groups, onOpen, draftCount = 0, children }: { children?: React.ReactNode; status: ProductionLifecycleStage; label: string; groups: KanbanGroup[]; onOpen: (g: KanbanGroup) => void; draftCount?: number }) {
-  return <section aria-label={`${label} orders`} className="min-w-0 rounded-2xl border border-border/70 bg-muted/45 p-2.5">
+const LANE_PAGE_SIZE = 10;
+
+function KanbanColumn({ status, label, groups, drafts, preparations, onOpen, children }: {
+  preparations: Record<string, preparationSvc.ProductionPreparation>;
+  status: ProductionLifecycleStage;
+  label: string;
+  groups: KanbanGroup[];
+  drafts: OrderEntryOverview[];
+  onOpen: (g: KanbanGroup) => void;
+  children?: React.ReactNode;
+}) {
+  const [requestedPage, setPage] = useState(1);
+  const total = groups.length + drafts.length;
+  const page = Math.min(requestedPage, Math.max(1, Math.ceil(total / LANE_PAGE_SIZE)));
+  if (page !== requestedPage) setPage(page);
+
+  // The first variation is the newest and supplies the card's displayed date.
+  const cards = [
+    ...groups.map(group => {
+      const wo = group.workOrders[0];
+      return { group, time: Date.parse(wo?.createdAt || wo?.pulledAt || '') || 0 };
+    }),
+    ...drafts.map(order => ({ order, time: Date.parse(order.createdAt || order.pulledAt || '') || 0 })),
+  ].sort((a, b) => b.time - a.time);
+  const start = (page - 1) * LANE_PAGE_SIZE;
+
+  return <section aria-label={`${label} orders`} className="flex min-h-0 min-w-0 flex-col rounded-2xl border border-border/70 bg-muted/45 p-2.5">
     <div className="flex items-center gap-2 px-1 pb-3 pt-1">
       <span className={cn('h-2 w-2 shrink-0 rounded-full', BOARD_DOTS[status])} />
       <h2 className="text-[12px] font-semibold text-foreground">{label}</h2>
-      <span className="ml-auto text-[12px] font-medium tabular-nums text-muted-foreground">{groups.length + draftCount}</span>
+      <span className="ml-auto text-[12px] font-medium tabular-nums text-muted-foreground">{total}</span>
     </div>
-    <div className="space-y-2">
+    <div key={page} className="min-h-0 flex-1 space-y-2 overflow-y-auto">
       {children}
-      {groups.length + draftCount === 0 ? <div className="py-8 text-center text-[12px] text-muted-foreground">No work orders</div> : groups.map(g => <KanbanCard key={g.productNote} group={g} onOpen={onOpen} />)}
+      {total === 0 ? <div className="py-8 text-center text-[12px] text-muted-foreground">No work orders</div> : cards.slice(start, start + LANE_PAGE_SIZE).map(card => {
+        if ('group' in card) return <KanbanCard key={card.group.productNote} group={card.group} sample={productionDesign(card.group, preparations)} onOpen={onOpen} />;
+        const { order } = card;
+        const group: KanbanGroup = { productNote: order.productionCode, sourceOrderId: order.id, clientProductionCode: order.clientProductionCode, product: order.product, brand: order.brand, totalQty: order.totalQuantity, status: 'NEW', workOrders: [], photoUrl: order.productPhotoUrl ?? null };
+        return <Button key={`draft:${order.id}`} variant="outline" className="block h-auto w-full whitespace-normal rounded-xl border-border bg-card p-3 text-left shadow-none hover:border-slate-400 hover:bg-card" onClick={() => onOpen(group)}>
+          <BoardCardContent group={group} draft={order} sample={productionDesign(group, preparations)} />
+        </Button>;
+      })}
     </div>
+    <KanbanPagination lane={label} page={page} total={total} onPageChange={setPage} />
   </section>;
 }
+
 
 // ===== Filter & Sort (RAW master table) =====
 // Urutan HARUS sama dengan urutan <th> di tabel — dipakai juga sebagai urutan
@@ -608,11 +648,20 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
   // Receive → Prepare. The server still decides everything (write gate,
   // complete Qty Planning, approved price, received client material); the page
   // only forwards the target and the stage the user saw.
-  const advanceSelectedStage = async (target: 'COSTING' | 'RECEIVE' | 'PREPARE') => {
-    if (stageBusy) return;
+  const requestOrderId = selectedGroup?.sourceOrderId ?? selectedGroup?.workOrders[0]?.sourceOrderId;
+  const requestHasSample = Boolean(selectedGroup?.workOrders.length || (requestOrderId && !preparationErrors[requestOrderId] && preparations[requestOrderId]?.snapshot?.source));
+  const advanceSelectedStage = async (target: productionOrderSvc.AdvanceLifecycleTarget) => {
+    if (target === 'CUTTING' && currentLifecycleStage !== 'PREPARE') return;
+    if (stageBusy || lifecycleBusy) return;
     const orderId = selectedGroup?.sourceOrderId ?? selectedGroup?.workOrders[0]?.sourceOrderId;
     if (!orderId) {
       setStageError('Order sumber tidak tersedia untuk kartu legacy ini.');
+      return;
+    }
+    if (target === 'COSTING' && !requestHasSample) {
+      const message = 'Pilih dan simpan sample Completed yang sesuai sebelum Costing.';
+      setStageError(message);
+      showToast(message, 'error');
       return;
     }
     setStageBusy(true);
@@ -635,7 +684,7 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
     setLifecycleStages(previous => ({ ...previous, [orderId]: stage }));
     setViewingStage(null);
     setStageBusy(false);
-    showToast(target === 'COSTING' ? 'Order diajukan ke Costing.' : target === 'RECEIVE' ? 'Costing disetujui; order masuk Receive.' : 'Penerimaan disetujui; order masuk Prepare.');
+    showToast(target === 'CUTTING' ? 'Prepare selesai; order masuk Cutting.' : target === 'COSTING' ? 'Order diajukan ke Costing.' : target === 'RECEIVE' ? 'Costing disetujui; order masuk Receive.' : 'Penerimaan disetujui; order masuk Prepare.');
     await reloadLifecycleStages();
     void reloadIntake();
   };
@@ -1277,7 +1326,7 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
   if (loading) return <div className="flex-1 flex items-center justify-center"><div className="text-slate-400 text-sm">Loading production data...</div></div>;
 
   return (
-    <div className={cn('flex-1 flex flex-col min-w-0', isTwoPanel ? 'min-h-0' : 'overflow-auto')}>
+    <div data-production-workspace className={cn('flex-1 flex flex-col min-w-0', isTwoPanel ? 'min-h-0' : 'overflow-auto')}>
       <div className="px-6 pt-3 pb-0">
         <div className="flex items-center justify-between mb-3">
           <div>
@@ -1310,7 +1359,7 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
 
       {/* Tab log dua-panel memakai tinggi penuh (tanpa pb) supaya tiap panel
           bisa menggulir sendiri; tab lain tetap seperti sebelumnya. */}
-      <div className={cn('flex-1 pt-4 min-h-0', (activeTab === 'all' && allView === 'list') ? 'px-3 pb-5 flex flex-col overflow-hidden' : isTwoPanel ? 'px-6 pb-5 flex flex-col overflow-hidden' : 'px-6 pb-5 overflow-auto')}>
+      <div className={cn('flex-1 pt-4 min-h-0', (activeTab === 'all' && allView === 'list') ? 'px-3 pb-5 flex flex-col overflow-hidden' : isTwoPanel || (activeTab === 'all' && allView === 'board') ? 'px-6 pb-5 flex flex-col overflow-hidden' : 'px-6 pb-5 overflow-auto')}>
         {/* Penanda lompatan dari Register Harga. Ditaruh di atas semua tab
             supaya berlaku juga untuk tampilan Kanban dan tab log, bukan hanya
             List — ketiganya memakai `filteredWO` yang sama. */}
@@ -1572,8 +1621,8 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
               </div>
               <span className="ml-auto shrink-0 text-[11px] text-muted-foreground" title="Request → Costing → Receive → Prepare → Cutting">7 tahap</span>
             </div>
-            <div className="overflow-x-auto pb-4" aria-label="Production Kanban board">
-              <div className="grid min-w-[1960px] grid-cols-7 items-stretch gap-3">
+            <div className="min-h-0 flex-1 overflow-x-auto pb-4" aria-label="Production Kanban board">
+              <div className="grid h-full min-w-[1960px] grid-cols-7 grid-rows-1 items-stretch gap-3">
                 {productionLifecycleSteps.map(col => {
                   const status = col.status;
                   const groups = kanbanGroups.filter(g => productionBoardStageForGroup(g, preparations, lifecycleStages) === status);
@@ -1583,19 +1632,13 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
                     && (lifecycleStages[order.id] ?? 'REQUEST') === status
                     && matchesPoJump(poJump, { orderId: order.id, code: order.productionCode })
                     && `${order.productionCode} ${order.clientProductionCode ?? ''} ${order.product} ${order.brand}`.toLowerCase().includes(searchQuery.toLowerCase()));
-                  return <KanbanColumn key={status} status={status} label={col.label} groups={groups} draftCount={drafts.length} onOpen={setSelectedGroup}>
+                  return <KanbanColumn key={JSON.stringify([status, searchQuery, poJump?.orderId, poJump?.code])} status={status} label={col.label} groups={groups} drafts={drafts} preparations={preparations} onOpen={setSelectedGroup}>
                     {col.status === 'REQUEST' && <>
                       <Button className="h-8 w-full justify-start gap-2 rounded-lg bg-background text-[11px] shadow-none" variant="outline" onClick={() => setOrderDialog({ mode: 'create', id: null })}>
                         <Plus className="h-3.5 w-3.5" /> Create New Order
                       </Button>
                       {intakeError && <div role="alert" className="text-xs text-destructive">{intakeError}<Button variant="ghost" size="sm" onClick={() => void reloadIntake()}>Coba lagi</Button></div>}
                     </>}
-                    {drafts.map(order => {
-                        const group: KanbanGroup = { productNote: order.productionCode, sourceOrderId: order.id, clientProductionCode: order.clientProductionCode, product: order.product, brand: order.brand, totalQty: order.totalQuantity, status: 'NEW', workOrders: [], photoUrl: order.productPhotoUrl ?? null };
-                        return <Button key={order.id} variant="outline" className="block h-auto w-full whitespace-normal rounded-xl border-border bg-card p-3 text-left shadow-none hover:border-slate-400 hover:bg-card" onClick={() => setSelectedGroup(group)}>
-                          <BoardCardContent group={group} draft={order} />
-                        </Button>;
-                    })}
                   </KanbanColumn>;
                 })}
               </div>
@@ -1641,6 +1684,7 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
             <DialogTitle className="sr-only">Detail produksi {selectedGroup?.productNote}</DialogTitle>
             {selectedGroup && (
               <KanbanCardDetail
+                sample={productionDesign(selectedGroup, preparations)}
                 key={selectedGroup.productNote}
                 lifecycleStage={lifecycleStage}
                 lifecycleNavigation={<LifecycleStepper lifecycleCurrent={currentLifecycleStage} lifecycleSelected={lifecycleStage} busy={lifecycleBusy} onLifecycleSelect={(stage) => { if (!lifecycleBusy) setViewingStage({ group: selectedGroupSnapshot!, stage, current: currentLifecycleStage }); }} />}
@@ -1650,7 +1694,7 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
                       variant="secondary"
                       size="sm"
                       className="h-8 shrink-0 whitespace-nowrap text-[11px]"
-                      disabled={stageBusy}
+                      disabled={stageBusy || lifecycleBusy}
                       onClick={() => { void advanceSelectedStage('COSTING'); }}
                     >
                       {stageBusy ? 'Memproses…' : 'Ajukan ke Costing'}
@@ -1809,6 +1853,8 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
                   return <PreparationPanel key={`${orderId}-${value.revision}`} value={value} role={profile.role}
                     readOnly={(!EDIT_ANY_STAGE && currentLifecycleStage !== 'PREPARE') || !PRODUCTION_LIFECYCLE_WRITE_ROLES.includes(profile.role)}
                     people={preparationPeople}
+                    submitting={stageBusy || lifecycleBusy}
+                    onSubmitCutting={currentLifecycleStage === 'PREPARE' ? () => { void advanceSelectedStage('CUTTING'); } : undefined}
                     onRemnantsSaved={() => setPreparationNonce(previous => previous + 1)} />;
                 })()}
                 cuttingRecords={cuttingRecords}

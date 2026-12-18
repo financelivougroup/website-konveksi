@@ -4,8 +4,7 @@ import type { MaterialReceiptLine, MaterialSourcingRow, ProductionMaterialReceip
  * Draft rows for the Receive step.
  *
  * Only material the client provides can be received; Konveksi buys its own.
- * `qtyPerPiece × total planned qty` is a starting suggestion — the receiver
- * edits it because what actually arrived rarely matches the BOM estimate.
+ * Never infer an actual receipt from a plan.
  */
 export interface DraftRow {
   key: string;
@@ -23,17 +22,9 @@ export function newReceiveRow(seed: Partial<Omit<DraftRow, 'key'>> = {}): DraftR
   return { key: `receive-row-${receiveRowSequence}`, material: '', unit: '', qty: '', manual: true, ...seed };
 }
 
-export function prefillQty(qtyPerPiece: number, totalPlannedQty: number | null): string {
-  if (totalPlannedQty == null || !Number.isFinite(totalPlannedQty) || totalPlannedQty <= 0) return '';
-  const qty = qtyPerPiece * totalPlannedQty;
-  return Number.isFinite(qty) && qty > 0 ? String(Number(qty.toFixed(3))) : '';
-}
-
-/** Client rows only, with saved receipt quantities taking precedence over the estimate. */
 export function draftRows(
   sourcing: readonly MaterialSourcingRow[],
   receipt: ProductionMaterialReceipt | null,
-  totalPlannedQty: number | null,
 ): DraftRow[] {
   const received = new Map<string, MaterialReceiptLine>();
   for (const line of receipt?.lines ?? []) received.set(line.material.trim().toLowerCase(), line);
@@ -44,7 +35,7 @@ export function draftRows(
       return newReceiveRow({
         material: row.materialId,
         unit: saved?.unit ?? row.unit,
-        qty: saved ? String(saved.qty) : prefillQty(row.qtyPerPiece, totalPlannedQty),
+        qty: saved ? String(saved.qty) : '',
         manual: false,
       });
     });

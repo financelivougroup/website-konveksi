@@ -15,3 +15,4 @@ vm.runInNewContext(ts.transpileModule(readFileSync(new URL('../src/components/Sa
   throw new Error(name);
 } });
 export const renderSamplingMediaField = exports.SamplingMediaField;
+export const renderSamplingMediaPreview = exports.SamplingMediaPreview;

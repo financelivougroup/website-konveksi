@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import * as samplingDomain from '../src/lib/sampling.ts';
+import * as samplingDesign from '../src/lib/samplingDesign.ts';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
@@ -39,7 +41,7 @@ function harness(role = 'owner', overrides: Record<string, unknown> = {}, client
   };
   const exports: Record<string, () => Element> = {};
   vm.runInNewContext(ts.transpileModule(readFileSync(new URL('../src/pages/SamplingPage.tsx', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText, {
-    exports, crypto, Error, window: { addEventListener() {}, removeEventListener() {} }, require: (name: string) => {
+    exports, crypto, Error, URL, File, fetch: overrides.fetch, window: { addEventListener() {}, removeEventListener() {} }, require: (name: string) => {
       if (name === 'react/jsx-runtime') return jsx;
       if (name === 'lucide-react') return new Proxy({}, { get: (_, key) => String(key) });
       if (name === 'react') return {
@@ -48,13 +50,16 @@ function harness(role = 'owner', overrides: Record<string, unknown> = {}, client
         useEffect(effect: () => void) { const index = cursor++; if (!(index in states)) { states[index] = true; effects.push(effect); } },
       };
       if (name === '@/lib/dateFormat') return { formatDate };
+      if (name === '@/lib/sampling') return samplingDomain;
       if (name === '@/lib/samplingFormErrors') return samplingFormErrors;
+      if (name === '@/lib/samplingDesign') return samplingDesign;
       if (name === '@/contexts/AuthContext') return { useAuth: () => ({ profile: { role } }) };
       if (name === '@/services/samplingBilling') return {
         get: overrides.billingGet ?? (async (id: string) => { calls.push({ method: 'billingGet', input: id }); return { data: { candidates: [{ attemptId: '22222222-2222-4222-8222-222222222222', requestId: id, sampleCode: request.sampleCode, clientId: request.clientId, amountRupiah: 0, billed: false }], invoices: [] }, error: null }; }),
         issue: overrides.invoiceIssue ?? (async (input: unknown) => { calls.push({ method: 'invoiceIssue', input }); return { data: null, error: new Error('invoice response lost') }; }),
       };
       if (name === '@/services/sampling') return service;
+      if (name === '@/services/designRegister') return { listDesigns: overrides.listDesigns ?? (async () => []) };
       if (name === '@/services/samplingRequestMedia') return {
         uploadSamplingRequestMedia: overrides.uploadDesignPhoto ?? (async (input: unknown) => { calls.push({ method: 'uploadDesignPhoto', input }); return { path: `${request.id}/design/33333333-3333-4333-8333-333333333333.jpg`, kind: 'design', fileName: 'design.jpg', contentType: 'image/jpeg', sizeBytes: 3, fileUrl: '' }; }),
         samplingRequestMediaUrl: (path: unknown) => typeof path === 'string' && path.startsWith(`${request.id}/design/`) ? `https://media.example/sampling-request-media/${path}` : null,
@@ -67,9 +72,9 @@ function harness(role = 'owner', overrides: Record<string, unknown> = {}, client
     },
   });
   const render = () => { cursor = 0; const tree = exports.SamplingPage({}); effects.splice(0).forEach(effect => effect()); return tree; };
-  const find = (type: string, label: string) => { const node = nodes(render()).find(node => node.type === type && (text(node).includes(label) || String(node.props['aria-label'] ?? '').includes(label))); assert.ok(node, `${type} ${label}`); return node; };
-  const click = (label: string) => { const node = find('Button', label); (node.props.onClick as () => void)(); };
-  const panel = () => { const node = nodes(render()).find(node => node.type === 'SamplingAttemptPanel'); assert.ok(node); return node; };
+  const find = (type: string, label: string) => { const node = nodes(render()).find(node => node.type === type && (label === 'Simpan' ? text(node) === label : text(node).includes(label) || String(node.props['aria-label'] ?? '').includes(label))); assert.ok(node, `${type} ${label}`); return node; };
+  const click = (label: string) => { if (label === 'Simpan') { (nodes(render()).find(node => node.type === 'form' && node.props.id === 'sampling-create')!.props.onSubmit as (e: unknown) => void)({ preventDefault() {} }); return; } const node = find('Button', label); (node.props.onClick as () => void)(); };
+  const panel = () => { const node = nodes(render()).find(node => node.type === 'SamplingAttemptPanel'); assert.ok(node); return node!; };
   return { render, find, click, panel, calls, setRole };
 }
 
@@ -84,7 +89,7 @@ test('all current and historical Sampling stages omit billing and never load fin
         h.click(labels[viewed]);
         assert.equal(h.panel().props.viewStage, stages[viewed]);
         const scroll = nodes(h.render()).find(node => 'data-sampling-detail-scroll' in node.props)!;
-        assert.equal(scroll.props.className, 'min-h-0 flex-1 space-y-3 overflow-y-auto p-4 sm:p-8');
+        assert.equal(scroll.props.className, 'min-h-0 flex-1 overflow-y-auto p-4 sm:p-8');
         assert.equal(nodes(h.render()).some(node => node.type === 'SamplingBillingPanel'), false);
         assert.doesNotMatch(text(h.render()), /Gabungkan kode sample client|Muat tagihan|Tambahkan tagihan|Invoice Sampling tersimpan|Terbit belum berarti lunas/);
         if (viewed === 0) h.find('SamplingRequestDetailsForm', '');
@@ -95,11 +100,11 @@ test('all current and historical Sampling stages omit billing and never load fin
   }
 });
 
-test('create and saved Request keep modest inner padding with a compact divider directly after the stepper', async () => {
+test('saved Request keeps modest inner padding with a compact divider directly after the stepper', async () => {
   const h = harness(); h.render(); await tick();
   h.click('Create New Sampling');
   h.click('Buka SMP-91'); await tick();
-  for (const name of ['Request Sampling baru', 'Konten Sampling']) {
+  for (const name of ['Konten Sampling']) {
     const section = nodes(h.render()).find(node => node.props['aria-label'] === name)!;
     const children = section.props.children as Element[];
     assert.equal(children[1].type, 'Separator');
@@ -120,53 +125,43 @@ function submitSearch(h: ReturnType<typeof harness>) {
 
 test('Sampling search matches compact Production input and submits full server query across pages, refresh and clear', async () => {
   const inputs: Record<string, unknown>[] = [];
-  const h = harness('staff', { list: async (input: Record<string, unknown>) => { inputs.push(input); return { data: { items: [request], nextRequestId: request.id }, error: null }; } });
+  const h = harness('staff', { list: async (input: Record<string, unknown>) => { inputs.push(input); return { data: { items: [request], nextRequestId: input.search === 'Client MIX' && !input.afterRequestId ? request.id : null }, error: null }; } });
   h.render(); await tick();
   assert.match(String(searchInput(h).props.className), /h-8 rounded-lg pl-8.*text-xs shadow-none/);
   assert.equal(searchInput(h).props.maxLength, 200);
   assert.ok(nodes(h.render()).some(node => node.type === 'Search' && String(node.props.className).includes('left-2.5')));
   typeSearch(h, '  Client MIX  '); assert.equal(inputs.length, 1);
   submitSearch(h); await tick();
-  assert.equal(inputs.at(-1)?.search, 'Client MIX'); assert.equal(inputs.at(-1)?.afterRequestId, null);
+  assert.equal(inputs.at(-2)?.search, 'Client MIX'); assert.equal(inputs.at(-2)?.afterRequestId, null);
   // Server is authoritative: even a card not matching the draft text remains visible.
   assert.ok(text(h.render()).includes('TEST shirt'));
-  h.click('Muat lebih banyak'); await tick(); assert.equal(inputs.at(-1)?.afterRequestId, request.id); assert.equal(inputs.at(-1)?.search, 'Client MIX');
+  assert.equal(inputs.at(-1)?.afterRequestId, request.id); assert.equal(inputs.at(-1)?.search, 'Client MIX');
   typeSearch(h, 'new'); submitSearch(h); await tick(); assert.equal(inputs.at(-1)?.afterRequestId, null); assert.equal(inputs.at(-1)?.search, 'new');
   h.click('Muat ulang'); await tick(); assert.equal(inputs.at(-1)?.search, 'new');
   h.click('Hapus pencarian Sampling'); await tick();
   assert.equal(searchInput(h).props.value, ''); assert.equal('search' in inputs.at(-1)!, false); assert.equal(inputs.at(-1)?.afterRequestId, null);
 });
 
-test('load more appends deduplicated server pages, retains cards on error and replaces on refresh', async () => {
-  const second = { ...request, id: 'second', sampleCode: 'SMP-92', product: 'Second shirt' };
-  const third = { ...request, id: 'third', sampleCode: 'SMP-93', product: 'Third shirt' };
-  const inputs: Record<string, unknown>[] = [];
-  let count = 0;
-  const h = harness('staff', { list: async (input: Record<string, unknown>) => {
-    inputs.push(input); count++;
-    if (count === 2) return { data: null, error: new Error('Continuation unavailable') };
-    return { data: count === 1 || count === 5 ? { items: [request], nextRequestId: request.id }
-      : count === 3 ? { items: [request, second], nextRequestId: second.id }
+test('board follows all cursors atomically, deduplicates by revision and keeps prior cards on failure', async () => {
+  const second = { ...request, id: 'second', sampleCode: 'SMP-92' };
+  const third = { ...request, id: 'third', sampleCode: 'SMP-93' };
+  const cursors: unknown[] = [];
+  let fail = false;
+  const h = harness('staff', { list: async ({ afterRequestId }: { afterRequestId: string | null }) => {
+    cursors.push(afterRequestId);
+    if (fail && afterRequestId) return { data: null, error: new Error('Continuation unavailable') };
+    return { data: !afterRequestId ? { items: [{ ...request, revision: 2 }], nextRequestId: request.id }
+      : afterRequestId === request.id ? { items: [{ ...request, product: 'Stale' }, second], nextRequestId: second.id }
       : { items: [third], nextRequestId: null }, error: null };
   } });
   h.render(); await tick();
-  assert.equal(text(h.render()).includes('Halaman pertama'), false);
-  assert.equal(text(h.render()).includes('Halaman berikutnya'), false);
-  h.click('Muat lebih banyak'); await tick();
-  assert.ok(text(h.render()).includes('TEST shirt'));
-  assert.ok(text(h.render()).includes('Continuation unavailable'));
-  h.click('Muat lebih banyak'); await tick();
-  assert.equal(inputs[1].afterRequestId, request.id); assert.equal(inputs[2].afterRequestId, request.id);
+  assert.deepEqual(cursors, [null, request.id, second.id]);
   assert.equal(nodes(h.render()).filter(node => node.props['aria-label'] === 'Buka SMP-91').length, 1);
-  assert.ok(text(h.render()).includes('Second shirt'));
-  h.click('Muat lebih banyak'); await tick();
-  assert.equal(inputs.at(-1)?.afterRequestId, second.id);
-  assert.ok(text(h.render()).includes('TEST shirt')); assert.ok(text(h.render()).includes('Third shirt'));
-  assert.equal(nodes(h.render()).some(node => node.type === 'Button' && text(node) === 'Muat lebih banyak'), false);
-  assert.ok(text(h.render()).includes('3 request dimuat'));
-  h.click('Muat ulang'); await tick();
-  assert.equal(inputs.at(-1)?.afterRequestId, null);
-  assert.equal(text(h.render()).includes('Second shirt'), false); assert.equal(text(h.render()).includes('Third shirt'), false);
+  assert.doesNotMatch(text(h.render()), /Stale|Muat lebih banyak/);
+  fail = true; h.click('Muat ulang'); await tick();
+  assert.match(text(h.render()), /Continuation unavailable/);
+  assert.match(text(h.render()), /3 request dimuat/);
+  h.find('Button', 'Buka SMP-93');
 });
 
 test('continuation is serialized and recovery-locked; search and delete replace accumulated results', async () => {
@@ -176,32 +171,68 @@ test('continuation is serialized and recovery-locked; search and delete replace 
   const h = harness('owner', {
     list: (input: Record<string, unknown>) => {
       inputs.push(input);
-      if (input.afterRequestId) return new Promise(resolve => { finish = () => resolve({ data: { items: [second], nextRequestId: second.id }, error: null }); });
-      return Promise.resolve({ data: { items: [request], nextRequestId: request.id }, error: null });
+      if (input.afterRequestId) return new Promise(resolve => { finish = () => resolve({ data: { items: [second], nextRequestId: null }, error: null }); });
+      return Promise.resolve({ data: { items: [request], nextRequestId: inputs.length === 2 ? request.id : null }, error: null });
     },
     deleteRequest: async () => ({ data: { deleted: true }, error: null }),
   });
   h.render(); await tick();
-  h.click('Muat lebih banyak');
-  assert.equal(h.find('Button', 'Muat lebih banyak').props.disabled, true);
-  h.click('Muat lebih banyak'); assert.equal(inputs.length, 2);
+  h.click('Muat ulang'); await tick();
+  assert.equal(h.find('Button', 'Muat ulang')!.props.disabled, true);
+  h.click('Muat ulang'); assert.equal(inputs.length, 3);
   finish(); await tick(); assert.ok(text(h.render()).includes('Second shirt'));
   typeSearch(h, 'server query'); submitSearch(h); await tick();
   assert.equal(inputs.at(-1)?.afterRequestId, null); assert.equal(text(h.render()).includes('Second shirt'), false);
-  h.click('Muat lebih banyak'); finish(); await tick();
   h.click('Buka SMP-91'); await tick(); h.click('Hapus Sampling permanen');
   const code = nodes(h.render()).find(node => node.type === 'Input' && node.props.id === 'sampling-delete-code'); assert.ok(code);
   (code.props.onChange as (event: unknown) => void)({ target: { value: request.sampleCode } });
   h.click('Hapus permanen'); await tick();
   assert.equal(inputs.at(-1)?.afterRequestId, null); assert.equal(inputs.at(-1)?.search, 'server query');
-  assert.equal(text(h.render()).includes('Second shirt'), false);
-  h.click('Muat lebih banyak'); finish(); await tick();
   h.click('Hapus pencarian Sampling'); await tick();
   assert.equal(text(h.render()).includes('Second shirt'), false); assert.equal(inputs.at(-1)?.afterRequestId, null);
   h.click('Buka SMP-91'); await tick(); await (h.panel().props.onStartAttempt as () => Promise<void>)();
   const before = inputs.length;
-  assert.equal(h.find('Button', 'Muat lebih banyak').props.disabled, true);
-  h.click('Muat lebih banyak'); await tick(); assert.equal(inputs.length, before);
+  assert.equal(h.find('Button', 'Muat ulang')!.props.disabled, true);
+  h.click('Muat ulang'); await tick(); assert.equal(inputs.length, before);
+});
+
+test('Sampling lanes page independently by date then numeric SMP, reset on search and clamp after movement', async () => {
+  const items = Array.from({ length: 32 }, (_, i) => ({ ...request, id: String(i), sampleCode: `SMP-${i + 91}`,
+    stage: i < 21 ? 'REQUEST' : 'PROGRESS',
+    requestDetails: i < 2 ? { requestDate: i === 1 ? '2026-09-01' : '2026-10-01' } : null }));
+  const h = harness('owner', {
+    list: async () => ({ data: { items, nextRequestId: null }, error: null }),
+    get: async () => ({ data: items[2], error: null }),
+    startAttempt: async () => ({ data: { latest: { ...items[2], stage: 'PROGRESS', revision: 1 } }, error: null }),
+  });
+  h.render(); await tick();
+  function lane(stage: string) {
+    const card = nodes(h.render()).find(node => node.props['data-sampling-stage'] === stage)!;
+    const footer = nodes(card).find(node => node.type === 'KanbanPagination')!;
+    const list = nodes(card).find(node => node.type === 'CardContent')!;
+    assert.match(String(list.props.className), /overflow-y-auto/);
+    assert.ok(!nodes(list).includes(footer));
+    assert.equal(text(nodes(card).find(node => node.type === 'CardHeader')), `${footer.props.lane}${footer.props.total}`);
+    return { page: footer.props.page, total: footer.props.total, key: (list as Element & { key: string }).key,
+      change: footer.props.onPageChange as (page: number) => void,
+      cards: nodes(list).map(node => node.props['aria-label']).filter(label => String(label).startsWith('Buka ')) };
+  }
+  const first = lane('REQUEST');
+  assert.equal(first.total, 21); assert.equal(first.cards.length, 10);
+  assert.deepEqual(first.cards.slice(0, 3), ['Buka SMP-91', 'Buka SMP-92', 'Buka SMP-111']);
+  first.change(3);
+  assert.notEqual(lane('REQUEST').key, first.key, 'new scroll container starts at the top');
+  assert.deepEqual(lane('REQUEST').cards, ['Buka SMP-93']);
+  assert.equal(lane('PROGRESS').page, 1);
+  lane('PROGRESS').change(2); assert.equal(lane('REQUEST').page, 3);
+  typeSearch(h, 'client'); submitSearch(h); await tick();
+  assert.equal(lane('REQUEST').page, 1); assert.equal(lane('PROGRESS').page, 1);
+  h.click('Hapus pencarian Sampling'); await tick();
+  lane('REQUEST').change(3); lane('PROGRESS').change(2);
+  h.click('Buka SMP-93'); await tick(); await (h.panel().props.onStartAttempt as () => Promise<void>)();
+  assert.equal(lane('REQUEST').page, 2); assert.equal(lane('REQUEST').cards.length, 10);
+  assert.equal(lane('PROGRESS').page, 2); assert.equal(lane('PROGRESS').total, 12);
+  assert.deepEqual(lane('PROGRESS').cards, ['Buka SMP-112', 'Buka SMP-93']);
 });
 
 test('empty server search preserves all lanes and create; pending reads and recovery reject search handlers', async () => {
@@ -290,10 +321,29 @@ test('failed manual start holds UUID attempt, exact revision and key across reco
   assert.equal(h.calls.filter(call => call.method === 'actionGet').length, 1);
 });
 
+test('approval refreshes the promoted Register parent on the open detail and Completed card', async () => {
+  const active = { ...request, sampleCode: 'SMPL_CSC-28_AT-1', stage: 'WAITING_CONFIRMATION', activeAttemptId: 'a', attempts: [{ id: 'a', sequence: 1, bomRevisions: [] }] };
+  const latest = { ...active, revision: 1, stage: 'COMPLETED', attempts: [{ ...active.attempts[0], decision: { value: 'APPROVED' } }] };
+  const intake = { id: -1, clientId: 12, sampleCode: 'AD_CSC-28' };
+  const master = { ...intake, id: 23 };
+  let promoted = false;
+  const h = harness('owner', {
+    list: async () => ({ data: { items: [active], nextRequestId: null } }), get: async () => ({ data: active }),
+    listDesigns: async () => [promoted ? master : intake],
+    recordDecision: async () => { promoted = true; return { data: { latest } }; },
+  });
+  const image = (tree: unknown) => nodes(tree).find(node => node.type === 'SamplingDesignImage')?.props.design;
+  h.render(); await tick(); h.click(`Buka ${active.sampleCode}`); await tick();
+  assert.equal(image(detailAside(h)), intake);
+  await (h.panel().props.onDecision as (...args: unknown[]) => Promise<void>)('APPROVED', '', null, null); await tick();
+  assert.equal(image(detailAside(h)), master);
+  assert.equal(image(h.find('Button', `Buka ${active.sampleCode}`)), master);
+});
+
 test('decision/BOM callbacks use exact saved target and exclude forged audit fields', async () => {
   const active = { ...request, revision: 6, activeAttemptId: '22222222-2222-4222-8222-222222222222', attempts: [{ id: '22222222-2222-4222-8222-222222222222', bomRevisions: [{ revision: 3 }] }] };
   for (const [callback, method, args] of [
-    ['onDecision', 'recordDecision', ['APPROVED', 'note', '2026-11-07', 'evidence']],
+    ['onDecision', 'recordDecision', ['APPROVED', '', null, null]],
     ['onSaveBom', 'saveBomDraft', [[{ id: 'line', category: 'Fabric', materialId: 'fabric', quantity: 1.5, unit: 'm' }], 'CLIENT']],
     ['onConfirmBom', 'confirmBom', [3, 'confirmed', '2026-11-07', null]],
   ] as const) {
@@ -305,6 +355,7 @@ test('decision/BOM callbacks use exact saved target and exclude forged audit fie
     assert.equal(input.requestId, active.id);
     if (method === 'saveBomDraft') assert.equal(input.expectedBomRevision, 3);
     else assert.deepEqual(Object.keys(input.audit as object).sort(), ['clientReportedDate', 'evidenceRef', 'note']);
+    if (method === 'recordDecision') assert.equal((input.audit as { clientReportedDate: unknown }).clientReportedDate, null);
   }
 });
 
@@ -323,12 +374,12 @@ test('creating a request inserts the verified request into the list without bill
   const h = harness('owner', { createRequest: async () => ({ data: { latest: created }, error: null }) });
   h.render(); await tick(); h.click('Buka SMP-91'); await tick();
   h.click('Create New Sampling');
-  const client = nodes(h.render()).find(node => node.type === 'Select'); assert.ok(client);
+  const client = nodes(h.render()).find(node => node.type === 'Select' && nodes(node).some(el => el.props.id === 'sampling-client')); assert.ok(client);
   (client.props.onValueChange as (value: string) => void)('13');
   const product = nodes(h.render()).find(node => node.type === 'Input' && node.props.id === 'sampling-product'); assert.ok(product);
   (product.props.onChange as (event: unknown) => void)({ target: { value: 'New shirt' } });
   (nodes(h.render()).find(node => node.type === 'SamplingRequestDetailsForm')!.props.onChange as (value: unknown) => void)(richDetails);
-  h.click('Buat Sampling'); await tick();
+  h.click('Simpan'); await tick();
   h.find('Button', 'Buka SMP-94');
   assert.equal(nodes(h.render()).some(node => node.type === 'SamplingBillingPanel'), false);
   assert.equal((h.panel().props.request as typeof request).id, created.id);
@@ -381,7 +432,7 @@ test('cards follow authoritative stages, show active attempt/decision and regist
     ],
   }));
   const cursors: unknown[] = [];
-  const h = harness('owner', { list: async (input: unknown) => { cursors.push(input); return { data: { items, nextRequestId: 'next' }, error: null }; } });
+  const h = harness('owner', { list: async (input: unknown) => { cursors.push(input); return { data: { items, nextRequestId: cursors.length === 1 ? 'next' : null }, error: null }; } });
   h.render(); await tick();
   const lanes = nodes(h.render()).filter(node => node.props['data-sampling-stage']);
   lanes.forEach((lane, index) => {
@@ -391,10 +442,9 @@ test('cards follow authoritative stages, show active attempt/decision and regist
   });
   assert.ok(text(lanes[1]).includes('Rejected'));
   assert.ok(text(lanes[1]).includes('Att. 2'));
-  assert.ok(text(lanes[1]).includes('v2'));
+  assert.doesNotMatch(text(lanes[1]), /v\d+/);
   assert.ok(text(lanes[1]).includes('1 rejected dalam riwayat'));
-  assert.equal(h.find('Button', 'Muat lebih banyak').props.disabled, false);
-  h.click('Muat lebih banyak'); await tick();
+  assert.equal(cursors.length, 2);
   assert.equal((cursors.at(-1) as { afterRequestId: string }).afterRequestId, 'next');
 });
 
@@ -414,7 +464,7 @@ test('board card mirrors the compact reference hierarchy with an inset capped FO
   const details = { picClient: '  Ana Wijaya  ', requestDate: '2026-10-29', size: 'M', materialSource: 'CLIENT', materials: [], additionalItems: '' };
   const cardRequest = {
     ...request, stage: 'PROGRESS', activeAttemptId: 'active', requestDetails: details,
-    attempts: [{ id: 'active', sequence: 3, stage: 'PROGRESS', decision: { value: 'REJECTED' }, bomRevisions: [] }],
+    attempts: [{ id: 'active', sequence: 3, designVersion: 1, stage: 'PROGRESS', decision: { value: 'REJECTED' }, bomRevisions: [] }],
   };
   const h = harness('owner', { list: async () => ({ data: { items: [cardRequest], nextRequestId: null }, error: null }) });
   h.render(); await tick();
@@ -435,7 +485,7 @@ test('board card mirrors the compact reference hierarchy with an inset capped FO
   assert.ok(inset, 'card padding'); assert.ok(nodes(inset).includes(photo));
   assert.equal(nodes(card).some(node => String(node.props.className) === 'block p-4'), false);
   const overlay = nodes(photo).filter(node => node.type === 'Badge');
-  assert.deepEqual(overlay.map(text), ['Att. 3', 'v3', 'M']);
+  assert.deepEqual(overlay.map(text), ['Att. 3', 'v1', 'M']);
   const sizeBadge = overlay[2];
   assert.equal(sizeBadge.props['aria-label'], 'Ukuran M');
   for (const badge of overlay) {
@@ -549,7 +599,7 @@ test('creation stays visible but restricted, and Owner/Inventory/Finance can ope
     const allowed = role === 'owner' || role === 'inventory' || role === 'finance';
     assert.equal(h.find('Button', 'Create New Sampling').props.disabled, !allowed);
     h.click('Create New Sampling'); // Even a directly invoked handler must preserve authorization.
-    const dialog = nodes(h.render()).find(node => node.type === 'Dialog' && nodes(node).some(child => child.type === 'DialogTitle' && text(child) === 'Create New Sampling'));
+    const dialog = nodes(h.render()).find(node => node.type === 'Dialog' && nodes(node).some(child => child.type === 'DialogTitle' && text(child) === 'Request sample baru'));
     assert.equal(dialog?.props.open, allowed);
   }
   const unsafe = harness('finance', {}, Number.MAX_SAFE_INTEGER + 1); unsafe.render(); await tick();
@@ -557,42 +607,39 @@ test('creation stays visible but restricted, and Owner/Inventory/Finance can ope
 });
 
 function createDialog(h: ReturnType<typeof harness>) {
-  const dialog = nodes(h.render()).find(node => node.type === 'Dialog' && nodes(node).some(child => child.type === 'DialogTitle' && text(child) === 'Create New Sampling'));
+  const dialog = nodes(h.render()).find(node => node.type === 'Dialog' && nodes(node).some(child => child.type === 'DialogTitle' && text(child) === 'Request sample baru'));
   assert.ok(dialog);
   return dialog;
 }
 
-test('create opens the wide two-panel Request workspace with synchronized draft identity and no saved-only actions', async () => {
+function chooseClient(h: ReturnType<typeof harness>, id: string) {
+  const select = nodes(createDialog(h)).find(node => node.type === 'Select' && nodes(node).some(el => el.props.id === 'sampling-client') && nodes(node).some(child => child.props.id === 'sampling-client'))!;
+  (select.props.onValueChange as (value: string) => void)(id);
+}
+
+test('three bordered create panels separate editable product, history and compact Request with pinned actions', async () => {
   const h = harness('finance'); h.render(); await tick(); h.click('Create New Sampling');
-  let dialog = createDialog(h);
+  const dialog = createDialog(h);
   assert.equal(dialog.props.open, true);
-  const title = nodes(dialog).find(node => node.type === 'DialogTitle'); assert.ok(title);
-  assert.equal(title.props.className, 'sr-only');
-  assert.equal(nodes(dialog).some(node => node.type === 'h2'), false);
-  assert.equal(nodes(dialog).some(node => node.type === 'CardTitle' && ['Request', 'Detail Request'].includes(text(node))), false);
-  const content = nodes(dialog).find(node => node.type === 'DialogContent'); assert.ok(content);
-  assert.match(String(content.props.className), /w-\[98vw\].*bg-muted\/90/);
-  const layout = nodes(dialog).find(node => 'data-sampling-create-layout' in node.props); assert.ok(layout);
-  assert.match(String(layout.props.className), /22fr.*78fr/);
-  const sidebar = nodes(layout).find(node => node.type === 'aside'); assert.ok(sidebar);
-  assert.ok(text(sidebar).includes('Belum disimpan'));
-  assert.ok(nodes(sidebar).some(node => String(node.props.className).includes('aspect-[9/16]')));
-  const steps = nodes(dialog).filter(node => node.props['data-sampling-step']);
-  assert.deepEqual(steps.map(node => node.props['data-step-state']), ['current', 'future', 'future', 'future']);
-  assert.equal(steps[0].props['aria-current'], 'step');
-  const stepButtons = nodes(dialog).filter(node => node.type === 'Button' && ['Request', 'Progress', 'Waiting Confirmation', 'Completed'].includes(String(node.props['aria-label'])));
-  assert.deepEqual(stepButtons.map(node => node.props.disabled), [false, true, true, true]);
-  const client = nodes(dialog).find(node => node.type === 'Select'); assert.ok(client);
-  (client.props.onValueChange as (value: string) => void)('12');
-  const product = nodes(dialog).find(node => node.props.id === 'sampling-product'); assert.ok(product);
-  (product.props.onChange as (event: unknown) => void)({ target: { value: 'Draft shirt' } });
-  dialog = createDialog(h);
-  const updatedSidebar = nodes(dialog).find(node => node.type === 'aside'); assert.ok(updatedSidebar);
-  assert.ok(text(updatedSidebar).includes('Draft shirt')); assert.ok(text(updatedSidebar).includes('TEST client'));
-  assert.equal(nodes(dialog).filter(node => ['SamplingAttemptPanel', 'SamplingBillingPanel', 'img'].includes(String(node.type))).length, 0);
-  assert.ok(!text(dialog).includes('Hapus Sampling'));
-  for (const button of stepButtons) (button.props.onClick as () => void)();
-  assert.equal(h.calls.filter(call => call.method !== 'list').length, 0);
+  const content = nodes(dialog).find(node => node.type === 'DialogContent')!;
+  assert.match(String(content.props.className), /88dvh.*84vw/);
+  assert.equal(content.props.showCloseButton, false);
+  const layout = nodes(dialog).find(node => 'data-sampling-create-layout' in node.props)!;
+  assert.match(String(layout.props.className), /gap-3.*25fr.*32fr.*43fr/);
+  const panels = layout.props.children as Element[];
+  assert.equal(panels.length, 3);
+  for (const panel of panels) assert.match(String(panel.props.className), /border bg-background/);
+  assert.ok(nodes(panels[0]).some(node => node.props.id === 'sampling-product'));
+  assert.ok(!nodes(dialog).some(node => node.props.type === 'file'));
+  assert.ok(nodes(panels[0]).some(node => node.type === 'SamplingDesignImage'));
+  assert.ok(text(panels[1]).includes('Review attempt sebelumnya'));
+  assert.equal(createEditor(h).props.compactCreate, true);
+  assert.equal(nodes(dialog).some(node => node.type === 'nav' || node.type === 'SamplingAttemptPanel'), false);
+  assert.equal(nodes(h.render()).some(node => node.type === 'PillTabs' || node.props.role === 'tabpanel'), false);
+  const scroll = nodes(panels[2]).find(node => 'data-sampling-create-scroll' in node.props)!;
+  assert.match(String(scroll.props.className), /overflow-y-auto/);
+  assert.equal(nodes(scroll).some(node => node.type === 'footer'), false);
+  assert.ok(nodes(panels[2]).some(node => node.type === 'footer' && text(node).includes('Simpan')));
   h.click('Batal'); assert.equal(createDialog(h).props.open, false);
 });
 
@@ -606,12 +653,12 @@ test('unsaved create keeps exact payload and visible recovery while pending or a
     return new Promise(resolve => { finish = () => resolve({ data: null, error: new Error('create response lost') }); });
   } });
   h.render(); await tick(); h.click('Create New Sampling');
-  const client = nodes(createDialog(h)).find(node => node.type === 'Select'); assert.ok(client);
+  const client = nodes(createDialog(h)).find(node => node.type === 'Select' && nodes(node).some(el => el.props.id === 'sampling-client')); assert.ok(client);
   (client.props.onValueChange as (value: string) => void)('12');
   const product = nodes(createDialog(h)).find(node => node.props.id === 'sampling-product'); assert.ok(product);
   (product.props.onChange as (event: unknown) => void)({ target: { value: '  Draft shirt  ' } });
   (nodes(createDialog(h)).find(node => node.type === 'SamplingRequestDetailsForm')!.props.onChange as (value: unknown) => void)(richDetails);
-  h.click('Buat Sampling'); h.click('Buat Sampling'); h.click('Batal');
+  h.click('Simpan'); h.click('Simpan'); h.click('Batal');
   (createDialog(h).props.onOpenChange as (value: boolean) => void)(false);
   assert.equal(createDialog(h).props.open, true); assert.equal(inputs.length, 1);
   assert.equal(inputs[0].clientId, '12'); assert.equal(inputs[0].product, 'Draft shirt');
@@ -682,10 +729,10 @@ test('detail shell matches production hierarchy with two white panels and a boun
   assert.match(String(content.props.className), /bg-muted\/90/);
   const layout = nodes(dialog).find(node => 'data-sampling-detail-layout' in node.props); assert.ok(layout);
   const layoutClass = String(layout.props.className);
-  assert.match(layoutClass, /grid-cols-\[minmax\(120px,34fr\)_minmax\(0,66fr\)\]/);
-  assert.match(layoutClass, /sm:grid-cols-\[minmax\(170px,22fr\)_minmax\(0,78fr\)\]/);
+  assert.match(layoutClass, /grid-rows-\[minmax\(150px,30%\)_minmax\(0,1fr\)\]/);
+  assert.match(layoutClass, /md:grid-cols-\[minmax\(190px,23fr\)_minmax\(0,77fr\)\]/);
   assert.match(layoutClass, /\bgap-3\b/);
-  assert.match(layoutClass, /\bsm:gap-4\b/);
+  assert.match(layoutClass, /\bmd:gap-4\b/);
   const panels = (layout.props.children as Element[]).filter(node => node && typeof node === 'object');
   assert.deepEqual(Array.from(panels, node => node.type), ['aside', 'section']);
   for (const panel of panels) assert.match(String(panel.props.className), /bg-background/);
@@ -711,6 +758,7 @@ test('detail shell matches production hierarchy with two white panels and a boun
   assert.equal(children[2], false);
   assert.equal(nodes(workspace).some(node => node.type === 'h2'), false);
   assert.equal(children[3], scroll);
+  assert.match(String((scroll!.props.children as Element).props.className), /mx-auto.*max-w-\[650px\]/);
 });
 
 test('detail stage headings are screen-reader only while lane labels and stepper stay visible', async () => {
@@ -820,6 +868,7 @@ function recoveryHarness(mode = 'committed') {
   const started = () => ({ ...request, revision: 1, stage: 'PROGRESS', activeAttemptId: saved.attemptId, attempts: [{ id: saved.attemptId, sequence: 1, stage: 'PROGRESS', decision: null, bomRevisions: [] }] });
   vm.runInNewContext(ts.transpileModule(readFileSync(new URL('../src/services/sampling.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, {
     exports: service, Error, Date, require(name: string) {
+      if (name === '@/lib/sampling') return samplingDomain;
       if (name === 'zod') return { z };
       if (name === '@/lib/supabase') return { supabase: { rpc: async (name: string, args: { p_input: Record<string, unknown> }) => {
         rpcCalls.push(name);
@@ -901,7 +950,7 @@ test('compact saved Request action is separate from save, role-gated and absent 
     if (action) {
       assert.equal(action.props.type, 'button'); assert.equal(action.props.variant, 'outline');
       assert.equal(action.props.disabled, false);
-      const footer = nodes(detailDialog(h)).find(node => node.type === 'div' && text(node).includes('Lanjut ke Progress') && String(node.props.className).includes('sticky'))!;
+      const footer = nodes(detailDialog(h)).find(node => node.type === 'div' && text(node).includes('Lanjut ke Progress') && String(node.props.className).split(' ').includes('sticky'))!;
       assert.match(String(footer.props.className), /gap-2/);
       assert.equal(nodes(footer).filter(node => node.type === 'Button').length, 2);
       h.click('Lanjut ke Progress'); await tick();
@@ -977,9 +1026,9 @@ test('rich create always supplies request details and keeps captured intent duri
   const h = harness('owner'); h.render(); await tick(); h.click('Create New Sampling');
   const editor = nodes(h.render()).find(node => node.type === 'SamplingRequestDetailsForm' && node.props.value); assert.ok(editor);
   (editor.props.onChange as (value: unknown) => void)(richDetails);
-  (nodes(createDialog(h)).find(node => node.type === 'Select')!.props.onValueChange as (value: string) => void)('12');
+  (nodes(createDialog(h)).find(node => node.type === 'Select' && nodes(node).some(el => el.props.id === 'sampling-client'))!.props.onValueChange as (value: string) => void)('12');
   (nodes(h.render()).find(node => node.props.id === 'sampling-product')!.props.onChange as (event: unknown) => void)({ target: { value: 'Rich shirt' } });
-  h.click('Buat Sampling'); await tick();
+  h.click('Simpan'); await tick();
   const create = h.calls.find(call => call.method === 'createRequest'); assert.ok(create);
   assert.deepEqual(JSON.parse(JSON.stringify((create.input as Record<string, unknown>).requestDetails)), richDetails);
   h.click('Periksa / ulangi operasi yang sama'); await tick();
@@ -1053,7 +1102,7 @@ function detailIdentity(h: ReturnType<typeof harness>) {
   return identity;
 }
 function detailCells(identity: Element) {
-  const grid = nodes(identity).find(node => String(node.props.className ?? '') === 'grid grid-cols-2 gap-x-3 gap-y-2'); assert.ok(grid, 'two-column grid');
+  const grid = nodes(identity).find(node => String(node.props.className ?? '') === 'grid grid-cols-4 gap-x-3 gap-y-2 md:grid-cols-2'); assert.ok(grid, 'two-column grid');
   const cells = Array.from((grid.props.children as Element[]).filter(node => node && typeof node === 'object'));
   assert.equal(cells.length, 4);
   return cells;
@@ -1107,7 +1156,7 @@ test('detail left panel keeps the full-height photo under a transparent 2x2 iden
 
   const cells = detailCells(identity);
   for (const cell of cells) assert.match(String(cell.props.className), /min-w-0/);
-  const labels = nodes(identity).filter(node => node.type === 'span' && identityLabels.includes(text(node)));
+  const labels = nodes(identity).filter(node => node.type === 'span' && typeof node.props.children === 'string' && identityLabels.includes(node.props.children));
   assert.deepEqual(labels.map(text), ['Product', 'Size', 'Attempt', 'Code']);
   for (const label of labels) assert.match(String(label.props.className), /^(?:block )?text-\[10px\] uppercase tracking-wide text-white\/70$/);
 
@@ -1117,20 +1166,13 @@ test('detail left panel keeps the full-height photo under a transparent 2x2 iden
   for (const value of values) assert.doesNotMatch(String(value.props.className), /text-foreground/);
   assert.match(String(nodes(cells[3]).find(node => node.type === 'span' && text(node) === 'SMP-91')!.props.className), /break-all/);
 
-  // "Otomatis" is honest only for the server-allocated attempt sequence and sample code.
-  const auto = nodes(identity).filter(node => node.type === 'span' && text(node) === 'Otomatis');
-  assert.equal(auto.length, 2);
-  for (const badge of auto) assert.equal(badge.props.className, 'rounded bg-white/20 px-1.5 py-0 text-[10px] text-white/90');
-  assert.equal(nodes(cells[0]).some(node => text(node) === 'Otomatis'), false);
-  assert.equal(nodes(cells[1]).some(node => text(node) === 'Otomatis'), false);
-  assert.ok(nodes(cells[2]).some(node => text(node) === 'Otomatis'));
-  assert.ok(nodes(cells[3]).some(node => text(node) === 'Otomatis'));
+  assert.doesNotMatch(text(identity), /Otomatis/);
 
   // Client is no longer duplicated in this overlay.
   assert.equal(nodes(identity).some(node => text(node) === 'Client'), false);
   assert.equal(text(identity).includes('TEST client'), false);
 
-  const grid = nodes(identity).find(node => String(node.props.className ?? '') === 'grid grid-cols-2 gap-x-3 gap-y-2'); assert.ok(grid);
+  const grid = nodes(identity).find(node => String(node.props.className ?? '') === 'grid grid-cols-4 gap-x-3 gap-y-2 md:grid-cols-2'); assert.ok(grid);
   const remove = nodes(identity).find(node => node.type === 'Button' && text(node) === 'Hapus Sampling permanen'); assert.ok(remove);
   assert.equal(remove.props.variant, 'destructive');
   assert.equal(remove.props.disabled, false);
@@ -1149,10 +1191,10 @@ test('detail overlay keeps all four cells and uses an em dash for a blank size o
   const h = harness('staff');
   h.render(); await tick(); h.click('Buka SMP-91'); await tick();
   let identity = detailIdentity(h);
-  const labels = nodes(identity).filter(node => node.type === 'span' && identityLabels.includes(text(node))).map(text);
+  const labels = nodes(identity).filter(node => node.type === 'span' && typeof node.props.children === 'string' && identityLabels.includes(node.props.children)).map(text);
   assert.deepEqual(labels, ['Product', 'Size', 'Attempt', 'Code']);
   assert.deepEqual(cellValues(identity), ['TEST shirt', '—', '—', 'SMP-91']);
-  assert.equal(nodes(identity).filter(node => node.type === 'span' && text(node) === 'Otomatis').length, 2);
+  assert.doesNotMatch(text(identity), /Otomatis/);
   assert.equal(nodes(identity).some(node => node.type === 'Button'), false);
   assert.equal(text(identity).includes('Client'), false);
 
@@ -1181,14 +1223,13 @@ test('detail overlay keeps all four cells and uses an em dash for a blank size o
 
 
 function fillCreateIdentity(h: ReturnType<typeof harness>, product = 'Draft shirt') {
-  const client = nodes(createDialog(h)).find(node => node.type === 'Select'); assert.ok(client);
-  (client.props.onValueChange as (value: string) => void)('12');
+  chooseClient(h, '12');
   const input = nodes(createDialog(h)).find(node => node.props.id === 'sampling-product'); assert.ok(input);
   (input.props.onChange as (event: unknown) => void)({ target: { value: product } });
 }
 function createEditor(h: ReturnType<typeof harness>) {
   const editor = nodes(createDialog(h)).find(node => node.type === 'SamplingRequestDetailsForm'); assert.ok(editor);
-  return editor;
+  return editor!;
 }
 function createForm(h: ReturnType<typeof harness>) {
   const form = nodes(createDialog(h)).find(node => node.type === 'form' && nodes(node).some(child => child.type === 'SamplingRequestDetailsForm')); assert.ok(form);
@@ -1205,9 +1246,9 @@ test('create opens with today ISO and a meter Client row, and stays blocked unti
   assert.equal(draft.requestDate, samplingFormErrors.todayIso());
   assert.equal(draft.materialSource, 'CLIENT');
   assert.equal(draft.materials[0].unit, 'meter');
-  assert.equal(h.find('Button', 'Buat Sampling').props.disabled, true);
+  assert.equal(h.find('Button', 'Simpan').props.disabled, true);
   fillCreateIdentity(h);
-  assert.equal(h.find('Button', 'Buat Sampling').props.disabled, true);
+  assert.equal(h.find('Button', 'Simpan').props.disabled, true);
   const summary = validationSummary(h); assert.ok(summary, 'issue summary');
   const words = text(summary);
   for (const expected of ['Size wajib diisi', 'Nama kain baris 1 belum diisi', 'Kategori kain baris 1 belum diisi', 'Jumlah kain baris 1 harus lebih dari 0']) {
@@ -1216,7 +1257,7 @@ test('create opens with today ISO and a meter Client row, and stays blocked unti
   // The seeded meter unit is valid, so it is not reported.
   assert.equal(words.includes('Satuan kain baris 1'), false);
   (createEditor(h).props.onChange as (value: unknown) => void)(richDetails);
-  assert.equal(h.find('Button', 'Buat Sampling').props.disabled, false);
+  assert.equal(h.find('Button', 'Simpan').props.disabled, false);
 });
 
 test('pre-flight blocks the service call and lists every missing field in Indonesian', async () => {
@@ -1234,7 +1275,7 @@ test('pre-flight blocks the service call and lists every missing field in Indone
   assert.equal(words.includes('[{'), false);
   // Completing the draft enables the action and sends the normalised payload.
   (createEditor(h).props.onChange as (value: unknown) => void)(richDetails);
-  h.click('Buat Sampling'); await tick();
+  h.click('Simpan'); await tick();
   assert.equal(creates, 1);
 });
 
@@ -1247,7 +1288,7 @@ test('a service ZodError renders human sentences instead of the raw JSON payload
   h.render(); await tick(); h.click('Create New Sampling');
   fillCreateIdentity(h);
   (createEditor(h).props.onChange as (value: unknown) => void)(richDetails);
-  h.click('Buat Sampling'); await tick();
+  h.click('Simpan'); await tick();
   const rendered = text(h.render());
   assert.ok(rendered.includes('Tanggal request tidak valid (YYYY-MM-DD)'));
   assert.ok(rendered.includes('Satuan kain baris 1 belum diisi'));
@@ -1265,7 +1306,7 @@ test('releasing an ambiguous operation clears the action key and reloads the boa
   h.render(); await tick(); h.click('Create New Sampling');
   fillCreateIdentity(h);
   (createEditor(h).props.onChange as (value: unknown) => void)(richDetails);
-  h.click('Buat Sampling'); await tick();
+  h.click('Simpan'); await tick();
   assert.ok(text(h.render()).includes('Operasi belum terselesaikan'));
   const before = lists;
   h.click('Lepaskan operasi');
@@ -1290,10 +1331,215 @@ test('typed DD/MM/YYYY reaches the service as YYYY-MM-DD', async () => {
   h.render(); await tick(); h.click('Create New Sampling');
   fillCreateIdentity(h);
   (createEditor(h).props.onChange as (value: unknown) => void)({ ...richDetails, requestDate: '25/12/2026' });
-  h.click('Buat Sampling'); await tick();
+  h.click('Simpan'); await tick();
   assert.equal(inputs.length, 1);
   assert.equal((inputs[0].requestDetails as { requestDate: string }).requestDate, '2026-12-25');
   // The remaining fields are copied exactly, and the failure is still human-readable.
   assert.equal((inputs[0].requestDetails as { materials: { unit: string }[] }).materials[0].unit, 'YARD');
   assert.ok(text(h.render()).includes('stop after capture'));
+});
+function selectDesign(h: ReturnType<typeof harness>, id: string) {
+  const select = nodes(createDialog(h)).find(node => node.type === 'Select' && nodes(node).some(child => child.props['aria-label'] === 'Desain sebelumnya'))!;
+  (select.props.onValueChange as (value: string) => void)(id);
+}
+
+const photo = { path: `${request.id}/design/33333333-3333-4333-8333-333333333333.jpg`, fileName: 'design.jpg', contentType: 'image/jpeg', sizeBytes: 3 };
+function review(sequence: number, note: string) {
+  return { id: String(sequence), sequence, decision: { value: 'REJECTED', audit: { note, clientReportedDate: '2026-11-11' } } };
+}
+
+test('client-scoped designs page independently of board search and isolate reviews and original photo by request ID', async () => {
+  const source = { ...request, sampleCode: 'SMPL_CSC-14_AT-8', requestDetails: { ...richDetails, designPhoto: photo },
+    attempts: [{ ...review(1, 'older'), sampleCode: 'SMPL_CSC-14_AT-3' }, review(2, 'newest')] };
+  const sibling = { ...source, id: 'sibling', sampleCode: 'SMP-92', attempts: [review(2, 'wrong design')] };
+  const foreign = { ...source, id: 'foreign', clientId: '13', sampleCode: 'FOREIGN', attempts: [review(4, 'wrong client')] };
+  const h = harness('owner', {
+    list: async ({ clientId, afterRequestId }: { clientId: string; afterRequestId: string }) => ({ data: clientId === '12' && !afterRequestId
+      ? { items: [foreign, sibling], nextRequestId: 'sibling' } : { items: [source], nextRequestId: null } }),
+    fetch: async () => new Response('abc', { headers: { 'content-type': 'image/jpeg' } }),
+    get: async () => ({ data: source }),
+  });
+  h.render(); await tick(); h.click('Create New Sampling'); chooseClient(h, '12'); await tick();
+  assert.doesNotMatch(text(createDialog(h)), /FOREIGN/);
+  selectDesign(h, source.id); await tick();
+  const dialog = createDialog(h);
+  assert.match(text(dialog), /Attempt 8.*newest.*Attempt 3.*older/); assert.doesNotMatch(text(dialog), /wrong design|wrong client/);
+  assert.equal(nodes(dialog).find(node => node.props.id === 'sampling-product')!.props.value, source.product);
+  assert.equal(nodes(dialog).find(node => node.type === 'img')?.props.src, `https://media.example/sampling-request-media/${photo.path}`);
+  chooseClient(h, '13'); await tick();
+  assert.doesNotMatch(text(createDialog(h)), /newest|older/);
+  assert.ok(!nodes(createDialog(h)).some(node => node.props.type === 'file'));
+  h.click('Batal'); h.click(`Buka ${source.sampleCode}`); await tick();
+  assert.match(text(detailAside(h)), /SMPL_CSC-14(?!_AT-)/);
+  assert.doesNotMatch(text(detailAside(h)), /SMPL_CSC-14_AT-8/);
+  assert.equal(nodes(detailAside(h)).find(node => node.type === 'img')?.props.src, `https://media.example/sampling-request-media/${photo.path}`);
+});
+
+test('manual designs are selectable before approval without request history or photo transfer', async () => {
+  const manual = { id: -9, clientId: 12, product: 'Blus', sampleCode: 'SMPL_TEST-09', kodeProduk: null, coverId: 'cover' };
+  const h = harness('owner', {
+    listDesigns: async () => [manual, { ...manual, id: -8, clientId: 13, product: 'Foreign' }, { ...manual, id: 5, product: 'Approved' }],
+    list: async () => ({ data: { items: [], nextRequestId: null } }),
+  });
+  h.render(); await tick(); h.click('Create New Sampling'); chooseClient(h, '12'); await tick();
+  const picker = h.find('Select', 'Desain baru')!;
+  assert.equal(picker.props.disabled, false);
+  assert.doesNotMatch(text(picker), /Foreign|Approved|null/);
+  const option = h.find('SelectItem', 'SMPL_TEST-09')!;
+  selectDesign(h, String(option.props.value)); await tick();
+  assert.equal(nodes(createDialog(h)).find(node => node.props.id === 'sampling-product')!.props.value, 'Blus');
+  assert.ok(!nodes(createDialog(h)).some(node => node.props.type === 'file'));
+  (createEditor(h).props.onChange as (value: unknown) => void)(richDetails);
+  h.click('Simpan'); await tick();
+  const input = h.calls.find(call => call.method === 'createRequest')!.input as Record<string, unknown>;
+  assert.deepEqual(Object.keys(input).sort(), ['actionKey', 'clientId', 'product', 'requestDetails']);
+  assert.equal(input.clientId, '12'); assert.equal(input.product, 'Blus');
+  assert.equal('designPhoto' in (input.requestDetails as object), false);
+});
+
+test('a failed register read leaves real request reviews available and ignores obsolete client results', async () => {
+  let resolve!: (rows: unknown[]) => void;
+  let reads = 0;
+  const h = harness('owner', {
+    listDesigns: async () => {
+      if (++reads === 1) return new Promise(done => { resolve = done; });
+      throw new Error('unavailable');
+    },
+    list: async () => ({ data: { items: [{ ...request, attempts: [review(1, 'real review')] }], nextRequestId: null } }),
+  });
+  h.render(); await tick(); h.click('Create New Sampling'); chooseClient(h, '13'); chooseClient(h, '12'); await tick();
+  resolve([{ id: -8, clientId: 13, product: 'Obsolete' }]); await tick();
+  selectDesign(h, request.id); await tick();
+  assert.doesNotMatch(text(createDialog(h)), /Obsolete/);
+  assert.match(text(createDialog(h)), /Register Design tidak dapat dimuat/);
+  assert.match(text(createDialog(h)), /real review/);
+});
+
+test('late design responses and identical typed product names cannot select a review', async () => {
+  let resolve!: (value: unknown) => void;
+  const h = harness('owner', { list: async ({clientId}: {clientId: string}) => clientId === '12' ? new Promise(done => { resolve = done; }) : {data:{items:[], nextRequestId:null}} });
+  h.render(); await tick(); h.click('Create New Sampling'); fillCreateIdentity(h, request.product); chooseClient(h, '13');
+  resolve({data:{items:[{...request, attempts:[review(1, 'private')]}],nextRequestId:null}}); await tick();
+  assert.doesNotMatch(text(createDialog(h)), /SMP-91|private/);
+});
+
+function readback(latest: Record<string, unknown>) {
+  return { data: { latest, receipt: { appliedRevision: latest.revision } }, error: null };
+}
+
+test('recovered create resumes only the same start intent without upload or attach', async () => {
+  const created = { ...request, requestDetails: richDetails };
+  const calls: string[] = [];
+  const starts: Record<string, unknown>[] = [];
+  const h = harness('owner', {
+    recoverOperation: async ({kind}: {kind: string}) => {
+      calls.push(kind);
+      if (kind === 'createRequest') return readback(created);
+      return {data:null,error:null};
+    },
+    startAttempt: async (input: Record<string, unknown>) => {
+      starts.push(input);
+      if (starts.length === 1) return {error:new Error('lost start')};
+      return readback({...created,revision:1,stage:'PROGRESS',activeAttemptId:input.attemptId,attempts:[{id:input.attemptId,sequence:1}]});
+    },
+  });
+  h.render(); await tick(); h.click('Create New Sampling'); fillCreateIdentity(h, request.product);
+  (createEditor(h).props.onChange as (value: unknown) => void)(richDetails);
+  h.click('Simpan'); h.click('Simpan'); await tick();
+  assert.equal(h.calls.filter(call => call.method === 'createRequest').length, 1);
+  assert.equal(h.calls.some(call => call.method === 'uploadDesignPhoto'), false);
+  h.click('Periksa / ulangi operasi yang sama'); await tick();
+  assert.match(text(createDialog(h)), /lost start/); assert.equal(starts[0].expectedRevision, 0);
+  h.click('Periksa / ulangi operasi yang sama'); await tick();
+  assert.equal(starts.length, 2); assert.equal(starts[0], starts[1]);
+  assert.deepEqual(calls, ['createRequest', 'startAttempt']);
+  assert.equal(h.calls.filter(call => call.method === 'uploadDesignPhoto').length, 0);
+  assert.equal(h.panel().props.viewStage, 'PROGRESS'); assert.equal(createDialog(h).props.open, false);
+});
+
+test('create with valid details can start without a photo; changed readback or demotion never authorizes another write', async () => {
+  for (const mode of ['valid', 'changed', 'demoted']) {
+    const created = { ...request, requestDetails: richDetails, revision: mode === 'changed' ? 1 : 0 };
+    const result = {data:{latest:created, receipt:{appliedRevision:0}},error:null};
+    const h = harness('owner', {createRequest: async () => mode === 'demoted' ? {error:new Error('lost')} : result, recoverOperation:async()=>result});
+    h.render(); await tick(); h.click('Create New Sampling'); fillCreateIdentity(h, request.product);
+    (createEditor(h).props.onChange as (value: unknown) => void)(richDetails); h.click('Simpan'); await tick();
+    if (mode === 'demoted') { h.setRole('staff'); h.click('Periksa / ulangi operasi yang sama'); await tick(); }
+    assert.equal(h.calls.filter(call => call.method === 'startAttempt').length, mode === 'valid' ? 1 : 0);
+  }
+});
+test('imported cards separate workcode attempts from design versions', async () => {
+  const items = [
+    { sampleCode: 'SMPL_LVU-06_AT-14', designVersion: 3 },
+    { sampleCode: 'SMPL_CSC-14_AT-2', designVersion: 1 },
+    { sampleCode: 'SMPL_CSC-14_AT-8', designVersion: null },
+  ].map(({ sampleCode, designVersion }) => ({ ...request, id: sampleCode, sampleCode, stage: 'PROGRESS', activeAttemptId: 'active',
+    attempts: [{ id: 'active', sequence: 1, designVersion, workNote: 'v9', stage: 'PROGRESS', decision: null, bomRevisions: [] }] }));
+  const h = harness('owner', { list: async () => ({ data: { items, nextRequestId: null }, error: null }) });
+  h.render(); await tick();
+  assert.match(text(h.find('Button', 'Buka SMPL_LVU-06_AT-14')), /Att\. 14.*v3/);
+  assert.match(text(h.find('Button', 'Buka SMPL_CSC-14_AT-2')), /Att\. 2.*v1/);
+  const unknown = text(h.find('Button', 'Buka SMPL_CSC-14_AT-8'));
+  assert.match(unknown, /Att\. 8/);
+  assert.doesNotMatch(unknown, /v\d+/);
+});
+
+test('Mii Pants resolves AD alias by client on board, detail, selected and typed create; latest code version wins', async () => {
+  const product = 'Mii Pants';
+  const source = { ...request, product, sampleCode: 'SMPL_CSC-28_AT-9', attempts: [{ sequence: 1, designVersion: 3 }] };
+  const older = { ...source, id: 'older', sampleCode: 'SMPL_CSC-28_AT-2', attempts: [{ sequence: 1, designVersion: 4 }] };
+  const target = { id: -4, product, sampleCode: 'AD_CSC-28', clientId: 12 };
+  const h = harness('owner', {
+    list: async () => ({ data: { items: [source, older], nextRequestId: null } }), get: async () => ({ data: source }),
+    listDesigns: async () => [{ ...target, clientId: 13 }, { ...target, product: 'Other', id: -7, sampleCode: 'AD_CSC-29' }, target],
+  });
+  const design = (tree: unknown) => nodes(tree).find(node => node.type === 'SamplingDesignImage')?.props.design;
+  h.render(); await tick();
+  assert.equal(design(h.find('Button', `Buka ${source.sampleCode}`)), target);
+  h.click('Create New Sampling'); fillCreateIdentity(h, '  MII   pants '); await tick();
+  assert.equal(design(createDialog(h)), target);
+  assert.equal(createEditor(h).props.previewVersion, 3);
+  selectDesign(h, older.id); await tick();
+  assert.equal(design(createDialog(h)), target);
+  assert.equal(createEditor(h).props.previewVersion, 3);
+  chooseClient(h, '13'); await tick();
+  assert.equal(design(createDialog(h)), undefined);
+  assert.equal(createEditor(h).props.previewVersion, 1);
+  h.click('Batal'); h.click(`Buka ${source.sampleCode}`); await tick();
+  assert.equal(design(detailAside(h)), target);
+});
+
+test('single Progress submit saves, verifies and chains; an unchanged retry only submits with the persisted revision', async () => {
+  const ref = { path: 'photo', mediaType: 'PHOTO', contentType: 'image/jpeg', sizeBytes: 10 };
+  const attempt = { id: 'a', sequence: 1, stage: 'PROGRESS', completionDate: '2026-12-18', workNote: '', mediaRefs: [ref], progressRecordedAt: 'now', progressRecordedBy: 'owner' };
+  const saved = { ...request, revision: 8, stage: 'PROGRESS', activeAttemptId: 'a', attempts: [attempt] };
+  for (const mode of ['normal', 'unchanged', 'stale', 'recovered', 'wrong media']) {
+    let saves = 0;
+    const submits: Record<string, unknown>[] = [];
+    const h = harness('owner', {
+      get: async () => ({ data: mode === 'unchanged' ? saved : { ...saved, revision: 7, attempts: [{ ...attempt, workNote: 'changed' }] } }),
+      saveProgressDraft: async () => {
+        saves++;
+        if (mode === 'recovered') return { error: new Error('lost draft') };
+        if (mode === 'stale') return { data: { latest: saved, receipt: { appliedRevision: 7 } } };
+        if (mode === 'wrong media') return readback({ ...saved, attempts: [{ ...attempt, mediaRefs: [] }] });
+        return readback(saved);
+      },
+      recoverOperation: async ({ kind }: { kind: string }) => kind === 'saveProgressDraft' ? readback(saved) : { data: null },
+      submitProgress: async (input: Record<string, unknown>) => {
+        submits.push(input);
+        return submits.length === 1 ? { error: new Error('lost submit') } : readback({ ...saved, revision: 9, stage: 'WAITING_CONFIRMATION' });
+      },
+    });
+    h.render(); await tick(); h.click('Buka SMP-91'); await tick();
+    const click = () => (h.panel().props.onSaveProgress as (...args: unknown[]) => void)('', [ref], attempt.completionDate);
+    click(); click(); await tick();
+    if (mode === 'recovered') { h.click('Periksa / ulangi operasi yang sama'); await tick(); }
+    if (mode === 'stale' || mode === 'wrong media') { assert.equal(submits.length, 0); continue; }
+    assert.equal(submits.length, 1); assert.equal(submits[0].expectedRevision, 8);
+    h.click('Periksa / ulangi operasi yang sama'); await tick();
+    assert.equal(saves, mode === 'unchanged' ? 0 : 1);
+    assert.equal(submits.length, 2); assert.equal(submits[1], submits[0]);
+    assert.equal(h.panel().props.viewStage, 'WAITING_CONFIRMATION');
+  }
 });

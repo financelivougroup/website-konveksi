@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import * as samplingDomain from '../src/lib/sampling.ts';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
@@ -17,6 +18,7 @@ function harness(responses: ({ data: unknown; error: unknown } | Error)[]) {
   const source = readFileSync(new URL('../src/services/sampling.ts', import.meta.url), 'utf8');
   vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, {
     exports, Error, Date, require: (name: string) => {
+      if (name === '@/lib/sampling') return samplingDomain;
       if (name === 'zod') return { z };
       if (name === '@/lib/supabase') return { supabase: { rpc: async (name: string, args: unknown) => {
         calls.push({ name, args });
@@ -52,7 +54,7 @@ const lines = [{ id: 'DSC-opaque', category: 'Fabric', materialId: 'fabric-blue'
 const drafted = { ...approved, revision: 3, attempts: [{ ...approved.attempts[0], bomRevisions: [{ revision: 1, materialSource: 'CLIENT', lines, confirmation: null }] }] };
 const completed = { ...drafted, revision: 4, stage: 'COMPLETED', attempts: [{ ...drafted.attempts[0], stage: 'COMPLETED', bomRevisions: [{ revision: 1, materialSource: 'CLIENT', lines, confirmation: audit }] }] };
 const target = { actionKey, requestId, attemptId };
-const resultFor = (request: typeof initial | typeof started | typeof approved | typeof drafted | typeof completed) => ({ actionKey, requestId, appliedRevision: request.revision, request });
+const resultFor = <T extends { revision: number }>(request: T) => ({ actionKey, requestId, appliedRevision: request.revision, request });
 const ok = (data: unknown) => ({ data, error: null });
 const plain = (value: unknown) => JSON.parse(JSON.stringify(value));
 
@@ -76,9 +78,9 @@ test('Rejected Completed receipts and legacy rejected Progress history remain re
   }
 });
 test('rejection without a reason passes the frontend contract and sends the empty audit verbatim', async () => {
-  const rejected = { ...started, revision: 2, stage: 'COMPLETED', attempts: [{ ...started.attempts[0], stage: 'COMPLETED', decision: { value: 'REJECTED', audit } }] };
+  const rejected = { ...started, revision: 2, stage: 'COMPLETED', attempts: [{ ...started.attempts[0], stage: 'COMPLETED', decision: { value: 'REJECTED', audit: { ...audit, clientReportedDate: null } } }] };
   const h = harness([ok(resultFor(rejected)), ok(rejected)]);
-  const input = { ...target, expectedRevision: 1, decision: 'REJECTED' as const, audit: auditInput };
+  const input = { ...target, expectedRevision: 1, decision: 'REJECTED' as const, audit: { ...auditInput, clientReportedDate: null } };
   const result = await h.service.recordDecision(input);
   assert.equal(result.error, null);
   assert.deepEqual(plain(result.data), { receipt: resultFor(rejected), latest: rejected });
@@ -87,7 +89,7 @@ test('rejection without a reason passes the frontend contract and sends the empt
     { name: 'sampling_get', args: { p_input: { requestId } } },
   ]);
   const sent = (h.calls[0].args as { p_input: { audit: unknown } }).p_input.audit;
-  assert.deepEqual(plain(sent), { clientReportedDate: '2026-11-07', note: '', evidenceRef: null });
+  assert.deepEqual(plain(sent), { clientReportedDate: null, note: '', evidenceRef: null });
   // The saved aggregate with the same empty audit round-trips through the read contract.
   assert.equal((await harness([ok(rejected)]).service.get(requestId)).error, null);
 });
@@ -127,6 +129,7 @@ for (const [method, name, input, request] of [
   ['startAttempt', 'sampling_start_attempt', { ...target, expectedRevision: 0 }, started],
   ['recordDecision', 'sampling_record_decision', { ...target, expectedRevision: 1, decision: 'APPROVED', audit: auditInput }, approved],
   ['saveBomDraft', 'sampling_save_bom_draft', { ...target, expectedRevision: 2, expectedBomRevision: 0, materialSource: 'CLIENT', lines }, drafted],
+  ['saveWaitingBundle', 'sampling_waiting_bundle', { ...target, expectedRevision: 1, proofPola: 'qa-proof', polaMaster: 'qa-master', draft: { expectedBomRevision: 0, materialSource: 'CLIENT', lines }, verdict: { decision: 'APPROVED', audit: auditInput } }, { ...drafted, revision: 4, attempts: [{ ...drafted.attempts[0], proofPola: 'qa-proof', polaMaster: 'qa-master' }] }],
   ['confirmBom', 'sampling_confirm_bom', { ...target, expectedRevision: 3, bomRevision: 1, audit: auditInput }, completed],
 ] as const) {
   test(`${method} sends reviewed p_input and reads its exact request`, async () => {
@@ -340,7 +343,7 @@ test('invalid request details never reach IO and mismatched receipts are rejecte
 });
 
 const mediaRef = { path: `${requestId}/${attemptId}/44444444-4444-4444-8444-444444444444.jpg`, contentType: 'image/jpeg', mediaType: 'PHOTO', sizeBytes: 10 };
-test('Progress draft saves empty work; submit requires note and uploaded same-attempt references, never caller audit', async () => {
+test('Progress draft saves empty work; submit requires uploaded same-attempt references, never caller audit', async () => {
   const draft = { ...started, revision: 2, attempts: [{ ...started.attempts[0], workNote: '', mediaRefs: [], progressRecordedBy: actionKey, progressRecordedAt: audit.recordedAt }] };
   const input = { ...target, expectedRevision: 1, note: '', mediaRefs: [] };
   const h = harness([ok(resultFor(draft)), ok(draft)]);
@@ -353,7 +356,7 @@ test('Progress draft saves empty work; submit requires note and uploaded same-at
   }
 });
 test('Progress submit accepts undecided Waiting, validates receipt and recovers exact original intent', async () => {
-  const input = { ...target, expectedRevision: 1, completionDate: '2026-11-13', note: 'Selesai jahit', mediaRefs: [mediaRef] };
+  const input = { ...target, expectedRevision: 1, completionDate: '2026-11-13', note: '', mediaRefs: [mediaRef] };
   const waiting = { ...started, revision: 2, stage: 'WAITING_CONFIRMATION', attempts: [{ ...started.attempts[0], completionDate: input.completionDate, stage: 'WAITING_CONFIRMATION', workNote: input.note, mediaRefs: [mediaRef], progressRecordedBy: actionKey, progressRecordedAt: audit.recordedAt }] };
   const h = harness([ok(resultFor(waiting)), ok(waiting), ok(resultFor(waiting)), ok(waiting)]);
   assert.equal((await h.service.submitProgress(input)).error, null);
@@ -370,6 +373,9 @@ test('testing waiver sends exact opt-in and requires audited empty-media receipt
   assert.equal((await h.service.submitProgress(input)).error, null);
   assert.deepEqual(plain(h.calls[0].args.p_input), input);
   assert.ok((await harness([]).service.submitProgress({ ...input, completionDate: null })).error);
+  const invalid = harness([]);
+  assert.ok((await invalid.service.submitProgress({ ...input, note: '' })).error instanceof invalid.service.SamplingInputError);
+  assert.equal(invalid.calls.length, 0);
   const bad = { ...waiting, attempts: [{ ...waiting.attempts[0], evidenceWaivedBy: null }] };
   assert.equal((await harness([ok(resultFor(bad))]).service.submitProgress(input)).error?.code, 'INVALID_RPC_RESPONSE');
 });
@@ -445,4 +451,57 @@ test('manual PIC Client roundtrips unchanged and legacy details remain compatibl
   const invalid = harness([]);
   assert.ok((await invalid.service.createRequest({ ...input, requestDetails: { ...requestDetails, picClient: 123 } } as never)).error);
   assert.equal(invalid.calls.length, 0);
+});
+test('unconfirmed draft survives Waiting and rejection but not undecided Progress', async () => {
+  const pending = { ...drafted, attempts: [{ ...drafted.attempts[0], decision: null }] };
+  const rejected = { ...drafted, stage: 'PROGRESS', attempts: [{ ...drafted.attempts[0], stage: 'PROGRESS', decision: {value: 'REJECTED', audit} }] };
+  const invalid = { ...rejected, attempts: [{ ...rejected.attempts[0], decision: null }] };
+  const h = harness([ok(pending), ok(rejected), ok(invalid)]);
+  for (const item of [pending, rejected]) {
+    const read = await h.service.get(requestId);
+    assert.equal(read.data?.stage, item.stage);
+    assert.equal(read.data?.attempts[0].bomRevisions.length, 1);
+  }
+  assert.ok((await h.service.get(requestId)).error);
+});
+
+test('full sampling code survives get and exact delete confirmation; bad numbers are rejected', async () => {
+  const sampleCode = 'SMPL_CSC-01_AT-2';
+  const h = harness([ok({ ...initial, sampleCode }), ok({ actionKey, requestId, deleted: true })]);
+  assert.equal((await h.service.get(requestId)).data?.sampleCode, sampleCode);
+  const input = { actionKey, requestId, expectedRevision: 0, confirmationCode: sampleCode };
+  assert.equal((await h.service.deleteRequest(input)).error, null);
+  for (const confirmationCode of ['SMPL_CSC-14', 'SMPL_CSC-0_AT-1', 'SMPL_CSC-1_AT-0', sampleCode + ' ']) {
+    assert.ok((await h.service.deleteRequest({ ...input, confirmationCode })).error instanceof h.service.SamplingInputError);
+  }
+  assert.equal(h.calls.length, 2);
+});
+
+test('attempt design versions are optional nullable positive integers', async () => {
+  const read = (designVersion: unknown) => harness([ok({ ...started, attempts: [{ ...started.attempts[0], designVersion }] })]).service.get(requestId);
+  for (const value of [null, 3]) assert.equal((await read(value)).data?.attempts[0].designVersion, value);
+  for (const value of ['3', 1.5, 0, -1]) assert.ok((await read(value)).error);
+});
+
+test('recovery follows a later retry for the same product and attempt history, not a changed identity', async () => {
+  const sampleCode = 'SMPL_CSC-14_AT-3';
+  const first = { ...started, sampleCode };
+  const nextId = '44444444-4444-4444-8444-444444444444';
+  const latest = { ...first, sampleCode: 'SMPL_CSC-14_AT-8', revision: 3, activeAttemptId: nextId, attempts: [
+    { ...started.attempts[0], sampleCode, decision: { value: 'REJECTED', audit } },
+    { ...started.attempts[0], id: nextId, sequence: 2, sampleCode: 'SMPL_CSC-14_AT-8' },
+  ] };
+  const recover = (data: unknown) => harness([ok(resultFor(first)), ok(data)]).service.recoverOperation({
+    kind: 'startAttempt', input: { ...target, expectedRevision: 0 },
+  });
+  const projected = { ...first, attempts: [{ ...first.attempts[0], sampleCode }] };
+  assert.equal((await recover(projected)).error, null);
+  assert.equal((await recover(latest)).data?.latest.attempts[0].sampleCode, sampleCode);
+  assert.ok((await recover({ ...first, revision: 2, sampleCode: latest.sampleCode })).error);
+  const attempts = latest.attempts.map(entry => ({ ...entry, sampleCode: undefined }));
+  assert.equal((await recover({ ...latest, attempts })).error, null);
+  for (const code of ['SMPL_CSC-15_AT-8', 'SMPL_CSC-14_AT-2']) {
+    assert.ok((await recover({ ...latest, sampleCode: code, attempts })).error);
+  }
+  assert.ok((await recover({ ...latest, attempts: [{ ...latest.attempts[0], id: actionKey }, latest.attempts[1]] })).error);
 });

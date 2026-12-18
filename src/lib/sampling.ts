@@ -5,11 +5,40 @@ import type {
   SaveSamplingBomDraftInput, StartSamplingAttemptInput,
 } from '../types/sampling';
 
-/** Presentation only: Version is the saved attempt sequence, never aggregate revision. */
-export function samplingAttemptVersion(attempt: Pick<SamplingAttempt, 'sequence'> | null): string {
+export function parseSamplingCode(code: string) {
+  const match = /^(SMPL_[A-Z0-9_-]+-(?:0[1-9]|[1-9][0-9]*))_AT-([1-9][0-9]*)$/.exec(code);
+  return match && Number.isSafeInteger(Number(match[2]))
+    ? { productCode: match[1], number: Number(match[2]) } : null;
+}
+
+export function samplingProductCode(code: string) {
+  return parseSamplingCode(code)?.productCode ?? code;
+}
+
+type AttemptNumber = Pick<SamplingAttempt, 'sequence' | 'sampleCode'>;
+
+/** With no history the form is displaying the active attempt. Other requests can
+ * consume numbers between retries, so only interpolate when the bounds agree. */
+export function samplingAttemptNumber(attempt: AttemptNumber | null, code?: string, history?: readonly AttemptNumber[]): string {
   if (!attempt) return 'Belum ada attempt';
-  return Number.isSafeInteger(attempt.sequence) && attempt.sequence > 0
-    ? String(attempt.sequence) : 'Tidak tersedia';
+  const { sequence } = attempt;
+  if (!Number.isSafeInteger(sequence) || sequence <= 0) return 'Tidak tersedia';
+  const exact = parseSamplingCode(attempt.sampleCode ?? '');
+  if (exact) return String(exact.number);
+  const current = parseSamplingCode(code ?? '');
+  if (!current) return String(sequence);
+  const latest = history?.at(-1)?.sequence ?? sequence;
+  if (latest === sequence) return String(current.number);
+  let lower = sequence;
+  let upper = current.number - (latest - sequence);
+  for (const entry of history ?? []) {
+    const known = parseSamplingCode(entry.sampleCode ?? '');
+    if (!known) continue;
+    const bound = known.number + (sequence - entry.sequence);
+    if (entry.sequence < sequence) lower = Math.max(lower, bound);
+    else upper = Math.min(upper, bound);
+  }
+  return lower === upper ? String(lower) : 'Tidak tersedia';
 }
 
 export function createSamplingRequest(identity: SamplingRequestIdentity): SamplingRequest {
@@ -36,10 +65,11 @@ function replaceAttempt(request: SamplingRequest, attempt: SamplingAttempt): Sam
     attempts: request.attempts.map(item => item.id === attempt.id ? attempt : item) };
 }
 
-function validateAudit(audit: SamplingAudit): void {
-  const reportedTime = Date.parse(audit.clientReportedDate);
-  if (!audit.recordedBy.trim() || !Number.isFinite(Date.parse(audit.recordedAt)) ||
-    !/^\d{4}-\d{2}-\d{2}$/.test(audit.clientReportedDate) || !Number.isFinite(reportedTime) ||
+function validateAudit(audit: SamplingAudit<string | null>, allowMissingDate = false): void {
+  if (!audit.recordedBy.trim() || !Number.isFinite(Date.parse(audit.recordedAt))) throw new Error('Invalid sampling audit');
+  if (allowMissingDate && audit.clientReportedDate === null) return;
+  const reportedTime = Date.parse(audit.clientReportedDate ?? '');
+  if (!audit.clientReportedDate || !/^\d{4}-\d{2}-\d{2}$/.test(audit.clientReportedDate) || !Number.isFinite(reportedTime) ||
     new Date(reportedTime).toISOString().slice(0, 10) !== audit.clientReportedDate) {
     throw new Error('Invalid sampling audit');
   }
@@ -81,8 +111,8 @@ export function saveSamplingProgressDraft(request: SamplingRequest, input: {
 export function submitSamplingProgress(request: SamplingRequest, input: { expectedRevision: number; attemptId: string }): SamplingRequest {
   checkRevision(request, input.expectedRevision);
   const attempt = activeAttempt(request, input.attemptId);
-  if (attempt.stage !== 'PROGRESS' || attempt.decision || !attempt.workNote?.trim() || !attempt.mediaRefs?.length) {
-    throw new Error('Progress submission requires work note and persisted evidence');
+  if (attempt.stage !== 'PROGRESS' || attempt.decision || !attempt.mediaRefs?.length) {
+    throw new Error('Progress submission requires persisted evidence');
   }
   return replaceAttempt(request, { ...attempt, stage: 'WAITING_CONFIRMATION' });
 }
@@ -107,7 +137,8 @@ function waitingApprovedAttempt(request: SamplingRequest, attemptId: string): Sa
 
 export function saveSamplingBomDraft(request: SamplingRequest, input: SaveSamplingBomDraftInput): SamplingRequest {
   checkRevision(request, input.expectedRevision);
-  const attempt = waitingApprovedAttempt(request, input.attemptId);
+  const attempt = activeAttempt(request, input.attemptId);
+  if (attempt.stage !== 'WAITING_CONFIRMATION' || attempt.decision?.value === 'REJECTED') throw new Error('Waiting attempt required for BOM draft');
   const currentRevision = attempt.bomRevisions.at(-1)?.revision ?? 0;
   if (currentRevision !== input.expectedBomRevision) throw new Error('Stale BOM revision');
   if (!['CLIENT', 'KONVEKSI'].includes(input.materialSource) || !validBomLines(input.lines) || input.lines.some(line => !line.category?.trim())) throw new Error('Explicit material source and valid nonempty categorized per-garment BOM are required');
@@ -146,7 +177,7 @@ export function recordSamplingDecision(request: SamplingRequest, input: RecordSa
   if (!canRecordSamplingDecision(input.role)) throw new Error('Sampling decision is not authorized');
   if (attempt.stage !== 'WAITING_CONFIRMATION' || attempt.decision) throw new Error('Client decision requires undecided Waiting Confirmation');
   if (input.decision !== 'APPROVED' && input.decision !== 'REJECTED') throw new Error('Invalid sampling decision');
-  validateAudit(input.audit);
+  validateAudit(input.audit, true);
   if (input.decision === 'REJECTED' && !input.audit.note.trim() && !input.audit.evidenceRef?.trim()) {
     throw new Error('Rejection reason or evidence is required');
   }

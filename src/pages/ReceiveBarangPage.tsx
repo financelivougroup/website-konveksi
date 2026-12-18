@@ -9,92 +9,21 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { DataTable } from '@/components/Table/DataTable';
 import { useClientPagination } from '@/hooks/useClientPagination';
 import { T_SUB_LABEL, TABLE_TEMPLATE_WRAPPER } from '@/lib/tableStyles';
-import { fetchReceiptHistory, getReceiveFormLink, receiveFormUrl, receiveProofUrl, type ReceiptHistoryLine } from '@/services/receiveForm';
-import * as service from '@/services/productionOrders';
-import type {
-  MaterialSourcingRow,
-  ProductionMaterialReceipt,
-} from '@/services/productionOrders';
-import type { OrderEntryOverview } from '@/types/pipeline';
-
-/**
- * Halaman gudang: mencatat material client yang datang tanpa membuka kartu
- * Production Order.
- *
- * Sumber kebenaran tetap service receipt yang sama dengan `ReceivePanel`
- * (`fetchMaterialSourcing` / `fetchMaterialReceipt` / `saveMaterialReceipt`),
- * jadi gate lifecycle dan validasi server tidak diduplikasi di sini — pesan
- * penolakan server ditampilkan apa adanya.
- */
-
-type ReceiptStatus = 'BELUM' | 'SEBAGIAN' | 'SELESAI';
-
-interface QueueEntry {
-  order: OrderEntryOverview;
-  sourcing: MaterialSourcingRow[];
-  receipt: ProductionMaterialReceipt | null;
-  /** null bila detail order gagal dimuat — status tidak boleh dikarang. */
-  status: ReceiptStatus | null;
-  lastReceivedDate: string | null;
-  detailError: string | null;
-}
-
-
-const materialKey = (material: string) => material.trim().toLowerCase();
-
-/**
- * Status dihitung dari jumlah material CLIENT yang sudah punya qty diterima,
- * bukan dari selisih qty: qty rencana bisa berubah dan tidak boleh membuat
- * penerimaan yang sudah dicatat terlihat "belum selesai" secara palsu.
- */
-function receiptStatus(sourcing: readonly MaterialSourcingRow[], receipt: ProductionMaterialReceipt | null): ReceiptStatus {
-  const clientMaterials = sourcing.filter(row => row.providedBy === 'CLIENT').map(row => materialKey(row.materialId));
-  const received = new Set((receipt?.lines ?? []).filter(line => line.qty > 0).map(line => materialKey(line.material)));
-  const done = clientMaterials.filter(material => received.has(material)).length;
-  if (done === 0) return 'BELUM';
-  if (clientMaterials.length > 0 && done >= clientMaterials.length) return 'SELESAI';
-  return 'SEBAGIAN';
-}
-
-const STATUS_LABEL: Record<ReceiptStatus, string> = {
-  BELUM: 'Belum',
-  SEBAGIAN: 'Sebagian',
-  SELESAI: 'Selesai',
-};
-
-const STATUS_VARIANT: Record<ReceiptStatus, 'outline' | 'secondary' | 'default'> = {
-  BELUM: 'outline',
-  SEBAGIAN: 'secondary',
-  SELESAI: 'default',
-};
-
-
-/** Satu permintaan detail per order; jumlah order di tahap Receive biasanya kecil. */
-async function loadEntry(order: OrderEntryOverview): Promise<QueueEntry> {
-  const [sourcing, receipt] = await Promise.all([
-    service.fetchMaterialSourcing(order.id),
-    service.fetchMaterialReceipt(order.id),
-  ]);
-  const rows = sourcing.data?.rows ?? [];
-  const saved = receipt.data;
-  const detailError = sourcing.error?.message ?? receipt.error?.message ?? null;
-  return {
-    order,
-    sourcing: rows,
-    receipt: saved,
-    status: detailError ? null : receiptStatus(rows, saved),
-    lastReceivedDate: saved?.date ?? null,
-    detailError,
-  };
-}
+import { fetchReceiptHistory, fetchReceiveQueue, type ReceiptHistoryLine, type ReceiveFormData } from '@/services/receiveForm';
+import { useAuth } from '@/contexts/AuthContext';
+import { PageFooter } from '@/components/Table/PageFooter';
+import { ReceiveProof } from '@/components/Production/ReceiveProof';
+import PublicReceiveForm from './PublicReceiveForm';
 
 export default function ReceiveBarangPage({ initialOrderId = null }: { initialOrderId?: string | null } = {}) {
-  const [queue, setQueue] = useState<QueueEntry[]>([]);
+  const [queue, setQueue] = useState<ReceiveFormData[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
-  const [linkBusy, setLinkBusy] = useState(false);
+  const { profile } = useAuth();
+  const canWrite = ['owner', 'finance', 'inventory'].includes(profile.role);
+  const [entry, setEntry] = useState<ReceiveFormData | null>(null);
   const [historyOrder, setHistoryOrder] = useState<string | null>(null);
   const [history, setHistory] = useState<ReceiptHistoryLine[]>([]);
 
@@ -102,36 +31,19 @@ export default function ReceiveBarangPage({ initialOrderId = null }: { initialOr
     setLoading(true);
     setError(null);
     try {
-      const [ordersResult, stagesResult, historyResult] = await Promise.all([
-        service.fetchAll(),
-        service.fetchLifecycleStages(),
-        fetchReceiptHistory(),
-      ]);
-      setHistory(historyResult.data ?? []);
-      if (ordersResult.error || !ordersResult.data) {
-        setError(ordersResult.error?.message ?? 'Daftar order belum dapat dimuat.');
-        setQueue([]);
-        return;
-      }
-      if (stagesResult.error || !stagesResult.data) {
-        setError(stagesResult.error?.message ?? 'Tahap lifecycle order belum dapat dimuat.');
-        setQueue([]);
-        return;
-      }
-      const stages = stagesResult.data;
-      const receiving = ordersResult.data.filter(order => stages[order.id] === 'RECEIVE');
-      const entries = await Promise.all(receiving.map(loadEntry));
+      const [entries, receipts] = await Promise.all([fetchReceiveQueue(), fetchReceiptHistory()]);
+      setHistory(receipts);
       setQueue(entries);
       if (initialOrderId && entries.some(entry => entry.order.id === initialOrderId)) setHistoryOrder(initialOrderId);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Daftar order belum dapat dimuat.');
-      setQueue([]);
+      setQueue([]); setHistory([]);
     } finally {
       setLoading(false);
     }
   }, [initialOrderId]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void Promise.resolve().then(load); }, [load]);
 
   const filtered = useMemo(() => {
     const needle = search.trim().toLowerCase();
@@ -146,38 +58,37 @@ export default function ReceiveBarangPage({ initialOrderId = null }: { initialOr
 
   const queueColumns = useMemo(() => [
     { key: 'productionCode', label: 'Kode Produksi', width: '244px', render: (row: Record<string, unknown>) => (
-      <span className="font-mono text-[12px]">{(row as unknown as QueueEntry).order.productionCode || '—'}</span>
+      <button type="button" className="text-left text-[12px] enabled:underline underline-offset-2"
+        disabled={!canWrite || (row as unknown as ReceiveFormData).final}
+        onClick={event => { event.stopPropagation(); setEntry(row as unknown as ReceiveFormData); }}>
+        {(row as unknown as ReceiveFormData).order.productionCode || '—'}
+      </button>
     ) },
-    { key: 'brand', label: 'Client', width: '130px', render: (row: Record<string, unknown>) => (row as unknown as QueueEntry).order.brand || '—' },
+    { key: 'brand', label: 'Client', width: '130px', render: (row: Record<string, unknown>) => (row as unknown as ReceiveFormData).order.brand || '—' },
     { key: 'product', label: 'Product', width: '190px', render: (row: Record<string, unknown>) => {
-      const entry = row as unknown as QueueEntry;
+      const entry = row as unknown as ReceiveFormData;
       return <div className="min-w-32"><div className="font-medium">{entry.order.product || '—'}</div><div className={T_SUB_LABEL}>{entry.order.productId || 'ID belum tersedia'}</div></div>;
     } },
     { key: 'totalQuantity', label: 'Total qty', width: '100px', align: 'right' as const, render: (row: Record<string, unknown>) => (
-      <span className="tabular-nums">{((row as unknown as QueueEntry).order.totalQuantity ?? 0).toLocaleString('id-ID')}</span>
+      <span className="tabular-nums">{((row as unknown as ReceiveFormData).order.totalQuantity ?? 0).toLocaleString('id-ID')}</span>
     ) },
     { key: 'lastReceivedDate', label: 'Tanggal diterima terakhir', width: '190px', render: (row: Record<string, unknown>) => {
-      const entry = row as unknown as QueueEntry;
-      if (entry.detailError) return <span className={T_SUB_LABEL}>—</span>;
+      const entry = row as unknown as ReceiveFormData;
       return entry.lastReceivedDate
         ? <span className="tabular-nums">{entry.lastReceivedDate}</span>
         : <span className={T_SUB_LABEL}>Belum ada</span>;
     } },
-    { key: 'link', label: 'Link form', width: '110px', render: (row: Record<string, unknown>) => (
-      <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-[11px]"
-        disabled={linkBusy}
-        onClick={event => { event.stopPropagation(); void copyFormLink((row as unknown as QueueEntry).order.id); }}>
-        Salin link
-      </Button>
-    ) },
-    { key: 'status', label: 'Status', width: '120px', render: (row: Record<string, unknown>) => {
-      const entry = row as unknown as QueueEntry;
-      if (!entry.status) return <Badge variant="outline" className="whitespace-nowrap">Tidak diketahui</Badge>;
-      return <Badge variant={STATUS_VARIANT[entry.status]} className="whitespace-nowrap">{STATUS_LABEL[entry.status]}</Badge>;
+    { key: 'status', label: 'Status', width: '265px', render: (row: Record<string, unknown>) => {
+      const item = row as unknown as ReceiveFormData;
+      return <div className="flex items-center gap-2">
+        <Badge variant="secondary">{item.final ? 'Lengkap' : item.complete ? 'Menunggu konfirmasi' : item.revision ? 'Sebagian' : 'Belum diterima'}</Badge>
+        {canWrite && !item.final && <Button size="sm" variant="outline" onClick={event => { event.stopPropagation(); setEntry(item); }}>Terima</Button>}
+      </div>;
     } },
-  ], [linkBusy]);
+  ], [canWrite]);
 
   function selectOrder(orderId: string) {
+    receipts.setPage(1);
     setHistoryOrder(orderId);
     setNotice(null);
     // Baris antrean langsung membuka riwayat order tersebut.
@@ -186,22 +97,18 @@ export default function ReceiveBarangPage({ initialOrderId = null }: { initialOr
 
   const historyRows = historyOrder ? history.filter(line => line.orderId === historyOrder) : history;
 
-  async function copyFormLink(orderId: string) {
-    setLinkBusy(true);
-    const result = await getReceiveFormLink(orderId);
-    setLinkBusy(false);
-    if (result.error || !result.data) {
-      setNotice(result.error?.message ?? 'Gagal membuat link form.');
-      return;
-    }
-    const url = receiveFormUrl(result.data.token);
+  const receipts = useClientPagination(historyRows);
+  async function copyWarehouseLink() {
+    const url = `${window.location.origin}/terima`;
     try {
       await navigator.clipboard.writeText(url);
-      setNotice('Link form disalin. Buka di HP gudang untuk mengisi penerimaan.');
-    } catch {
-      setNotice(`Link form: ${url}`);
-    }
+      setNotice('Link gudang disalin.');
+    } catch { setNotice(url); }
   }
+
+  if (entry) return <PublicReceiveForm key={entry.order.id} entry={entry} onBack={() => {
+    setEntry(null); setHistoryOrder(entry.order.id); receipts.setPage(1); void load();
+  }} />;
 
   return (
     <div className="min-h-full min-w-0 shrink-0 space-y-5 px-4 pb-6 pt-3 md:px-6">
@@ -209,6 +116,7 @@ export default function ReceiveBarangPage({ initialOrderId = null }: { initialOr
         <div>
           <h1 className="text-[17px] font-semibold tracking-tight">Receive Barang</h1>
         </div>
+        <Button variant="outline" size="sm" className="ml-auto" onClick={() => void copyWarehouseLink()}>Salin link gudang</Button>
         <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
           <RefreshCw className={`size-4 ${loading ? 'animate-spin' : ''}`} />Refresh
         </Button>
@@ -230,7 +138,7 @@ export default function ReceiveBarangPage({ initialOrderId = null }: { initialOr
               id="receive-barang-search"
               placeholder="Kode produksi, client, atau produk…"
               value={search}
-              onChange={event => setSearch(event.target.value)}
+              onChange={event => { setSearch(event.target.value); pagination.setPage(1); }}
             />
           </div>
           {notice && <p role="status" className="mb-2 text-[12px] text-emerald-700">{notice}</p>}
@@ -250,7 +158,7 @@ export default function ReceiveBarangPage({ initialOrderId = null }: { initialOr
               pageSize={pagination.pageSize}
               onPageChange={pagination.setPage}
               onPageSizeChange={pagination.onPageSizeChange}
-              onRowClick={row => selectOrder((row as unknown as QueueEntry).order.id)}
+              onRowClick={row => selectOrder((row as unknown as ReceiveFormData).order.id)}
               emptyMessage={search.trim()
                 ? 'Tidak ada order Receive yang cocok dengan pencarian.'
                 : 'Belum ada order di tahap Receive.'}
@@ -264,38 +172,43 @@ export default function ReceiveBarangPage({ initialOrderId = null }: { initialOr
         <CardHeader className="pb-2">
           <CardTitle className="text-[14px]">Riwayat penerimaan</CardTitle>
           {historyOrder && <div className="mt-1 flex items-center gap-2 text-[11px] text-muted-foreground">
-            <span>Menampilkan order {historyOrder}</span>
-            <Button type="button" variant="ghost" size="sm" className="h-6 px-2 text-[11px]" onClick={() => setHistoryOrder(null)}>Tampilkan semua</Button>
+            <span>Menampilkan order {queue.find(item => item.order.id === historyOrder)?.order.productionCode || historyOrder}</span>
+            <Button type="button" variant="ghost" size="sm" className="h-6 px-2 text-[11px]" onClick={() => { setHistoryOrder(null); receipts.setPage(1); }}>Tampilkan semua</Button>
           </div>}
         </CardHeader>
         <CardContent className="min-w-0 px-3">
           <div className="rounded-lg overflow-hidden">
-            <Table className="w-full min-w-[560px] border-collapse text-[12px] font-normal text-neutral-950 dark:text-foreground">
+            <Table className="w-full min-w-[960px] border-collapse text-[12px] font-normal text-neutral-950 dark:text-foreground">
               <TableHeader><TableRow className="border-b border-[#F0F0F0] dark:border-border hover:bg-transparent">
                 <TableHead className="sticky top-0 z-10 h-10 whitespace-nowrap bg-[#F2F4F7] px-3 py-2 text-[12px] font-medium text-[#101828] dark:bg-card dark:text-foreground">Tanggal</TableHead>
+                <TableHead className="sticky top-0 z-10 h-10 whitespace-nowrap bg-[#F2F4F7] px-3 py-2 text-[12px] font-medium text-[#101828] dark:bg-card dark:text-foreground">Kode Produksi Konveksi</TableHead>
+                <TableHead className="sticky top-0 z-10 h-10 whitespace-nowrap bg-[#F2F4F7] px-3 py-2 text-[12px] font-medium text-[#101828] dark:bg-card dark:text-foreground">Client</TableHead>
                 <TableHead className="sticky top-0 z-10 h-10 whitespace-nowrap bg-[#F2F4F7] px-3 py-2 text-[12px] font-medium text-[#101828] dark:bg-card dark:text-foreground">Order</TableHead>
                 <TableHead className="sticky top-0 z-10 h-10 whitespace-nowrap bg-[#F2F4F7] px-3 py-2 text-[12px] font-medium text-[#101828] dark:bg-card dark:text-foreground">Material</TableHead>
                 <TableHead className="sticky top-0 z-10 h-10 w-24 whitespace-nowrap bg-[#F2F4F7] px-3 py-2 text-right text-[12px] font-medium text-[#101828] dark:bg-card dark:text-foreground">Qty</TableHead>
                 <TableHead className="sticky top-0 z-10 h-10 w-20 whitespace-nowrap bg-[#F2F4F7] px-3 py-2 text-[12px] font-medium text-[#101828] dark:bg-card dark:text-foreground">Satuan</TableHead>
-                <TableHead className="sticky top-0 z-10 h-10 w-24 whitespace-nowrap bg-[#F2F4F7] px-3 py-2 text-[12px] font-medium text-[#101828] dark:bg-card dark:text-foreground">Foto</TableHead>
-                <TableHead className="sticky top-0 z-10 h-10 w-28 whitespace-nowrap bg-[#F2F4F7] px-3 py-2 text-[12px] font-medium text-[#101828] dark:bg-card dark:text-foreground">Diterima oleh</TableHead>
+                <TableHead className="sticky top-0 z-10 h-10 w-24 whitespace-nowrap bg-[#F2F4F7] px-3 py-2 text-[12px] font-medium text-[#101828] dark:bg-card dark:text-foreground">Bukti Foto</TableHead>
+                <TableHead className="sticky top-0 z-10 h-10 w-28 whitespace-nowrap bg-[#F2F4F7] px-3 py-2 text-[12px] font-medium text-[#101828] dark:bg-card dark:text-foreground">Diterima Oleh</TableHead>
               </TableRow></TableHeader>
               <TableBody>
-                {historyRows.length === 0 && <TableRow className="border-b border-[#F0F0F0] bg-[#FFFFFF] dark:border-border dark:bg-card hover:bg-[#F2F4F7] dark:hover:bg-muted"><TableCell colSpan={7} className="px-3 py-2 text-center text-[12px] font-normal text-neutral-950 dark:text-foreground">
+                {historyRows.length === 0 && <TableRow className="border-b border-[#F0F0F0] bg-[#FFFFFF] dark:border-border dark:bg-card hover:bg-[#F2F4F7] dark:hover:bg-muted"><TableCell colSpan={9} className="px-3 py-2 text-center text-[12px] font-normal text-neutral-950 dark:text-foreground">
                   Belum ada penerimaan tersimpan. Catat lewat form atau pilih order di antrean.
                 </TableCell></TableRow>}
-                {historyRows.map((line, index) => <TableRow key={`${line.orderId}-${line.material}-${index}`} className={index % 2 === 1 ? 'border-b border-[#F0F0F0] bg-[#F9FAFA] dark:border-border dark:bg-muted/40 hover:bg-[#F2F4F7] dark:hover:bg-muted' : 'border-b border-[#F0F0F0] bg-[#FFFFFF] dark:border-border dark:bg-card hover:bg-[#F2F4F7] dark:hover:bg-muted'}>
+                {receipts.pageRows.map((line, index) => <TableRow key={`${line.orderId}-${line.material}-${index}`} className={index % 2 === 1 ? 'border-b border-[#F0F0F0] bg-[#F9FAFA] dark:border-border dark:bg-muted/40 hover:bg-[#F2F4F7] dark:hover:bg-muted' : 'border-b border-[#F0F0F0] bg-[#FFFFFF] dark:border-border dark:bg-card hover:bg-[#F2F4F7] dark:hover:bg-muted'}>
                   <TableCell className="px-3 py-2 text-[12px] font-normal text-neutral-950 tabular-nums dark:text-foreground">{line.date ?? (line.updatedAt ? line.updatedAt.slice(0, 10) : '—')}</TableCell>
-                  <TableCell className="px-3 py-2 text-[12px] font-normal text-neutral-950 dark:text-foreground">{line.product}{line.brand ? ` · ${line.brand}` : ''}</TableCell>
+                  <TableCell className="px-3 py-2 text-[12px] font-normal text-neutral-950 dark:text-foreground">{line.productionCode || '—'}</TableCell>
+                  <TableCell className="px-3 py-2 text-[12px] font-normal text-neutral-950 dark:text-foreground">{line.brand || '—'}</TableCell>
+                  <TableCell className="px-3 py-2 text-[12px] font-normal text-neutral-950 dark:text-foreground">{line.product || '—'}</TableCell>
                   <TableCell className="px-3 py-2 text-[12px] font-normal text-neutral-950 dark:text-foreground">{line.material}</TableCell>
-                  <TableCell className="px-3 py-2 text-right text-[12px] font-normal text-neutral-950 tabular-nums dark:text-foreground">{line.qty.toLocaleString('id-ID')}</TableCell>
+                  <TableCell className="px-3 py-2 text-right text-[12px] font-normal text-neutral-950 tabular-nums dark:text-foreground">{line.qty.toLocaleString('id-ID', { maximumFractionDigits: 15 })}</TableCell>
                   <TableCell className="px-3 py-2 text-[12px] font-normal text-neutral-950 dark:text-foreground">{line.unit}</TableCell>
-                  <TableCell className="px-3 py-2">{line.photoPath ? <a href={receiveProofUrl(line.photoPath)} target="_blank" rel="noreferrer" className="text-[12px] text-blue-600 underline">Lihat</a> : <span className="text-[11px] text-muted-foreground">—</span>}</TableCell>
+                  <TableCell className="px-3 py-2">{line.photoPath ? <ReceiveProof path={line.photoPath} /> : <span className="text-[11px] text-muted-foreground">—</span>}</TableCell>
                   <TableCell className="px-3 py-2 text-[12px] font-normal text-neutral-950 dark:text-foreground">{line.picId || '—'}</TableCell>
                 </TableRow>)}
               </TableBody>
             </Table>
           </div>
+          <PageFooter page={receipts.page} pageSize={receipts.pageSize} total={historyRows.length} onPageChange={receipts.setPage} onPageSizeChange={receipts.onPageSizeChange} />
         </CardContent>
       </Card>
     </div>

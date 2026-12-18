@@ -1,7 +1,7 @@
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { SamplingMediaField } from '@/components/Sampling/SamplingMediaField';
-import { productPhotoUrl } from '@/services/productPhotos';
+import { useProductPhotoUrl } from '@/hooks/useProductPhotoUrl';
 
 interface Props {
   id: string;
@@ -23,7 +23,7 @@ interface Props {
  * upload banyak berkas di sini.
  */
 export function MarkerPhotoCard({ id, title, path, alt, locked, busy = false, onSelect, onRemove }: Props) {
-  const url = productPhotoUrl(path);
+  const url = useProductPhotoUrl(path);
   return <Card aria-label={title}>
     <CardHeader className="pb-2"><CardTitle className="text-[13px]">{title}</CardTitle></CardHeader>
     <CardContent className="space-y-2">
@@ -38,7 +38,8 @@ export function MarkerPhotoCard({ id, title, path, alt, locked, busy = false, on
             const file = event.target.files?.[0];
             if (file) onSelect(file);
           }} />
-        {url && <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-[11px]" disabled={locked || busy}
+        {busy && <span role="status" className="text-xs">Mengunggah…</span>}
+        {path && <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-[11px]" disabled={locked || busy}
           onClick={onRemove}>Hapus foto</Button>}
       </div>
     </CardContent>

@@ -25,7 +25,9 @@ type LifecycleStepperProps = { busy?: boolean } & (
 /** Explicit physical lifecycle takes precedence; legacy callers keep their existing status API. */
 export function LifecycleStepper(props: LifecycleStepperProps) {
   if (props.lifecycleCurrent !== undefined) {
-    const selected = props.lifecycleSelected && canViewProductionLifecycleStep(props.lifecycleCurrent, props.lifecycleSelected)
+    // Match the mounted stage when the board permits previewing later steps.
+    const canPreview = EDIT_ANY_STAGE && props.onLifecycleSelect !== undefined;
+    const selected = props.lifecycleSelected && (canPreview || canViewProductionLifecycleStep(props.lifecycleCurrent, props.lifecycleSelected))
       ? props.lifecycleSelected : props.lifecycleCurrent;
     return <StepperSteps steps={productionLifecycleSteps} current={props.lifecycleCurrent} selected={selected}
       canView={canViewProductionLifecycleStep} onSelect={props.onLifecycleSelect} busy={props.busy} />;

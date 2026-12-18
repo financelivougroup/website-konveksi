@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 import { z } from 'zod';
+import { requiresPdff } from '../src/lib/clientProductionCodes.ts';
+import { hasDuplicateVariations, orderEntryValuesFromDetail } from '../src/lib/orderEntry.ts';
 
 // Exercise the actual dialog event boundary; all IO is isolated, never Supabase.
 function dialogHarness() {
@@ -21,7 +23,7 @@ function dialogHarness() {
   let failStart = true;
   const detail = { id: 'PO-existing', status: 'DRAFT', variations: [] };
   const context = vm.createContext({
-    Error, readOnly: false, pendingStart: null, detail: null, effectiveMode: 'create', orderId: null, actor: 'Inventory',
+    Error, pdff: null, requiresPdff: (brand: string) => /^(Cassca|Livou)$/.test(brand), readOnly: false, pendingStart: null, detail: null, effectiveMode: 'create', orderId: null, actor: 'Inventory',
     submitInFlight: { current: false }, sampleSaveIntent: { current: null }, saveUnverified: false, setSaveUnverified: (value: boolean) => { context.saveUnverified = value; }, photoWarning: null, sampleBacked: true, sampleSelection: { clientId: '42', requestId: 'sample', attemptId: 'attempt', bomRevision: 1 },
     productionOrderSvc: { newSampleOrderActionKey: () => '12345678-1234-4234-8234-123456789abc', save: async (input: unknown) => { calls.saves.push(input); return { data: detail, error: null }; } },
     onStartProduction: async (saved: { id: string }) => { calls.starts.push(saved.id); if (failStart) throw new Error('Order tersimpan. Coba lagi.'); },
@@ -61,6 +63,24 @@ test('Request variation schema accepts absent/null plans but rejects malformed s
   }
 });
 
+test('manual orders reopen without client references; only POS brands require both', () => {
+  const source = readFileSync('src/components/OrderEntry/OrderEntryDialog.tsx', 'utf8');
+  const schema = vm.runInNewContext(source.slice(source.indexOf('const variationSchema'), source.indexOf('type OrderFormValues')) + '\norderSchema',
+    { z, requiresPdff, hasDuplicateVariations }) as z.ZodType;
+  const draft = orderEntryValuesFromDetail({ ...dialogHarness().values, brand: 'Jojocara', productId: null,
+    clientProductionCode: null, pricing: { components: [] } } as unknown as Parameters<typeof orderEntryValuesFromDetail>[0]);
+  assert.equal(draft.productId, '');
+  assert.equal(draft.clientProductionCode, '');
+  for (const brand of ['Jojocara', 'Other', ' Livou ', 'CASSCA']) {
+    for (const field of ['productId', 'clientProductionCode']) {
+      const order = { ...draft, brand, productId: 'SKU', clientProductionCode: 'REF', [field]: '  ' };
+      assert.equal(schema.safeParse(order).success, !requiresPdff(brand));
+    }
+  }
+  assert.ok(schema.safeParse(draft).success);
+  assert.ok(!schema.safeParse({ ...draft, product: '' }).success);
+});
+
 test('client production code accepts blank input and preserves a supplied reference exactly', async () => {
   const source = readFileSync(new URL('../src/components/OrderEntry/OrderEntryDialog.tsx', import.meta.url), 'utf8');
   const ast = ts.createSourceFile('dialog.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
@@ -87,7 +107,7 @@ test('client production code accepts blank input and preserves a supplied refere
 
 test('Sample field keeps its exact label without the descriptive BOM preview', () => {
   const source = readFileSync(new URL('../src/components/OrderEntry/OrderEntryDialog.tsx', import.meta.url), 'utf8');
-  assert.match(source, /<Field label="Sample" required>/);
+  assert.match(source, /<Field label="Sample">/);
   assert.match(source, /aria-label="Sample"/);
   assert.doesNotMatch(source, /<Field label="Kode produksi client" required>/);
   assert.doesNotMatch(source, /BOM per potong|snapshot saat simpan|previewBom/);
@@ -250,12 +270,14 @@ test('Request never uploads a product photo and leaves no photo warning', async 
   assert.equal(h.context.photoWarning, null);
 });
 
-test('new orders require sample and reject supplied invalid plans; legacy edits retain their behavior', async () => {
+test('new orders require manual sample selection and reject invalid plans; legacy edits retain their behavior', async () => {
   const h = dialogHarness();
-  h.context.sampleSelection = undefined;
-  await h.context.submit(h.values);
-  assert.equal(h.calls.saves.length, 0);
-  assert.match(h.calls.errors.at(-1)!, /Pilih sample/);
+  const draft = dialogHarness();
+  draft.context.sampleSelection = undefined;
+  await draft.context.submit(draft.values);
+  assert.equal(draft.calls.saves.length, 0);
+  assert.match(draft.calls.errors.at(-1)!, /sample/i);
+  assert.equal(draft.calls.starts.length, 0);
   h.context.sampleSelection = { clientId: '42', requestId: 'sample', attemptId: 'attempt', bomRevision: 1 };
   for (const plannedQuantity of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, NaN, Infinity]) {
     h.values.variations[0].plannedQuantity = plannedQuantity;
@@ -328,4 +350,20 @@ test('a failed order save never attempts the material receipt', async () => {
   await h.context.submit(h.values);
   assert.deepEqual(h.calls.receipts, []);
   assert.equal(h.calls.saved.length, 0);
+});
+test('Request never imports price components into a new order or clears existing Costing prices', async () => {
+  const h = dialogHarness();
+  await h.context.submit(h.values);
+  assert.equal((h.calls.saves[0] as { components: unknown[] }).components.length, 0);
+  h.context.detail = { ...h.detail, pricing: { components: [{ key: 'obras', value: 700 }] } };
+  await h.context.submit(h.values);
+  assert.deepEqual(JSON.parse(JSON.stringify(h.calls.saves[1])).components, []);
+});
+test('new Livou and Cassca orders cannot use hand-typed client codes', async () => {
+  for (const brand of ['Cassca', 'Livou']) {
+    const h = dialogHarness();
+    await h.context.submit({ ...h.values, brand });
+    assert.equal(h.calls.saves.length, 0);
+    assert.match(h.calls.errors.at(-1)!, /PDFF/);
+  }
 });

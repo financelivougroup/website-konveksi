@@ -168,17 +168,31 @@ test('saved sourcing rows keep their provider, price and per-piece quantity', ()
   assert.equal('receivedQty' in rows[0], false);
 });
 
-test('the Request table exposes provide-by and unit price but no receipt column', () => {
+test('the Request table exposes provide-by without prices or receipt', () => {
   assert.match(dialogSource, />Penyedia</);
-  assert.match(dialogSource, />Harga</);
+  assert.doesNotMatch(dialogSource, />Harga</);
   assert.doesNotMatch(dialogSource, />Qty diterima</);
   assert.match(dialogSource, /<SelectItem value="CLIENT">Client<\/SelectItem>/);
   assert.match(dialogSource, /<SelectItem value="KONVEKSI">Konveksi<\/SelectItem>/);
   assert.match(dialogSource, /aria-label={`Disediakan oleh material \$\{rowLabel\}`}/);
-  assert.match(dialogSource, /aria-label={`Harga satuan material \$\{rowLabel\}`}/);
-  // Harga satuan untuk baris Client dirender sebagai input disabled.
-  assert.match(dialogSource, /placeholder="—"\s*title="Harga satuan hanya untuk material Konveksi"/);
+  assert.doesNotMatch(dialogSource, /Harga satuan material/);
   assert.match(dialogSource, /fetchMaterialSourcing\(data\.id\)/);
   assert.doesNotMatch(dialogSource, /fetchMaterialReceipt/);
   assert.doesNotMatch(dialogSource, /saveMaterialReceipt/);
+});
+
+test('shipping quantity and unit survive sourcing save and reload independently of the BOM', async () => {
+  const row = { ...sourcing.rows[0], shippedQty: 2.5, shippedUnit: 'roll' };
+  const { service, calls } = harness(() => ({ ...sourcing, saved: true, rows: [row] }));
+  const input = { orderId: sourcing.orderId, rows: [row] };
+  const saved = await service.saveMaterialSourcing(input) as { error: unknown };
+  assert.equal(saved.error, null);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[0].args)), { p_input: input });
+  const result = await service.fetchMaterialSourcing(input.orderId) as { data: typeof input };
+  assert.deepEqual(JSON.parse(JSON.stringify(result.data.rows)), [row]);
+  for (const fields of [{ shippedQty: 1 }, { shippedUnit: 'pax' }, { shippedQty: -1, shippedUnit: 'm' }, { shippedQty: 1, shippedUnit: ' ' }]) {
+    const bad = await service.saveMaterialSourcing({ ...input, rows: [{ ...sourcing.rows[0], ...fields }] }) as { error: Error };
+    assert.ok(bad.error);
+  }
+  assert.equal(calls.length, 2);
 });

@@ -1,16 +1,16 @@
 import type { AppRole } from './pipeline';
 
-export interface SamplingAudit {
+export interface SamplingAudit<DateValue extends string | null = string> {
   readonly recordedBy: string;
   readonly recordedAt: string;
-  readonly clientReportedDate: string;
+  readonly clientReportedDate: DateValue;
   readonly note: string;
   readonly evidenceRef: string | null;
 }
 
 export interface SamplingDecision {
   readonly value: 'APPROVED' | 'REJECTED';
-  readonly audit: SamplingAudit;
+  readonly audit: SamplingAudit<string | null>;
 }
 
 export interface RecordSamplingDecisionInput {
@@ -18,7 +18,7 @@ export interface RecordSamplingDecisionInput {
   readonly attemptId: string;
   readonly role: AppRole;
   readonly decision: SamplingDecision['value'];
-  readonly audit: SamplingAudit;
+  readonly audit: SamplingAudit<string | null>;
 }
 
 export type SamplingStage = 'REQUEST' | 'PROGRESS' | 'WAITING_CONFIRMATION' | 'COMPLETED';
@@ -83,6 +83,8 @@ export interface SamplingAttempt {
   readonly evidenceWaivedAt?: string | null;
   readonly id: string;
   readonly sequence: number;
+  readonly designVersion?: number | null;
+  readonly sampleCode?: string;
   readonly completionDate?: string | null;
   readonly proofPola?: string | null;
   readonly polaMaster?: string | null;
