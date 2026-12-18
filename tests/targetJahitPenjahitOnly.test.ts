@@ -12,7 +12,7 @@ const migration = readFileSync(new URL('../supabase/migrations/2026-12-18-staff-
 
 describe('wiring Target Jahit spec 2026-12-12', () => {
   test('halaman memakai saringan penjahitOnly pada settlements', () => {
-    assert.match(page, /import \{ penjahitOnly \} from '@\/lib\/staffSettlement';/);
+    assert.match(page, /import \{ isPenjahitPosisi, penjahitOnly \} from '@\/lib\/staffSettlement';/);
     assert.match(page, /penjahitOnly\(canSeeAllStaff \? result\.data/);
   });
 

@@ -15,13 +15,16 @@ import { applyFilters, applySorts, type FieldOption, type FilterRule, type SortR
 import { fetchAll as fetchAllTarget, type TargetJahitRow } from '@/services/targetJahit';
 import { buildPriceMap } from '@/services/staffDebt';
 import { applySettlementMonths, fetchStaffSettlements, type StaffSettlement } from '@/services/staffSettlement';
+import { PageFooter } from '@/components/Table/PageFooter';
+import { visibleDebtCards } from '@/components/TargetJahit/debtHistory';
+import { StaffDebtCard, type StaffDebtRow } from '@/components/TargetJahit/StaffDebtCard';
 import { StaffSettlementDialog } from '@/components/TargetJahit/StaffSettlementDialog';
 import * as daftarLiburSvc from '@/services/daftarLibur';
 import * as sewingRecordSvc from '@/services/sewingRecords';
 import * as workOrderSvc from '@/services/workOrders';
 import * as targetJahitDetailSvc from '@/services/targetJahitDetail';
 import * as registerPenjahitSvc from '@/services/registerPenjahit';
-import { enrichTargetRows, enrichDetails, sewingRateTotal, sortTargetRowsDescendingByMonth, buildPersonAccumTotals, POSISI_TONE, type PersonAccumTotal } from '@/lib/targetCompute';
+import { enrichTargetRows, enrichDetails, sewingRateTotal, sortTargetRowsDescendingByMonth, buildPersonAccumTotals, POSISI_TONE } from '@/lib/targetCompute';
 import { buildSalaryLookup, emptySalaryLookup, type SalaryLookup } from '@/lib/staffSalary';
 import { isPenjahitPosisi, penjahitOnly } from '@/lib/staffSettlement';
 import * as expenseSvc from '@/services/expenseEntries';
@@ -215,6 +218,7 @@ export function TargetJahitPage() {
   const [backlogSearch, setBacklogSearch] = useState('');
   const [expandedNotes, setExpandedNotes] = useState<Set<string>>(new Set());
 
+  const [register, setRegister] = useState<registerPenjahitSvc.RegisterPenjahitRow[]>([]);
   const [settlements, setSettlements] = useState<StaffSettlement[]>([]);
   const [moneyError, setMoneyError] = useState<string | null>(null);
   const [moneyLoading, setMoneyLoading] = useState(true);
@@ -263,6 +267,7 @@ export function TargetJahitPage() {
     const canonicalByStaffId = new Map<number, string>(
       (reg.data ?? []).filter((r) => r.picPenjahit?.trim()).map((r) => [Number(r.id), r.picPenjahit] as const),
     );
+    setRegister(reg.data ?? []);
     setSalaries(buildSalaryLookup(sal.data ?? [], canonicalByStaffId));
     setWorkOrderDesign(new Map(
       (wo.data ?? []).map((w) => [
@@ -366,13 +371,6 @@ export function TargetJahitPage() {
     );
   }, [allEnriched, search]);
 
-  const visibleDebtRows = moneyError || moneyLoading ? [] : settlements.filter(person => person.debt === null || person.debt > 0);
-  // Catatan: `debtGridRows`/`debtColumns`/`debtPagination` kini dibangun
-  // SETELAH `personAccumTotals` (di bawah, dekat `targetColumns`) supaya baris
-  // utang bisa digabung dengan total akumulasi per orang dalam SATU tabel —
-  // lihat blok "Tabel Utang Staff gabungan" di sana. Di titik ini hanya
-  // `visibleDebtRows` yang dibutuhkan untuk itu. Hook urutannya tetap sama
-  // setiap render (paginasi utang dipanggil sekali di blok gabungan).
   const moneyCell = (value: unknown) => value == null ? 'Belum tersedia' : formatCurrency(Number(value));
 
   const benefitColumns = [
@@ -455,183 +453,42 @@ export function TargetJahitPage() {
   // total penjahit yang ada" tidak berubah hanya karena kotak pencarian
   // terisi. Hanya untuk peran yang boleh melihat kolom biaya/akumulasi
   // (`canSeeDebt`) — akun inventory tidak melihat angka akumulasi.
-  //
-  // Tabel ini TIDAK lagi dirender terpisah di bawah tabel Monthly (tab Target
-  // hanya berisi tabel Monthly). Kolom-kolomnya kini menyatu ke SATU tabel tab
-  // Utang Staff (`debtColumns` gabungan di bawah), dan komponennya di sini
-  // hanya menyediakan data + definisi kolomnya sebagai sumber tunggal.
   const personAccumTotals = useMemo(
     () => (canSeeDebt ? buildPersonAccumTotals(allEnriched) : []),
     [allEnriched, canSeeDebt],
   );
-  const personTotalsColumns = useMemo(
-    () => [
-      { key: 'nama', label: 'Nama', width: '180px' },
-      {
-        key: 'posisi', label: 'Posisi', width: '110px',
-        render: (row: Record<string, unknown>) => {
-          const s = String(row.posisi ?? '').trim();
-          return s ? <span className={softBadgeClass(POSISI_TONE[s] ?? 'slate')}>{s}</span> : <span className="text-gray-300">—</span>;
-        },
-      },
-      { key: 'totalTarget', label: 'Target Akumulasi', width: '140px', align: 'right' as const },
-      { key: 'totalRealisasi', label: 'Realisasi Akumulasi', width: '160px', align: 'right' as const },
-      { key: 'selisih', label: 'Selisih Akumulasi', width: '150px', align: 'right' as const },
-      {
-        key: 'progress', label: 'Progress Akumulasi', width: '150px', align: 'right' as const,
-        render: (row: Record<string, unknown>) => row.progress == null ? <span className="text-gray-300">—</span> : `${(Number(row.progress) * 100).toFixed(1)}%`,
-      },
-      {
-        key: 'statusFinalAkumulasi', label: 'Status Final | Akumulasi', width: '180px',
-        render: (row: Record<string, unknown>) => {
-          const s = String(row.statusFinalAkumulasi ?? '').trim();
-          if (!s) return <span className="text-gray-300">—</span>;
-          const tone = s === 'Tercapai' ? 'emerald' : s === 'Tidak Tercapai' ? 'rose' : 'blue';
-          return <span className={softBadgeClass(tone)}>{s}</span>;
-        },
-      },
-    ],
-    [],
-  );
-
-  // ===== Tabel Utang Staff gabungan (SATU DataTable) =====
-  //
-  // Kolom akumulasi dari `personTotalsColumns` (Posisi, Target/Realisasi/
-  // Selisih/Progress/Status Final Akumulasi) digabung ke tabel utang, plus
-  // kolom uang utang yang tidak dobel maknanya: Gaji diterima | Akumulasi
-  // (`salary`), Utang sebelum benefit (`debtBeforeBenefit`), Benefit untuk
-  // potong utang (`benefitOffset`), Sisa utang (`debt`). Kedua definisi di
-  // atas memakai kunci yang sama untuk kolom gabungan, jadi tidak ada dua
-  // angka dengan satu label.
-  //
-  // SATU makna untuk "Realisasi Cost / Posisi": kolom lama `cost` dari
-  // settlement (RPC) dihapus — nilainya tumpang tindih dengan realisasi cost
-  // akumulasi hasil hitungan klien. Diganti `realisasiCostAccum`, yaitu
-  // Σ `realisasiCostPosisi` bulanan per orang dari `allEnriched` (yang sudah
-  // mengandung overlay settlement lewat `applySettlementMonths` di atas).
-  // Perhitungan `buildPersonAccumTotals`/`computeDebt` TIDAK diubah; angka
-  // ini diturunkan di halaman dari baris yang sudah ter-enrich.
-  const realisasiCostAccumByNama = useMemo(
-    () => {
-      const map = new Map<string, number>();
+  const debtGridRows = useMemo(() => {
+    const people = moneyError || moneyLoading ? [] : settlements;
+    const totals = new Map(personAccumTotals.map(total => [total.nama, total]));
+    const targets = new Map<string, typeof allEnriched>();
+    if (canSeeDebt) {
       for (const row of allEnriched) {
-        const nama = String(row.nama ?? '');
-        map.set(nama, (map.get(nama) ?? 0) + (Number(row.realisasiCostPosisi) || 0));
+        const group = targets.get(row.nama) ?? [];
+        group.push(row);
+        targets.set(row.nama, group);
       }
-      return map;
-    },
-    [allEnriched],
-  );
-
-  // Baris gabungan per orang: gabungan settlement (per `staffId`, sudah
-  // disaring Penjahit + `visibleDebtRows`) dengan `PersonAccumTotal` yang
-  // cocok by `nama`. Orang yang hanya ada di satu sumber tetap tampil dengan
-  // sel sumber lain '—'. Baris khusus-akumulasi (tidak ada settlement — RPC
-  // belum jalan / orangnya belum masuk settlement / debt-nya sudah lunas)
-  // tetap Penjahit-only, sama seperti spec tab ini. Urutan: baris settlement
-  // dulu (urutan RPC), lalu baris khusus-akumulasi mengikuti urutan
-  // `personAccumTotals`. Tanpa `canSeeDebt` kolom akumulasi tidak dimuat
-  // (`debtColumns` di bawah) dan barisnya murni settlement seperti dulu.
-  const debtGridRows = useMemo(
-    () => {
-      const accumByNama = new Map<string, PersonAccumTotal & { realisasiCostAccum: number }>();
-      for (const total of personAccumTotals) {
-        accumByNama.set(total.nama, { ...total, realisasiCostAccum: realisasiCostAccumByNama.get(total.nama) ?? 0 });
-      }
-      const seen = new Set<string>();
-      const rows: Record<string, unknown>[] = visibleDebtRows.map((person) => {
-        seen.add(person.nama);
-        const accum = canSeeDebt ? accumByNama.get(person.nama) : undefined;
-        return {
-          ...person,
-          id: person.staffId,
-          // `cost` settlement SENGAJA tidak diteruskan: satu-satunya sumber
-          // kolom "Realisasi Cost / Posisi" kini `realisasiCostAccum` klien.
-          cost: undefined,
-          salary: person.salary ?? undefined,
-          // Kolom akumulasi (hanya bermakna bila `canSeeDebt`; selain itu
-          // kolomnya tidak dimuat dan nilainya tidak pernah dirender).
-          ...(accum ?? {
-            totalTarget: undefined,
-            totalRealisasi: undefined,
-            selisih: undefined,
-            progress: undefined,
-            statusFinalAkumulasi: undefined,
-            realisasiCostAccum: undefined,
-          }),
-          // Posisi: settlement menang bila ada; fallback ke posisi akumulasi.
-          // (Ditaruh SETELAH spread akumulasi supaya tidak ada kunci dobel.)
-          posisi: person.posisi ?? accum?.posisi ?? null,
-        };
-      });
-      if (canSeeDebt) {
-        for (const accum of accumByNama.values()) {
-          if (seen.has(accum.nama) || !isPenjahitPosisi(accum.posisi)) continue;
-          rows.push({
-            nama: accum.nama,
-            id: accum.nama,
-            posisi: accum.posisi,
-            staffId: undefined,
-            salary: undefined,
-            debtBeforeBenefit: undefined,
-            benefitOffset: undefined,
-            debt: undefined,
-            totalTarget: accum.totalTarget,
-            totalRealisasi: accum.totalRealisasi,
-            selisih: accum.selisih,
-            progress: accum.progress,
-            statusFinalAkumulasi: accum.statusFinalAkumulasi,
-            realisasiCostAccum: accum.realisasiCostAccum,
-          });
-        }
-      }
-      return rows;
-    },
-    [visibleDebtRows, personAccumTotals, realisasiCostAccumByNama, canSeeDebt],
-  );
+    }
+    function card(nama: string, person?: StaffSettlement): StaffDebtRow {
+      const contact = person ? register.find(r => Number(r.id) === person.staffId)
+        : register.find(r => r.picPenjahit === nama);
+      return {
+        nama: contact?.picPenjahit.trim() || nama, start: contact?.tanggalMulaiBekerja,
+        person, accum: totals.get(nama), targets: targets.get(nama) ?? [],
+      };
+    }
+    // Pertahankan cakupan tab: utang aktif/belum pasti, lalu akumulasi Penjahit
+    // khusus pemilik/finance, termasuk yang sudah lunas dan yang belum punya RPC.
+    const visible = people.filter(person => person.debt === null || person.debt > 0);
+    const rows = visible.map(person => card(person.nama, person));
+    const seen = new Set(visible.map(person => person.nama));
+    for (const total of personAccumTotals) {
+      if (seen.has(total.nama) || !isPenjahitPosisi(total.posisi)) continue;
+      const matches = people.filter(person => person.nama === total.nama);
+      rows.push(card(total.nama, matches.length === 1 ? matches[0] : undefined));
+    }
+    return visibleDebtCards(rows);
+  }, [allEnriched, canSeeDebt, moneyError, moneyLoading, personAccumTotals, register, settlements]);
   const debtPagination = useClientPagination(debtGridRows);
-
-  // Urutan kolom akhir tabel utang gabungan: Nama, Posisi, Target Akumulasi,
-  // Realisasi Akumulasi, Selisih Akumulasi, Progress Akumulasi, Status Final |
-  // Akumulasi, Gaji diterima | Akumulasi, Realisasi Cost / Posisi, Utang
-  // sebelum benefit, Benefit untuk potong utang, Sisa utang. Kolom akumulasi
-  // + cost hanya untuk `canSeeDebt` (saringan seperti `roleColumns`); tanpa
-  // hak itu tabel kembali ke bentuk lamanya sisa kolom uang utang.
-  const debtColumns = useMemo(
-    () => [
-      { key: 'nama', label: 'Nama', width: '180px' },
-      ...(canSeeDebt ? personTotalsColumns.slice(1) : []),
-      {
-        key: 'salary',
-        label: 'Gaji diterima | Akumulasi',
-        width: '140px',
-        align: 'right' as const,
-        render: (row: Record<string, unknown>) => (
-          <span className="tabular-nums text-gray-700">{row.salary == null ? <span className="text-gray-300">—</span> : formatCurrency(Number(row.salary))}</span>
-        ),
-      },
-      ...(canSeeDebt ? [{
-        key: 'realisasiCostAccum',
-        label: 'Realisasi Cost / Posisi',
-        width: '160px',
-        align: 'right' as const,
-        render: (row: Record<string, unknown>) => (
-          <span className="tabular-nums text-gray-700">{row.realisasiCostAccum == null ? <span className="text-gray-300">—</span> : formatCurrency(Number(row.realisasiCostAccum))}</span>
-        ),
-      }] : []),
-      ...[['debtBeforeBenefit','Utang sebelum benefit'],['benefitOffset','Benefit untuk potong utang']].map(([key,label])=>({key,label,width:'180px',align:'right' as const,render:(row:Record<string,unknown>)=>row[key]==null?<span className="text-gray-300">—</span>:formatCurrency(Number(row[key]))})),
-      {
-        key: 'debt',
-        label: 'Sisa utang',
-        width: '140px',
-        align: 'right' as const,
-        render: (row: Record<string, unknown>) => (
-          <span className="font-semibold text-rose-600 tabular-nums">{row.debt == null ? <span className="text-gray-300">—</span> : formatCurrency(Number(row.debt))}</span>
-        ),
-      },
-    ],
-    [canSeeDebt, personTotalsColumns],
-  );
 
   // Kolom tab "Belum Jahit" — tabel pohon: satu baris per Product Note, dan
   // rincian Work Order-nya dirender lewat `expandedRow` (bukan tabel bersarang),
@@ -863,7 +720,7 @@ export function TargetJahitPage() {
         {message && <div className="mb-3 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-[12px] text-blue-700">{message}</div>}
 
         {/* Tabs — segmented control, pola Production Monitoring */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 max-sm:[&>button]:px-2">
           <button
             onClick={() => setTab('target')}
             className={cn(
@@ -936,11 +793,6 @@ export function TargetJahitPage() {
               <span className="text-[11px] text-slate-400 ml-auto">{normalized.length} target jahit</span>
             </div>
 
-            {/* Tab Target HANYA berisi tabel Monthly. Total Akumulasi per
-                Penjahit sudah menyatu ke tabel Utang Staff (debtColumns
-                gabungan) — tidak ada blok kedua di bawah tabel ini lagi.
-                Pola template final yang sama dengan tab standalone lain:
-                TABLE_TEMPLATE_WRAPPER + DataTable fillHeight + template. */}
             <div className={TABLE_TEMPLATE_WRAPPER}>
               <DataTable
                 variant="plain"
@@ -1067,26 +919,20 @@ export function TargetJahitPage() {
                   : 'Belum ada utang atas namamu pada riwayat yang dimuat.'}
               </p>
             ) : (
-              <div className={TABLE_TEMPLATE_WRAPPER}>
-                <DataTable
-                  variant="plain"
-                fillHeight
-                fillTemplate
-                  columns={debtColumns}
-                  data={debtPagination.pageRows as unknown as Record<string, unknown>[]}
-                  totalCount={debtGridRows.length}
+              <>
+                <div key={debtPagination.page} className="min-h-0 flex-1 space-y-4 overflow-y-auto pb-3" aria-label="Kartu Utang Staff">
+                  {debtPagination.pageRows.map(row => (
+                    <StaffDebtCard key={row.person?.staffId ?? row.nama} row={row} onDetail={setStaffDetailId} />
+                  ))}
+                </div>
+                <PageFooter
+                  total={debtGridRows.length}
                   page={debtPagination.page}
                   pageSize={debtPagination.pageSize}
                   onPageChange={debtPagination.setPage}
                   onPageSizeChange={debtPagination.onPageSizeChange}
-                  onRowClick={row => { if (typeof row.id === 'number') setStaffDetailId(row.id); }}
-                  emptyMessage={
-                    <div className="py-10 text-center text-[13px] text-gray-400">
-                      Belum ada data utang staf.
-                    </div>
-                  }
                 />
-              </div>
+              </>
             )}
           </>
         )}

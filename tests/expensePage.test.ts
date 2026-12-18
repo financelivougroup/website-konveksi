@@ -9,6 +9,8 @@ import { formatDate, formatDateForFilename } from '../src/lib/dateFormat.ts';
 import { applyFilters, applySorts } from '../src/lib/tableQuery.ts';
 import { LOG_PAGE_SIZE, clampPage, paginate } from '../src/lib/pagination.ts';
 import * as permissions from '../src/lib/permissions.ts';
+import * as expenseList from '../src/lib/expenseList.ts';
+import * as approval from '../src/lib/expenseApproval.ts';
 import * as expenseLib from '../src/lib/expenseEntries.ts';
 
 interface Element { type: unknown; props: Record<string, unknown> }
@@ -127,6 +129,9 @@ function harness(rows: Array<Record<string, unknown>> = [entry]) {
           setHeaderFrozen: () => {},
         }),
       };
+      case '@/lib/expenseList': return expenseList;
+      case '@/lib/expenseApproval': return approval;
+      case '@/services/expenseApprovals': return { listApprovals: async () => [] };
       case '@/lib/expenseEntries': return expenseLib;
       case '@/lib/expenseCategories': return { pathOf: () => '' };
       case '@/contexts/AuthContext': return { useAuth: () => ({ profile: { role: 'owner' } }) };
@@ -153,6 +158,8 @@ function harness(rows: Array<Record<string, unknown>> = [entry]) {
     return tree;
   };
   const columns = (): Column[] => {
+    const tabs = nodes(render()).find(node => node.type === 'Tabs');
+    (tabs!.props.onValueChange as (value: string) => void)('table');
     const table = nodes(render()).find(node => node.type === 'DataTable');
     assert.ok(table, 'DataTable dirender ExpensePage');
     return table.props.columns as Column[];

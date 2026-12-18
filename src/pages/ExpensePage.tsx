@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Columns3,
+  List,
   Copy,
   ExternalLink,
   Eye,
@@ -12,6 +14,13 @@ import {
   Trash2,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Badge } from '@/components/ui/badge';
+import { expenseList, visibleExpenses } from '@/lib/expenseList';
+import { canAdvance, canReject } from '@/lib/expenseApproval';
+import { listApprovals, type ExpenseApproval } from '@/services/expenseApprovals';
+import { ExpenseApprovals } from '@/components/Expense/ExpenseApprovals';
+import { ExpenseRequestDialog } from '@/components/Expense/ExpenseRequestDialog';
 import { ExpenseDialog } from '@/components/Modals/ExpenseDialog';
 import {
   DropdownMenu,
@@ -185,11 +194,14 @@ function activeStaffs(rows: readonly RegisterPenjahitRow[]): Array<{ id: number;
 
 export function ExpensePage() {
   const { profile } = useAuth();
-  // Hanya owner dan finance yang boleh mencatat biaya; role lain tetap bisa
-  // melihat. Mengikuti pola yang sudah dipakai InvoicingPage dan KategoriBiayaPage.
+  const [view, setView] = useState('kanban');
+  const [mine, setMine] = useState(false);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [requests, setRequests] = useState<ExpenseApproval[]>([]);
+  const [revision, setRevision] = useState(0);
   const canManage = profile.role === 'owner' || profile.role === 'finance';
 
-  const [entries, setEntries] = useState<ExpenseEntry[]>([]);
+  const [ledger, setEntries] = useState<ExpenseEntry[]>([]);
   const [categories, setCategories] = useState<ExpenseCategory[]>([]);
   const [vendors, setVendors] = useState<VendorRow[]>([]);
   /**
@@ -203,7 +215,13 @@ export function ExpensePage() {
   const [staffNames, setStaffNames] = useState<string[]>([]);
   /** Karyawan aktif + id-nya, untuk pilihan penerima gaji. */
   const [staffs, setStaffs] = useState<Array<{ id: number; nama: string }>>([]);
-  const [loading, setLoading] = useState(true);
+  const scope = `${profile.id}:${profile.role}:${profile.orangId}:${revision}`;
+  const [loaded, setLoaded] = useState('');
+  const loading = loaded !== scope;
+  const { entries, approvals } = useMemo(() => visibleExpenses(loading ? [] : ledger, loading ? [] : requests, profile),
+    [ledger, requests, loading, profile]);
+  const ownId = mine && canManage ? profile.id : undefined;
+  const list = useMemo(() => expenseList(entries, approvals, ownId), [entries, approvals, ownId]);
   const [search, setSearch] = useState('');
   const [filters, setFilters] = useState<FilterRule[]>([]);
   const [sorts, setSorts] = useState<SortRule[]>([]);
@@ -232,13 +250,14 @@ export function ExpensePage() {
   // checkbox (RegisterClientPage, TargetJahitPage, ComplainPenaltiPage) — tidak
   // ada alasan membuat varian sendiri.
   const handleToggleRow = useCallback((id: number) => {
+    if (typeof id !== 'number' || !entries.some(row => row.id === id && !row.approvalId)) return;
     setSelectedRows((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
     });
-  }, []);
+  }, [entries]);
 
 
   // Pemuatan awal memakai `.then()`, bukan `await`, mengikuti pola
@@ -247,55 +266,41 @@ export function ExpensePage() {
   useEffect(() => {
     let cancelled = false;
 
-    void Promise.all([expenseSvc.fetchAll(), fetchCategories(), fetchActiveVendors(), fetchStaff()]).then(
-      ([entriesResult, categoriesResult, vendorsResult, staffResult]) => {
-        if (cancelled) return;
-        if (entriesResult.error) {
-          setErrorMessage(`Gagal memuat catatan biaya: ${entriesResult.error.message}`);
-        } else {
-          setEntries(entriesResult.data ?? []);
-        }
-        setCategories(categoriesResult.data ?? []);
-        setVendors(vendorsResult.data ?? []);
-        setStaffNames(activeStaffNames(staffResult.data ?? []));
-        setStaffs(activeStaffs(staffResult.data ?? []));
-        setLoading(false);
-      },
-    );
-
+    void Promise.all([
+      expenseSvc.fetchAll(), fetchCategories(), fetchActiveVendors(), fetchStaff(),
+      listApprovals().then(rows => ({ rows, error: '' }), err => ({ rows: [], error: err.message || 'Gagal memuat pengajuan.' })),
+    ]).then(([expenses, categories, vendors, staff, approvals]) => {
+      if (cancelled) return;
+      setEntries(expenses.data ?? []);
+      setRequests(approvals.rows);
+      setErrorMessage([expenses.error?.message, approvals.error].filter(Boolean).join(' · ') || null);
+      setCategories(categories.data ?? []);
+      setVendors(vendors.data ?? []);
+      setStaffNames(activeStaffNames(staff.data ?? []));
+      setStaffs(activeStaffs(staff.data ?? []));
+      setLoaded(scope);
+    }).catch(() => {
+      if (cancelled) return;
+      setEntries([]);
+      setRequests([]);
+      setErrorMessage('Gagal memuat Expense.');
+      setLoaded(scope);
+    });
     return () => { cancelled = true; };
-  }, []);
+  }, [scope]);
 
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    const [entriesResult, categoriesResult, vendorsResult, staffResult] = await Promise.all([
-      expenseSvc.fetchAll(),
-      fetchCategories(),
-      fetchActiveVendors(),
-      fetchStaff(),
-    ]);
-    if (entriesResult.error) {
-      setErrorMessage(`Gagal memuat catatan biaya: ${entriesResult.error.message}`);
-    } else {
-      setEntries(entriesResult.data ?? []);
-    }
-    setCategories(categoriesResult.data ?? []);
-    setVendors(vendorsResult.data ?? []);
-    setStaffNames(activeStaffNames(staffResult.data ?? []));
-    setStaffs(activeStaffs(staffResult.data ?? []));
-    setLoading(false);
+  const refresh = useCallback(() => {
+    setSelectedRows(new Set());
+    setRevision(value => value + 1);
   }, []);
-
-  // ===== Slicer + pencarian, satu rantai =====
-  // Pencarian ikut ke `filterExpenses` supaya vendor dan nominal tersaring di
-  // rantai yang sama dengan slicer — persis pelajaran dari log dashboard:
-  // KPI dan tabel tidak boleh menyaring dengan rantai yang berbeda.
+  const openRow = useCallback((row: Record<string, unknown>) => {
+    if (row.approval) setSelected((row.approval as ExpenseApproval).id);
+    else if (typeof row.id === 'number') setViewTarget(row as unknown as ExpenseEntry);
+  }, []);
   const visibleRows = useMemo(() => {
-    const scoped = filterExpenses(entries, { month, type, mainCategory, query: search });
-    let result = applyFilters(scoped as unknown as Record<string, unknown>[], filters);
-    result = applySorts(result, sorts);
-    return result as unknown as ExpenseEntry[];
-  }, [entries, month, type, mainCategory, search, filters, sorts]);
+    const scoped = filterExpenses(list, { month, type, mainCategory, query: search });
+    return applySorts(applyFilters([...scoped], filters), sorts);
+  }, [list, month, type, mainCategory, search, filters, sorts]);
 
   /** Halaman yang sudah dijepit — tanpa ini, filter yang mempersempit hasil di
    *  bawah halaman yang sedang dibuka membuat tabel tampak kosong. */
@@ -407,12 +412,30 @@ export function ExpensePage() {
       ),
     },
     {
+      key: 'stageLabel', label: 'Tahap', width: '235px',
+      render: (row: Record<string, unknown>) => {
+        const request = row.approval as ExpenseApproval | undefined;
+        const actionable = request && (canAdvance(request.stage, profile.role, request.creatorId === profile.id)
+          || canReject(request.stage, profile.role));
+        return (
+          <Button variant="ghost" size="sm" className="h-5 gap-2 px-0 text-xs" onClick={() => openRow(row)}>
+            <Badge variant={row.stageLabel === 'Rejected' ? 'destructive' : row.stageLabel === 'Posted' ? 'secondary' : 'outline'}>
+              {String(row.stageLabel)}
+            </Badge>
+            {actionable ? 'Proses' : 'View'}
+          </Button>
+        );
+      },
+    },
+    {
       key: 'flowTransaction', label: 'Flow Transaction', width: '150px',
       render: (row: Record<string, unknown>) => <SoftBadge value={row.flowTransaction as string} tone="flow" />,
     },
     {
       key: 'proofPayment', label: 'Proof Payment from PIC', align: 'center' as const, width: '150px',
       render: (row: Record<string, unknown>) => {
+        if (row.approval) return (row.approval as ExpenseApproval).paymentName
+          ? <Button variant="link" size="sm" onClick={() => openRow(row)}>Bukti bayar</Button> : EMPTY_CELL;
         const url = row.proofPaymentUrl as string | null;
         if (!url) return EMPTY_CELL;
         return (
@@ -436,7 +459,7 @@ export function ExpensePage() {
         return <span className="block max-w-[140px] truncate text-gray-700" title={pic}>{pic}</span>;
       },
     },
-  ], []);
+  ], [openRow, profile.id, profile.role]);
 
   // Hide/show kolom + freeze (persist per tabel). Dipanggil setelah
   // `expenseColumns` ada: urutan kolom itu yang dipakai hook untuk merapikan
@@ -453,7 +476,7 @@ export function ExpensePage() {
     setDeleteDialogOpen(true);
   };
   const handleBulkDelete = () => openPermanentDelete(
-    entries.filter((entry) => selectedRows.has(entry.id)).map((entry) => String(entry.id)),
+    entries.filter((entry) => !entry.approvalId && selectedRows.has(entry.id)).map((entry) => String(entry.id)),
   );
   const handleDeleted = async (result: PermanentDeleteResult) => {
     const deleted = new Set(result.deletedIds);
@@ -463,7 +486,7 @@ export function ExpensePage() {
     setSelectedRows(new Set());
     setDeleteDialogOpen(false);
     setErrorMessage(null);
-    await refresh();
+    refresh();
     setMessage(`${result.deletedIds.length} catatan biaya dihapus permanen.${result.cleanupPending > 0 || result.cleanupError ? ' Pembersihan media masih tertunda; periksa status pembersihan.' : ''}`);
   };
 
@@ -473,13 +496,14 @@ export function ExpensePage() {
     { key: 'categoryPath', label: 'Kategori' },
     { key: 'typeName', label: 'Type' },
     { key: 'note', label: 'Keterangan' },
-    { key: 'amount', label: 'Nominal' },
+    { key: 'totalPayment', label: 'Nominal' },
+    { key: 'stageLabel', label: 'Tahap' },
     { key: 'inputBy', label: 'Input By' },
   ];
 
-  const monthOptions = useMemo(() => monthFilterOptions(entries), [entries]);
-  const typeOptions = useMemo(() => valueOptions(entries, 'type'), [entries]);
-  const mainOptions = useMemo(() => valueOptions(entries, 'mainCategory'), [entries]);
+  const monthOptions = useMemo(() => monthFilterOptions(list), [list]);
+  const typeOptions = useMemo(() => valueOptions(list, 'type'), [list]);
+  const mainOptions = useMemo(() => valueOptions(list, 'mainCategory'), [list]);
 
   // Setiap penyaring mengembalikan ke halaman 1 lewat pembungkus ini, BUKAN
   // lewat `useEffect`. Menyetel state di dalam effect memicu render berantai
@@ -515,6 +539,7 @@ export function ExpensePage() {
     setErrorMessage(null);
     setEditTarget({
       ...row,
+      approvalId: null,
       id: 0,
       entryDate: new Date().toISOString().slice(0, 10),
       // Nota tidak ikut disalin: berkasnya milik catatan asal, dan menunjuk
@@ -526,40 +551,28 @@ export function ExpensePage() {
     setDialogOpen(true);
   }, []);
 
-  if (loading && entries.length === 0) {
-    return (
-      <main className="flex-1 flex items-center justify-center">
-        <p className="text-slate-400 text-sm">Loading Expense...</p>
-      </main>
-    );
-  }
-
   return (
     <main className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden">
       <div className="px-6 pt-3 pb-0">
-        <div className="flex flex-col gap-3 mb-1">
-          <div>
-            <h1 className="text-[17px] font-semibold tracking-tight text-slate-900">Expense</h1>
-          </div>
-          <div className="flex flex-wrap items-center justify-end gap-2.5">
-            <button
-              onClick={() => void refresh()}
-              className="h-8 px-3.5 text-[12px] font-medium text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 hover:shadow-md hover:shadow-slate-200 transition-all flex items-center gap-2"
-            >
-              <RefreshCw className="w-3.5 h-3.5" /> Refresh
-            </button>
-            {canManage && (
-              <button
-                onClick={() => { setEditTarget(null); setDialogOpen(true); }}
-                className="h-8 px-3.5 text-[12px] font-medium bg-primary text-white rounded-lg hover:bg-primary/90 hover:shadow-md hover:shadow-slate-300 transition-all flex items-center gap-2"
-              >
-                <Plus className="w-3.5 h-3.5" /> Catat Biaya
-              </button>
-            )}
-          </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="mr-auto text-[17px] font-semibold tracking-tight">Expense</h1>
+          {canManage && <Button variant={mine ? 'secondary' : 'ghost'} aria-pressed={mine}
+            onClick={() => { setMine(!mine); setPage(1); clearSelection(); }} size="sm">Expense Saya</Button>}
+          <Button variant="ghost" size="icon" aria-label="Refresh Expense" onClick={refresh}><RefreshCw /></Button>
+          <Tabs value={view} onValueChange={setView}><TabsList aria-label="Tampilan Expense">
+            <TabsTrigger value="kanban" className="gap-1 text-xs"><Columns3 className="size-4" />Kanban</TabsTrigger>
+            <TabsTrigger value="table" className="gap-1 text-xs"><List className="size-4" />Table List</TabsTrigger>
+          </TabsList></Tabs>
+          <Button size="sm" disabled={loading} onClick={() => { setEditTarget(null); setDialogOpen(true); }}><Plus />Create</Button>
         </div>
+        {loading ? <p role="status" className="text-sm">Memuat Expense…</p>
+          : errorMessage && <p role="alert" className="text-sm text-destructive">{errorMessage}</p>}
       </div>
-
+      {!loading && <ExpenseApprovals key={`${profile.id}-${mine}`} profile={profile} kanban={view === 'kanban'}
+        rows={ownId ? approvals.filter(row => row.creatorId === ownId) : approvals}
+        selected={selected} onSelect={setSelected} onChanged={refresh}
+        onPosted={() => { setPage(1); refresh(); }} />}
+      {view === 'table' && !loading && (
       <div className={cn('flex flex-col flex-1 min-h-0 pt-4 pb-5 overflow-hidden', TABLE_TEMPLATE_EDGE_PAD)}>
         {/* Bilah aksi massal — muncul hanya saat ada baris terpilih, memakai
             bentuk yang sudah dipakai tiga halaman lain. */}
@@ -600,7 +613,7 @@ export function ExpensePage() {
           <ColumnSettingsButton fields={filterFields} hidden={hiddenCols} onToggle={toggleCol} frozen={frozenCols} onToggleFreeze={toggleFreezeCol} onToggleFreezeAll={toggleFreezeAllCols} headerFrozen={headerFrozen} onToggleHeaderFrozen={setHeaderFrozen} />
           <ExportButton
             onClick={() => {
-              const csv = expensesToCsv(visibleRows);
+              const csv = expensesToCsv(visibleRows, true);
               const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
               const link = document.createElement('a');
               link.href = url;
@@ -610,7 +623,7 @@ export function ExpensePage() {
             }}
           />
           <span className="text-[11px] text-slate-400 ml-auto">
-            {visibleRows.length} dari {entries.length} catatan
+            {visibleRows.length} dari {list.length} catatan
           </span>
         </div>
 
@@ -619,26 +632,21 @@ export function ExpensePage() {
             {message}
           </div>
         )}
-        {errorMessage && (
-          <div className="mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[12px] text-red-700">
-            {errorMessage}
-          </div>
-        )}
-
         <div className={TABLE_TEMPLATE_WRAPPER}>
           <DataTable
             variant="plain"
             fillHeight
             fillTemplate
             columns={expenseColumns}
-            data={pagedRows as unknown as Record<string, unknown>[]}
+            data={pagedRows}
             selectedRows={selectedRows}
             onToggleRow={handleToggleRow}
-            onRowClick={(row) => setViewTarget(row as unknown as ExpenseEntry)}
-            rowActions={canManage ? (row) => {
+            onRowClick={openRow}
+            rowActions={(row) => {
+              if (row.approvalId || !canManage || typeof row.id !== 'number') {
+                return <Button variant="ghost" size="sm" onClick={() => openRow(row)}><Eye /> View</Button>;
+              }
               const entry = row as unknown as ExpenseEntry;
-              // Edit, lampiran, dan duplikasi GAJI tetap khusus finance.
-              // Hapus permanen memakai izin owner/finance tersendiri.
               const canWrite = !entry.benefitPaymentId && (entry.staffId === null || canEditSalary(profile.role));
               return (
                 <DropdownMenu>
@@ -691,7 +699,7 @@ export function ExpensePage() {
                   </DropdownMenuContent>
                 </DropdownMenu>
               );
-            } : undefined}
+            }}
             actionsLabel="Actions"
             hiddenColumns={hiddenCols}
             frozenColumns={frozenCols}
@@ -703,58 +711,44 @@ export function ExpensePage() {
             onPageSizeChange={(size) => { setPageSize(size); setPage(1); }}
             emptyMessage={
               <div className="py-10 text-center text-[13px] text-gray-400">
-                {entries.length === 0 ? 'Belum ada catatan biaya' : 'Tidak ada hasil yang cocok dengan filter'}
+                {list.length === 0 ? 'Belum ada catatan biaya' : 'Tidak ada hasil yang cocok dengan filter'}
               </div>
             }
           />
         </div>
       </div>
 
-      <ExpenseDialog
-        key={editTarget ? `edit-${editTarget.id}` : 'new'}
-        open={dialogOpen}
-        categories={categories}
-        vendors={vendors}
-        staffNames={staffNames}
-        staffs={staffs}
-        initial={editTarget}
-        actor={profile.displayName ?? null}
-        onOpenChange={(open) => { if (!open) { setDialogOpen(false); setEditTarget(null); } }}
-        onSaved={(savedMessage) => {
-          // Dibaca SEBELUM state dibersihkan di bawah: `id: 0` adalah penanda
-          // "belum tersimpan" yang dipakai jalur Duplicate, dan `null` adalah
-          // jalur "Catat Biaya". Keduanya pembuatan baru; selain itu berarti
-          // pengubahan baris yang sudah ada.
-          const isNew = editTarget === null || editTarget.id === 0;
-          setDialogOpen(false);
-          setEditTarget(null);
-          setErrorMessage(null);
-          setMessage(savedMessage);
-          // Tabel ini terbaru-di-atas, jadi baris yang baru disimpan —
-          // bertanggal hari ini — ada di halaman PERTAMA, bukan halaman
-          // terakhir. Tanpa lompat ini user yang berada di halaman 3 lalu
-          // menyimpan tidak melihat baris barunya. Hanya untuk PEMBUATAN
-          // BARU: menyunting baris di tengah daftar tidak boleh melempar
-          // user ke halaman pertama.
-          //
-          // Catatan jujur: bila user sengaja memilih tanggal mundur, barisnya
-          // masuk ke posisi tanggalnya, bukan ke paling atas — jadi lompatan
-          // ini bisa berhenti di halaman yang tidak memuatnya. Perilaku itu
-          // memang konsekuensi urutan tanggal, dan user tetap bisa
-          // menavigasi. (Dulu halaman terakhir — kini dibalik mengikuti
-          // aturan global terbaru-di-atas.)
-          if (isNew) setPage(1);
-          void refresh();
-        }}
-      />
+      )}
+
+      {dialogOpen && (!editTarget || !editTarget.id) && (
+        <ExpenseRequestDialog history={entries} categories={categories} vendors={vendors} initial={editTarget}
+          staffNames={staffNames} staffs={canManage ? staffs : []} actor={profile.displayName || profile.username}
+          onClose={() => { setDialogOpen(false); setEditTarget(null); }}
+          onSubmitted={() => {
+            setDialogOpen(false);
+            setEditTarget(null);
+            setPage(1);
+            refresh();
+          }} />
+      )}
+      {dialogOpen && editTarget && editTarget.id > 0 && (
+        <ExpenseDialog open categories={categories} vendors={vendors} staffNames={staffNames} staffs={staffs}
+          initial={editTarget} actor={profile.displayName ?? null}
+          onOpenChange={(open) => { if (!open) { setDialogOpen(false); setEditTarget(null); } }}
+          onSaved={(savedMessage) => {
+            setDialogOpen(false);
+            setEditTarget(null);
+            setErrorMessage(null);
+            setMessage(savedMessage);
+            void refresh();
+          }} />
+      )}
 
       {canDelete && (
         <PermanentDeleteDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}
           module="expense_entries" ids={deleteIds} onDeleted={handleDeleted} />
       )}
 
-      {/* View — memakai dialog yang sama dengan mode baca, bukan dialog kedua,
-          supaya keduanya tidak bisa berbeda soal cara menampilkan isi. */}
       <ExpenseDialog
         key={`view-${viewTarget?.id ?? 'none'}`}
         open={viewTarget !== null}

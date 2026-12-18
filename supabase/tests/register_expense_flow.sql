@@ -1,0 +1,40 @@
+-- Local rehearsal, no rows or ledger sequence consumed.
+begin;
+alter table public.expense_entries alter column id restart with 1900000000;
+do $$
+declare uid uuid; req uuid:=gen_random_uuid(); second_req uuid:=gen_random_uuid(); file_id uuid:=gen_random_uuid(); pid int; rev int; body jsonb; file jsonb; old_count int; media jsonb;
+begin
+ select id into strict uid from public.profiles where username='admin' and role='owner';
+ perform set_config('request.jwt.claim.sub',uid::text,true);
+ if has_table_privilege('authenticated','public.expense_entries','INSERT') or has_table_privilege('anon','public.expense_approvals','SELECT') then raise exception 'unexpected grants';end if;
+ select count(*) into old_count from public.expense_entries;
+ body:='{"entry_date":"2026-12-01","quantity":2,"unit_price":300,"shipping_admin":10,"discount_cashback":5,"vendor_name":"QA","type_name":"QA","main_category_name":"Ops","sub_category_name":"QA","item_name":"QA","total_payment":1000}';
+ file:='{"name":"qa.png","dataUrl":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="}';
+ perform public.expense_approval_submit(req,body,'Expense','Transfer',null);
+ perform public.expense_approval_submit(req,body,'Expense','Transfer',null);
+ perform public.expense_approval_submit(second_req,body,'Procurement','Transfer',file);
+ perform public.expense_approval_step(second_req,'REVIEW','Batal',null);
+ begin perform public.expense_approval_step(req,'REVIEW',null,null);raise exception 'allow missing';exception when others then if sqlerrm<>'INVOICE_REQUIRED' then raise;end if;end;
+ perform set_config('request.jwt.claim.sub',(select id::text from public.profiles where role='staff' limit 1),true);
+ if public.expense_approval_file(second_req,'invoice') is not null then raise exception 'private';end if;
+ begin perform public.expense_approval_step(req,'REVIEW',null,file);raise exception 'staff approval';exception when others then if sqlerrm<>'FORBIDDEN' then raise;end if;end;
+ perform set_config('request.jwt.claim.sub',uid::text,true);
+ perform public.expense_approval_step(req,'REVIEW',null,file);
+ perform public.expense_approval_step(req,'PAYMENT',null,file);
+ perform public.expense_approval_step(req,'RECEIVE',null,null);
+ if (select count(*) from public.expense_entries)<>old_count then raise exception 'early posting';end if;
+ perform public.expense_approval_step(req,'FINANCE',null,null);
+ begin perform public.expense_approval_step(req,'FINANCE',null,null);raise exception 'duplicate';exception when others then if sqlerrm<>'STALE_STAGE' then raise;end if;end;
+ if not exists(select from public.expense_entries where approval_id=req and total_payment=605) or (select count(*) from public.expense_entries)<>old_count+1 then raise exception 'posting'; end if;
+ if public.expense_approval_file(req,'payment') is distinct from file->>'dataUrl' or jsonb_array_length(public.expense_approval_list())<2 then raise exception 'read';end if;
+ select (v->>'id')::int,(v->>'revision')::int into strict pid,rev from jsonb_array_elements(public.design_register_list()) v limit 1;
+ media:=jsonb_build_array(file||jsonb_build_object('id',file_id,'drawing','[]'::jsonb));
+ perform public.design_register_save(pid,rev,'QA',media);
+ if public.design_media_content(file_id) is distinct from file->>'dataUrl' then raise exception 'file';end if;
+ media:=jsonb_build_array(((media->0)-'dataUrl')||jsonb_build_object('drawing','[{"x":5}]'::jsonb));
+ perform public.design_register_save(pid,rev+1,'QA',media);
+ if public.design_media_list(pid)#>>'{0,drawing,0,x}' is distinct from '5' then raise exception 'drawing';end if;
+ begin perform public.design_register_save(pid,rev,'Bad',media);raise exception 'lost update';exception when others then if sqlerrm<>'STALE_REVISION' then raise;end if;end;
+end $$;
+select 'PASS' result;
+rollback;

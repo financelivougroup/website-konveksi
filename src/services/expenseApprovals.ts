@@ -1,0 +1,77 @@
+import { supabase } from '@/lib/supabase';
+import { validateAttachment, type ApprovalStage } from '@/lib/expenseApproval';
+
+export interface ApprovalPayload {
+  entry_date: string; category_id: number | null; item_id: number | null;
+  type_name: string; main_category_name: string; sub_category_name: string; item_name: string; category_path: string;
+  vendor_id: number | null; staff_id: number | null; vendor_name: string; nama_barang: string; note: string; pic: string;
+  quantity: number; unit_price: number; shipping_admin: number; discount_cashback: number; flow_transaction: string;
+}
+interface RequestData {
+  id: string; payload: ApprovalPayload; transactionType: 'Expense' | 'Procurement'; paymentType: string;
+}
+export interface ExpenseApproval extends RequestData {
+  stage: ApprovalStage; createdAt: string; createdBy: string; creatorId: string;
+  expenseId: number | null; invoiceName: string | null; paymentName: string | null; reason: string | null;
+}
+
+const messages: Record<string, string> = {
+  STALE_STAGE: 'Tahap telah berubah. Tutup dan muat ulang daftar.', INVOICE_REQUIRED: 'Lampirkan invoice.',
+  PAYMENT_REQUIRED: 'Lampirkan bukti pembayaran.', FORBIDDEN: 'Anda tidak dapat melakukan aksi ini.',
+  INVALID_INPUT: 'Periksa data transaksi dan lampiran.', INVALID_FILE: 'Lampiran tidak valid.',
+  REQUEST_CONFLICT: 'Pengajuan sudah dikirim. Tutup lalu muat ulang daftar sebelum membuat pengajuan lain.',
+};
+async function rpc(name: string, args?: Record<string, unknown>) {
+  const { data, error } = await supabase.rpc(name, args);
+  if (error) {
+    const code = Object.keys(messages).find(key => error.message.includes(key));
+    throw new Error(code ? messages[code] : error.message);
+  }
+  return data;
+}
+
+async function attachment(file: File | null) {
+  if (!file) return null;
+  validateAttachment(file);
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = reader.onabort = () => reject(new Error('Lampiran gagal dibaca.'));
+    reader.readAsDataURL(file);
+  });
+  return { name: file.name, dataUrl };
+}
+
+export async function listApprovals(): Promise<ExpenseApproval[]> {
+  const data = await rpc('expense_approval_list');
+  if (!Array.isArray(data)) throw new Error('Daftar pengajuan tidak valid.');
+  return data.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+}
+
+export async function submitApproval(input: RequestData, file: File | null) {
+  const ok = await rpc('expense_approval_submit', {
+    p_id: input.id, p_payload: input.payload, p_transaction_type: input.transactionType,
+    p_payment_type: input.paymentType, p_invoice: await attachment(file),
+  });
+  if (ok !== true) throw new Error('Pengajuan belum terkonfirmasi.');
+}
+
+export async function stepApproval(row: ExpenseApproval, reason: string | null, file: File | null) {
+  if (reason !== null && !reason.trim()) throw new Error('Isi alasan penolakan.');
+  const ok = await rpc('expense_approval_step', {
+    p_id: row.id, p_stage: row.stage, p_reject_reason: reason?.trim() ?? null,
+    p_attachment: reason ? null : await attachment(file),
+  });
+  if (ok !== true) throw new Error('Perubahan belum terkonfirmasi.');
+}
+
+export async function downloadEvidence(row: ExpenseApproval, kind: 'invoice' | 'payment') {
+  const url = await rpc('expense_approval_file', { p_id: row.id, p_kind: kind });
+  if (typeof url !== 'string' || !/^data:(image\/(jpeg|webp|png)|application\/pdf);base64,/.test(url)) {
+    throw new Error('Lampiran tidak tersedia.');
+  }
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = (kind === 'invoice' ? row.invoiceName : row.paymentName) || kind;
+  link.click();
+}

@@ -57,13 +57,9 @@ test('Planning: 1 tabel utama fillTemplate dalam TABLE_TEMPLATE_WRAPPER, edge px
 });
 
 test('TargetJahit: semua tabel fillTemplate; Monthly standalone fillHeight, Total Akumulasi menyatu ke Utang Staff', () => {
-  assert.equal(count(target, /<DataTable\b/g), 7, 'TargetJahitPage punya 7 DataTable (blok Total Akumulasi per Penjahit yang terpisah sudah dihapus; kolomnya menyatu ke tabel Utang Staff)');
-  // Semua 7 tabel memakai fillTemplate, termasuk tabel Monthly utama yang
-  // kini standalone (TABLE_TEMPLATE_WRAPPER + fillHeight fillTemplate) —
-  // bukan lagi plain tanpa fillHeight yang terjepit di bawah wrapper konten
-  // overflow-y-auto (bug scroll 2026-12-13).
-  assert.equal(count(target, /fillTemplate/g), 7, 'ketujuh tabel memakai fillTemplate (termasuk Monthly yang kini standalone)');
-  assert.equal(count(target, /<div className=\{TABLE_TEMPLATE_WRAPPER\}>/g), 4, '4 tabel standalone (Monthly/backlog/utang/benefit) dibungkus TABLE_TEMPLATE_WRAPPER');
+  assert.equal(count(target, /<DataTable\b/g), 6);
+  assert.equal(count(target, /fillTemplate/g), 6);
+  assert.equal(count(target, /<div className=\{TABLE_TEMPLATE_WRAPPER\}>/g), 3);
   assert.doesNotMatch(target, /<div className=\{T_FILL\}>/, 'wrapper T_FILL berborder pembungkus tabel standalone hilang');
   // Wrapper konten TIDAK overflow sendiri dan rapat px-3: tiap tab memakai
   // pola template final (TABLE_TEMPLATE_WRAPPER + DataTable fillHeight),
@@ -78,11 +74,8 @@ test('TargetJahit: semua tabel fillTemplate; Monthly standalone fillHeight, Tota
   // Tabel Monthly standalone mengikuti template final: di dalam
   // TABLE_TEMPLATE_WRAPPER dengan fillHeight + fillTemplate.
   assert.match(target, /<div className=\{TABLE_TEMPLATE_WRAPPER\}>\s*<DataTable\s+variant="plain"\s+fillHeight\s+fillTemplate\s+columns=\{targetColumns\}/, 'tabel Monthly dalam TABLE_TEMPLATE_WRAPPER dengan fillHeight fillTemplate');
-  // Tabel Utang Staff gabungan: SATU DataTable, kolom akumulasi menyatu.
-  assert.match(target, /columns=\{debtColumns\}/, 'tabel utang memakai debtColumns gabungan');
-  assert.match(target, /personTotalsColumns\.slice\(1\)/, 'kolom akumulasi personTotalsColumns (tanpa Nama duplikat) digabung ke debtColumns');
-  assert.doesNotMatch(target, /key: 'cost',\s*\n\s*label: 'Realisasi Cost \/ Posisi'/, "kolom 'cost' settlement yang double meaning sudah diganti");
-  assert.match(target, /key: 'realisasiCostAccum',\s*\n\s*label: 'Realisasi Cost \/ Posisi'/, 'Realisasi Cost / Posisi kini dari realisasiCostAccum (hitungan klien)');
+  assert.match(target, /<StaffDebtCard .*onDetail=\{setStaffDetailId\}/);
+  assert.doesNotMatch(target, /columns=\{debtColumns\}/);
   // Tabel dialog/embedded tidak diubah strukturnya — hanya prop fillTemplate.
   assert.match(target, /columns=\{backlogDetailColumns\}/, 'backlog detail (expanded row) tetap');
   assert.match(target, /columns=\{backlogSummaryColumns\}/, 'backlog summary dialog tetap');
@@ -138,15 +131,12 @@ test('lebar kolom utama dari teks nyata DB lokal (padding 24 + safety), bukan te
   // Target Jahit: lebar per-kolom dari TARGET_COLUMN_WIDTHS — tidak lagi
   // seragam 130px. Nama terpanjang 21 char → 156px. Lima kolom akumulasi
   // per-bulan SUDAH DIHAPUS dari tabel Monthly utama (permintaan user);
-  // akumulasi kini hanya tampil di tabel gabungan Utang Staff
-  // (personTotalsColumns yang digabung ke debtColumns), satu baris per
-  // orang. Perhitungan akumulasi di targetCompute dan aliasnya TIDAK ikut
-  // dihapus.
+  // Akumulasi per orang sekarang ada di kartu Utang Staff.
   assert.match(target, /TARGET_COLUMN_WIDTHS/u, 'Target Jahit memakai peta lebar per kolom');
   assert.match(target, /nama: '156px'/, 'Target nama 156px (nama terpanjang 21 char)');
   const targetColumnsBlock = target.slice(target.indexOf('const TARGET_COLUMNS'), target.indexOf('];', target.indexOf('const TARGET_COLUMNS')));
   const widthsBlock = target.slice(target.indexOf('const TARGET_COLUMN_WIDTHS'), target.indexOf('};', target.indexOf('const TARGET_COLUMN_WIDTHS')));
-  const personTotalsBlock = target.slice(target.indexOf('const personTotalsColumns'), target.indexOf('const realisasiCostAccumByNama'));
+  const card = read('src/components/TargetJahit/StaffDebtCard.tsx');
   for (const key of ['targetAccum', 'realisasiAccum', 'selisihAccum', 'progressAccum']) {
     assert.doesNotMatch(targetColumnsBlock, new RegExp(`key: '${key}'`), `${key} tidak ada di TARGET_COLUMNS tabel Monthly utama`);
     assert.doesNotMatch(widthsBlock, new RegExp(`${key}:`), `${key} tidak ada di TARGET_COLUMN_WIDTHS tabel utama`);
@@ -154,43 +144,16 @@ test('lebar kolom utama dari teks nyata DB lokal (padding 24 + safety), bukan te
   assert.doesNotMatch(targetColumnsBlock, /key: 'statusFinalAkumulasi'/, 'statusFinalAkumulasi tidak ada di TARGET_COLUMNS tabel Monthly utama');
   assert.doesNotMatch(widthsBlock, /statusFinalAkumulasi:/, 'statusFinalAkumulasi tidak ada di TARGET_COLUMN_WIDTHS tabel utama');
   assert.doesNotMatch(target, /statusFinalAkumulasi: '166px'/, 'lebar Status Final | Akumulasi 166px lama sudah hilang dari tabel utama');
-  // Tabel gabungan Utang Staff menampung kelima label akumulasi (definisi
-  // tetap di personTotalsColumns, yang digabung via slice(1) ke debtColumns).
-  for (const label of ['Target Akumulasi', 'Realisasi Akumulasi', 'Selisih Akumulasi', 'Progress Akumulasi', 'Status Final | Akumulasi']) {
-    assert.match(personTotalsBlock, new RegExp(label.replace(/[|]/g, '\\|')), `personTotalsColumns tetap berisi "${label}"`);
+  assert.match(target, /canSeeDebt \? buildPersonAccumTotals\(allEnriched\) : \[\]/);
+  assert.match(target, /if \(canSeeDebt\) \{\s+for \(const row of allEnriched\)/);
+  for (const key of ['posisi', 'totalTarget', 'totalRealisasi', 'selisih', 'progress', 'statusFinalAkumulasi']) {
+    assert.ok(card.includes(`accum.${key}`));
   }
-  assert.match(personTotalsBlock, /key: 'statusFinalAkumulasi'/, 'personTotalsColumns tetap berisi statusFinalAkumulasi');
-  assert.match(personTotalsBlock, /key: 'posisi'/, 'personTotalsColumns tetap berisi kolom Posisi (badge POSISI_TONE)');
-  assert.match(personTotalsBlock, /POSISI_TONE\[s\] \?\? 'slate'/, 'badge Posisi memakai POSISI_TONE');
-  // Urutan kolom akhir tabel utang gabungan (dipin urutannya, bukan sekadar
-  // ada): Nama, Posisi, Target Akumulasi, Realisasi Akumulasi, Selisih
-  // Akumulasi, Progress Akumulasi, Status Final | Akumulasi, Gaji diterima |
-  // Akumulasi, Realisasi Cost / Posisi, Utang sebelum benefit, Benefit untuk
-  // potong utang, Sisa utang. Kolom akumulasi+cost hanya untuk canSeeDebt.
-  const debtColumnsBlock = target.slice(target.indexOf('const debtColumns'), target.indexOf("  );", target.indexOf('const debtColumns')));
-  assert.match(debtColumnsBlock, /canSeeDebt \? personTotalsColumns\.slice\(1\)/, 'kolom akumulasi hanya untuk canSeeDebt (seperti roleColumns)');
-  const labelOrder = [
-    ...debtColumnsBlock.matchAll(/label: '([^']+)'/g),
-  ].map((m) => m[1]);
-  assert.deepEqual(labelOrder, [
-    'Nama',
-    'Gaji diterima | Akumulasi',
-    'Realisasi Cost / Posisi',
-    'Sisa utang',
-  ], 'label literal di debtColumns: hanya kolom non-akumulasi (akumulasi datang dari personTotalsColumns)');
-  const personLabelOrder = [...personTotalsBlock.matchAll(/label: '([^']+)'/g)].map((m) => m[1]);
-  assert.deepEqual(personLabelOrder, [
-    'Nama',
-    'Posisi',
-    'Target Akumulasi',
-    'Realisasi Akumulasi',
-    'Selisih Akumulasi',
-    'Progress Akumulasi',
-    'Status Final | Akumulasi',
-  ], 'urutan personTotalsColumns: Nama lalu keenam kolom akumulasi berurutan');
-  assert.match(target, /'debtBeforeBenefit','Utang sebelum benefit'/, 'kolom Utang sebelum benefit dipertahankan');
-  assert.match(target, /'benefitOffset','Benefit untuk potong utang'/, 'kolom Benefit untuk potong utang dipertahankan');
-  assert.doesNotMatch(target, /key: 'realisasiCostPosisi',\s*\n\s*label: 'Realisasi Cost/, 'tidak ada kolom dobel realisasiCostPosisi di tabel gabungan');
+  for (const key of ['debtBeforeBenefit', 'benefitOffset', 'debt']) assert.ok(card.includes(`person?.${key}`));
+  assert.match(card, /targets\.reduce\(.*item\.realisasiCostPosisi/);
+  assert.match(card, /sticky left-0/);
+  assert.match(card, /sticky right-0/);
+  assert.match(card, /<TableHead scope="col" .*Akumulasi/);
   assert.match(target, /width: TARGET_COLUMN_WIDTHS\[c\.key\] \?\? '130px'/, 'targetColumns memakai TARGET_COLUMN_WIDTHS dengan fallback 130px');
   assert.doesNotMatch(target, /width: '130px',\s*align: c\.align/, 'lebar seragam 130px lama sudah diganti peta per kolom');
 });

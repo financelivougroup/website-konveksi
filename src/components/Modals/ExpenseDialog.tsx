@@ -30,6 +30,7 @@ import {
   parseOptionalAmount,
   validateAmounts,
 } from '@/lib/expenseTotals';
+import { flowOptions } from '@/lib/expenseApproval';
 import { pathOf, type ExpenseCategory } from '@/lib/expenseCategories';
 import { formatCurrency } from '@/lib/utils';
 import type { VendorRow } from '@/services/vendors';
@@ -74,22 +75,6 @@ function today(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-/**
- * Sumber dana — daftar dari user, apa adanya.
- *
- * `REIMBURSEMENT` bukan sekadar salah satu pilihan: memilihnya memunculkan
- * kolom **Proof Payment** (foto bukti bayar dari PIC), karena hanya pengajuan
- * reimburse yang memerlukan bukti serah-terima uang.
- */
-const FLOW_TRANSACTION_OPTIONS = [
-  'LIVOU TRANSFER',
-  'REIMBURSEMENT',
-  'SALDO SHOPEE',
-  'SALDO LALAMOVE',
-  'DEPOSIT CASH',
-];
-
-/** Sumber dana yang menuntut bukti pembayaran. */
 const FLOW_REQUIRING_PROOF = 'REIMBURSEMENT';
 
 /** Terjemahkan pelanggaran database ke kalimat yang bisa ditindaklanjuti. */
@@ -131,9 +116,7 @@ export function ExpenseDialog({
   onOpenChange,
   onSaved,
 }: ExpenseDialogProps) {
-  // Baris dengan id 0 adalah hasil "Duplicate" — belum ada di database, jadi
-  // dialog memperlakukannya sebagai pembuatan baru, bukan pengubahan.
-  const isEdit = initial !== null && initial.id !== 0;
+  const isEdit = initial !== null && initial.id > 0 && !initial.approvalId && !readOnly;
 
   const [selection, setSelection] = useState<CategorySelection>(() =>
     initial
@@ -220,31 +203,19 @@ export function ExpenseDialog({
   const isValid = assembled !== null;
 
   async function handleSave() {
-    if (!assembled || saving) return;
+    if (!isEdit || !assembled || saving) return;
     setSaving(true);
     setError(null);
 
     // Sengaja memakai hasil rakitan dari helper murni, bukan menyusun ulang di
     // sini — supaya nama kategori yang tersimpan persis sama dengan yang diuji.
-    let saved: ExpenseEntry | null = null;
-
-    if (isEdit) {
-      const { data, error: updateError } = await expenseSvc.update(initial.id, assembled);
-      if (updateError || !data) {
-        setSaving(false);
-        setError(friendlyError(updateError ?? new Error('Catatan gagal disimpan.')));
-        return;
-      }
-      saved = data;
-    } else {
-      const { data, error: createError } = await expenseSvc.create(assembled);
-      if (createError || !data) {
-        setSaving(false);
-        setError(friendlyError(createError ?? new Error('Catatan gagal disimpan.')));
-        return;
-      }
-      saved = data;
+    const { data, error: updateError } = await expenseSvc.update(initial.id, assembled);
+    if (updateError || !data) {
+      setSaving(false);
+      setError(friendlyError(updateError ?? new Error('Catatan gagal disimpan.')));
+      return;
     }
+    let saved = data;
 
     // Lampiran diunggah SETELAH baris tersimpan, karena path-nya memuat id
     // catatan. Kalau unggahan gagal, catatannya sudah tersimpan — itu
@@ -281,11 +252,7 @@ export function ExpenseDialog({
     }
 
     setSaving(false);
-    onSaved(
-      isEdit
-        ? `Catatan ${formatCurrency(saved.totalPayment)} diperbarui.`
-        : `Catatan ${formatCurrency(saved.totalPayment)} tersimpan.`,
-    );
+    onSaved(`Catatan ${formatCurrency(saved.totalPayment)} diperbarui.`);
   }
 
   return (
@@ -293,7 +260,7 @@ export function ExpenseDialog({
       <DialogContent className="sm:max-w-[560px] max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="text-[14px]">
-            {readOnly ? 'Lihat Catatan Biaya' : isEdit ? 'Edit Catatan Biaya' : 'Catat Biaya Baru'}
+            {readOnly ? 'Lihat Catatan Biaya' : 'Edit Catatan Biaya'}
           </DialogTitle>
           <DialogDescription className="sr-only">
             Form catatan biaya.
@@ -307,6 +274,7 @@ export function ExpenseDialog({
             </p>
           )}
 
+          {initial && !initial.categoryId && <p className="text-sm">{initial.categoryPath || [initial.typeName, initial.mainCategoryName, initial.subCategoryName, initial.itemName].filter(Boolean).join(' › ')}</p>}
           <ExpenseCategoryCascade
             rows={categories}
             value={selection}
@@ -462,7 +430,7 @@ export function ExpenseDialog({
                 id="expense-flow"
                 value={flowTransaction}
                 onValueChange={setFlowTransaction}
-                options={toOptions(FLOW_TRANSACTION_OPTIONS)}
+                options={toOptions(flowOptions)}
                 placeholder="Pilih sumber dana…"
                 disabled={saving || readOnly}
               />
@@ -554,7 +522,7 @@ export function ExpenseDialog({
                 type="button"
                 className="h-8 text-[12px]"
                 onClick={() => void handleSave()}
-                disabled={!isValid || saving}
+                disabled={!isEdit || !isValid || saving}
               >
                 {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Simpan
               </Button>

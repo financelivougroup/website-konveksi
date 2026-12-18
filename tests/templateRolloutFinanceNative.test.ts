@@ -97,7 +97,7 @@ test('Expense: fillTemplate pada ledger saja; urutan terbaru-di-atas & lompat ha
   assert.match(expense, /<div className="px-6 pt-3 pb-0">/, 'header halaman tetap px-6');
   // Perilaku bisnis yang disengaja TIDAK disentuh oleh styling ini: entri baru
   // di save -> halaman 1 (tabel terbaru-di-atas), bukan LAST_PAGE lama.
-  assert.match(expense, /if \(isNew\) setPage\(1\);/, 'entri baru tetap melompat ke halaman pertama (terbaru-di-atas)');
+  assert.match(expense, /onPosted=\{\(\) => \{ setPage\(1\);/, 'entri baru tetap melompat ke halaman pertama (terbaru-di-atas)');
   assert.doesNotMatch(expense, /LAST_PAGE/, 'tidak ada perilaku LAST_PAGE/scroll-to-bottom yang dihidupkan kembali');
   assert.match(expenseTag, /selectedRows=\{selectedRows\}/, 'selection dipertahankan');
   assert.match(tagWindow(expense, expenseStart), /onPageChange=\{setPage\}/, 'pagination halaman dipertahankan');
@@ -169,14 +169,13 @@ for (const [name, src] of NATIVE_PAGES) {
   });
 }
 
-test('RegisterProduct: semantik sel dipertahankan (mono kode, tabular tanggal, badge, foto, edit)', () => {
-  assert.match(registerProduct, /<span className="font-mono text-xs font-normal">\{row\.kode_produk\}<\/span>/, 'kode produk tetap font-mono');
-  assert.match(registerProduct, /<TableCell className="tabular-nums">/, 'tanggal approve tetap tabular-nums');
-  assert.match(registerProduct, /Kode tertunda/, 'badge kode tertunda dipertahankan');
-  assert.match(registerProduct, /row\.foto_url/, 'foto produk dipertahankan');
-  assert.match(registerProduct, /aria-label=\{`Edit \$\{row\.kode_produk\}`\}/, 'tombol edit dipertahankan');
-  assert.match(registerProduct, /<TableCell className="font-normal">\{row\.nama_produk\}<\/TableCell>/, 'nama produk font-normal (bukan semibold lama)');
-  assert.doesNotMatch(registerProduct, /<TableCell className="font-medium">/, 'tidak ada sel semibold lama tersisa');
+test('RegisterProduct: kode tetap mono, tanggal tabular, kedua tampilan membuka foto dan editor', () => {
+  assert.match(registerProduct, /<span className="font-mono text-xs font-normal">\{row\.kodeProduk\}<\/span>/);
+  assert.match(registerProduct, /<TableCell className="tabular-nums">/);
+  assert.match(registerProduct, /<TableCell>\{row\.sampleCode\}<\/TableCell>/);
+  assert.equal(registerProduct.match(/<DesignCover row=/g)?.length, 2);
+  assert.match(registerProduct, /<ProductViewer/);
+  assert.match(registerProduct, /<strong>\{row\.product\}<\/strong>/);
 });
 
 test('RegisterMaterial: badge status aktif/nonaktif dan tombol edit dipertahankan', () => {

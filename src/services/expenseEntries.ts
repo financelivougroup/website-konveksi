@@ -25,6 +25,7 @@ function mapRow(row: Record<string, unknown>): ExpenseEntry {
     itemId: (row.item_id as number | null) ?? null,
     vendorId: (row.vendor_id as number | null) ?? null,
     staffId: (row.staff_id as number | null) ?? null,
+    approvalId: (row.approval_id as string | null) ?? null,
     benefitPaymentId: (row.benefit_payment_id as string | null) ?? null,
     vendorName: (row.vendor_name as string) ?? '',
     quantity: Number(row.quantity ?? 0),
@@ -184,16 +185,6 @@ function toDbInput(input: ExpenseWriteInput) {
     proof_url: input.proofUrl,
     input_by: input.inputBy,
   }
-}
-
-export async function create(input: ExpenseWriteInput): Promise<{ data: ExpenseEntry | null; error: Error | null }> {
-  const { data, error } = await supabase
-    .from(TABLE)
-    .insert(toDbInput(input))
-    .select()
-    .single()
-  if (error) return { data: null, error }
-  return { data: data ? mapRow(data as Record<string, unknown>) : null, error: null }
 }
 
 export async function update(id: number, input: ExpenseWriteInput): Promise<{ data: ExpenseEntry | null; error: Error | null }> {

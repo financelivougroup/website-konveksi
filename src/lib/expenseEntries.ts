@@ -49,6 +49,7 @@ export interface ExpenseEntry {
   staffId: number | null;
   /** Linked settlement payments are managed only through Target Jahit. */
   benefitPaymentId?: string | null;
+  approvalId?: string | null;
   /**
    * Nama pihak yang dibayar, DISALIN saat dicatat. Untuk baris gaji berisi
    * **nama karyawan**, bukan nama vendor — alasannya sama dengan nama kategori:
@@ -384,10 +385,13 @@ export interface ExpenseFilters {
  * Saring baris expense. Slicer bersifat AND, dan filter kosong mengembalikan
  * array yang SAMA (bukan salinan) supaya identitasnya stabil untuk memo.
  */
-export function filterExpenses(
-  rows: readonly ExpenseEntry[],
+type ExpenseFields = Pick<ExpenseEntry, 'entryDate' | 'mainCategoryName' | 'typeName' | 'vendorName' | 'note'
+  | 'categoryPath' | 'itemName' | 'namaBarang' | 'pic' | 'flowTransaction' | 'inputBy' | 'totalPayment'> & { stageLabel?: string };
+
+export function filterExpenses<T extends ExpenseFields>(
+  rows: readonly T[],
   filters: ExpenseFilters,
-): readonly ExpenseEntry[] {
+): readonly T[] {
   const { month, type, mainCategory } = filters;
   // Di-trim lebih dulu: kueri berisi spasi saja secara makna sama dengan tanpa
   // kueri, jadi ia harus ikut jalur "tidak menyaring" dan mengembalikan array
@@ -401,6 +405,7 @@ export function filterExpenses(
     if (mainCategory && row.mainCategoryName !== mainCategory) return false;
     if (needle) {
       const haystack = [
+        row.stageLabel,
         row.vendorName,
         row.note,
         row.categoryPath,
@@ -418,7 +423,7 @@ export function filterExpenses(
 }
 
 /** Opsi slicer diturunkan dari data yang ada, bukan daftar tetap. */
-export function valueOptions(rows: readonly ExpenseEntry[], key: 'type' | 'mainCategory'): string[] {
+export function valueOptions(rows: readonly ExpenseFields[], key: 'type' | 'mainCategory'): string[] {
   const seen = new Set<string>();
   for (const row of rows) {
     const value = key === 'type' ? row.typeName : row.mainCategoryName;
@@ -431,7 +436,7 @@ export function valueOptions(rows: readonly ExpenseEntry[], key: 'type' | 'mainC
  * Opsi bulan, terbaru dulu — kebalikan dari tren yang kronologis, karena di
  * slicer yang dicari adalah bulan terkini, bukan yang paling lama.
  */
-export function monthFilterOptions(rows: readonly ExpenseEntry[]): Array<{ value: string; label: string }> {
+export function monthFilterOptions(rows: readonly ExpenseFields[]): Array<{ value: string; label: string }> {
   const seen = new Set<string>();
   for (const row of rows) {
     const month = String(row.entryDate ?? '').slice(0, 7);
@@ -448,7 +453,9 @@ function csvCell(value: unknown): string {
   return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
-export function expensesToCsv(rows: readonly ExpenseEntry[]): string {
+type ExportRow = ExpenseFields & Pick<ExpenseEntry, 'subCategoryName' | 'quantity' | 'unitPrice' | 'total' | 'shippingAdmin' | 'discountCashback'> & { id: string | number };
+
+export function expensesToCsv(rows: readonly ExportRow[], includeStage = false): string {
   // "Vendor / Karyawan": satu kolom memuat dua kemungkinan pihak yang dibayar.
   // Baris gaji mengisi kolom ini dengan NAMA KARYAWAN (lihat `vendorName`),
   // jadi menamainya hanya "Vendor" akan menyesatkan pembaca CSV.
@@ -456,6 +463,7 @@ export function expensesToCsv(rows: readonly ExpenseEntry[]): string {
     'Date Invoice', 'Main Category', 'Sub Category', 'Item', 'Nama Barang', 'Vendor / Karyawan',
     'Jumlah', 'Harga/Item', 'Total', 'Ongkir + Admin', 'Discount/Cashback', 'Total Payment',
     'Flow Transaction', 'PIC', 'Keterangan', 'Input By',
+    ...(includeStage ? ['Tahap', 'Nominal Pengajuan'] : []),
   ];
   // Nominal tidak valid ditulis 0, tidak dibiarkan menjadi teks 'NaN' di berkas
   // yang dibuka user di Excel.
@@ -472,11 +480,12 @@ export function expensesToCsv(rows: readonly ExpenseEntry[]): string {
     money(row.total),
     money(row.shippingAdmin),
     money(row.discountCashback),
-    money(row.totalPayment),
+    typeof row.id === 'number' ? money(row.totalPayment) : '',
     row.flowTransaction,
     row.pic,
     row.note,
     row.inputBy ?? '',
+    ...(includeStage ? [row.stageLabel, typeof row.id === 'string' ? money(row.totalPayment) : ''] : []),
   ].map(csvCell).join(','));
   return [header.join(','), ...lines].join('\n');
 }

@@ -77,10 +77,10 @@ test('TargetJahit content wrapper does not nest a second vertical scroller', () 
   assert.match(page, /cn\('flex flex-col flex-1 min-h-0 overflow-hidden pt-4 pb-5', TABLE_TEMPLATE_EDGE_PAD\)/);
   assert.doesNotMatch(page, /cn\('flex flex-col flex-1 min-h-0 overflow-y-auto pt-4 pb-5'/);
   assert.match(page, /<div className=\{TABLE_TEMPLATE_WRAPPER\}>\s*<DataTable\s+variant="plain"\s+fillHeight\s+fillTemplate\s+columns=\{targetColumns\}/, 'Monthly standalone dalam TABLE_TEMPLATE_WRAPPER');
-  assert.match(page, /columns=\{debtColumns\}/, 'utang memakai debtColumns gabungan');
+  assert.match(page, /overflow-y-auto pb-3" aria-label="Kartu Utang Staff"[\s\S]{0,120}<StaffDebtCard/);
   assert.doesNotMatch(page, /<h2[^>]*>Total Akumulasi per Penjahit<\/h2>/, 'blok Total Akumulasi di tab Target sudah dihapus');
   const scrollers = [...page.matchAll(/overflow-y-auto/g)].map((m) => page.slice(Math.max(0, m.index - 160), m.index + 40));
   for (const ctx of scrollers) {
-    assert.match(ctx, /Dialog|px-6 py-5/, 'overflow-y-auto tersisa hanya di badan dialog detail overlay');
+    assert.match(ctx, /Dialog|px-6 py-5|debtPagination/, 'scroll vertikal hanya di dialog atau daftar kartu utang');
   }
 });
