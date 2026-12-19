@@ -2,12 +2,11 @@ import { cn } from '@/lib/utils';
 
 // Scoped adaptation of reui/radix-nova/c-table-12: zero-padding card,
 // neutral header/dividers and compact rows. Never apply to global data tables.
-export const BOM_TABLE_CARD = 'min-w-0 w-full overflow-hidden p-0 shadow-none';
+export const BOM_TABLE_CARD = 'bom-table-surface min-w-0 w-full overflow-hidden p-0 shadow-none';
 export const BOM_TABLE_CONTENT = 'min-w-0 p-0';
 export const BOM_TABLE = 'w-full min-w-[560px] text-[12px] [&_th]:h-9 [&_th]:px-3 [&_th]:text-left [&_th]:text-[11px] [&_th]:font-semibold [&_th]:uppercase [&_th]:tracking-wide [&_th]:whitespace-nowrap [&_th]:text-muted-foreground [&_td]:px-3 [&_td]:py-2 [&_td]:align-middle [&_input]:h-8 [&_input]:w-full [&_input]:min-w-0 [&_input[type=number]]:text-right [&_input[type=number]]:tabular-nums';
-// Existing DataTable renderers retain their event/column contracts; only these
-// explicitly opted-in embedded BOM/variation surfaces override enterprise chrome.
-export const BOM_TABLE_EMBEDDED = 'min-w-0 overflow-x-auto rounded-lg border border-border bg-card [&_table]:min-w-[560px] [&_table]:text-sm [&_thead_tr]:!border-b [&_thead_tr]:!border-border [&_thead_tr]:!bg-transparent [&_th]:!h-10 [&_th]:!px-3 [&_th]:!py-2 [&_th]:!font-medium [&_th]:!text-muted-foreground [&_tbody_tr]:!bg-transparent [&_tbody_tr]:!border-border [&_tbody_tr:hover]:!bg-muted/50 [&_td]:!px-3 [&_td]:!py-2';
+// Shared by Production Order detail grids; the lifecycle panel owns the List palette.
+export const BOM_TABLE_EMBEDDED = 'min-w-0 overflow-x-auto rounded-lg bg-card';
 
 // ===== Data table design system (formal/enterprise) =====
 // Zebra rows #FFFFFF/#F9FAFB, hover #F0F1F3, selected #EFF6FF.

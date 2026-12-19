@@ -20,3 +20,14 @@ test('incomplete plans do not present partial requirements', () => {
   }
   assert.equal(totalMaterialPlan([]), null);
 });
+import { sizedRequirement, productionSizes } from '../src/lib/materialRequirement.ts';
+
+test('size rates replace the shared rate; colours share one size without rounding', () => {
+  const plans = [{size:'S', plannedQuantity:3}, {size:' m ', plannedQuantity:5}, {size:'M', plannedQuantity:2}, {size:'L', plannedQuantity:4}];
+  const rates = [{size:'S', qtyPerPiece:1.2}, {size:'M', qtyPerPiece:1.5}, {size:'L', qtyPerPiece:1.725}];
+  assert.deepEqual(productionSizes(plans), ['S','M','L']);
+  assert.equal(sizedRequirement(rates, plans), '21');
+  assert.equal(sizedRequirement(rates.slice(1), plans), '17,4');
+  assert.equal(sizedRequirement(rates, [...plans,{size:'M', plannedQuantity:null}]), '—');
+  assert.equal(sizedRequirement(rates, plans.slice(1)), '—');
+});

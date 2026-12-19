@@ -78,24 +78,12 @@ test('pencarian Target memakai label kanonik + monthKey, bukan teks bulan mentah
   assert.match(page, /\{formatMonthYearFromYm\(src\.bulan_tahun\)\}/);
 });
 
-test('laporan: tabel Detail per Bulan terbaru dulu (urutan lib), grafik kronologis menaik', () => {
-  // Kontrak lib (`targetJahitReport.ts`): `buildPenjahitMonthRows` mengembalikan
-  // TERBARU DULU. Halaman harus menampilkannya apa adanya di tabel, dan mengirim
-  // salinan `kronologisMenaik` ke grafik — bukan membalik dua kali.
-  assert.match(reportPage, /const chartPenjahitMonths = useMemo\(\(\) => kronologisMenaik\(penjahitMonths\), \[penjahitMonths\]\);/);
-  assert.match(reportPage, /<TargetRealisasiChart months=\{chartPenjahitMonths\} mode=\{modePcs\}/);
-  assert.match(reportPage, /<TargetRealisasiChart months=\{chartMonths\} mode=\{modePcs\}/);
-  assert.match(reportPage, /<CostRealisasiChart months=\{chartMonths\} mode=\{modeCost\}/);
-  // Sel tabel Detail per Bulan membaca `penjahitMonths` (urutan lib), bukan
-  // salinan grafik. Titik awal = heading JSX-nya, bukan komentar di atas
-  // `chartPenjahitMonths` yang juga menyebut frasa yang sama.
-  const detailStart = reportPage.indexOf('Detail per Bulan{selectedPenjahit');
-  assert.ok(detailStart > -1, 'seksi Detail per Bulan ada');
-  const tbody = reportPage.slice(detailStart, detailStart + 4000);
-  assert.match(tbody, /penjahitMonths\.map\(\(m, i\) =>/);
-  assert.doesNotMatch(tbody, /chartPenjahitMonths\.map/);
-  // Tidak ada definisi ulang lokal `penjahitMonthsTable`/`penjahitMonthsChart`
-  // ([...].reverse()) yang bisa membalik lagi urutan lib.
-  assert.doesNotMatch(reportPage, /penjahitMonthsTable|penjahitMonthsChart/);
-  assert.doesNotMatch(reportPage, /\.\.\.penjahitMonths\]\.reverse\(\)|\[\.\.\.months\]\.reverse\(\)/);
+test('only the new report dashboard remains, with a shadcn calendar and period picker', () => {
+  const dashboard = readFileSync(new URL('../src/components/Laporan/TargetDashboard.tsx', import.meta.url), 'utf8');
+  const picker = readFileSync(new URL('../src/components/Laporan/ReportDatePicker.tsx', import.meta.url), 'utf8');
+  assert.match(reportPage, /<TargetDashboard /);
+  assert.doesNotMatch(reportPage + dashboard, /Detail bulanan|TargetRealisasiChart|CostRealisasiChart|Kembali ke dashboard/);
+  assert.match(dashboard, /<ReportDatePicker value=\{key\}/);
+  assert.match(picker, /<Calendar mode="range" locale=\{id\} weekStartsOn=\{1\}/);
+  assert.match(picker, /choose\(monday\(date\)\)/);
 });

@@ -11,7 +11,7 @@ test('desktop sidebar is rail-only: no collapse toggle, no permanent panel', () 
   assert.doesNotMatch(sidebar, /data-module-panel-shell/);
   assert.doesNotMatch(sidebar, /group-data-\[collapsible=icon\]:hidden/);
   // Panel hanya dirender di Sheet mobile, bukan menetap di desktop.
-  assert.match(sidebar, /\{isMobile && \(/);
+  assert.match(sidebar, /\{isMobile && activeModuleDef && \(/);
 });
 
 test('rail keeps its 64px width and hosts the team switcher + user block', () => {

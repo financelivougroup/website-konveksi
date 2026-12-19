@@ -151,8 +151,8 @@ test('accessory BOM matches the sheet columns and has no TTD/Convert Yard', () =
 });
 
 test('total qty is qty/pcs x totalPcs and totalPcs null renders a dash', () => {
-  assert.match(card, /const total = totalPcs == null \? null : line\.quantity \* totalPcs;/);
-  assert.match(card, /\{total == null \? '—' : formatQty\(total\)\}/);
+  assert.match(card, /const total = line\.sizeRates \|\| totalPcs == null \? null : line\.quantity \* totalPcs;/);
+  assert.match(card, /sizedRequirement\(line\.sizeRates, plans\) : total == null \? '—' : formatQty\(total\)\}/);
   assert.equal(Number(0.3 * 152), 45.6);
 });
 
@@ -167,7 +167,7 @@ test('photo cell uploads per row and is read-only when locked', () => {
 
 test('Prepare renders the accessory BOM last with orderId, lines, totalPcs and locked', () => {
   // Order hasil import tidak punya snapshot sampling; BOM tetap dirender kosong.
-  assert.match(panel, /<AccessoryBomCard orderId=\{orderId\} lines=\{value\.snapshot\?\.lines \?\? \[\]\} totalPcs=\{totalPcs\} locked=\{locked\} onBusyChange=\{setAccessoryBusy\} \/>/);
+  assert.match(panel, /<AccessoryBomCard orderId=\{orderId\} lines=\{value\.snapshot\?\.lines \?\? \[\]\} totalPcs=\{totalPcs\} locked=\{locked\} onBusyChange=\{setAccessoryBusy\} plans=\{value\.plans\} \/>/);
   assert.ok(panel.indexOf('<MarkerOutput') < panel.indexOf('<AccessoryBomCard'));
   assert.doesNotMatch(panel, /aria-label="Bill of material"/);
 });

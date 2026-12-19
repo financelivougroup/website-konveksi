@@ -15,14 +15,14 @@ import { PageFooter } from '@/components/Table/PageFooter';
 import { ReceiveProof } from '@/components/Production/ReceiveProof';
 import PublicReceiveForm from './PublicReceiveForm';
 
-export default function ReceiveBarangPage({ initialOrderId = null }: { initialOrderId?: string | null } = {}) {
+export default function ReceiveBarangPage({ initialOrderId = null, readOnly = false }: { readOnly?: boolean; initialOrderId?: string | null } = {}) {
   const [queue, setQueue] = useState<ReceiveFormData[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
   const { profile } = useAuth();
-  const canWrite = ['owner', 'finance', 'inventory'].includes(profile.role);
+  const canWrite = !readOnly && ['owner', 'finance', 'inventory'].includes(profile.role);
   const [entry, setEntry] = useState<ReceiveFormData | null>(null);
   const [historyOrder, setHistoryOrder] = useState<string | null>(null);
   const [history, setHistory] = useState<ReceiptHistoryLine[]>([]);

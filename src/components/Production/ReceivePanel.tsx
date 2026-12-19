@@ -325,7 +325,7 @@ export function ReceiveSummary({ orderId, clientName, onOpen }: { orderId: strin
                 {row.materialId}
                 {received?.photoPath && <ReceiveProof path={received.photoPath} />}
               </TableCell>
-              <TableCell className="text-right tabular-nums">{row.qtyPerPiece.toLocaleString('id-ID')}</TableCell>
+              <TableCell className="text-right tabular-nums">{row.sizeRates?.map(rate => <div key={rate.size}>{rate.size}: {rate.qtyPerPiece.toLocaleString('id-ID', { maximumFractionDigits: 15 })}</div>) ?? row.qtyPerPiece.toLocaleString('id-ID')}</TableCell>
               <TableCell>{row.unit}</TableCell>
               <TableCell className="text-[12px]">
                 {received

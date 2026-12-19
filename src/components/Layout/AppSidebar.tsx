@@ -4,11 +4,12 @@ import { TeamSwitcher } from './TeamSwitcher';
 import { NavMain } from './NavMain';
 import { NavRail } from './NavRail';
 import { NavUser } from './NavUser';
-import { entryForModule, findModule, moduleForView, type SidebarModuleId } from '@/data/navigation';
+import { entryForModule, findModule, visibleModules, moduleForView, type SidebarModuleId } from '@/data/navigation';
 import type { ModuleId } from '@/types';
 
 interface AppSidebarProps {
-  currentView: ModuleId | 'qr-prototype' | 'qr-operator';
+  canOpen?: (view: string) => boolean;
+  currentView: ModuleId | 'atur-akses' | 'qr-prototype' | 'qr-operator';
   onSwitchView: (view: string) => void;
   renames?: Record<string, string>;
   samplingActive?: boolean;
@@ -32,6 +33,7 @@ interface AppSidebarProps {
  * aktif yang bisa di-tap, dan klik ikon langsung berpindah modul.
  */
 export function AppSidebar({
+  canOpen,
   currentView,
   onSwitchView,
   renames = {},
@@ -46,7 +48,8 @@ export function AppSidebar({
 
   const activeView = samplingActive ? 'sampling' : currentView;
   const activeModule = moduleForView(activeView);
-  const activeModuleDef = findModule(activeModule);
+  const modules = canOpen ? visibleModules(canOpen, qrOperatorEnabled, Boolean(qrPrototypeLabel)) : undefined;
+  const activeModuleDef = modules ? modules.find(m => m.id === activeModule) ?? modules[0] : findModule(activeModule);
 
   // View terakhir yang dipakai tiap modul, supaya mengklik rail kembali ke
   // halaman yang terakhir dibuka di modul itu — bukan selalu item pertama.
@@ -59,7 +62,8 @@ export function AppSidebar({
   }, [activeView]);
 
   const handleSelectModule = (moduleId: SidebarModuleId) => {
-    const module = findModule(moduleId);
+    const module = modules ? modules.find(m => m.id === moduleId) : findModule(moduleId);
+    if (!module) return;
     const target = entryForModule(module, { qrOperatorEnabled, qrPrototypeLabel }, lastViewByModule.current[moduleId]);
     if (target) onSwitchView(target);
   };
@@ -72,6 +76,7 @@ export function AppSidebar({
     >
       <div className="flex h-full min-h-0 w-full" data-sidebar-state={state}>
         <NavRail
+          modules={modules}
           activeModule={activeModule}
           currentView={samplingActive ? 'sampling' : currentView}
           onSelectModule={handleSelectModule}
@@ -85,7 +90,7 @@ export function AppSidebar({
         />
         {/* Mobile Sheet: tanpa hover, daftar modul aktif ditampilkan langsung
             di samping rail. Desktop tidak merender panel apa pun di sini. */}
-        {isMobile && (
+        {isMobile && activeModuleDef && (
           <div
             data-mobile-module-panel={activeModule}
             className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto border-l border-sidebar-border p-1.5"

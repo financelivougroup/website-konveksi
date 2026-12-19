@@ -20,7 +20,7 @@ import { cn } from '@/lib/utils';
 import { formatDate } from '@/lib/dateFormat';
 import { LOG_PAGE_SIZE, clampPage, paginate } from '@/lib/pagination';
 import { EM_DASH, warnaButuhBorder, warnaSwatch } from '@/lib/laporanCompute';
-import { softBadgeClass, T_TD, T_WRAP, BOM_TABLE_EMBEDDED } from '@/lib/tableStyles';
+import { softBadgeClass, T_TD, BOM_TABLE_EMBEDDED, PO_LIST_COLUMN_WIDTHS as PO_W } from '@/lib/tableStyles';
 import type { KanbanGroup } from '@/lib/kanban';
 import type { ProductionLifecycleStage } from '@/lib/productionLifecycle';
 import type {
@@ -64,7 +64,6 @@ const CHART_CONFIG = {
 
 const STAGE_TABS: PillTabItem<StageFilter>[] = [
   { id: 'all', label: 'All' },
-  { id: 'cutting', label: 'Cutting' },
   { id: 'sewing', label: 'Sewing' },
   { id: 'kancing', label: 'Kancing' },
   { id: 'finishing', label: 'Finishing' },
@@ -162,48 +161,48 @@ export function KanbanCardDetail({
   const variationColumns = useMemo(
     () => [
       {
-        key: 'derivedStatus', label: 'Status', width: '110px', align: 'center' as const,
+        key: 'derivedStatus', label: 'Status', width: `${PO_W.derivedStatus}px`, align: 'center' as const,
         render: (row: Record<string, unknown>) => (
           <StatusBadge status={row.derivedStatus as ProductionStatus} />
         ),
       },
       {
-        key: 'warna', label: 'Warna', width: '110px',
+        key: 'warna', label: 'Warna', width: `${PO_W.warna}px`,
         render: (row: Record<string, unknown>) => (
-          <span className="text-gray-700">{String(row.warna ?? '') || EM_DASH}</span>
+          <span className="block truncate" title={String(row.warna ?? '')}>{String(row.warna ?? '') || EM_DASH}</span>
         ),
       },
       {
-        key: 'size', label: 'Size', width: '70px',
+        key: 'size', label: 'Size', width: `${PO_W.size}px`,
         render: (row: Record<string, unknown>) => (
-          <span className="text-gray-700">{String(row.size ?? '') || EM_DASH}</span>
+          <span className="block truncate" title={String(row.size ?? '')}>{String(row.size ?? '') || EM_DASH}</span>
         ),
       },
       {
-        key: 'cuttingTotal', label: 'Cutting', width: '80px', align: 'right' as const,
+        key: 'cuttingTotal', label: 'Cutting', width: '90px', align: 'right' as const,
         render: (row: Record<string, unknown>) => (
-          <span className="tabular-nums text-gray-700">{Number(row.cuttingTotal ?? 0) || EM_DASH}</span>
+          <span className="tabular-nums">{Number(row.cuttingTotal ?? 0) || EM_DASH}</span>
         ),
       },
       {
-        key: 'sewingTotal', label: 'Sewing', width: '80px', align: 'right' as const,
+        key: 'sewingTotal', label: 'Sewing', width: '90px', align: 'right' as const,
         render: (row: Record<string, unknown>) => (
-          <span className="tabular-nums text-gray-700">{Number(row.sewingTotal ?? 0) || EM_DASH}</span>
+          <span className="tabular-nums">{Number(row.sewingTotal ?? 0) || EM_DASH}</span>
         ),
       },
       {
-        key: 'finishingTotal', label: 'Finish', width: '80px', align: 'right' as const,
+        key: 'finishingTotal', label: 'Finish', width: '90px', align: 'right' as const,
         render: (row: Record<string, unknown>) => (
-          <span className="tabular-nums text-gray-700">{Number(row.finishingTotal ?? 0) || EM_DASH}</span>
+          <span className="tabular-nums">{Number(row.finishingTotal ?? 0) || EM_DASH}</span>
         ),
       },
       {
-        key: 'quantity', label: 'Client Terima', width: '110px', align: 'right' as const,
+        key: 'quantity', label: 'Client Terima', width: '150px', align: 'right' as const,
         render: (row: Record<string, unknown>) => {
           const qty = Number(row.quantity) || 0;
           // 0 = belum diterima dari POS client (lihat catatan di RAW_FIELDS).
           if (qty <= 0) return <span className="text-gray-300">{EM_DASH}</span>;
-          return <span className="font-medium tabular-nums text-gray-900">{qty.toLocaleString('id-ID')}</span>;
+          return <span className="tabular-nums">{qty.toLocaleString('id-ID')}</span>;
         },
       },
     ],
@@ -214,9 +213,9 @@ export function KanbanCardDetail({
   const historyColumns = useMemo(
     () => [
       {
-        key: 'tanggal', label: 'Tanggal', width: '100px',
+        key: 'tanggal', label: 'Tanggal', width: `${PO_W.createdAt}px`,
         render: (row: Record<string, unknown>) => (
-          <span className="whitespace-nowrap text-gray-700">
+          <span className="whitespace-nowrap">
             {row.tanggal ? formatDate(String(row.tanggal)) : <span className="text-gray-300">{EM_DASH}</span>}
           </span>
         ),
@@ -229,12 +228,12 @@ export function KanbanCardDetail({
         },
       },
       {
-        key: 'warna', label: 'Warna', width: '120px',
+        key: 'warna', label: 'Warna', width: `${PO_W.warna}px`,
         render: (row: Record<string, unknown>) => {
           const warna = String(row.warna ?? '');
           if (!warna) return <span className="text-gray-300">{EM_DASH}</span>;
           return (
-            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+            <span className="inline-flex max-w-full items-center gap-1.5 whitespace-nowrap">
               <span
                 className={cn(
                   'inline-block w-3 h-3 rounded-full shrink-0',
@@ -242,23 +241,23 @@ export function KanbanCardDetail({
                 )}
                 style={{ backgroundColor: warnaSwatch(warna) }}
               />
-              <span className="text-gray-700">{warna}</span>
+              <span className="truncate" title={warna}>{warna}</span>
             </span>
           );
         },
       },
       {
-        key: 'size', label: 'Size', width: '70px',
+        key: 'size', label: 'Size', width: `${PO_W.size}px`,
         render: (row: Record<string, unknown>) => (
-          <span className="whitespace-nowrap text-gray-700">
+          <span className="block truncate" title={String(row.size ?? '')}>
             {row.size ? String(row.size) : <span className="text-gray-300">{EM_DASH}</span>}
           </span>
         ),
       },
       {
-        key: 'qty', label: 'Qty', width: '80px', align: 'right' as const,
+        key: 'qty', label: 'Qty', width: '90px', align: 'right' as const,
         render: (row: Record<string, unknown>) => (
-          <span className="font-medium tabular-nums text-gray-900">
+          <span className="tabular-nums">
             {(Number(row.qty) || 0).toLocaleString('id-ID')}
           </span>
         ),
@@ -266,7 +265,7 @@ export function KanbanCardDetail({
       {
         key: 'pic', label: 'PIC', width: '120px',
         render: (row: Record<string, unknown>) => (
-          <span className="whitespace-nowrap text-gray-700">
+          <span className="block truncate" title={String(row.pic ?? '')}>
             {row.pic ? String(row.pic) : <span className="text-gray-300">{EM_DASH}</span>}
           </span>
         ),
@@ -327,7 +326,7 @@ export function KanbanCardDetail({
         </div>
       </aside>
 
-      <section aria-label="Konten lifecycle" className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border bg-background">
+      <section aria-label="Konten lifecycle" className="production-order-tables flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border bg-background">
         <div data-order-toolbar className="relative shrink-0 border-b px-24 py-3">
           <div className="kanban-phone-only min-w-0 truncate text-xs font-medium">
             {group.product} · {group.productNote}{group.clientProductionCode && ` · ${group.clientProductionCode}`}
@@ -342,6 +341,7 @@ export function KanbanCardDetail({
             <div className={BOM_TABLE_EMBEDDED}>
               <DataTable
                 variant="plain"
+                fillTemplate
                 columns={variationColumns}
                 data={group.workOrders as unknown as Record<string, unknown>[]}
               />
@@ -434,9 +434,10 @@ export function KanbanCardDetail({
                 kembali ke 1 saat tombol tahap berganti (bukan mendarat di
                 halaman yang sudah kosong). */}
             <div key={stage}>
-              <div className={cn(T_WRAP, 'max-h-none rounded-b-none border-b-0')}>
+              <div className={cn(BOM_TABLE_EMBEDDED, 'rounded-b-none')}>
                 <DataTable
                   variant="plain"
+                  fillTemplate
                   columns={historyColumns}
                   data={pageRows as unknown as Record<string, unknown>[]}
                   emptyMessage={
@@ -445,12 +446,12 @@ export function KanbanCardDetail({
                     </div>
                   }
                   footer={
-                    <tr className="border-t-2 border-[#D1D5DB] bg-[#F9FAFB]">
-                      <td className={cn(T_TD, 'text-[12px] font-semibold text-[#4B5563]')}>Total Qty</td>
+                    <tr className="border-t border-border bg-muted/40">
+                      <td className={cn(T_TD, 'text-[12px] font-medium')}>Total Qty</td>
                       {/* Kolom 2-4 (Tahap · Warna · Size) kosong; angka jatuh di
                           kolom 5 (Qty), lalu kolom 6-7 (PIC · Bukti) kosong. */}
                       <td className={T_TD} colSpan={3} />
-                      <td className={cn(T_TD, 'text-right font-semibold tabular-nums text-gray-900')}>
+                      <td className={cn(T_TD, 'text-right font-medium tabular-nums')}>
                         {totalQty.toLocaleString('id-ID')}
                       </td>
                       <td className={T_TD} colSpan={2} />

@@ -71,7 +71,7 @@ test('Cutting is only submitted from current Prepare with saved gelar and no pen
   assert.ok(source.includes('!!savedGelar && !dirty && !!picId.trim() && !!date && colors.every'));
   assert.ok(source.includes('disabled={!canSubmit}'));
   assert.ok(source.includes('if (canSubmit) onSubmitCutting()'));
-  assert.ok(read('pages/ProductionMonitoring.tsx').includes("onSubmitCutting={currentLifecycleStage === 'PREPARE' ? () => { void advanceSelectedStage('CUTTING'); } : undefined}"));
+  assert.ok(read('pages/ProductionMonitoring.tsx').includes("onSubmitCutting={!readOnly && currentLifecycleStage === 'PREPARE' ? () => { void advanceSelectedStage('CUTTING'); } : undefined}"));
   for (const card of ['AccessoryBomCard', 'MarkerPhotoCard', 'MarkerOutput']) {
     assert.ok(read(`components/Production/${card}.tsx`).includes('useProductPhotoUrl(path)'));
   }

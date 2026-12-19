@@ -165,6 +165,40 @@ Dependency/script versions follow `package.json` and `package-lock.json`; exact 
 
 ## Latest Progress
 
+- Lokal: Selisih dashboard jahit = realisasi dikurangi target, tanda dan warna per metrik (+ hijau, − merah, nol netral). Browser dan 13 tes dashboard lulus.
+
+- Filter periode, nama dan tanggal laporan jahit terverifikasi di browser: tinggi 40px, font 12px medium, padding horizontal 16px.
+
+- Lokal: ringkasan nominal tiga kolom disembunyikan khusus Akumulasi Tim dan Per Penjahit; rekap bulanan tetap ada. Keenam kombinasi tampilan/periode teruji di browser.
+
+- Lokal: grafik Realisasi jahit Per Penjahit menampilkan tanggal dan angka pcs di tiap titik tanpa klik. Verifikasi Chromium 1440/390px Weekly, Monthly, Akumulasi. Belum push.
+
+- Costing Sejajar lokal: material kiri, 8 komponen kanan, total dinamis, subtotal material per size, proporsi dan reset. Lily Dress teruji 1280/1366/1440 dan 390px; perubahan biaya dikembalikan tanpa menyimpan. 335 tes, build lulus. Belum push.
+
+- Atur Akses lokal: Leader bawaan berbasis Staff, penugasan eksplisit. Sidebar desktop 260px, tab Modul/Pengguna 13px tanpa Pratinjau. Tabel pengguna dan pencarian anggota teruji di browser, 7 departemen Staff tersedia, 0 anggota Leader. Build dan 12 tes akses lulus. Belum push/deploy.
+
+- Lokal: filter bersama Pergerakan Harian dan Riwayat Laporan tanpa tombol Cutting. Data potong tetap di All dan Daftar Variasi. Browser Lily Dress dan 21 tes lulus.
+
+- Lokal: Monitor Kinerja Produksi dihapus dari menu dan Atur Akses tanpa menghapus data atau aturan KPI lama. /laporan/team dan /laporan/orang/1 teruji membuka dashboard Target Jahit baru, tanpa Detail bulanan. Kalender shadcn memilih minggu Senin–Minggu dan pemilih bulan untuk Monthly/Akumulasi. Belum deploy.
+
+- Kanban lokal: styling 11 tabel pada tujuh tahap mengikuti List. Cutting memakai variasi Request sebelum WO terbentuk, fillTemplate aktif. Browser Lily Dress Black/S 100: 105 → -5, 97 → +3, 100 → 0, kosong → —. 323 tes produksi dan build lulus. Belum push/deploy.
+
+- Cutting lokal (202612190005): variasi dari rencana PO sebelum WO, input manual dengan Selisih = planning − actual. Simpan memakai foto hasil potong dan PIC pelaksanaan; Submit ke Progress memerlukan semua variasi dan alasan jika kurang. Uji transaksi rollback Lily Dress, data asli tetap DRAFT/CUTTING tanpa WO. Belum deploy.
+
+- Atur Akses lokal: 13 modul Full Access/Can Edit/View Only/No Access, 6 Full Access/No Access. Owner terkunci; batas peran dasar tetap berlaku. Stock Monitoring dan Profit & Loss hanya pembatasan halaman, tidak mengisolasi sumber bersama. Migrasi 202612190004; simpan/baca ulang diuji rollback tanpa mengubah izin pengguna. Build lulus, belum deploy.
+
+- Dashboard lokal: rekap 11px sampai bulan terpilih, garis halus, perbandingan Tim Monthly vs bulan kalender sebelumnya. Subtotal rupiah dengan cakupan dan selisih periode sebanding. Uji Asmeriani sampai Agustus: 1.425 pcs, nominal tercatat 4/7 bulan. Stock Monitoring 10 baris tanpa scroll internal, 20/50 dengan scroll. Build dan 141 tes fokus lulus, belum push.
+
+- Lokal: Dashboard Jahit Tim dan Per Penjahit menampilkan pcs dan rupiah untuk Owner/Finance, selisih target dikurangi realisasi. Monthly dan Akumulasi memakai realisasiCostPosisi dari tabel; Weekly perlu tarif harian lengkap. Empat tabel Stock Monitoring mulai 10 baris, pilihan 10/20/50. Browser aplikasi Juli 2026, 136 tes fokus dan tsc lulus. Belum push.
+
+- Lokal: Owner → Atur Akses, BOM per size Production Order, Laporan Target Jahit tim/individu (Weekly, Monthly, Akumulasi, PDF dan CSV), Stock Monitoring Jan (livou) 5119 berdasarkan sellable <20. 57 Livou dan 86 Cassca saat verifikasi. Browser aplikasi: Atur Akses, laporan tim, stok tampil. Build dan 1842 tes lulus. Periksa cakupan guard RPC sebelum rilis; pembatasan menu bukan isolasi semua tabel legacy. Belum push/deploy.
+
+- 2026-12-19 lokal — Sistem → Atur Akses (`/atur-akses`) hanya Owner. `202612190001_dashboard_access.sql` diterapkan melalui MCP `konveksi_local`, tanpa penugasan akun atau perubahan hak dasar. Pembatasan menu/halaman 19 tujuan, Lihat saja khusus Sampling. Pemeriksaan tambahan di RPC terdaftar untuk Sampling, QR, gudang, KPI, dan lifecycle produksi; bukan isolasi seluruh tabel/API lama. Uji rollback `supabase/tests/dashboard_access.sql`; belum deploy.
+
+- Production Order Kanban lokal: Sumber material mendukung Semua size / Per size. FABRIC baru dari Sample mengisi hanya size yang cocok; `sizeRates` menggantikan, bukan menambah, Qty/pcs acuan. Migrasi `202612190002_production_size_rates.sql` diterapkan hanya di `konveksi_local`. Uji rollback tiga size dan Chromium dengan layanan fixture: S/M/L, dua warna M, 21 m dan 14 label. Sampling tidak diubah.
+
+- Kanban Production Order lokal: sampul 3:4, nama dan ukuran unik kiri bawah, brand kanan bawah. Chromium desktop dan HP memuat foto Lily Dress; order lain tanpa foto atau relasi Sample memakai ikon. Belum push.
+
 - Lokal: Sample manual wajib di form order baru, BOM terkonfirmasi dan Qty Planning menentukan kebutuhan, Qty Kirim terpisah. Register Harga mengoreksi pasangan PDFF/PO saat dibaca. `/terima` untuk gudang (login), penerimaan parsial dan konfirmasi akhir sebelum approval. Prepare → Submit ke Cutting. Media dev privat melalui `supabase/local/20261218_production_media.sql`; R2 live tidak diubah. Build dan 127 tes terfokus lulus. Belum deploy.
 
 - Production Order lokal (012): Kode Produksi Client dan Product ID opsional di luar Livou/Cassca. Tanpa SKU, ID variasi memakai kode PO aktual; kedua referensi kosong tetap null. SQL rollback Jojocara (simpan, buka ulang, simpan lagi, retry) dan regresi Request lulus.

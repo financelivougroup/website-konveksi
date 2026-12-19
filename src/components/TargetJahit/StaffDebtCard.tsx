@@ -16,9 +16,11 @@ export interface StaffDebtRow {
   person?: StaffSettlement;
   accum?: PersonAccumTotal;
   targets: EnrichedTargetRow[];
+  throughMonth?: string;
 }
 
 const number = (n: number | null) => n == null ? '—' : n.toLocaleString('id-ID');
+const rupiahValue = (n?: number | null) => n == null ? '—' : `Rp${number(n)}`;
 const money = (n?: number | null) => n == null ? '—' : formatCurrency(n);
 const left = 'sticky left-0 bg-card text-foreground text-left pl-0 pr-2 font-medium';
 const right = 'sticky right-0 bg-slate-100 dark:bg-slate-800 font-semibold text-center';
@@ -39,19 +41,41 @@ function MonthLabel({ month, start }: { month: string; start?: string }) {
   </span></>;
 }
 
-export function StaffDebtCard({ row, onDetail }: { row: StaffDebtRow; onDetail: (id: number) => void }) {
+export function StaffDebtCard({
+  row,
+  onDetail,
+  showDebt = true,
+  rupiah = false,
+}: {
+  row: StaffDebtRow;
+  onDetail?: (id: number) => void;
+  /** Tampilkan bagian rincian utang/benefit (default sama seperti Utang Staff). */
+  showDebt?: boolean;
+  /** Awali Gaji/Pendapatan/Selisih dengan "Rp" (dipakai kartu rekap dashboard). */
+  rupiah?: boolean;
+}) {
   const { nama, start, person, accum, targets } = row;
-  const { months, total } = debtHistory(person?.months ?? [], targets);
+  const { months, total } = debtHistory(person?.months ?? [], targets, row.throughMonth);
+  // The dashboard shows all recorded salaries and pieces; only the difference
+  // needs both amounts in the same month. Keep Utang Staff totals unchanged.
+  function recorded(field: 'salary' | 'earnings' | 'pcs') {
+    const values = months.flatMap(m => m[field] == null ? [] : [m[field]]);
+    return values.length ? values.reduce((sum, value) => sum + value, 0) : null;
+  }
+  const summary = row.throughMonth ? {
+    salary: recorded('salary'), earnings: recorded('earnings'), pcs: recorded('pcs'), difference: total.difference,
+  } : total;
   const completeCount = months.filter(m => m.difference != null).length;
   const partial = completeCount < months.length ? ` · ${completeCount}/${months.length} bulan lengkap` : '';
   const initials = nama.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase();
   const metrics = [
-    { label: 'Gaji', render: (m: typeof total) => number(m.salary) },
-    { label: 'Pendapatan', render: (m: typeof total) => <>{number(m.earnings)}<span className="block text-[11px] font-normal text-muted-foreground sm:text-xs">{number(m.pcs)} pcs</span></> },
-    { label: 'Selisih', render: (m: typeof total) => <Difference value={m.difference} /> },
+    { label: 'Gaji', render: (m: typeof total) => rupiah ? rupiahValue(m.salary) : number(m.salary) },
+    { label: 'Pendapatan', render: (m: typeof total) => <>{rupiah ? rupiahValue(m.earnings) : number(m.earnings)}<span className="block text-[11px] font-normal text-muted-foreground sm:text-xs">{number(m.pcs)} pcs</span></> },
+    { label: 'Selisih', render: (m: typeof total) => <Difference value={m.difference} rupiah={rupiah} /> },
   ];
   return (
-    <Card className="min-w-0 overflow-hidden rounded-2xl p-2.5 shadow-none sm:p-5">
+    <Card className={cn('min-w-0 overflow-hidden rounded-2xl p-2.5 shadow-none sm:p-5',
+      rupiah && 'sm:p-4 [&_table]:text-[11px] [&_table]:leading-4 [&_table_span]:text-[11px] [&_thead_th]:h-10 [&_th]:px-1.5 [&_td]:px-1.5 [&_td]:py-1.5 [&_th[scope=col]]:min-w-[82px] [&_h2]:text-sm [&_p]:text-[11px] [&_div.text-right]:text-base')}>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2 sm:gap-3">
           <Avatar aria-hidden className="size-9 sm:size-11"><AvatarFallback className="bg-blue-100 text-sm font-semibold text-blue-800">{initials}</AvatarFallback></Avatar>
@@ -80,20 +104,21 @@ export function StaffDebtCard({ row, onDetail }: { row: StaffDebtRow; onDetail: 
             <TableRow key={label}>
               <TableHead scope="row" className={cn(left, 'border-t')}>{label}</TableHead>
               {months.map(m => <TableCell key={m.month} className="px-1.5 py-2.5">{render(m)}</TableCell>)}
-              <TableCell className={cn(right, 'px-2 py-2.5', label === 'Selisih' && 'rounded-b-lg')}>{render(total)}</TableCell>
+              <TableCell className={cn(right, 'px-2 py-2.5', label === 'Selisih' && 'rounded-b-lg')}>{render(summary)}</TableCell>
             </TableRow>
           ))}
         </TableBody>
       </Table>
-      <Collapsible className="mt-2 text-xs tabular-nums">
-        <div className="flex flex-wrap items-center justify-between gap-1">
-          <CollapsibleTrigger asChild>
-            <Button variant="ghost" size="sm" className="h-7 px-1 text-xs [&[data-state=open]>svg]:rotate-180">
-              Sisa utang <span className="text-rose-600">{money(person?.debt)}</span><ChevronDown className="size-3" />
-            </Button>
-          </CollapsibleTrigger>
-          {person && <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => onDetail(person.staffId)} aria-label={`Detail ${nama}`}>Detail</Button>}
-        </div>
+      {showDebt && (
+        <Collapsible className="mt-2 text-xs tabular-nums">
+          <div className="flex flex-wrap items-center justify-between gap-1">
+            <CollapsibleTrigger asChild>
+              <Button variant="ghost" size="sm" className="h-7 px-1 text-xs [&[data-state=open]>svg]:rotate-180">
+                Sisa utang <span className="text-rose-600">{money(person?.debt)}</span><ChevronDown className="size-3" />
+              </Button>
+            </CollapsibleTrigger>
+            {person && onDetail && <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => onDetail(person.staffId)} aria-label={`Detail ${nama}`}>Detail</Button>}
+          </div>
         <CollapsibleContent className="flex flex-wrap gap-x-5 gap-y-2 px-1 pt-2">
           <span>Utang sebelum benefit: {money(person?.debtBeforeBenefit)}</span>
           <span>Benefit untuk potong utang: {money(person?.benefitOffset)}</span>
@@ -107,7 +132,8 @@ export function StaffDebtCard({ row, onDetail }: { row: StaffDebtRow; onDetail: 
             <span>Realisasi Cost / Posisi: {money(targets.reduce((sum, item) => sum + item.realisasiCostPosisi, 0))}</span>
           </>}
         </CollapsibleContent>
-      </Collapsible>
+        </Collapsible>
+      )}
     </Card>
   );
 }

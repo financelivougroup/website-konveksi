@@ -7,7 +7,7 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import * as jsx from 'react/jsx-runtime';
 import { z } from 'zod';
-import { formatDate } from '../src/lib/dateFormat.ts';
+import { formatCardDate, formatDate } from '../src/lib/dateFormat.ts';
 import * as samplingFormErrors from '../src/lib/samplingFormErrors.ts';
 
 interface Element { type: unknown; props: Record<string, unknown> }
@@ -19,8 +19,17 @@ function nodes(node: unknown): Element[] {
 }
 function text(node: unknown): string {
   if (Array.isArray(node)) return node.map(text).join('');
-  if (node && typeof node === 'object' && 'props' in node) return text((node as Element).props.children);
+  if (node && typeof node === 'object' && 'props' in node) {
+    const { type, props } = node as Element;
+    if (type === 'OrderCardCover') return text([props.product, props.sizes, props.brand, props.children]);
+    return text(props.children);
+  }
   return typeof node === 'string' || typeof node === 'number' ? String(node) : '';
+}
+function boardCard(tree: unknown, code = 'SMP-91') {
+  const card = nodes(tree).find(node => node.props['data-sampling-card'] === code);
+  if (!card) throw new Error(`Missing Sampling card ${code}`);
+  return card;
 }
 const request = { id: '11111111-1111-4111-8111-111111111111', sampleCode: 'SMP-91', clientId: '12', product: 'TEST shirt', revision: 0, stage: 'REQUEST', activeAttemptId: null, attempts: [] };
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -49,7 +58,7 @@ function harness(role = 'owner', overrides: Record<string, unknown> = {}, client
         useRef(initial: unknown) { const index = cursor++; if (!(index in states)) states[index] = { current: initial }; return states[index]; },
         useEffect(effect: () => void) { const index = cursor++; if (!(index in states)) { states[index] = true; effects.push(effect); } },
       };
-      if (name === '@/lib/dateFormat') return { formatDate };
+      if (name === '@/lib/dateFormat') return { formatCardDate, formatDate };
       if (name === '@/lib/sampling') return samplingDomain;
       if (name === '@/lib/samplingFormErrors') return samplingFormErrors;
       if (name === '@/lib/samplingDesign') return samplingDesign;
@@ -337,7 +346,7 @@ test('approval refreshes the promoted Register parent on the open detail and Com
   assert.equal(image(detailAside(h)), intake);
   await (h.panel().props.onDecision as (...args: unknown[]) => Promise<void>)('APPROVED', '', null, null); await tick();
   assert.equal(image(detailAside(h)), master);
-  assert.equal(image(h.find('Button', `Buka ${active.sampleCode}`)), master);
+  assert.equal(image(boardCard(h.render(), active.sampleCode)), master);
 });
 
 test('decision/BOM callbacks use exact saved target and exclude forged audit fields', async () => {
@@ -455,12 +464,12 @@ test('completed card relies on its stage instead of an Approved bubble', async (
   };
   const h = harness('owner', { list: async () => ({ data: { items: [approved], nextRequestId: null }, error: null }) });
   h.render(); await tick();
-  const card = h.find('Button', 'Buka SMP-91');
+  const card = boardCard(h.render());
   assert.equal(text(card).includes('Approved'), false, 'completed stage already implies approval');
   assert.equal(nodes(card).some(node => node.type === 'Badge' && text(node) === 'Approved'), false);
 });
 
-test('board card mirrors the compact reference hierarchy with an inset capped FOTO placeholder, badges and request identity', async () => {
+test('board card mirrors the compact reference hierarchy with shared cover, version, attempt and request identity', async () => {
   const details = { picClient: '  Ana Wijaya  ', requestDate: '2026-10-29', size: 'M', materialSource: 'CLIENT', materials: [], additionalItems: '' };
   const cardRequest = {
     ...request, stage: 'PROGRESS', activeAttemptId: 'active', requestDetails: details,
@@ -468,88 +477,38 @@ test('board card mirrors the compact reference hierarchy with an inset capped FO
   };
   const h = harness('owner', { list: async () => ({ data: { items: [cardRequest], nextRequestId: null }, error: null }) });
   h.render(); await tick();
-  const card = h.find('Button', 'Buka SMP-91');
-  assert.equal(card.props.disabled, false);
-  assert.match(String(card.props.className), /rounded-lg.*bg-card.*p-0/);
-
-  const photo = nodes(card).find(node => 'data-sampling-card-photo' in node.props);
-  assert.ok(photo, 'card photo area');
-  // Inset image: card padding p-3, rounded-md and a capped height so the photo no longer dominates the card.
-  assert.match(String(photo.props.className), /aspect-square.*max-h-\[210px\].*rounded-md border border-border/);
-  assert.doesNotMatch(String(photo.props.className), / border-b |aspect-\[9\/16\]/);
-  assert.match(String((photo.props.style as { backgroundImage: string }).backgroundImage), /^repeating-linear-gradient\(135deg/);
-  assert.ok(text(photo).includes('FOTO'));
-  assert.ok(nodes(photo).some(node => node.type === 'Image'));
-  assert.equal(nodes(photo).filter(node => node.type === 'img' || node.type === 'Input').length, 0);
-  const inset = nodes(card).find(node => node.type === 'span' && String(node.props.className) === 'block p-3');
-  assert.ok(inset, 'card padding'); assert.ok(nodes(inset).includes(photo));
-  assert.equal(nodes(card).some(node => String(node.props.className) === 'block p-4'), false);
-  const overlay = nodes(photo).filter(node => node.type === 'Badge');
-  assert.deepEqual(overlay.map(text), ['Att. 3', 'v1', 'M']);
-  const sizeBadge = overlay[2];
-  assert.equal(sizeBadge.props['aria-label'], 'Ukuran M');
-  for (const badge of overlay) {
-    const className = String(badge.props.className);
-    assert.match(className, /text-\[10px\]/); assert.match(className, /px-1\.5 py-0/);
-  }
-  assert.match(String(overlay[0].props.className), /left-2 top-2/);
-  assert.match(String(overlay[1].props.className), /right-2 top-2/);
-  assert.match(String(sizeBadge.props.className), /bottom-2 left-2/);
-  // The old literal "S" sampling marker is gone; only the real item size is rendered.
-  assert.equal(nodes(card).some(node => node.props.title === 'Sampling'), false);
-
-  const title = nodes(card).find(node => node.type === 'span' && text(node) === 'TEST shirt');
-  assert.ok(title); assert.match(String(title.props.className), /break-words text-sm font-semibold leading-snug/);
-  const brand = nodes(card).find(node => node.props.title === 'TEST client');
-  assert.ok(brand); assert.match(String(brand.props.className), /truncate text-right text-\[11px\]/);
-  const code = nodes(card).find(node => node.type === 'span' && text(node) === 'SMP-91');
-  assert.ok(code); assert.match(String(code.props.className), /break-all text-xs/);
-  assert.ok(text(card).includes('Rejected'));
-  assert.ok(!text(card).includes('Attempt #'));
-  const decision = overlay.length && nodes(card).find(node => node.type === 'Badge' && text(node) === 'Rejected');
-  assert.ok(decision); assert.match(String(decision.props.className), /px-1\.5 py-0 text-\[10px\]/);
-
-  const footer = nodes(card).find(node => node.type === 'span' && String(node.props.className).includes('mt-3') && String(node.props.className).includes('gap-3') && text(node).includes('PIC'));
-  assert.ok(footer, 'metadata footer');
-  assert.ok(text(footer).includes('PIC')); assert.ok(text(footer).includes('Ana Wijaya'));
-  assert.ok(text(footer).includes('Request')); assert.ok(text(footer).includes('29/10/2026'));
-  const labels = nodes(footer).filter(node => node.type === 'span' && ['PIC', 'Request'].includes(text(node)));
-  assert.equal(labels.length, 2);
-  for (const label of labels) assert.match(String(label.props.className), /text-\[10px\] uppercase/);
-  const values = nodes(footer).filter(node => node.type === 'span' && ['Ana Wijaya', '29/10/2026'].includes(text(node)));
-  assert.equal(values.length, 2);
-  for (const value of values) assert.match(String(value.props.className), /text-xs font-medium/);
+  const card = boardCard(h.render());
+  assert.match(String(card.props.className), /rounded-xl.*bg-white.*p-3.*shadow-none/);
+  const cover = nodes(card).find(node => node.type === 'OrderCardCover');
+  if (!cover) throw new Error('Missing OrderCardCover');
+  assert.equal(cover.props.product, 'TEST shirt');
+  assert.equal(cover.props.brand, 'TEST client');
+  assert.equal(cover.props.sizes, 'M');
+  assert.equal(nodes(cover).find(node => node.type === 'SamplingDesignImage')?.props.className, 'absolute inset-0 size-full object-cover');
+  assert.equal(nodes(cover).some(node => node.type === 'Button' || node.type === 'Badge'), false);
+  assert.deepEqual(nodes(card).filter(node => node.type === 'Badge').map(text), ['v1', 'Att. 3', 'Rejected']);
+  const footer = nodes(card).find(node => String(node.props.className).includes('border-t'));
+  if (!footer) throw new Error('Missing card footer');
+  assert.match(String(footer.props.className), /text-\[11px\]/);
+  assert.equal(text(footer), 'PIC.Ana WijayaDate Request.29 Okt 2026');
+  assert.ok(nodes(footer).some(node => String(node.props.className).includes('text-right') && text(node).includes('29 Okt 2026')));
 });
 
-test('card size badge reflects requestDetails.size verbatim and stays absent when blank', async () => {
-  for (const size of ['S', 'S/M', 'M', 'One Size']) {
-    const item = { ...request, requestDetails: { ...richDetails, size: `  ${size}  ` } };
+test('card cover uses the request size, including combined sizes', async () => {
+  for (const size of ['S', 'S/M', 'M', 'One Size', '', '   ', undefined]) {
+    const item = { ...request, requestDetails: { ...richDetails, size: size && `  ${size}  ` } };
     const h = harness('finance', { list: async () => ({ data: { items: [item], nextRequestId: null }, error: null }) });
     h.render(); await tick();
-    const card = h.find('Button', 'Buka SMP-91');
-    const photo = nodes(card).find(node => 'data-sampling-card-photo' in node.props); assert.ok(photo);
-    const overlay = nodes(photo).filter(node => node.type === 'Badge');
-    assert.equal(overlay.length, 1);
-    assert.equal(text(overlay[0]), size);
-    assert.equal(overlay[0].props['aria-label'], `Ukuran ${size}`);
-    assert.match(String(overlay[0].props.className), /absolute bottom-2 left-2/);
-    assert.ok(text(card).includes(size));
-  }
-  for (const size of ['', '   ', undefined]) {
-    const item = { ...request, requestDetails: { ...richDetails, ...(size === undefined ? { size: undefined } : { size }) } };
-    const h = harness('finance', { list: async () => ({ data: { items: [item], nextRequestId: null }, error: null }) });
-    h.render(); await tick();
-    const card = h.find('Button', 'Buka SMP-91');
-    const photo = nodes(card).find(node => 'data-sampling-card-photo' in node.props); assert.ok(photo);
-    assert.equal(nodes(photo).filter(node => node.type === 'Badge').length, 0);
-    assert.equal(nodes(card).some(node => node.props['aria-label'] === 'Ukuran '), false);
+    const cover = nodes(boardCard(h.render())).find(node => node.type === 'OrderCardCover');
+    if (!cover) throw new Error('Missing OrderCardCover');
+    assert.equal(cover.props.sizes, size?.trim());
   }
 });
 
 test('board card omits absent attempt badges, PIC and date instead of inventing values', async () => {
   const h = harness('owner');
   h.render(); await tick();
-  let card = h.find('Button', 'Buka SMP-91');
+  let card = boardCard(h.render());
   assert.equal(nodes(card).filter(node => node.type === 'Badge').length, 0);
   assert.ok(!text(card).includes('Att.'));
   assert.ok(!text(card).includes('Belum ada attempt'));
@@ -560,16 +519,14 @@ test('board card omits absent attempt badges, PIC and date instead of inventing 
   const blank = { ...request, requestDetails: { ...richDetails, picClient: '   ', requestDate: '' } };
   const blanked = harness('owner', { list: async () => ({ data: { items: [blank], nextRequestId: null }, error: null }) });
   blanked.render(); await tick();
-  card = blanked.find('Button', 'Buka SMP-91');
+  card = boardCard(blanked.render());
   assert.ok(!text(card).includes('PIC'));
   assert.ok(!text(card).includes('Request'));
   assert.ok(!text(card).includes('—'));
 
   const unknownClient = harness('owner', {}, 99);
   unknownClient.render(); await tick();
-  card = unknownClient.find('Button', 'Buka SMP-91');
-  const fallback = nodes(card).find(node => String(node.props.title ?? '').includes('Nama client tidak tersedia'));
-  assert.ok(fallback);
+  card = boardCard(unknownClient.render());
   assert.ok(text(card).includes('Nama client tidak tersedia · ID 12'));
 });
 
@@ -1477,9 +1434,9 @@ test('imported cards separate workcode attempts from design versions', async () 
     attempts: [{ id: 'active', sequence: 1, designVersion, workNote: 'v9', stage: 'PROGRESS', decision: null, bomRevisions: [] }] }));
   const h = harness('owner', { list: async () => ({ data: { items, nextRequestId: null }, error: null }) });
   h.render(); await tick();
-  assert.match(text(h.find('Button', 'Buka SMPL_LVU-06_AT-14')), /Att\. 14.*v3/);
-  assert.match(text(h.find('Button', 'Buka SMPL_CSC-14_AT-2')), /Att\. 2.*v1/);
-  const unknown = text(h.find('Button', 'Buka SMPL_CSC-14_AT-8'));
+  assert.match(text(boardCard(h.render(), 'SMPL_LVU-06_AT-14')), /SMPL_LVU-06v3Att\. 14/);
+  assert.match(text(boardCard(h.render(), 'SMPL_CSC-14_AT-2')), /SMPL_CSC-14v1Att\. 2/);
+  const unknown = text(boardCard(h.render(), 'SMPL_CSC-14_AT-8'));
   assert.match(unknown, /Att\. 8/);
   assert.doesNotMatch(unknown, /v\d+/);
 });
@@ -1495,7 +1452,7 @@ test('Mii Pants resolves AD alias by client on board, detail, selected and typed
   });
   const design = (tree: unknown) => nodes(tree).find(node => node.type === 'SamplingDesignImage')?.props.design;
   h.render(); await tick();
-  assert.equal(design(h.find('Button', `Buka ${source.sampleCode}`)), target);
+  assert.equal(design(boardCard(h.render(), source.sampleCode)), target);
   h.click('Create New Sampling'); fillCreateIdentity(h, '  MII   pants '); await tick();
   assert.equal(design(createDialog(h)), target);
   assert.equal(createEditor(h).props.previewVersion, 3);

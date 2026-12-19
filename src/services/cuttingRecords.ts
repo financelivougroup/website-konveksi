@@ -4,6 +4,29 @@ import { generateId } from '@/lib/utils'
 
 const TABLE = 'cutting_records'
 
+export async function saveActual(input: {
+  orderId: string; variationId: string; plan: number; actual: number; date: string; pic: string; previous: string | null
+}): Promise<CuttingRecord> {
+  const { data, error } = await supabase.rpc('production_cutting_save', {
+    p_order: input.orderId, p_variation: input.variationId, p_plan: input.plan, p_actual: input.actual,
+    p_date: input.date, p_pic: input.pic, p_previous: input.previous,
+  })
+  if (error) throw error
+  if (typeof data !== 'string' || !data) throw new Error('Work Order tidak terkonfirmasi. Muat ulang.')
+  const { data: row, error: failure } = await fetchByWorkOrder(data)
+  if (failure || !row || row.workOrderId !== data || row.totalCutting !== input.actual ||
+      row.plannedQuantity !== input.plan || row.executionDate !== input.date || row.executionPic !== input.pic || !row.evidencePath) {
+    throw new Error('Hasil Cutting belum terkonfirmasi. Muat ulang sebelum mencoba lagi.')
+  }
+  return row
+}
+
+export async function submitCutting(orderId: string, key: string, note: string) {
+  const { data, error } = await supabase.rpc('production_cutting_submit', { p_order: orderId, p_key: key, p_note: note })
+  if (error) throw error
+  if (data !== 'PROGRESS') throw new Error('Tahap belum terkonfirmasi. Muat ulang.')
+}
+
 function mapRow(row: Record<string, unknown>): CuttingRecord {
   return {
     id: row.id as string,

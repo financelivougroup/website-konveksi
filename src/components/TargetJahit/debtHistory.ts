@@ -15,7 +15,7 @@ function amounts(salary: number | null, earnings: number | null, pcs: number | n
 }
 
 // Selisih produksi bukan sisa utang. Potongan benefit dan pembayaran tetap milik RPC.
-export function debtHistory(settlements: Month[], targets: Target[]) {
+export function debtHistory(settlements: Month[], targets: Target[], throughMonth?: string) {
   const byMonth = new Map<string, ReturnType<typeof amounts>>();
   for (const row of settlements) {
     byMonth.set(monthKey(row.month) || row.month, amounts(row.salaryMissing ? null : row.salary, row.cost, row.actual));
@@ -28,6 +28,7 @@ export function debtHistory(settlements: Month[], targets: Target[]) {
     byMonth.set(key, amounts(rpc?.salary ?? row.salaryAmount, earnings, row.realisasiMonthly));
   }
   const months = Array.from(byMonth, ([month, values]) => ({ month, ...values }))
+    .filter(({ month }) => !throughMonth || month <= throughMonth)
     .sort((a, b) => a.month.localeCompare(b.month));
   // Compare the same months on both sides; never turn an unknown salary into zero.
   const complete = months.filter(m => m.salary != null && m.earnings != null);
