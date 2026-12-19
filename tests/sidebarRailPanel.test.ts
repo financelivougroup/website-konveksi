@@ -75,7 +75,7 @@ test('Produksi owns Production Order, Sampling, Planning, Target, Stasiun QR and
 test('Laporan owns Stock Monitoring and Profit & Loss; Keuangan only has Invoicing and Expense', () => {
   assert.deepEqual(
     plain(moduleById('laporan').items.map((item) => item.label)),
-    ['Laporan Target Jahit', 'Monitor Kinerja Produksi', 'Stock Monitoring', 'Profit & Loss'],
+    ['Laporan Target Jahit', 'Stock Monitoring', 'Profit & Loss'],
   );
   assert.deepEqual(
     plain(moduleById('keuangan').items.map((item) => item.label)),

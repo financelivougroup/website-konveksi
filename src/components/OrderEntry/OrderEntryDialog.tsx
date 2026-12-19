@@ -40,7 +40,7 @@ import * as samplingSvc from '@/services/sampling';
 import type { SamplingRequest, SamplingProductionSelection, SamplingBomLine } from '@/types/sampling';
 import { cn } from '@/lib/utils';
 import { EDIT_ANY_STAGE } from '@/lib/stageEditing';
-import { materialRequirement, totalMaterialPlan } from '@/lib/materialRequirement';
+import { materialRequirement, totalMaterialPlan, productionSizes, sizedRequirement } from '@/lib/materialRequirement';
 import { T_CODE, BOM_TABLE, BOM_TABLE_CARD, BOM_TABLE_CONTENT } from '@/lib/tableStyles';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Card, CardContent } from '@/components/ui/card';
@@ -153,6 +153,8 @@ interface SourcingDraftRow {
   category: string;
   unit: string;
   qtyPerPiece: string;
+  sampleSize?: string;
+  sizeRates?: { size: string; qtyPerPiece: string }[];
   shippedQty: string;
   shippedUnit: string;
   providedBy: MaterialProvidedBy;
@@ -186,12 +188,13 @@ function newSourcingRow(seed: Partial<Omit<SourcingDraftRow, 'key'>> = {}): Sour
 }
 
 /** Baris dari BOM sample yang dipilih, dipakai sebelum order baru punya id. */
-function sourcingRowsFromBom(lines: readonly SamplingBomLine[]): SourcingDraftRow[] {
+function sourcingRowsFromBom(lines: readonly SamplingBomLine[], sampleSize?: string): SourcingDraftRow[] {
   return lines.map(line => newSourcingRow({
     materialId: line.materialId,
     category: line.category ?? '',
     unit: line.unit,
     qtyPerPiece: String(line.quantity),
+    ...(/fabric/i.test(line.category ?? '') ? { sampleSize: sampleSize?.trim().toUpperCase() ?? '', sizeRates: [] } : {}),
     providedBy: defaultMaterialProvidedBy(line.category ?? ''),
     manual: false,
   }));
@@ -204,12 +207,17 @@ function sourcingRowsFromServer(rows: readonly MaterialSourcingRow[]): SourcingD
     category: row.category,
     unit: row.unit,
     qtyPerPiece: String(row.qtyPerPiece),
+    sizeRates: row.sizeRates?.map(rate => ({ size: rate.size.trim().toUpperCase(), qtyPerPiece: String(rate.qtyPerPiece) })),
     shippedQty: row.shippedQty == null ? '' : String(row.shippedQty),
     shippedUnit: row.shippedUnit ?? '',
     providedBy: row.providedBy,
     unitPrice: row.unitPrice == null ? '' : String(row.unitPrice),
     manual: false,
   }));
+}
+
+function rateForSize(row: SourcingDraftRow, size: string): string {
+  return row.sizeRates?.find(rate => rate.size === size)?.qtyPerPiece ?? (row.sampleSize === size ? row.qtyPerPiece : '');
 }
 
 function updateSourcingRow(
@@ -229,13 +237,26 @@ function removeSourcingRow(rows: readonly SourcingDraftRow[], key: string): Sour
  *
  * Pertahankan harga yang sudah tersimpan kecuali penyedia berubah menjadi CLIENT.
  */
-function materialSourcingPayload(rows: readonly SourcingDraftRow[]): { rows: MaterialSourcingRow[]; error: string | null } {
+function materialSourcingPayload(rows: readonly SourcingDraftRow[], sizes: string[] = []): { rows: MaterialSourcingRow[]; error: string | null } {
   const payload: MaterialSourcingRow[] = [];
   const seen = new Set<string>();
   for (const [index, row] of rows.entries()) {
     const materialId = row.materialId.trim();
     const unit = row.unit.trim();
-    const qtyText = row.qtyPerPiece.trim().replace(',', '.');
+    const sizeRates: MaterialSourcingRow['sizeRates'] = [];
+    if (row.sizeRates) {
+      if (!sizes.length) return { rows: [], error: 'Isi size variasi produksi terlebih dahulu.' };
+      for (const size of sizes) {
+        const text = rateForSize(row, size).trim().replace(',', '.');
+        if (!text && row.sampleSize === undefined) continue;
+        if (!/^(?:\d+\.?\d*|\.\d+)$/.test(text) || Number(text) > Number.MAX_SAFE_INTEGER || !(Number(text) > 0)) {
+          return { rows: [], error: `Isi Qty/pcs ${materialId} size ${size} lebih dari 0` };
+        }
+        sizeRates.push({ size, qtyPerPiece: Number(text) });
+      }
+      if (!sizeRates.length) return { rows: [], error: `Isi Qty/pcs minimal satu size untuk ${materialId}` };
+    }
+    const qtyText = (row.qtyPerPiece || String(sizeRates[0]?.qtyPerPiece ?? '')).trim().replace(',', '.');
     const shippedText = row.shippedQty?.trim().replace(',', '.') ?? '';
     const shippedUnit = row.shippedUnit?.trim() ?? '';
     const shippedQty = Number(shippedText);
@@ -255,6 +276,7 @@ function materialSourcingPayload(rows: readonly SourcingDraftRow[]): { rows: Mat
     const unitPrice = row.providedBy === 'CLIENT' || !row.unitPrice ? null : Number(row.unitPrice);
     payload.push({
       materialId, category: row.category.trim(), unit, qtyPerPiece, providedBy: row.providedBy, unitPrice,
+      ...(sizeRates.length ? { sizeRates } : {}),
       ...(shippedText ? { shippedQty, shippedUnit } : {}),
     });
   }
@@ -369,6 +391,7 @@ export function OrderEntryDialog({
 
   const watchedVariations = form.watch('variations');
   const materialPlan = totalMaterialPlan(watchedVariations);
+  const sizes = productionSizes(watchedVariations);
   const watchedBrand = form.watch('brand');
   const watchedProductId = form.watch('productId');
   const readOnly = saveUnverified || Boolean(pendingStart) || effectiveMode === 'view' || (!EDIT_ANY_STAGE && !detail?.canEdit && effectiveMode === 'edit');
@@ -391,7 +414,7 @@ export function OrderEntryDialog({
    * tidak lagi hidup di sini; step Receive memilikinya.
    */
   const sourcingEditable = !readOnly && (EDIT_ANY_STAGE || isNewOrder || (sourcingStage === 'REQUEST' && detail?.canEdit === true));
-  const sourcingIssue = sourcingEditable ? materialSourcingPayload(sourcingRows).error : null;
+  const sourcingIssue = sourcingEditable ? materialSourcingPayload(sourcingRows, sizes).error : null;
 
   function sampleBlocker(sample: SamplingRequest): string | null {
     const attempt = sample.attempts.find(entry => entry.id === sample.activeAttemptId);
@@ -487,7 +510,7 @@ export function OrderEntryDialog({
     const bom = attempt.bomRevisions.at(-1)!;
     setSampleSelection({ clientId, requestId, attemptId: attempt.id, bomRevision: bom.revision });
     if (!expected) form.setValue('product', sample.product, { shouldValidate: true, shouldDirty: true });
-    setSourcingRows(sourcingRowsFromBom(bom.lines));
+    setSourcingRows(sourcingRowsFromBom(bom.lines, sample.requestDetails?.size));
   }
 
   /**
@@ -725,7 +748,7 @@ export function OrderEntryDialog({
    */
   async function persistMaterialSourcing(orderIdToUse: string): Promise<string | null> {
     if (!sourcingEditable) return null;
-    const parsed = materialSourcingPayload(sourcingRows);
+    const parsed = materialSourcingPayload(sourcingRows, sizes);
     if (parsed.error) return parsed.error;
 
     setSourcingBusy(true);
@@ -1251,11 +1274,11 @@ export function OrderEntryDialog({
                             <datalist id="shipment-units">
                               {['pax', 'roll', 'pcs', 'pack', 'm', 'yard', 'kg', 'lembar'].map(unit => <option key={unit} value={unit} />)}
                             </datalist>
-                            <Table className={`${BOM_TABLE} min-w-[900px] table-fixed [&_td]:px-2 [&_th]:px-2 [&_td]:[overflow-wrap:anywhere]`}>
+                            <Table className={`${BOM_TABLE} min-w-[1020px] table-fixed [&_td]:px-2 [&_th]:px-2 [&_td]:[overflow-wrap:anywhere]`}>
                               <TableHeader><TableRow>
                                 <TableHead>Material</TableHead>
                                 <TableHead className="w-[13%]">Kategori</TableHead>
-                                <TableHead className="w-[12%] !text-right">Qty/pcs</TableHead>
+                                <TableHead className="w-[170px] !text-right">Qty/pcs</TableHead>
                                 <TableHead className="w-[13%] !text-right">Kebutuhan</TableHead>
                                 <TableHead className="w-[128px]">Penyedia</TableHead>
                                 <TableHead className="w-[12%] !text-right">Qty Kirim</TableHead>
@@ -1289,7 +1312,10 @@ export function OrderEntryDialog({
                                 {sourcingRows.map((row, index) => {
                                   const isClient = row.providedBy === 'CLIENT';
                                   const rowLabel = index + 1;
-                                  const needed = materialRequirement(row.qtyPerPiece, materialPlan);
+                                  const rates = sizes.map(size => ({ size, qtyPerPiece: rateForSize(row, size) }));
+                                  const needed = row.sizeRates
+                                    ? sizedRequirement(row.sampleSize === undefined ? rates.filter(rate => rate.qtyPerPiece.trim()) : rates, watchedVariations)
+                                    : materialRequirement(row.qtyPerPiece, materialPlan);
                                   return (
                                     <TableRow key={row.key}>
                                       <TableCell>
@@ -1317,7 +1343,30 @@ export function OrderEntryDialog({
                                         ) : (row.category || '—')}
                                       </TableCell>
                                       <TableCell className="text-right">
-                                        {sourcingEditable ? (
+                                        {sourcingEditable && <Select value={row.sizeRates ? 'sized' : 'shared'} disabled={sourcingBusy}
+                                          onValueChange={mode => setSourcingRows(rows => updateSourcingRow(rows, row.key, {
+                                            sizeRates: mode === 'sized' ? [] : undefined,
+                                          }))}>
+                                          <SelectTrigger className="mb-1 h-8 text-xs" aria-label={`Berlaku untuk material ${rowLabel}`}><SelectValue /></SelectTrigger>
+                                          <SelectContent>
+                                            <SelectItem value="shared">Semua size</SelectItem>
+                                            <SelectItem value="sized">Per size</SelectItem>
+                                          </SelectContent>
+                                        </Select>}
+                                        {row.sizeRates ? <div className="space-y-1">
+                                          {rates.map(({ size, qtyPerPiece }) => <label key={size} className="flex items-center justify-between gap-1">
+                                            <span>{size}</span>
+                                            {sourcingEditable ? <Input inputMode="decimal" aria-label={`Qty per pcs material ${rowLabel} size ${size}`}
+                                              value={qtyPerPiece} placeholder="—" disabled={sourcingBusy}
+                                              className="min-w-0 flex-1 px-2 text-right text-xs tabular-nums md:text-xs"
+                                              onChange={event => {
+                                                const next = event.target.value;
+                                                setSourcingRows(rows => rows.map(item => item.key !== row.key ? item : {
+                                                  ...item, sizeRates: [...(item.sizeRates ?? []).filter(rate => rate.size !== size), { size, qtyPerPiece: next }],
+                                                }));
+                                              }} /> : <span>{qtyPerPiece || '—'}</span>}
+                                          </label>)}
+                                        </div> : sourcingEditable ? (
                                           <Input
                                             aria-label={`Qty per pcs material ${rowLabel}`}
                                             inputMode="decimal"

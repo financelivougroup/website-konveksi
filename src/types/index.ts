@@ -116,7 +116,6 @@ export type ModuleId =
   | 'kancing-entry'
   | 'invoicing'
   | 'laporan-target-jahit'
-  | 'laporan-kinerja-produksi'
   | 'stock-monitoring'
   // Halaman input gudang: material client yang datang pada tahap Receive.
   | 'receive-barang'

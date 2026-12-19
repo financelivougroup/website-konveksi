@@ -42,9 +42,9 @@ test('Cutting tidak lagi menampilkan tabel Material actual Cutting maupun captio
   assert.doesNotMatch(page, /Snapshot BOM tidak tersedia untuk order ini/);
   assert.doesNotMatch(page, /const materialRows =/);
   // Actual Cutting kini bisa diisi langsung di tabel Cutting, dan Selisih ikut draft.
-  assert.match(page, /aria-label=\{`Actual cutting \$\{String\(row\.variation\)\}`\}/);
-  assert.match(page, /saveCuttingActual\(wo, planValue\)/);
-  assert.match(page, /const selisih = actualValue - planValue;/);
+  assert.match(page, /aria-label=\{`Actual cutting \$\{String\(item\.variation\)\}`\}/);
+  assert.match(page, /saveCuttingActual\(item\)/);
+  assert.match(page, /const selisih = cuttingDifference\(/);
   // Kartu "Dicatat oleh / Foto bukti Cutting" dihapus dari step Cutting.
   assert.doesNotMatch(page, /Dicatat oleh/);
 });
@@ -138,7 +138,7 @@ test('a Request card opens on Request and its saved order is editable there', ()
   assert.equal(stage, 'REQUEST');
 
   // Edit authority comes from the card's own stage, never from a stale selection.
-  assert.match(overlay(), /mode=\{EDIT_ANY_STAGE \|\| currentLifecycleStage === 'REQUEST' \? 'edit' : 'view'\}/);
+  assert.match(overlay(), /mode=\{!readOnly && \(EDIT_ANY_STAGE \|\| currentLifecycleStage === 'REQUEST'\) \? 'edit' : 'view'\}/);
   assert.doesNotMatch(overlay(), /mode=\{lifecycleStage/);
 });
 

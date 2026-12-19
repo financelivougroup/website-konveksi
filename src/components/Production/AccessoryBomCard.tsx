@@ -6,7 +6,8 @@ import { SamplingMediaField } from '@/components/Sampling/SamplingMediaField';
 import { BOM_TABLE, BOM_TABLE_CARD, BOM_TABLE_CONTENT } from '@/lib/tableStyles';
 import { useProductPhotoUrl } from '@/hooks/useProductPhotoUrl';
 import { uploadAccessoryPhoto } from '@/services/productPhotos';
-import { fetchAccessoryPhotos, saveAccessoryPhotos } from '@/services/productionOrders';
+import { sizedRequirement } from '@/lib/materialRequirement';
+import { fetchMaterialSourcing, fetchAccessoryPhotos, saveAccessoryPhotos } from '@/services/productionOrders';
 
 /** Satu baris BOM snapshot; hanya yang non-fabric yang tampil di tabel ini. */
 export interface AccessoryBomLine {
@@ -14,6 +15,7 @@ export interface AccessoryBomLine {
   category?: string;
   materialId: string;
   quantity: number;
+  sizeRates?: { size: string; qtyPerPiece: number }[];
   unit: string;
 }
 
@@ -30,6 +32,7 @@ interface Props {
   lines: readonly AccessoryBomLine[];
   /** Jumlah pcs rencana; null bila rencana variasi belum lengkap. */
   totalPcs: number | null;
+  plans: readonly { size?: string | null; plannedQuantity?: number | null }[];
   locked: boolean;
   onBusyChange?: (busy: boolean) => void;
 }
@@ -44,7 +47,7 @@ function isAccessoryLine(line: { category?: string }): boolean {
 
 /** Angka kebutuhan; desimal tetap tampil (mis. benang 0,3 per pcs). */
 function formatQty(value: number): string {
-  return new Intl.NumberFormat('id-ID', { maximumFractionDigits: 3 }).format(value);
+  return new Intl.NumberFormat('id-ID', { maximumFractionDigits: 15 }).format(value);
 }
 
 /**
@@ -55,8 +58,9 @@ function formatQty(value: number): string {
  * Satu foto per material; path disimpan lewat
  * `production_accessory_photos_save` (server menjaga gate sampai PREPARE).
  */
-export function AccessoryBomCard({ orderId, lines, totalPcs, locked, onBusyChange }: Props) {
-  const rows = useMemo(() => lines.filter(isAccessoryLine), [lines]);
+export function AccessoryBomCard({ orderId, lines, totalPcs, plans, locked, onBusyChange }: Props) {
+  const [saved, setSaved] = useState<{ id: string; lines: AccessoryBomLine[] } | null>(null);
+  const rows = useMemo(() => saved?.id === orderId ? saved.lines.filter(isAccessoryLine) : lines.filter(isAccessoryLine), [saved, orderId, lines]);
   const [photos, setPhotos] = useState<Record<string, string>>({});
   const [loadedId, setLoadedId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -66,6 +70,11 @@ export function AccessoryBomCard({ orderId, lines, totalPcs, locked, onBusyChang
     const id = orderId.trim();
     if (!id) return;
     let active = true;
+    void fetchMaterialSourcing(id).then(result => {
+      if (!active) return;
+      if (result.error) setError(result.error.message);
+      if (result.data?.saved) setSaved({ id, lines: result.data.rows.map(row => ({ ...row, id: row.materialId, quantity: row.qtyPerPiece })) });
+    });
     void fetchAccessoryPhotos(id).then(result => {
       if (!active) return;
       if (result.error || !result.data) {
@@ -114,14 +123,14 @@ export function AccessoryBomCard({ orderId, lines, totalPcs, locked, onBusyChang
           {rows.length === 0
             ? <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground">Belum ada aksesoris pada BOM.</TableCell></TableRow>
             : rows.map(line => {
-              const total = totalPcs == null ? null : line.quantity * totalPcs;
+              const total = line.sizeRates || totalPcs == null ? null : line.quantity * totalPcs;
               const path = photos[line.materialId] ?? null;
               return <TableRow key={line.id} data-material-id={line.materialId}>
                 <TableCell>{line.category?.trim() || '—'}</TableCell>
                 <TableCell>{line.materialId}</TableCell>
-                <TableCell className="whitespace-nowrap">Semua variasi</TableCell>
-                <TableCell className="text-right tabular-nums">{formatQty(line.quantity)}</TableCell>
-                <TableCell className="text-right tabular-nums">{total == null ? '—' : formatQty(total)}</TableCell>
+                <TableCell className="whitespace-nowrap">{line.sizeRates?.map(rate => rate.size).join(', ') ?? 'Semua variasi'}</TableCell>
+                <TableCell className="text-right tabular-nums">{line.sizeRates?.map(rate => <div key={rate.size}>{rate.size}: {formatQty(rate.qtyPerPiece)}</div>) ?? formatQty(line.quantity)}</TableCell>
+                <TableCell className="text-right tabular-nums">{line.sizeRates ? sizedRequirement(line.sizeRates, plans) : total == null ? '—' : formatQty(total)}</TableCell>
                 <TableCell>{line.unit}</TableCell>
                 <TableCell>
                   <div className="flex flex-wrap items-center gap-2">

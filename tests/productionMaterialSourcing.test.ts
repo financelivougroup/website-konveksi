@@ -196,3 +196,19 @@ test('shipping quantity and unit survive sourcing save and reload independently 
   }
   assert.equal(calls.length, 2);
 });
+
+test('three rates round-trip on one material; duplicate and invalid sizes fail before RPC', async () => {
+  const sizeRates = ['S','M','L'].map((size,i) => ({ size, qtyPerPiece: 1.5 + i / 4 }));
+  const row = { ...sourcing.rows[0], sizeRates };
+  const input = { orderId: sourcing.orderId, rows: [row] };
+  const { service, calls } = harness(() => ({ ...input, saved:true }));
+  await service.saveMaterialSourcing(input);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[0].args)), { p_input: input });
+  const result = await service.fetchMaterialSourcing(input.orderId) as { data: typeof input };
+  assert.deepEqual(JSON.parse(JSON.stringify(result.data.rows)), [row]);
+  for (const invalid of [[], [...sizeRates, {size:' m ',qtyPerPiece:1}], [{size:' ',qtyPerPiece:1}], [{size:'S',qtyPerPiece:0}]]) {
+    const bad = await service.saveMaterialSourcing({ ...input, rows:[{...row,sizeRates:invalid}] }) as {error:Error};
+    assert.ok(bad.error);
+  }
+  assert.equal(calls.length,2);
+});

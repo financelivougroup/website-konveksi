@@ -1,3 +1,6 @@
+import { myAccess } from '@/services/dashboardAccess';
+import { allowed, moduleLimit, routeView, type Access } from '@/lib/dashboardAccess';
+import { DashboardAccessPage } from '@/pages/DashboardAccessPage';
 import { lazy, Suspense, useState, useEffect, useMemo, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import PublicReceiveForm from '@/pages/PublicReceiveForm';
@@ -20,7 +23,6 @@ import { KategoriBiayaPage } from '@/pages/KategoriBiayaPage';
 import { ExpensePage } from '@/pages/ExpensePage';
 import { ContactPage } from '@/pages/ContactPage';
 import { LaporanTargetJahitPage } from '@/pages/LaporanTargetJahitPage';
-import { LaporanKinerjaProduksiPage } from '@/pages/LaporanKinerjaProduksiPage';
 import StockMonitoringPage from '@/pages/StockMonitoringPage';
 import ReceiveBarangPage from '@/pages/ReceiveBarangPage';
 import ProfitLossPage from '@/pages/ProfitLossPage';
@@ -92,16 +94,38 @@ export default function App() {
   if (!qrUnresolved && PublicScanRoute && publicScanTokenFromPath(pathname) !== null) {
     return <Suspense fallback={null}><PublicScanRoute /></Suspense>;
   }
-  if (!qrUnresolved && (pathname === '/terima' || pathname === '/terima/')) {
-    return <AuthGate><ReceiveBarangPage /></AuthGate>;
-  }
-  if (!qrUnresolved && pathname.startsWith('/terima/')) {
+  if (!qrUnresolved && pathname.startsWith('/terima/') && pathname !== '/terima/') {
     return <PublicReceiveForm key={pathname} token={pathname.split('/')[2]} />;
   }
-  return <AuthGate><AuthenticatedApp qrUnresolved={qrUnresolved} setQrUnresolved={setQrUnresolved} /></AuthGate>;
+  return <AuthGate><AccessGate qrUnresolved={qrUnresolved} setQrUnresolved={setQrUnresolved} /></AuthGate>;
 }
 
-function AuthenticatedApp({ qrUnresolved, setQrUnresolved }: {
+function AccessGate(props: { qrUnresolved: boolean; setQrUnresolved: (value:boolean) => void }) {
+  const { profile, signOut } = useAuth();
+  const [snapshot, setSnapshot] = useState<Awaited<ReturnType<typeof myAccess>> | null>();
+  useEffect(() => {
+    let request = 0;
+    const refresh = async () => {
+      const key = ++request;
+      const next = await myAccess().catch(() => null);
+      if (key === request) setSnapshot(next);
+    };
+    void refresh();
+    const timer = window.setInterval(refresh, 60000);
+    window.addEventListener('focus', refresh);
+    return () => { request++; window.clearInterval(timer); window.removeEventListener('focus', refresh); };
+  }, [profile.id]);
+  if (snapshot === undefined) return <p className="p-6 text-sm" role="status">Memeriksa akses…</p>;
+  if (!snapshot || snapshot.id !== profile.id || snapshot.role !== profile.role) return (
+    <div className="space-y-3 p-6 text-sm"><p role="alert">Akses tidak dapat diverifikasi.</p>
+      <Button onClick={() => window.location.reload()}>Muat ulang</Button> <Button variant="outline" onClick={signOut}>Keluar</Button>
+    </div>
+  );
+  return <AuthenticatedApp key={profile.id} access={snapshot} {...props} />;
+}
+
+function AuthenticatedApp({ access, qrUnresolved, setQrUnresolved }: {
+  access: Access;
   qrUnresolved: boolean;
   setQrUnresolved: (unresolved: boolean) => void;
 }) {
@@ -124,22 +148,20 @@ function AuthenticatedApp({ qrUnresolved, setQrUnresolved }: {
   const [cleanupOpen, setCleanupOpen] = useState(false);
   const [viewMode, setViewMode] = useState<'app' | 'landing'>('app');
   const [currentViewState, setCurrentViewState] = useState<ModuleId>('production-monitoring');
-  /**
-   * Modul yang benar-benar tampil.
-   *
-   * Monitor Kinerja Produksi adalah SATU-SATUNYA modul yang punya URL sendiri
-   * (`/laporan`, `/laporan/team`, `/laporan/orang/:id`) karena halaman per orang
-   * harus bisa dibuka langsung dan dibagikan. Karena itu modul ini DITURUNKAN
-   * dari alamat halaman, bukan disimpan di state: tombol Back/Forward browser
-   * dan tautan langsung otomatis ikut benar tanpa efek sinkronisasi.
-   *
-   * Modul lain tetap memakai state seperti biasa, dan URL-nya dikembalikan ke
-   * akar saat berpindah (lihat `handleSwitchView`).
-   */
-  const diLaporan = location.pathname === '/laporan' || location.pathname.startsWith('/laporan/');
+  // Old team and personal bookmarks open the same guarded report as the sidebar.
+  const diLaporan = routeView(location.pathname, '') === 'laporan-target-jahit';
   const diSampling = location.pathname === '/sampling';
   const [samplingUnresolved, setSamplingUnresolved] = useState(false);
-  const currentView: ModuleId = qrContact ? 'contact' : diLaporan ? 'laporan-kinerja-produksi' : currentViewState === 'order-entry' ? 'production-monitoring' : currentViewState;
+  const currentView: ModuleId = qrContact ? 'contact' : diLaporan ? 'laporan-target-jahit' : currentViewState === 'order-entry' ? 'production-monitoring' : currentViewState;
+  const activeView = qrUnresolved ? 'qr-operator' : samplingUnresolved ? 'sampling'
+    : location.pathname === QR_OPERATOR_PATH && !QrOperator ? currentView
+    : routeView(location.pathname, qrActive ? 'qr-prototype' : currentView);
+  const canOpen = useCallback((id: string) => allowed(access, id), [access]);
+  const productionLimit = moduleLimit(access, 'production-monitoring');
+  const receiveLimit = moduleLimit(access, 'receive-barang');
+  const denied = !canOpen(activeView) || (productionLimit === 'view' && ['order-entry', 'sewing-entry', 'kancing-entry', 'finishing-entry'].includes(activeView));
+  const accessPage = activeView === 'atur-akses';
+  const warehouse = !qrUnresolved && !samplingUnresolved && /^\/terima\/?$/.test(location.pathname);
   const [currentViewTab, setCurrentViewTab] = useState(0);
   /** Order yang harus dipilih otomatis saat halaman Receive Barang dibuka dari kartu. */
   const [receiveTarget, setReceiveTarget] = useState<string | null>(null);
@@ -193,7 +215,7 @@ function AuthenticatedApp({ qrUnresolved, setQrUnresolved }: {
     }));
   }, [updateModuleViews]);
 
-  const isPipelineView = qrOperatorActive || qrActive || currentView === 'production-monitoring' || currentView === 'sewing-entry' || currentView === 'finishing-entry' || currentView === 'kancing-entry';
+  const isPipelineView = denied || warehouse || accessPage || diSampling || samplingUnresolved || qrOperatorActive || qrActive || currentView === 'production-monitoring' || currentView === 'sewing-entry' || currentView === 'finishing-entry' || currentView === 'kancing-entry';
   const mv = isPipelineView ? { views: [], tabSettings: {} } : getModuleViews(currentView);
   const settings = isPipelineView ? makeDefaultSettings('production-monitoring') : getSettings(currentView, currentViewTab);
   const isCombinedView = !isPipelineView && currentView === 'production-data';
@@ -389,6 +411,8 @@ function AuthenticatedApp({ qrUnresolved, setQrUnresolved }: {
       showToast('Selesaikan atau lepaskan operasi Sampling yang belum terverifikasi sebelum pindah halaman.', 'error');
       return;
     }
+    if (!canOpen(view)) { showToast('Tidak ada akses ke modul ini.', 'error'); return; }
+    if (view === 'atur-akses') { navigate('/atur-akses'); return; }
     if (view === 'qr-operator') {
       if (QrOperator && !qrOperatorRoute) navigate(QR_OPERATOR_PATH);
       return;
@@ -409,18 +433,13 @@ function AuthenticatedApp({ qrUnresolved, setQrUnresolved }: {
       showToast(`${view} coming soon!`, 'info');
       return;
     }
-    // Monitor Kinerja Produksi memakai URL sungguhan (`/laporan`, `/laporan/team`,
-    // `/laporan/orang/:id`) karena halaman per orang harus bisa dibuka langsung
-    // dan dibagikan. Rute lain tetap memakai state `currentView` seperti biasa;
-    // karena itu saat meninggalkan modul ini URL dikembalikan ke akar supaya
-    // tidak tertinggal alamat /laporan di bilah alamat.
-    if (view === 'laporan-kinerja-produksi') {
+    if (view === 'laporan-target-jahit') {
       navigate('/laporan');
     } else if (qrEnabled && view === 'contact') {
       if (!qrContact) navigate('/?prototype=qr&qr=contact');
     } else if (qrActive || qrContact) {
       navigate('/?prototype=qr&qr=closed');
-    } else if (diLaporan || diSampling || qrOperatorRoute) {
+    } else if (accessPage || warehouse || diLaporan || diSampling || location.pathname === QR_OPERATOR_PATH) {
       navigate('/');
     }
     if (view === 'invoicing') {
@@ -435,8 +454,8 @@ function AuthenticatedApp({ qrUnresolved, setQrUnresolved }: {
       setPanelOpen(false);
       return;
     }
-    if (!(qrEnabled && view === 'contact')) {
-      setCurrentViewState(view === 'laporan-kinerja-produksi' ? 'production-monitoring' : view as ModuleId);
+    if (view !== 'laporan-target-jahit' && !(qrEnabled && view === 'contact')) {
+      setCurrentViewState(view as ModuleId);
     }
     setCurrentViewTab(0);
     setCurrentPage(1);
@@ -447,7 +466,7 @@ function AuthenticatedApp({ qrUnresolved, setQrUnresolved }: {
     setDateField('');
     setPanelOpen(false);
     if (view === 'production-data') setActiveSubModule('register-jahit');
-  }, [showToast, navigate, diLaporan, diSampling, samplingUnresolved, qrEnabled, qrActive, qrContact, qrOperatorRoute, qrUnresolved]);
+  }, [canOpen, accessPage, warehouse, location.pathname, showToast, navigate, diLaporan, diSampling, samplingUnresolved, qrEnabled, qrActive, qrContact, qrOperatorRoute, qrUnresolved]);
 
   /**
    * Niat lompat dari nomor PO di Register Harga.
@@ -670,20 +689,23 @@ function AuthenticatedApp({ qrUnresolved, setQrUnresolved }: {
     showToast(`View "${name}" created!`, 'success');
   }, [currentView, updateModuleViews, mv.views.length, showToast]);
 
+  if (warehouse && !denied) return <ReceiveBarangPage key={receiveLimit} readOnly={receiveLimit === 'view'} />;
+
   return (
     <>
       {viewMode === 'landing' && <Landing onEnterApp={() => setViewMode('app')} />}
       {viewMode === 'app' && (
           <SidebarProvider data-qr-contact-shell={qrContact || undefined} className={cn('h-dvh min-h-0 overflow-hidden', qrContact && 'bg-background text-foreground')}>
             <AppSidebar
-              currentView={qrOperatorActive ? 'qr-operator' : qrActive ? 'qr-prototype' : currentView}
+              canOpen={canOpen}
+              currentView={accessPage ? 'atur-akses' : qrOperatorActive ? 'qr-operator' : qrActive ? 'qr-prototype' : currentView}
               onSwitchView={handleSidebarSwitch}
               renames={sidebarRenames}
               samplingActive={diSampling || samplingUnresolved}
               samplingUnresolved={samplingUnresolved}
               qrOperatorEnabled={QrOperator !== null}
               qrUnresolved={qrUnresolved}
-              qrPrototypeLabel={qrEnabled ? 'Stasiun QR (Demo)' : undefined}
+              qrPrototypeLabel={qrEnabled && canOpen('qr-operator') ? 'Stasiun QR (Demo)' : undefined}
               subtitle={qrContact ? 'Contact' : undefined}
             />
             <SidebarInset data-workspace="" className="min-h-0 overflow-hidden">
@@ -708,11 +730,13 @@ function AuthenticatedApp({ qrUnresolved, setQrUnresolved }: {
                   dihapus: anak-anaknya (TopBar, ViewTabs, Toolbar, SearchBar,
                   DataTable) memang dirancang menempel, bukan berjarak. */}
               <div className="flex min-h-0 flex-1 flex-col overflow-auto">
-                {(qrUnresolved || (qrOperatorRoute && !samplingUnresolved)) && QrOperator ? (
+                {denied ? <p className="p-6 text-sm" role="alert">Tidak ada akses ke modul ini. Pilih modul lain dari menu.</p>
+                  : accessPage ? <DashboardAccessPage />
+                  : (qrUnresolved || (qrOperatorRoute && !samplingUnresolved)) && QrOperator ? (
                   <Suspense fallback={<p className="px-6 py-4 text-sm text-muted-foreground" role="status">Memuat stasiun QR…</p>}>
                     <QrOperator onUnresolvedChange={setQrUnresolved} />
                   </Suspense>
-                ) : (diSampling || samplingUnresolved) ? <SamplingPage onUnresolvedChange={setSamplingUnresolved} /> : qrActive && QrPrototype ? (
+                ) : (diSampling || samplingUnresolved) ? <SamplingPage allowDelete={moduleLimit(access, 'sampling') === 'full'} onUnresolvedChange={setSamplingUnresolved} readOnly={access.rules.sampling === 'view'} /> : qrActive && QrPrototype ? (
                   <Suspense fallback={<p className="px-6 py-4 text-sm text-muted-foreground" role="status">Memuat prototipe QR…</p>}>
                     <QrPrototype />
                   </Suspense>
@@ -723,13 +747,16 @@ function AuthenticatedApp({ qrUnresolved, setQrUnresolved }: {
                 {currentView === 'kancing-entry' && <KancingEntryForm onBack={() => setCurrentViewState('production-monitoring')} />}
                 {currentView === 'production-monitoring' && (
                   <ProductionMonitoring
+                    key={productionLimit}
+                    readOnly={productionLimit === 'view'}
+                    allowDelete={productionLimit === 'full'}
                     qrDemo={qrEnabled}
                     poJump={poJump}
                     onClearPoJump={clearPoJump}
                     onOpenSewingEntry={() => setCurrentViewState('sewing-entry')}
                     onOpenFinishingEntry={() => setCurrentViewState('finishing-entry')}
                     onOpenKancingEntry={() => setCurrentViewState('kancing-entry')}
-                    onOpenReceiveBarang={(orderId) => { setReceiveTarget(orderId); setCurrentViewState('receive-barang'); }}
+                    onOpenReceiveBarang={(orderId) => { if (!canOpen('receive-barang')) { showToast('Tidak ada akses ke modul ini.', 'error'); return; } setReceiveTarget(orderId); setCurrentViewState('receive-barang'); }}
                   />
                 )}
                 {currentView === 'invoicing' && (
@@ -746,13 +773,12 @@ function AuthenticatedApp({ qrUnresolved, setQrUnresolved }: {
                 {currentView === 'expense' && <ExpensePage />}
                 {currentView === 'contact' && <ContactPage qrDemo={qrContact} />}
                 {currentView === 'laporan-target-jahit' && <LaporanTargetJahitPage />}
-                {currentView === 'laporan-kinerja-produksi' && <LaporanKinerjaProduksiPage />}
                 {currentView === 'stock-monitoring' && <StockMonitoringPage />}
-                {currentView === 'receive-barang' && <ReceiveBarangPage initialOrderId={receiveTarget} />}
+                {currentView === 'receive-barang' && <ReceiveBarangPage key={receiveLimit} readOnly={receiveLimit === 'view'} initialOrderId={receiveTarget} />}
                 {currentView === 'profit-loss' && <ProfitLossPage />}
 
                 {/* DataTable pages with toolbar - only for views not listed above */}
-                {!['sewing-entry', 'finishing-entry', 'kancing-entry', 'production-monitoring', 'invoicing', 'order-entry', 'planning-produksi', 'complain-penalti', 'target-jahit', 'register-penjahit', 'register-client', 'register-harga', 'register-material', 'master-product', 'pancake', 'kategori-biaya', 'expense', 'vendor', 'contact', 'laporan-target-jahit', 'laporan-kinerja-produksi', 'stock-monitoring', 'receive-barang', 'profit-loss'].includes(currentView) && (
+                {!['sewing-entry', 'finishing-entry', 'kancing-entry', 'production-monitoring', 'invoicing', 'order-entry', 'planning-produksi', 'complain-penalti', 'target-jahit', 'register-penjahit', 'register-client', 'register-harga', 'register-material', 'master-product', 'pancake', 'kategori-biaya', 'expense', 'vendor', 'contact', 'laporan-target-jahit', 'stock-monitoring', 'receive-barang', 'profit-loss'].includes(currentView) && (
                   <>
                     <TopBar onRefresh={handleRefresh} onAddNew={handleAddNew} />
                     <ViewTabs

@@ -75,7 +75,6 @@ export const sidebarModules: SidebarModule[] = [
     icon: 'BarChart3',
     items: [
       { id: 'laporan-target-jahit', label: 'Laporan Target Jahit', icon: 'Crosshair' },
-      { id: 'laporan-kinerja-produksi', label: 'Monitor Kinerja Produksi', icon: 'BarChart3' },
       { id: 'stock-monitoring', label: 'Stock Monitoring', icon: 'PackageSearch' },
       // Profit & Loss adalah laporan, bukan transaksi keuangan.
       { id: 'profit-loss', label: 'Profit & Loss', icon: 'TrendingUp' },
@@ -91,9 +90,6 @@ export const sidebarModules: SidebarModule[] = [
     id: 'sistem',
     label: 'Sistem',
     icon: 'Settings',
-    // Prototipe menyebut Pengguna & Hak Akses, tetapi kedua halaman itu belum
-    // ada di aplikasi. Sesuai instruksi "pertahankan item yang sudah ada",
-    // modul ini hanya memuat Settings — bukan tautan mati.
     items: [{ id: 'settings', label: 'Settings', icon: 'Settings' }],
   },
 ];
@@ -123,6 +119,7 @@ const VIEW_MODULE_OVERRIDES: Record<string, SidebarModuleId> = {
   dashboard: 'sistem',
   reports: 'laporan',
   settings: 'sistem',
+  'atur-akses': 'sistem',
 };
 
 export function findModule(id: SidebarModuleId): SidebarModule {
@@ -138,6 +135,15 @@ export function moduleForView(view: string): SidebarModuleId {
   const owner = sidebarModules.find((module) => module.items.some((item) => item.id === view));
   if (owner) return owner.id;
   return VIEW_MODULE_OVERRIDES[view] ?? 'produksi';
+}
+
+/** Build the same menu for rail, mobile sheet and remembered destinations. */
+export function visibleModules(canOpen: (id: string) => boolean, qrEnabled: boolean, demo: boolean) {
+  return sidebarModules.map(module => {
+    const items = module.items.filter(item => canOpen(item.id) && (item.id !== 'qr-operator' || qrEnabled || demo));
+    if (module.id === 'sistem' && canOpen('atur-akses')) items.unshift({ id:'atur-akses', label:'Atur Akses', icon:'ShieldCheck' });
+    return { ...module, items };
+  }).filter(module => module.items.length > 0);
 }
 
 export interface ModuleVisibility {
@@ -162,7 +168,7 @@ export function moduleEntries(module: SidebarModule, visibility: ModuleVisibilit
     }
   }
   // Tanpa Stasiun QR, halaman demo tetap harus bisa dibuka; letakkan di akhir.
-  if (visibility.qrPrototypeLabel && !entries.some((item) => item.id === 'qr-prototype')) {
+  if (module.id === 'produksi' && visibility.qrPrototypeLabel && !entries.some((item) => item.id === 'qr-prototype')) {
     entries.push({ id: 'qr-prototype', label: visibility.qrPrototypeLabel, icon: 'ScanLine' });
   }
   return entries;

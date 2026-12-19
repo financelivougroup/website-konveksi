@@ -170,6 +170,7 @@ function dialogDrafts() {
     'updateSourcingRow',
     'removeSourcingRow',
     'materialSourcingPayload',
+    'rateForSize',
   ];
   const declarations: string[] = [];
   function visit(node: ts.Node) {
@@ -256,4 +257,22 @@ test('Request distinguishes shipment from the per-piece BOM and receipt', () => 
   assert.match(drafts.materialSourcingPayload([{ ...draft, shippedQty: '-1' }]).error, /Qty Kirim/);
   assert.match(dialogSource, /totalMaterialPlan\(watchedVariations\)/);
   assert.match(dialogSource, /materialRequirement\(row.qtyPerPiece, materialPlan\)/);
+});
+
+test('sample M seeds only M; manual S/L are saved once and reopen by size', () => {
+  const drafts = dialogDrafts();
+  const [cloth, label] = drafts.sourcingRowsFromBom([
+    {materialId:'Cotton',category:'FABRIC',unit:'m',quantity:1.5},
+    {materialId:'Tag',category:'LABEL BRAND',unit:'pcs',quantity:1},
+  ], ' m ');
+  const sizes = ['S','M','L'];
+  assert.deepEqual(sizes.map(size => drafts.rateForSize(cloth,size)), ['', '1.5', '']);
+  assert.match(drafts.materialSourcingPayload([cloth],sizes).error, /size S/);
+  cloth.sizeRates = [{size:'S',qtyPerPiece:'1,2'}, {size:'L',qtyPerPiece:'1.725'}];
+  const saved = drafts.materialSourcingPayload([cloth,label],sizes);
+  assert.equal(saved.error,null);
+  assert.equal(saved.rows[1].sizeRates,undefined);
+  const [reopened] = drafts.sourcingRowsFromServer(saved.rows);
+  assert.deepEqual(sizes.map(size => drafts.rateForSize(reopened,size)), ['1.2','1.5','1.725']);
+  assert.equal(reopened.qtyPerPiece,'1.5');
 });

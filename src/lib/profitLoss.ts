@@ -32,6 +32,8 @@
 //    bayar" bukan piutang, di sini negatif berarti RUGI — dan itu justru
 //    informasi yang dicari dari sebuah laporan laba/rugi.
 
+import { formatMonthYearFromYm } from './monthYear.ts';
+
 /**
  * Bentuk input yang dibutuhkan modul ini — SENGAJA struktural, bukan impor
  * `ExpenseEntry`/`InvoiceRow`.
@@ -160,7 +162,7 @@ export function buildProfitLossMonths(
 export function monthOptions(months: readonly ProfitLossMonth[]): Array<{ value: string; label: string }> {
   return [...months]
     .sort((a, b) => b.month.localeCompare(a.month))
-    .map((point) => ({ value: point.month, label: point.month }));
+    .map((point) => ({ value: point.month, label: formatMonthYearFromYm(point.month) || point.month }));
 }
 
 export interface SubCategoryRow {

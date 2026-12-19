@@ -12,6 +12,9 @@ import { ORDER_PRICE_COMPONENTS } from '@/types/pipeline';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { BOM_TABLE, BOM_TABLE_CARD, BOM_TABLE_CONTENT } from '@/lib/tableStyles';
 
+import { breakdown, materialSubtotals } from '@/lib/costingSummary';
+import './costing.css';
+
 type ComponentRow = { key: string; label: string; value: number | null };
 
 const EMPTY_ROWS: ComponentRow[] = ORDER_PRICE_COMPONENTS.map(component => ({
@@ -25,14 +28,18 @@ const EMPTY_ROWS: ComponentRow[] = ORDER_PRICE_COMPONENTS.map(component => ({
  * memuat identitas order, variasi, dan sumber material). Owner tetap yang
  * meng-ACC lewat tombol di header, sesuai gate server.
  */
-export function CostingPanel({ orderId, onSaved }: { orderId: string; onSaved?: () => void }) {
+export function CostingPanel({ orderId, onSaved, readOnly = false }: { readOnly?: boolean; orderId: string; onSaved?: () => void }) {
   const { profile } = useAuth();
-  const canWrite = PRODUCTION_LIFECYCLE_WRITE_ROLES.includes(profile.role);
+  const canWrite = !readOnly && PRODUCTION_LIFECYCLE_WRITE_ROLES.includes(profile.role);
   const [loaded, setLoaded] = useState<{ orderId: string | null; error: string | null }>({ orderId: null, error: null });
   const [rows, setRows] = useState<ComponentRow[]>(EMPTY_ROWS);
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [savedAt, setSavedAt] = useState<string | null>(null);
+  const [identity, setIdentity] = useState({ product: '', brand: '', code: '' });
+  const [baseline, setBaseline] = useState(EMPTY_ROWS);
+  const [materialError, setMaterialError] = useState(false);
+  const [materialOrder, setMaterialOrder] = useState('');
   const [materials, setMaterials] = useState<service.MaterialSourcingRow[]>([]);
 
   useEffect(() => {
@@ -44,10 +51,15 @@ export function CostingPanel({ orderId, onSaved }: { orderId: string; onSaved?: 
         return;
       }
       const stored = result.data.pricing?.components ?? [];
-      setRows(ORDER_PRICE_COMPONENTS.map(component => {
+      setIdentity({ product:result.data.product, brand:result.data.brand, code:result.data.clientProductionCode || result.data.productionCode });
+      const initial = ORDER_PRICE_COMPONENTS.map(component => {
         const match = stored.find(item => item.key === component.key);
         return { key: component.key, label: component.label, value: match?.value ?? null };
-      }));
+      });
+      setRows(initial);
+      setBaseline(initial);
+      setSavedAt(null);
+      setSaveError(null);
       setLoaded({ orderId, error: null });
     });
     return () => { active = false; };
@@ -57,6 +69,8 @@ export function CostingPanel({ orderId, onSaved }: { orderId: string; onSaved?: 
     let active = true;
     void service.fetchMaterialSourcing(orderId).then((result) => {
       if (!active) return;
+      setMaterialError(!!result.error);
+      setMaterialOrder(orderId);
       setMaterials(result.data?.rows ?? []);
     });
     return () => { active = false; };
@@ -72,6 +86,7 @@ export function CostingPanel({ orderId, onSaved }: { orderId: string; onSaved?: 
       setSaveError(friendlyCostingError(result.error.message, Object.fromEntries(rows.map(row => [row.key, row.label]))));
       return;
     }
+    setBaseline(rows);
     setSavedAt(new Date().toISOString());
     onSaved?.();
   }
@@ -83,17 +98,30 @@ export function CostingPanel({ orderId, onSaved }: { orderId: string; onSaved?: 
 
   const total = rows.reduce((sum, row) => sum + (row.value ?? 0), 0);
 
-  return <section aria-label="Komponen harga" className="space-y-3">
-    <Card>
-      <CardHeader className="pb-2"><CardTitle className="text-[13px]">Cost Per Pcs</CardTitle></CardHeader>
-      <CardContent>
-        <p className="text-lg font-semibold tabular-nums">Rp{total.toLocaleString('id-ID')}</p>
-      </CardContent>
-    </Card>
-
-    <Card className={BOM_TABLE_CARD}>
-      <CardHeader className="pb-2"><CardTitle className="text-[13px]">Material</CardTitle></CardHeader>
+  const groups = breakdown(rows);
+  const displayRows = rows.map((row,index) => ({row,index}));
+  const kancing = displayRows.findIndex(({row}) => row.key === 'jasa_pasang_kancing');
+  if (kancing >= 0) displayRows.splice(4, 0, ...displayRows.splice(kancing, 1));
+  const changed = rows.some((row,i) => row.value !== baseline[i]?.value);
+  return <section aria-label="Komponen harga" className="costing-view space-y-4">
+    <header className="flex items-center justify-between gap-3">
+      <div className="min-w-0">
+        <h2 className="costing-heading text-[20px] font-semibold leading-tight tracking-tight">{identity.product} <span className="font-normal text-slate-400">/</span> {identity.brand}</h2>
+        <p className="mt-1 break-all text-muted-foreground">{identity.code}</p>
+      </div>
+      <div className="shrink-0 text-right">
+        <p className="text-muted-foreground">Total biaya per pcs</p>
+        <output className="costing-total text-[25px] font-semibold leading-tight tracking-tight text-[#176651] dark:text-emerald-300">Rp {total.toLocaleString('id-ID')}</output>
+      </div>
+    </header>
+    <div className="costing-layout">
+    <Card className={`${BOM_TABLE_CARD} costing-material`}>
+      <CardHeader className="flex-row items-center justify-between space-y-0 px-4 py-4">
+        <CardTitle className="text-sm font-semibold tracking-tight">Material <span className="ml-1 rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">{materials.length}</span></CardTitle>
+        <span className="text-muted-foreground">Per 1 pcs</span>
+      </CardHeader>
       <CardContent className={BOM_TABLE_CONTENT}>
+        {materialOrder !== orderId ? <p className="p-4">Memuat material…</p> : materialError ? <Alert variant="destructive"><AlertDescription>Material gagal dimuat.</AlertDescription></Alert> : <>
         <Table className={BOM_TABLE}>
           <TableHeader><TableRow>
             <TableHead>Material</TableHead>
@@ -104,34 +132,47 @@ export function CostingPanel({ orderId, onSaved }: { orderId: string; onSaved?: 
             <TableHead className="w-28 !text-right">Biaya/pcs</TableHead>
           </TableRow></TableHeader>
           <TableBody>
-            {materials.map(material => {
+            {materials.flatMap(material => (material.sizeRates ?? [{ size: '', qtyPerPiece: material.qtyPerPiece }]).map(rate => {
+              const [name, ...variant] = material.materialId.split('|').map(text => text.trim());
               const priced = material.unitPrice != null;
-              const cost = priced ? material.qtyPerPiece * (material.unitPrice ?? 0) : 0;
-              return <TableRow key={material.materialId}>
-                <TableCell>{material.materialId}</TableCell>
-                <TableCell className="text-[12px] text-muted-foreground">{material.providedBy === 'CLIENT' ? 'Client' : 'Konveksi'}</TableCell>
-                <TableCell className="text-right tabular-nums">{material.qtyPerPiece.toLocaleString('id-ID')}</TableCell>
+              const cost = priced ? rate.qtyPerPiece * (material.unitPrice ?? 0) : 0;
+              return <TableRow key={JSON.stringify([material.materialId, rate.size])}>
+                <TableCell><span className="font-medium">{name}{rate.size && ` · ${rate.size}`}</span>
+                  {variant.length > 0 && <span className="block text-[11px] text-muted-foreground">{variant.join(' | ')}</span>}
+                </TableCell>
+                <TableCell ><span className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">{material.providedBy === 'CLIENT' ? 'Client' : 'Konveksi'}</span></TableCell>
+                <TableCell className="text-right tabular-nums">{rate.qtyPerPiece.toLocaleString('id-ID', { maximumFractionDigits: 15 })}</TableCell>
                 <TableCell className="text-[12px]">{material.unit}</TableCell>
                 <TableCell className="text-right tabular-nums">
-                  {material.providedBy === 'CLIENT' ? 'Rp0' : priced ? `Rp${(material.unitPrice ?? 0).toLocaleString('id-ID')}` : '—'}
+                  {material.providedBy === 'CLIENT' ? 'Rp 0' : priced ? `Rp ${(material.unitPrice ?? 0).toLocaleString('id-ID')}` : '—'}
                 </TableCell>
                 <TableCell className="text-right tabular-nums">
-                  {material.providedBy === 'CLIENT' ? 'Rp0' : priced ? `Rp${Math.round(cost).toLocaleString('id-ID')}` : 'Belum ada harga'}
+                  {material.providedBy === 'CLIENT' ? 'Rp 0' : priced ? `Rp ${Math.round(cost).toLocaleString('id-ID')}` : 'Belum ada harga'}
                 </TableCell>
               </TableRow>;
-            })}
+            }))}
             {materials.length === 0 && <TableRow><TableCell colSpan={6} className="text-center text-[12px] text-slate-500">Belum ada material di Request.</TableCell></TableRow>}
           </TableBody>
         </Table>
+        {materials.length > 0 && materialSubtotals(materials).map(({size,value}) => <div key={size} className="flex justify-between border-t bg-muted/40 px-4 py-3 font-semibold">
+          <span>Subtotal material{size && ` · ${size}`}</span><span>{value == null ? '—' : `Rp ${value.toLocaleString('id-ID')}`}</span>
+        </div>)}
+        </>}
       </CardContent>
     </Card>
 
-    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-      {rows.map((row, index) => (
-        <label key={row.key} className="space-y-1">
-          <span className="text-[12px] font-medium text-foreground">{row.label}</span>
+    <Card className="min-w-0 rounded-[13px] shadow-none">
+      <CardHeader className="flex-row items-center justify-between space-y-0 px-4 py-4">
+        <CardTitle className="text-sm font-semibold tracking-tight">Komponen biaya</CardTitle>
+        <span className="text-muted-foreground">Rp / pcs</span>
+      </CardHeader>
+      <CardContent className="px-4 pb-4">
+      <div className="costing-inputs">
+      {displayRows.map(({row,index}) => (
+        <label key={row.key} className="costing-field">
+          <span className="text-xs text-foreground">{row.key === 'operational' ? 'Operasional' : row.key === 'jasa_pasang_kancing' ? 'Jasa pasang kancing' : row.key === 'material_basic' ? 'Material basic' : row.label}</span>
           <div className="relative">
-            <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[12px] text-slate-400">Rp</span>
+            <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[11px] text-muted-foreground">Rp</span>
             <Input
               type="text"
               inputMode="numeric"
@@ -143,19 +184,32 @@ export function CostingPanel({ orderId, onSaved }: { orderId: string; onSaved?: 
                 // dibaca 26667, bukan 26,667 yang ditolak server sebagai desimal.
                 const digits = event.target.value.replace(/[^\d]/g, '');
                 const next = digits === '' ? null : Math.min(2147483647, Number(digits));
+                setSavedAt(null); setSaveError(null);
                 setRows(current => current.map((item, itemIndex) => itemIndex === index ? { ...item, value: next } : item));
               }}
-              className="h-8 pl-8 text-right text-[13px] tabular-nums"
+              className="h-[33px] pl-7 pr-2 text-right text-xs font-medium tabular-nums shadow-none md:text-xs"
             />
           </div>
         </label>
       ))}
     </div>
 
+      {total > 0 && <div className="mt-4">
+        <div className="flex h-1.5 gap-0.5 overflow-hidden rounded-full" aria-hidden="true">
+          {groups.map(g => <span key={g.label} style={{background:g.color,flex:g.amount}} />)}
+        </div>
+        <div className="mt-2.5 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+          {groups.map(g => <span key={g.label} title={`Rp ${g.amount.toLocaleString('id-ID')}`}><span className="mr-1 inline-block size-2 rounded-sm" style={{background:g.color}} />{g.label} {Math.round(g.amount * 100 / total)}%</span>)}
+        </div>
+      </div>}
+      </CardContent>
+    </Card>
+    </div>
     {saveError && <Alert variant="destructive"><AlertDescription>{saveError}</AlertDescription></Alert>}
     {savedAt && !saveError && <p role="status" className="text-[11px] text-muted-foreground">Costing tersimpan.</p>}
 
-    {canWrite && <div className="flex items-center gap-2">
+    {canWrite && <div className="flex items-center justify-end gap-2">
+      <Button type="button" variant="ghost" size="sm" className="h-8 text-xs" disabled={busy || !changed} onClick={() => {setRows(baseline);setSaveError(null);setSavedAt(null);}}>Atur ulang</Button>
       <Button type="button" size="sm" className="h-8 text-[12px]" disabled={busy} onClick={() => void save()}>
         {busy ? 'Menyimpan…' : 'Simpan costing'}
       </Button>

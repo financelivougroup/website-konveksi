@@ -15,6 +15,7 @@ const MODULE_ICONS = {
 } as const;
 
 interface NavRailProps {
+  modules?: typeof sidebarModules;
   activeModule: SidebarModuleId;
   currentView: string;
   /** Membuka modul (hanya dipakai mobile, saat hover tidak tersedia). */
@@ -39,6 +40,7 @@ interface NavRailProps {
  * difokuskan. Satu popover terbuka pada satu waktu.
  */
 export function NavRail({
+  modules = sidebarModules,
   activeModule,
   currentView,
   onSelectModule,
@@ -71,7 +73,7 @@ export function NavRail({
       className="flex w-16 shrink-0 flex-col items-center gap-1 border-r border-sidebar-border px-0 py-2"
     >
       {header && <div className="mb-1 w-full px-1.5">{header}</div>}
-      {sidebarModules.map((module) => {
+      {modules.map((module) => {
         const Icon = MODULE_ICONS[module.icon as keyof typeof MODULE_ICONS] ?? Boxes;
         return (
           <ModuleRailButton

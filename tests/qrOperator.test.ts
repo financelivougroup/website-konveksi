@@ -285,8 +285,10 @@ test('station: pair failure message renders inside the scan block, never duplica
     'scan-block alert sits before the camera frame');
   // Exactly one of the two alert renders carries the issue on scan steps:
   // the in-block alert has no !isScan guard, the card-bottom one now does.
+  // (The publish-to-customer error on the saved screen is a separate alert
+  // rendering publishResult.message, so count only the issue-bearing ones.)
   assert.match(stationSrc, /\{!isScan && issue && <p role="alert"/);
-  assert.equal((stationSrc.match(/role="alert"/g) ?? []).length, 2);
+  assert.equal((stationSrc.match(/<p role="alert"[^>]*>\{issue\}<\/p>/g) ?? []).length, 2);
   // QR_PAIR_DENIED has no single generic issueText entry anymore: the
   // station maps it per stage (sewing keeps the old pairing text;
   // kancing/finishing name the missing predecessor and PIC == penjahit).

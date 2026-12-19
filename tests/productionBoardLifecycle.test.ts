@@ -286,7 +286,7 @@ test('the page offers the three ordered actions, gated by helper and busy-safe',
   assert.doesNotMatch(page, /randomUUID/);
   assert.match(page, /fetchLifecycleStages\(\)/);
   assert.match(page, /await reloadLifecycleStages\(\)/);
-  assert.match(page, /<CostingPanel orderId=\{orderId\} \/>/);
+  assert.match(page, /<CostingPanel orderId=\{orderId\} readOnly=\{readOnly\} \/>/);
   // Step Receive di kartu hanya baca-saja; pencatatan milik halaman Receive Barang.
   assert.match(page, /<ReceiveSummary key=\{orderId\} orderId=\{orderId\} clientName=\{selectedGroup\.brand\} onOpen=\{onOpenReceiveBarang\} \/>/);
 });

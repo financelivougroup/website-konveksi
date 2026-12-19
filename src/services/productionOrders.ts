@@ -380,6 +380,8 @@ export interface MaterialSourcingRow {
   category: string;
   unit: string;
   qtyPerPiece: number;
+  /** Exclusive rates, never added to the reference qtyPerPiece. */
+  sizeRates?: { size: string; qtyPerPiece: number }[];
   /** Independent of BOM consumption and warehouse receipt; omitted as a pair. */
   shippedQty?: number;
   shippedUnit?: string;
@@ -405,6 +407,10 @@ const sourcingRow = z.strictObject({
   category: z.string().trim(),
   unit: z.string().trim().min(1, 'Satuan material wajib diisi'),
   qtyPerPiece: z.number().positive('Qty per potong harus lebih dari 0').max(Number.MAX_SAFE_INTEGER),
+  sizeRates: z.array(z.strictObject({
+    size: z.string().trim().min(1),
+    qtyPerPiece: z.number().positive().max(Number.MAX_SAFE_INTEGER),
+  })).min(1).refine(rates => new Set(rates.map(r => r.size.toUpperCase())).size === rates.length, 'Size duplikat').optional(),
   shippedQty: z.number().nonnegative('Qty Kirim tidak boleh negatif').max(Number.MAX_SAFE_INTEGER).optional(),
   shippedUnit: z.string().trim().min(1, 'Satuan kirim wajib diisi').max(50).optional(),
   providedBy: z.enum(['CLIENT', 'KONVEKSI']),

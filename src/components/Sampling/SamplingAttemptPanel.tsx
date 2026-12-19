@@ -57,6 +57,7 @@ export interface SamplingAttemptPanelProps {
   request: SamplingRequest;
   viewStage?: SamplingStage;
   role: AppRole;
+  readOnly?: boolean;
   pending: boolean;
   error?: string;
   onStartAttempt: () => SamplingAction;
@@ -102,7 +103,7 @@ export function SamplingAttemptPanel(props: SamplingAttemptPanelProps) {
   return <SamplingAttemptEditor key={`${props.request.id}:${props.request.revision}`} {...props} />;
 }
 
-function SamplingAttemptEditor({ request, viewStage = request.stage, role, pending, error, onStartAttempt, onUploadPendingChange, onSaveProgress, onSaveWaitingBundle, onSaveWaitingDetails, onDecision, onSaveBom, onConfirmBom }: SamplingAttemptPanelProps) {
+function SamplingAttemptEditor({ request, viewStage = request.stage, role, readOnly = false, pending, error, onStartAttempt, onUploadPendingChange, onSaveProgress, onSaveWaitingBundle, onSaveWaitingDetails, onDecision, onSaveBom, onConfirmBom }: SamplingAttemptPanelProps) {
   const stages: SamplingStage[] = ['REQUEST', 'PROGRESS', 'WAITING_CONFIRMATION', 'COMPLETED'];
   const stage = stages.indexOf(viewStage) <= stages.indexOf(request.stage) ? viewStage : request.stage;
   const currentView = stage === request.stage;
@@ -178,16 +179,16 @@ function SamplingAttemptEditor({ request, viewStage = request.stage, role, pendi
   const inFlight = useRef(false);
   const busy = pending || working;
   const aligned = currentView && Boolean(active && active.stage === request.stage);
-  const canStart = currentView && canRecordSamplingDecision(role) && ((request.stage === 'REQUEST' && !request.activeAttemptId && request.attempts.length === 0) ||
+  const canStart = currentView && (!readOnly && canRecordSamplingDecision(role)) && ((request.stage === 'REQUEST' && !request.activeAttemptId && request.attempts.length === 0) ||
     (aligned && request.stage === 'COMPLETED' && active?.decision?.value === 'REJECTED'));
-  const canEditProgress = aligned && active?.stage === 'PROGRESS' && !active.decision && canRecordSamplingDecision(role);
+  const canEditProgress = aligned && active?.stage === 'PROGRESS' && !active.decision && (!readOnly && canRecordSamplingDecision(role));
   const validCompletion = /^\d{4}-\d{2}-\d{2}$/.test(completionDate) && Number.isFinite(Date.parse(completionDate)) &&
     new Date(completionDate).toISOString().slice(0, 10) === completionDate;
   const canSubmitProgress = canEditProgress && !busy && !selection && validCompletion && !!onSaveProgress && mediaRefs.length > 0;
-  const canDecide = aligned && active?.stage === 'WAITING_CONFIRMATION' && !active.decision && canRecordSamplingDecision(role);
+  const canDecide = aligned && active?.stage === 'WAITING_CONFIRMATION' && !active.decision && (!readOnly && canRecordSamplingDecision(role));
   // Owner, Inventory and Finance share Sampling start/decision/draft permissions only.
   const approved = active?.decision?.value === 'APPROVED';
-  const canEditBom = canDecide || (aligned && active?.stage === 'WAITING_CONFIRMATION' && approved && canRecordSamplingDecision(role));
+  const canEditBom = canDecide || (aligned && active?.stage === 'WAITING_CONFIRMATION' && approved && (!readOnly && canRecordSamplingDecision(role)));
   const lines = rows.filter(hasEntry);
   const dirty = bomChanged(lines, materialSource);
   const validLines = lines.length > 0 && new Set(lines.map(line => line.id)).size === lines.length &&

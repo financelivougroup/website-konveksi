@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, History, Image as ImageIcon, ImageOff, LockKeyhole, Plus, RefreshCw, Search, X } from 'lucide-react';
+import { Check, History, ImageOff, LockKeyhole, Plus, RefreshCw, Search, X } from 'lucide-react';
 import { samplingAttemptNumber, samplingProductCode } from '@/lib/sampling';
-import { formatDate } from '@/lib/dateFormat';
+import { formatCardDate, formatDate } from '@/lib/dateFormat';
 import {
   createEmptySamplingRequestDetails, normalizeRequestDetails, samplingErrorMessage,
   validateSamplingCreate, validateSamplingRequestDetails, type SamplingFormIssue,
@@ -10,6 +10,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import * as sampling from '@/services/sampling';
 import { samplingRequestMediaUrl } from '@/services/samplingRequestMedia';
 import { createDesignPreview, registeredDesign } from '@/lib/samplingDesign';
+import { OrderCardCover } from '@/components/OrderCardCover';
 import { SamplingDesignImage } from '@/components/Sampling/SamplingDesignImage';
 import { fetchAll, type RegisterClientRow } from '@/services/registerClient';
 import { listDesigns } from '@/services/designRegister';
@@ -136,9 +137,9 @@ function startOperation(request: SamplingRequest): Operation {
   return { kind: 'startAttempt', input, actionKey: input.actionKey, send: () => sampling.startAttempt(input) };
 }
 
-export function SamplingPage({ onUnresolvedChange }: { onUnresolvedChange?: (unresolved: boolean) => void }) {
+export function SamplingPage({ onUnresolvedChange, readOnly = false, allowDelete = true }: { allowDelete?: boolean; readOnly?: boolean; onUnresolvedChange?: (unresolved: boolean) => void }) {
   const { profile } = useAuth();
-  const canWrite = profile.role === 'owner' || profile.role === 'inventory' || profile.role === 'finance';
+  const canWrite = !readOnly && (profile.role === 'owner' || profile.role === 'inventory' || profile.role === 'finance');
   const writeAccess = useRef(canWrite);
   useEffect(() => { writeAccess.current = canWrite; }, [canWrite]);
   const [clients, setClients] = useState<RegisterClientRow[]>([]);
@@ -179,7 +180,7 @@ export function SamplingPage({ onUnresolvedChange }: { onUnresolvedChange?: (unr
   const listGeneration = useRef(0);
   const [searchDraft, setSearchDraft] = useState('');
   const activeSearch = useRef('');
-  const canIssue = profile.role === 'owner' || profile.role === 'finance';
+  const canIssue = allowDelete && !readOnly && (profile.role === 'owner' || profile.role === 'finance');
   const locked = pending || operation !== null || deleteOperation !== null;
 
   useEffect(() => {
@@ -533,34 +534,31 @@ export function SamplingPage({ onUnresolvedChange }: { onUnresolvedChange?: (unr
                   const requestDate = item.requestDetails?.requestDate?.trim();
                   const itemSize = item.requestDetails?.size?.trim();
                   const fallback = designUrl(item);
-                  return <Button key={item.id} aria-label={`Buka ${item.sampleCode}`} variant="outline" disabled={locked || loading} onClick={() => { void open(item.id); }} className="block h-auto w-full overflow-hidden whitespace-normal rounded-lg border-border bg-card p-0 text-left shadow-xs hover:border-slate-400 hover:bg-card">
-                    <span className="block p-3">
-                      <span data-sampling-card-photo className="relative block aspect-square max-h-[210px] w-full overflow-hidden rounded-md border border-border" style={cardPhotoStyle}>
-                        <SamplingDesignImage design={registeredDesign(register, item)} alt={item.product} className="h-full w-full object-cover">
-                          {fallback ? <img src={fallback} alt={item.product} className="h-full w-full object-cover" /> : <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 text-slate-400">
-                            <ImageIcon className="h-6 w-6" aria-hidden="true" />
-                            <span className="text-[10px] font-medium tracking-wide">FOTO</span>
-                          </span>}
+                  return <Card key={item.id} data-sampling-card={item.sampleCode} className="relative flex min-w-0 flex-col gap-0 rounded-xl border bg-white p-3 shadow-none hover:border-slate-400 dark:bg-card">
+                    <Button type="button" aria-label={`Buka ${item.sampleCode}`} variant="ghost" disabled={locked || loading} onClick={() => { void open(item.id); }} className="absolute inset-0 h-full w-full rounded-xl p-0 hover:bg-transparent" />
+                    <div className="pointer-events-none [&_button]:pointer-events-auto">
+                      <OrderCardCover product={item.product} sizes={itemSize} brand={clientLabel}>
+                        <SamplingDesignImage design={registeredDesign(register, item)} alt={item.product} className="absolute inset-0 size-full object-cover">
+                          {fallback && <img src={fallback} alt={item.product} loading="lazy" className="absolute inset-0 size-full object-cover" onError={event => { event.currentTarget.hidden = true; }} />}
                         </SamplingDesignImage>
-                        {attemptSequence !== null && <Badge variant="secondary" className="absolute left-2 top-2 rounded-full border border-border/60 bg-background px-1.5 py-0 text-[10px] font-semibold leading-5 text-foreground shadow-xs">Att. {attemptSequence}</Badge>}
-                        {active?.designVersion != null && <Badge variant="secondary" className="absolute right-2 top-2 rounded-full border border-border/60 bg-background px-1.5 py-0 text-[10px] font-semibold leading-5 text-foreground shadow-xs">v{active.designVersion}</Badge>}
-                        {itemSize && <Badge variant="secondary" aria-label={`Ukuran ${itemSize}`} className="absolute bottom-2 left-2 rounded-full border border-border/60 bg-background px-1.5 py-0 text-[10px] font-semibold leading-5 text-foreground shadow-xs">{itemSize}</Badge>}
-                      </span>
-                      <span className="mt-2 flex min-w-0 items-start justify-between gap-2">
-                        <span className="min-w-0 break-words text-sm font-semibold leading-snug text-foreground">{item.product}</span>
-                        <span title={clientLabel} className="max-w-[45%] shrink-0 truncate text-right text-[11px] text-muted-foreground">{clientLabel}</span>
-                      </span>
-                      <span className="mt-1 block break-all text-xs text-muted-foreground">{item.sampleCode}</span>
+                      </OrderCardCover>
+                      <div className="mt-2 flex items-center justify-between gap-2">
+                        <span className="min-w-0 break-all text-xs font-medium leading-[18px]">{samplingProductCode(item.sampleCode)}</span>
+                        <div className="flex shrink-0 gap-1">
+                          {active?.designVersion != null && <Badge variant="secondary" className="rounded-md px-1.5 py-0 text-[10px] font-medium leading-4">v{active.designVersion}</Badge>}
+                          {attemptSequence !== null && <Badge variant="secondary" className="rounded-md px-1.5 py-0 text-[10px] font-medium leading-4">Att. {attemptSequence}</Badge>}
+                        </div>
+                      </div>
                       {(active?.decision?.value === 'REJECTED' || rejectedHistory > 0) && <span className="mt-2 flex flex-wrap items-center gap-1.5">
                         {active?.decision?.value === 'REJECTED' && <Badge variant="destructive" className="px-1.5 py-0 text-[10px] leading-5">Rejected</Badge>}
                         {rejectedHistory > 0 && <span className="text-[10px] text-muted-foreground">{rejectedHistory} rejected dalam riwayat</span>}
                       </span>}
-                      {(pic || requestDate) && <span className="mt-3 flex items-start justify-between gap-3 text-xs">
-                        {pic && <span className="min-w-0"><span className="block text-[10px] uppercase tracking-wide text-muted-foreground">PIC</span><span className="block break-words text-xs font-medium text-foreground">{pic}</span></span>}
-                        {requestDate && <span className="ml-auto shrink-0 text-right"><span className="block text-[10px] uppercase tracking-wide text-muted-foreground">Request</span><span className="block text-xs font-medium text-foreground">{formatDate(requestDate)}</span></span>}
-                      </span>}
-                    </span>
-                  </Button>;
+                      {(pic || requestDate) && <div className="mt-2 flex justify-between gap-2 border-t pt-2 text-[11px] font-normal leading-4 text-muted-foreground">
+                        <div className="min-w-0">PIC.<div className="mt-0.5 break-words text-xs font-medium leading-[18px] text-foreground">{pic || '—'}</div></div>
+                        {requestDate && <div className="ml-auto shrink-0 text-right">Date Request.<div className="mt-0.5 text-xs font-medium leading-[18px] text-foreground">{formatCardDate(requestDate)}</div></div>}
+                      </div>}
+                    </div>
+                  </Card>;
                 })}
                 {items.length === 0 && <p className="rounded-lg border border-dashed px-3 py-6 text-center text-xs text-muted-foreground">{page ? 'Belum ada request yang dimuat di kolom ini.' : 'Data belum tersedia.'}</p>}
               </CardContent>
@@ -637,7 +635,7 @@ export function SamplingPage({ onUnresolvedChange }: { onUnresolvedChange?: (unr
               {canWrite && selected.stage === 'REQUEST' && <div className="sticky bottom-0 flex flex-wrap justify-end gap-2 border-t bg-background py-3"><Button type="submit" disabled={locked || loading || saveIssues.length > 0}>Simpan Detail Request</Button>{!selected.activeAttemptId && selected.attempts.length === 0 && <Button type="button" variant="outline" disabled={locked || loading || requestDetailsDirty.current} title={requestDetailsDirty.current ? 'Simpan Detail Request terlebih dahulu' : undefined} onClick={startAttempt}>Lanjut ke Progress</Button>}</div>}
             </form>
           </CardContent></Card>}
-    {selected && <SamplingAttemptPanel request={selected} viewStage={viewStage} role={profile.role} pending={locked || loading} onUploadPendingChange={setPending} onStartAttempt={startAttempt} onSaveProgress={(note, mediaRefs, completionDate) => {
+    {selected && <SamplingAttemptPanel request={selected} viewStage={viewStage} role={profile.role} readOnly={readOnly} pending={locked || loading} onUploadPendingChange={setPending} onStartAttempt={startAttempt} onSaveProgress={(note, mediaRefs, completionDate) => {
       if (viewStage !== selected.stage || selected.stage !== 'PROGRESS' || !canWrite || deleteHeld.current || held.current || !selected.activeAttemptId) return;
       const input = { actionKey: uuid(), requestId: selected.id, expectedRevision: selected.revision, attemptId: selected.activeAttemptId, completionDate, note, mediaRefs: mediaRefs.map(ref => ({ ...ref })) };
       return execute(persistedProgress(selected, input) ?? { kind: 'saveProgressDraft', input, actionKey: input.actionKey, send: () => sampling.saveProgressDraft(input) });

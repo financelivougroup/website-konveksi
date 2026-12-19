@@ -245,7 +245,7 @@ export function PreparationPanel({ value, role, people, onSubmitCutting, submitt
     <MarkerOutput onPendingChange={setRemnantsPending} orderId={orderId} plans={value.plans}
       metresPerPiece={metresPerPiece} totalPanjang={savedTotals.meter} totalLembar={savedTotals.lembar} locked={locked} onSaved={onRemnantsSaved} />
 
-    <AccessoryBomCard orderId={orderId} lines={value.snapshot?.lines ?? []} totalPcs={totalPcs} locked={locked} onBusyChange={setAccessoryBusy} />
+    <AccessoryBomCard orderId={orderId} lines={value.snapshot?.lines ?? []} totalPcs={totalPcs} locked={locked} onBusyChange={setAccessoryBusy} plans={value.plans} />
 
     {onSubmitCutting && !readOnly && ['owner', 'inventory'].includes(role) && <div className="flex flex-wrap items-center justify-end gap-3">
       {!canSubmit && !submitting && <span role="status" className="text-xs text-muted-foreground">

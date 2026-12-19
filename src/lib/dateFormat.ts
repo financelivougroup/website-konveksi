@@ -26,6 +26,13 @@ function toValidDate(value: string | Date): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
+/** Compact date for the Sampling and Production kanban footers. */
+export function formatCardDate(value: DateInput): string {
+  const [day, month, year] = formatDate(value).split('/');
+  const name = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'][Number(month) - 1];
+  return name && year ? `${day} ${name} ${year}` : EMPTY;
+}
+
 /** `DD/MM/YYYY` untuk kolom dan label tanggal. */
 export function formatDate(value: DateInput): string {
   if (!value) return EMPTY;

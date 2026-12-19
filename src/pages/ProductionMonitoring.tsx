@@ -26,8 +26,7 @@ import { PermanentDeleteDialog } from '@/components/Modals/PermanentDeleteDialog
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { Badge } from '@/components/ui/badge';
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { OrderCardCover } from '@/components/OrderCardCover';
 import type { PermanentDeletionModule } from '@/types/permanentDeletion';
 import {
   DropdownMenu,
@@ -38,11 +37,12 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { LogEntryDialog } from '@/components/Modals/LogEntryDialog';
 
-import { cn } from '@/lib/utils'
+import { cn, randomUuid } from '@/lib/utils'
+import { cuttingRows, cuttingDifference } from '@/lib/productionCuttingRows';
 import { BrandBadge } from '@/components/BrandBadge';
 import { EDIT_ANY_STAGE } from '@/lib/stageEditing';
 import { useAuth } from '@/contexts/AuthContext';
-import { formatDate } from '@/lib/dateFormat';
+import { formatCardDate, formatDate } from '@/lib/dateFormat';
 import { OrderEntryDialog, type OrderDialogMode } from '@/components/OrderEntry/OrderEntryDialog';
 import { CreateOrderDetail } from '@/components/Production/CreateOrderDetail';
 import * as productionOrderSvc from '@/services/productionOrders';
@@ -62,6 +62,7 @@ import { productionStatusLabel } from '@/types/pipeline';
 import { deriveStatus, monitoringProductionStatus, deriveVariasiStatuses, variasiStatusText, posUpdateLabel, NEED_UP_POS_LABEL } from '@/lib/productionStatus';
 import { VariasiStatusBadge } from '@/components/Production/VariasiStatusBadge';
 import { ProductionDesignImage, type ProductionDesign } from '@/components/Production/ProductionDesignImage';
+import { productionCardSizes } from '@/lib/productionCardSizes';
 import { productionDesign } from '@/lib/productionDesign';
 import { buildKanbanGroups, type KanbanGroup } from '@/lib/kanban';
 import { matchesPoJump } from '@/lib/poJump';
@@ -124,6 +125,17 @@ import { applyFilters, applySorts, type FieldOption, type FilterRule, type SortR
 type TabType = 'all' | 'cutting' | 'sewing' | 'finishing' | 'kancing';
 import { isQrLabelAdmin, showQrLabelAdmin } from '@/services/qrLabelAdmin';
 
+// TanStack uses the column renderer as a component type. Keep it stable so
+// editing one digit does not unmount the focused input.
+const CUTTING_COLUMNS = [
+  { key: 'variation', label: 'Warna / Size', width: '180px' },
+  { key: 'plan', label: 'Qty Planning', width: '120px' },
+  { key: 'actualValue', label: 'Actual Cutting', width: '190px', minSize: 172,
+    render: (row: Record<string, unknown>) => row.actualCell as React.ReactNode },
+  { key: 'difference', label: 'Selisih', width: '120px',
+    render: (row: Record<string, unknown>) => row.differenceCell as React.ReactNode },
+];
+
 const QrCuttingAdmin = lazy(() => import('@/components/Production/QrCuttingAdmin'));
 const QrCuttingLabels = import.meta.env.DEV ? lazy(() => import('@/components/Production/QrProductionDemo').then(module => ({ default: module.QrCuttingLabels }))) : null;
 const QrScanOutput = import.meta.env.DEV ? lazy(() => import('@/components/Production/QrProductionDemo').then(module => ({ default: module.QrScanOutput }))) : null;
@@ -155,51 +167,49 @@ const BOARD_DOTS: Record<ProductionLifecycleStage, string> = {
   PREPARE: 'bg-amber-500', CUTTING: 'bg-violet-500', PROGRESS: 'bg-blue-500', COMPLETED: 'bg-emerald-500',
 };
 
-function BoardCardContent({ group, draft, sample }: { group: KanbanGroup; sample?: ProductionDesign; draft?: OrderEntryOverview }) {
-  // The first (newest) variation supplies recorded creation metadata, not an assignee.
+function BoardCardContent({ group, draft, sample, plans }: {
+  group: KanbanGroup; sample?: ProductionDesign; draft?: OrderEntryOverview;
+  plans?: preparationSvc.ProductionPreparation['plans'];
+}) {
   const source = draft ?? group.workOrders[0];
-  const author = source?.createdBy;
-  // Tipografi teks di dalam kartu mengikuti tabel Pancake (12px, teks utama);
-  // tata letak kartu sendiri tidak diubah.
+  const sizes = productionCardSizes(plans?.length ? plans : group.workOrders).replaceAll(' · ', '/');
+  const planned = plans?.length ? plans.reduce((sum, row) => sum + (row.plannedQuantity ?? 0), 0) : group.totalQty;
   const CARD_TEXT = 'text-[12px] leading-[18px] text-foreground';
   return <>
-    <ProductionDesignImage sample={sample} alt={group.product} className="mb-3 h-40 w-full rounded-lg object-cover">
-      {group.photoUrl && <img src={group.photoUrl} alt={group.product} className="mb-3 h-40 w-full rounded-lg object-cover" />}
-    </ProductionDesignImage>
-    <div className="flex items-start justify-between gap-3">
-      <span className={cn(CARD_TEXT, 'min-w-0 font-semibold break-words')}>{group.product || '—'}</span>
-      <BrandBadge brand={group.brand} className="max-w-[40%] self-start text-[12px]" />
-    </div>
-    <div className={cn(T_CODE, CARD_TEXT, 'mt-1.5 space-y-0.5')}>
-      <div className="truncate" title={`Kode Produksi Konveksi: ${group.productNote}`}>{group.productNote}</div>
-      {group.clientProductionCode && <div className="truncate" title={`Kode Produksi Client: ${group.clientProductionCode}`}>{group.clientProductionCode}</div>}
-    </div>
-    <div className="my-3 grid grid-cols-2 gap-3">
-      <div><div className={cn(CARD_TEXT, 'font-medium')}>Qty planning</div>
-        <div className={cn(CARD_TEXT, 'mt-1 font-semibold tabular-nums')}>{group.totalQty > 0 ? <>{group.totalQty.toLocaleString('id-ID')} <span className="font-medium">PCS</span></> : '—'}</div>
+    <OrderCardCover product={group.product} sizes={sizes} brand={group.brand}>
+      <ProductionDesignImage sample={sample} alt={group.product} className="absolute inset-0 size-full object-cover">
+        {group.photoUrl && <img key={group.photoUrl} src={group.photoUrl} alt={group.product} loading="lazy" className="absolute inset-0 size-full object-cover" onError={event => { event.currentTarget.hidden = true; }} />}
+      </ProductionDesignImage>
+    </OrderCardCover>
+    <dl className={cn(T_CODE, CARD_TEXT, 'mt-2.5 space-y-1.5 whitespace-normal text-left font-medium [overflow-wrap:anywhere]')}>
+      <div>
+        <dt className="text-[9px] font-semibold uppercase leading-3 tracking-wider text-muted-foreground">Kode Konveksi</dt>
+        <dd title={`Kode Produksi Konveksi: ${group.productNote}`}>{group.productNote}</dd>
       </div>
-      <div><div className={cn(CARD_TEXT, 'font-medium')}>Variasi</div>
-        <div className={cn(CARD_TEXT, 'mt-1 font-semibold tabular-nums')}>{draft ? draft.variationCount : group.workOrders.length} <span className="font-medium">variasi</span></div>
+      {group.clientProductionCode && <div>
+        <dt className="text-[9px] font-semibold uppercase leading-3 tracking-wider text-muted-foreground">Kode Client</dt>
+        <dd title={`Kode Produksi Client: ${group.clientProductionCode}`}>{group.clientProductionCode}</dd>
+      </div>}
+    </dl>
+    <div className="mt-2 flex justify-between gap-2 border-t pt-2 text-[11px] font-normal leading-4 text-muted-foreground">
+      <div>Qty Planning.
+        <div className={cn(CARD_TEXT, 'mt-0.5 font-medium tabular-nums')}>{planned > 0 ? `${planned.toLocaleString('id-ID')} PCS` : '—'}</div>
+      </div>
+      <div className="text-right">Date Request.
+        <div className={cn(CARD_TEXT, 'mt-0.5 font-medium')}>{formatCardDate(source?.createdAt)}</div>
       </div>
     </div>
-    {draft && <Badge variant="secondary" className="mb-3 max-w-full rounded-md px-2 py-1 text-[12px] font-medium leading-[18px] whitespace-normal">Draft · {draft.legacyNeedsReview ? 'Periksa variasi' : 'Belum masuk produksi'}</Badge>}
-    <div className={cn(CARD_TEXT, 'flex items-center justify-between gap-2 border-t border-border/60 pt-2.5')}>
-      <span className="shrink-0" title="Tanggal dibuat">{source?.createdAt ? formatDate(source.createdAt) : '—'}</span>
-      {author && <span className="flex min-w-0 items-center gap-1.5" title={`Dibuat oleh ${author}`}>
-        <Avatar className="h-5 w-5 shrink-0"><AvatarFallback className="bg-muted text-[8px]">{author.split(/\s+/).map(part => part[0]).slice(0, 2).join('').toUpperCase()}</AvatarFallback></Avatar>
-        <span className="truncate">{author}</span>
-      </span>}
-    </div>
+    {draft?.legacyNeedsReview && <span className="mt-1 block text-xs text-amber-700">Periksa variasi</span>}
   </>;
 }
 
-function KanbanCard({ group, sample, onOpen }: { group: KanbanGroup; sample?: ProductionDesign; onOpen: (g: KanbanGroup) => void }) {
+function KanbanCard({ group, sample, plans, onOpen }: { plans?: preparationSvc.ProductionPreparation['plans']; group: KanbanGroup; sample?: ProductionDesign; onOpen: (g: KanbanGroup) => void }) {
   return <Card role="button" tabIndex={0}
     aria-label={`Buka ${group.product} · ${group.productNote}`}
     onClick={(event) => { event.stopPropagation(); event.preventDefault(); onOpen(group); }}
     onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onOpen(group); } }}
     className="w-full cursor-pointer rounded-xl border-border bg-card p-3 shadow-none transition-colors hover:border-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-    <BoardCardContent group={group} sample={sample} />
+    <BoardCardContent group={group} sample={sample} plans={plans} />
   </Card>;
 }
 
@@ -239,12 +249,12 @@ function KanbanColumn({ status, label, groups, drafts, preparations, onOpen, chi
     <div key={page} className="min-h-0 flex-1 space-y-2 overflow-y-auto">
       {children}
       {total === 0 ? <div className="py-8 text-center text-[12px] text-muted-foreground">No work orders</div> : cards.slice(start, start + LANE_PAGE_SIZE).map(card => {
-        if ('group' in card) return <KanbanCard key={card.group.productNote} group={card.group} sample={productionDesign(card.group, preparations)} onOpen={onOpen} />;
+        if ('group' in card) return <KanbanCard key={card.group.productNote} group={card.group} plans={preparations?.[card.group.sourceOrderId ?? card.group.workOrders[0]?.sourceOrderId ?? '']?.plans} sample={productionDesign(card.group, preparations)} onOpen={onOpen} />;
         const { order } = card;
-        const group: KanbanGroup = { productNote: order.productionCode, sourceOrderId: order.id, clientProductionCode: order.clientProductionCode, product: order.product, brand: order.brand, totalQty: order.totalQuantity, status: 'NEW', workOrders: [], photoUrl: order.productPhotoUrl ?? null };
-        return <Button key={`draft:${order.id}`} variant="outline" className="block h-auto w-full whitespace-normal rounded-xl border-border bg-card p-3 text-left shadow-none hover:border-slate-400 hover:bg-card" onClick={() => onOpen(group)}>
-          <BoardCardContent group={group} draft={order} sample={productionDesign(group, preparations)} />
-        </Button>;
+        const group: KanbanGroup = { productNote: order.productionCode, sourceOrderId: order.id, clientProductionCode: order.clientProductionCode, product: order.product, brand: order.brand, totalQty: order.totalQuantity, status: 'NEW', workOrders: [], photoUrl: order.productPhotoUrl ?? order.variationPhotoUrl ?? null };
+        return <div key={`draft:${order.id}`} role="button" tabIndex={0} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onOpen(group); } }} className="block cursor-pointer border h-auto w-full whitespace-normal rounded-xl border-border bg-card p-3 text-left shadow-none hover:border-slate-400 hover:bg-card" onClick={() => onOpen(group)}>
+          <BoardCardContent group={group} draft={order} plans={preparations?.[order.id]?.plans} sample={productionDesign(group, preparations)} />
+        </div>;
       })}
     </div>
     <KanbanPagination lane={label} page={page} total={total} onPageChange={setPage} />
@@ -329,7 +339,7 @@ const RAW_COLUMNS: ColumnOption[] = (() => {
 })();
 
 // ===== Main Page =====
-export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewingEntry, onOpenFinishingEntry, onOpenKancingEntry, onOpenReceiveBarang, qrDemo = false }: { poJump?: PoJump | null; onClearPoJump?: () => void; onOpenSewingEntry?: () => void; onOpenFinishingEntry?: () => void; onOpenKancingEntry?: () => void; onOpenReceiveBarang?: (orderId: string) => void; qrDemo?: boolean }) {
+export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewingEntry, onOpenFinishingEntry, onOpenKancingEntry, onOpenReceiveBarang, qrDemo = false, readOnly = false, allowDelete = true }: { readOnly?: boolean; allowDelete?: boolean; poJump?: PoJump | null; onClearPoJump?: () => void; onOpenSewingEntry?: () => void; onOpenFinishingEntry?: () => void; onOpenKancingEntry?: () => void; onOpenReceiveBarang?: (orderId: string) => void; qrDemo?: boolean }) {
   const [activeTab, setActiveTab] = useState<TabType>('all');
   // Tampilan tab ALL: Kanban (default) atau List. Diingat selama sesi.
   const [allView, setAllView] = useState<AllView>('board');
@@ -409,7 +419,10 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
   }, []);
   useEffect(() => { void reloadLifecycleStages(); }, [reloadLifecycleStages, preparationNonce]);
   const [cuttingRecords, setCuttingRecords] = useState<CuttingRecord[]>([]);
-  /** Draft angka Actual Cutting per work order di tab Cutting. */
+  const [cuttingPic, setCuttingPic] = useState('');
+  const [cuttingNote, setCuttingNote] = useState('');
+  const cuttingSubmitKey = useRef<string | null>(null);
+  /** Key by persistent variation id, including before pull. */
   const [cuttingDraft, setCuttingDraft] = useState<Record<string, string>>({});
   /** Tanggal Cutting per WO — boleh backdate kalau pengerjaan terjadi di bulan sebelumnya. */
   /** Satu tanggal untuk semua baris Cutting di kartu — boleh backdate. */
@@ -448,6 +461,14 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
   const setSelectedGroup = (group: KanbanGroup | null) => {
     if (lifecycleBusy) return;
     setSelectedGroupSnapshot(group);
+    const recorded = cuttingRecords.find(record => group?.workOrders.some(wo => wo.id === record.workOrderId));
+    setCuttingEntryDate(recorded?.executionDate ?? new Date().toISOString().slice(0, 10));
+    setCuttingDateTouched(false);
+    setCuttingPic(recorded?.executionPic ?? '');
+    setCuttingDraft({});
+    setCuttingInputError(null);
+    setCuttingNote('');
+    cuttingSubmitKey.current = null;
     setViewingStage(null);
     setDiscussionOpenFor(null);
     setStageError(null);
@@ -746,6 +767,7 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
         const prep = preparations[sourceOrderId];
         if (!sourceOrderId || preparationErrors[sourceOrderId]) return <span className="text-xs text-destructive">{preparationErrors[sourceOrderId] ?? 'Tautan order legacy tidak tersedia'}</span>;
         if (!prep) return <span className="text-xs">Memuat Preparation…</span>;
+        if (readOnly) return null;
         if (prep.snapshot) return <Button size="sm" onClick={() => setCuttingTarget(id)} disabled={!row.sourceVariationId}>Catat Cutting + foto</Button>;
         return (
           <div className="flex items-center justify-center gap-2">
@@ -765,7 +787,7 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
   // The columns only close over it to call it; the latest closure is always the
   // one on the page's own render, so the reference is deliberately not tracked.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  ], [cuttingInputs, preparations, preparationErrors]);
+  ], [cuttingInputs, preparations, preparationErrors, readOnly]);
 
   // Kolom tabel Riwayat Cutting — baca-saja, semua dari cutting record.
   const cuttingHistoryColumns = useMemo(() => [
@@ -877,47 +899,67 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
    * Simpan Actual Cutting dari input inline di tab Cutting.
    * Catatan lama diperbarui; kalau belum ada, dibuat baru untuk work order itu.
    */
-  async function saveCuttingActual(wo: WorkOrder, plan: number | null) {
-    const existingRecord = cuttingRecords.find(record => record.workOrderId === wo.id);
-    // Simpan tanggal saja (qty tidak diubah) tetap memakai qty tersimpan.
-    const raw = (cuttingDraft[wo.id] ?? (existingRecord?.totalCutting != null ? String(existingRecord.totalCutting) : '')).trim();
-    const value = Number(raw);
-    if (!Number.isSafeInteger(value) || value <= 0) {
-      setCuttingInputError('Actual Cutting harus bilangan bulat positif.');
-      return;
-    }
-    const existing = cuttingRecords.find(record => record.workOrderId === wo.id);
-    const sisa = plan != null ? Math.max(plan - value, 0) : (existing?.sisaCutting ?? 0);
-    const today = new Date().toISOString().slice(0, 10);
-    // Tanggal manual menang supaya input backdate tetap tersimpan apa adanya.
-    const date = cuttingEntryDate || existing?.executionDate || today;
-    setCuttingSaveId(wo.id);
+  async function runCutting(id: string, action: () => Promise<void>) {
+    if (readOnly || !PRODUCTION_LIFECYCLE_WRITE_ROLES.includes(profile.role) || currentLifecycleStage !== 'CUTTING'
+      || lifecycleBusy || cuttingInFlight.current.size) return;
+    cuttingInFlight.current.add(id);
+    setLifecycleBusy(true);
+    setCuttingSaveId(id);
     setCuttingInputError(null);
-    const result = existing
-      ? await cuttingRecordSvc.update(existing.id, {
-        totalCutting: value, sisaCutting: sisa, inputBy: currentDisplayName,
-        executionPic: existing.executionPic ?? currentDisplayName,
-        executionDate: date,
-      })
-      : await cuttingRecordSvc.create({
-        workOrderId: wo.id, totalCutting: value, sisaCutting: sisa, inputBy: currentDisplayName,
-        executionPic: currentDisplayName, executionDate: date, inputAt: new Date().toISOString(), locked: true,
-      });
-    setCuttingSaveId(null);
-    if (result.error || !result.data) {
-      const message = result.error?.message ?? 'Actual Cutting gagal disimpan.';
+    try {
+      await action();
+    } catch (failure) {
+      const raw = (failure as { message?: string }).message ?? 'Cutting gagal disimpan.';
+      const messages: Record<string, string> = {
+        CUTTING_PHOTO_REQUIRED: 'Simpan foto selesai potong di Prepare terlebih dahulu.',
+        CUTTING_INCOMPLETE: 'Lengkapi Actual Cutting dan bukti untuk semua variasi.',
+        SHORTFALL_REASON_REQUIRED: 'Isi alasan kekurangan Cutting.',
+        QR_CUTTING_CHANGED: 'Label sudah diterbitkan. Cutting tidak dapat diubah.',
+        ORDER_PRICE_INCOMPLETE: 'Harga order belum lengkap.',
+        STALE_CUTTING: 'Cutting berubah. Muat ulang sebelum mencoba lagi.',
+        STALE_PLAN: 'Qty Planning berubah. Muat ulang sebelum mencoba lagi.',
+      };
+      const message = messages[raw] ?? productionAdvanceErrorMessage(raw);
       setCuttingInputError(message);
-      showToast(`Actual Cutting gagal disimpan: ${message}`, 'error');
-      return;
+      showToast(message, 'error');
+    } finally {
+      cuttingInFlight.current.delete(id);
+      setLifecycleBusy(false);
+      setCuttingSaveId(null);
     }
-    const saved = result.data;
-    showToast('Actual Cutting tersimpan.');
-    setCuttingDateTouched(false);
-    setCuttingRecords(previous => [...previous.filter(record => record.workOrderId !== wo.id), saved]);
-    setCuttingDraft(previous => {
-      const next = { ...previous };
-      delete next[wo.id];
-      return next;
+  }
+
+  function saveCuttingActual(row: ReturnType<typeof cuttingRows>[number]) {
+    return runCutting(row.id, async () => {
+      const actual = Number(cuttingDraft[row.id] ?? row.actualValue);
+      if (!Number.isSafeInteger(actual) || actual <= 0 || actual > 2147483647) throw new Error('Actual Cutting harus bilangan bulat positif.');
+      if (!requestOrderId || !row.planValue) throw new Error('Qty Planning belum lengkap.');
+      if (!cuttingPic.trim() || !cuttingEntryDate) throw new Error('Isi PIC dan tanggal Cutting.');
+      const existing = row.workOrderId ? getCuttingForWO(row.workOrderId) : undefined;
+      const saved = await cuttingRecordSvc.saveActual({ orderId: requestOrderId, variationId: row.id,
+        actual, plan: row.planValue, pic: cuttingPic.trim(), date: cuttingEntryDate, previous: existing?.inputAt ?? null });
+      const { data: wo } = await workOrderSvc.fetchById(saved.workOrderId);
+      if (!wo || wo.sourceOrderId !== requestOrderId || wo.sourceVariationId !== row.id) throw new Error('Work Order belum terkonfirmasi. Muat ulang.');
+      setWorkOrders(previous => [...previous.filter(item => item.id !== wo.id), wo]);
+      setCuttingRecords(previous => [...previous.filter(record => record.workOrderId !== wo.id), saved]);
+      setCuttingDraft(previous => {
+        const next = { ...previous };
+        delete next[row.id];
+        return next;
+      });
+      void reloadIntake();
+      showToast('Actual Cutting tersimpan.');
+    });
+  }
+
+  function submitCutting(orderId: string) {
+    return runCutting('submit', async () => {
+      cuttingSubmitKey.current ??= randomUuid();
+      await cuttingRecordSvc.submitCutting(orderId, cuttingSubmitKey.current, cuttingNote);
+      setLifecycleStages(previous => ({ ...previous, [orderId]: 'PROGRESS' }));
+      setViewingStage(null);
+      await Promise.all([reloadLifecycleStages(), reloadIntake()]);
+      showToast('Order masuk Progress.');
     });
   }
 
@@ -1245,9 +1287,9 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
   // bukan satu-satunya pengaman, hanya supaya role lain tidak melihat aksi yang
   // pasti ditolak. Lihat
   // supabase/migrations/2026-09-24-production-log-role-restriction.sql.
-  const canEditLog = canEditProductionLog(profile.role);
+  const canEditLog = !readOnly && canEditProductionLog(profile.role);
   const [editTarget, setEditTarget] = useState<LaporanRow | null>(null);
-  const mayDelete = canPermanentlyDelete(profile.role);
+  const mayDelete = !readOnly && allowDelete && canPermanentlyDelete(profile.role);
   const [deleteSelection, setDeleteSelection] = useState<{ module: PermanentDeletionModule; ids: string[] } | null>(null);
 
   const refreshAfterDelete = useCallback(async () => {
@@ -1538,7 +1580,7 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
                   // direset agar tidak mendarat di halaman yang sudah kosong.
                   onSearchChange={(value) => { setSearchQuery(value); setLogPage(1); }}
                   actions={
-                    <button
+                    !readOnly && <button
                       onClick={
                         activeLogTab === 'sewing' ? () => onOpenSewingEntry?.()
                           : activeLogTab === 'kancing' ? () => onOpenKancingEntry?.()
@@ -1590,7 +1632,7 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
                           <Pencil className="w-3.5 h-3.5" /> Ubah
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />
-                        <DropdownMenuItem
+                        <DropdownMenuItem disabled={!mayDelete}
                           onClick={() => {
                             if (mayDelete) setDeleteSelection({
                               module: activeLogKind === 'jahit' ? 'sewing_records' : activeLogKind === 'kancing' ? 'kancing_records' : 'finishing_records',
@@ -1633,7 +1675,7 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
                     && matchesPoJump(poJump, { orderId: order.id, code: order.productionCode })
                     && `${order.productionCode} ${order.clientProductionCode ?? ''} ${order.product} ${order.brand}`.toLowerCase().includes(searchQuery.toLowerCase()));
                   return <KanbanColumn key={JSON.stringify([status, searchQuery, poJump?.orderId, poJump?.code])} status={status} label={col.label} groups={groups} drafts={drafts} preparations={preparations} onOpen={setSelectedGroup}>
-                    {col.status === 'REQUEST' && <>
+                    {!readOnly && col.status === 'REQUEST' && <>
                       <Button className="h-8 w-full justify-start gap-2 rounded-lg bg-background text-[11px] shadow-none" variant="outline" onClick={() => setOrderDialog({ mode: 'create', id: null })}>
                         <Plus className="h-3.5 w-3.5" /> Create New Order
                       </Button>
@@ -1690,7 +1732,7 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
                 lifecycleNavigation={<LifecycleStepper lifecycleCurrent={currentLifecycleStage} lifecycleSelected={lifecycleStage} busy={lifecycleBusy} onLifecycleSelect={(stage) => { if (!lifecycleBusy) setViewingStage({ group: selectedGroupSnapshot!, stage, current: currentLifecycleStage }); }} />}
                 lifecycleActions={<div className="flex max-w-[300px] flex-col items-end gap-1">
                   <div className="flex items-center gap-2">
-                    {canAdvanceProductionToCosting(currentLifecycleStage, EDIT_ANY_STAGE ? 'owner' : profile.role) && <Button
+                    {!readOnly && canAdvanceProductionToCosting(currentLifecycleStage, EDIT_ANY_STAGE ? 'owner' : profile.role) && <Button
                       variant="secondary"
                       size="sm"
                       className="h-8 shrink-0 whitespace-nowrap text-[11px]"
@@ -1699,7 +1741,7 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
                     >
                       {stageBusy ? 'Memproses…' : 'Ajukan ke Costing'}
                     </Button>}
-                    {canApproveProductionCosting(currentLifecycleStage, EDIT_ANY_STAGE ? 'owner' : profile.role) && <Button
+                    {!readOnly && canApproveProductionCosting(currentLifecycleStage, EDIT_ANY_STAGE ? 'owner' : profile.role) && <Button
                       variant="secondary"
                       size="sm"
                       className="h-8 shrink-0 whitespace-nowrap text-[11px]"
@@ -1708,7 +1750,7 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
                     >
                       {stageBusy ? 'Memproses…' : 'ACC Costing'}
                     </Button>}
-                    {canApproveProductionReceipt(currentLifecycleStage, EDIT_ANY_STAGE ? 'owner' : profile.role) && <Button
+                    {!readOnly && canApproveProductionReceipt(currentLifecycleStage, EDIT_ANY_STAGE ? 'owner' : profile.role) && <Button
                       variant="secondary"
                       size="sm"
                       className="h-8 shrink-0 whitespace-nowrap text-[11px]"
@@ -1734,7 +1776,7 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
                 </div>}
                 newContent={(selectedGroup.sourceOrderId ?? selectedGroup.workOrders[0]?.sourceOrderId) ? <OrderEntryDialog
                   key={selectedGroup.sourceOrderId ?? selectedGroup.workOrders[0]?.sourceOrderId}
-                  embedded open mode={EDIT_ANY_STAGE || currentLifecycleStage === 'REQUEST' ? 'edit' : 'view'} orderId={selectedGroup.sourceOrderId ?? selectedGroup.workOrders[0]?.sourceOrderId}
+                  embedded open mode={!readOnly && (EDIT_ANY_STAGE || currentLifecycleStage === 'REQUEST') ? 'edit' : 'view'} orderId={selectedGroup.sourceOrderId ?? selectedGroup.workOrders[0]?.sourceOrderId}
                   onBusyChange={setLifecycleBusy}
                   actor={currentDisplayName}
                   onStartProduction={async (detail) => {
@@ -1749,72 +1791,56 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
                   const orderId = selectedGroup.sourceOrderId ?? selectedGroup.workOrders[0]?.sourceOrderId;
                   const hasSingleSource = orderId && selectedGroup.workOrders.every(wo => wo.sourceOrderId === orderId);
                   const preparation = preparations[orderId];
-                  const canWriteCutting = PRODUCTION_LIFECYCLE_WRITE_ROLES.includes(profile.role);
-                  const rows = selectedGroup.workOrders.map(wo => {
-                    const plan = preparation?.plans.find(item => item.variationId === wo.sourceVariationId)?.plannedQuantity;
-                    const actual = cuttingRecords.find(record => record.workOrderId === wo.id)?.totalCutting ?? null;
-                    return {
-                      id: wo.id,
-                      variation: `${wo.warna || '—'} / ${wo.size || '—'}`,
-                      plan: plan ?? '—',
-                      planValue: plan ?? null,
-                      actualValue: actual,
-                    };
-                  });
+                  const canWriteCutting = hasSingleSource && !readOnly && PRODUCTION_LIFECYCLE_WRITE_ROLES.includes(profile.role)
+                    && lifecycleStages[orderId] === 'CUTTING' && !preparationErrors[orderId];
+                  const rows = cuttingRows(hasSingleSource ? preparation?.plans ?? [] : [],
+                    hasSingleSource ? workOrders.filter(wo => wo.sourceOrderId === orderId) : selectedGroup.workOrders, cuttingRecords);
+                  const dirtyRow = (item: typeof rows[number]) => {
+                    const existing = item.workOrderId ? getCuttingForWO(item.workOrderId) : undefined;
+                    const draft = cuttingDraft[item.id];
+                    return (draft !== undefined && draft !== String(item.actualValue ?? '')) || Boolean(existing &&
+                      ((cuttingDateTouched && existing.executionDate !== cuttingEntryDate) || existing.executionPic !== cuttingPic.trim()));
+                  };
+                  const shortfall = rows.some(item => item.actualValue != null && item.planValue != null && item.actualValue < item.planValue);
+                  const ready = rows.length > 0 && rows.every(item => item.planValue && item.actualValue && !dirtyRow(item));
                   return <section aria-label="Cutting tersimpan" className="space-y-4">
                     <h3 className="text-sm font-semibold">Cutting</h3>
-                    {canWriteCutting && <div className="mb-2">
-                      <AppDatePicker id="cutting-entry-date" value={cuttingEntryDate}
+                    {canWriteCutting && <div className="mb-2 flex flex-wrap gap-2">
+                      <Input aria-label="PIC Cutting" placeholder="PIC Cutting" value={cuttingPic} disabled={lifecycleBusy}
+                        className="h-8 w-[190px] text-[12px]" onChange={event => setCuttingPic(event.target.value)} />
+                      <AppDatePicker id="cutting-entry-date" disabled={lifecycleBusy} value={cuttingEntryDate}
                         aria-label="Tanggal cutting"
                         onChange={value => { setCuttingEntryDate(value); setCuttingDateTouched(true); }}
                         className="h-8 w-[190px] text-[12px] [&>input]:h-8 [&>input]:text-[12px] [&>button]:h-8" />
                     </div>}
-                    <div className={BOM_TABLE_EMBEDDED}><DataTable variant="plain" columns={[
-                      { key: 'variation', label: 'Warna / Size', width: '180px' },
-                      { key: 'plan', label: 'Qty Planning', width: '120px' },
-                      {
-                        key: 'actualValue', label: 'Actual Cutting', width: '190px', minSize: 172,
-                        render: (row: Record<string, unknown>) => {
-                          const wo = selectedGroup.workOrders.find(item => item.id === String(row.id));
-                          if (!wo) return <span>—</span>;
-                          const planValue = (row.planValue as number | null) ?? null;
-                          const stored = row.actualValue as number | null;
-                          if (!canWriteCutting) return <span className="tabular-nums">{stored ?? '—'}</span>;
-                          const editing = cuttingDraft[wo.id];
-                          const draft = editing ?? (stored != null ? String(stored) : '');
-                          // Simpan hanya muncul saat qty berubah; tanggal diatur sekali di atas tabel.
-                          const qtyChanged = editing !== undefined && editing.trim() !== '' && editing !== (stored != null ? String(stored) : '');
-                          const dirty = qtyChanged || cuttingDateTouched;
-                          return <div className="flex items-center gap-1">
-                            {/* defaultValue (uncontrolled): nilai tersimpan jadi key supaya
-                                setiap ketikan tidak me-remount input dan fokus tidak hilang. */}
-                            <Input key={`cutting-${wo.id}-${stored ?? ''}`} type="number" min={1} step={1} defaultValue={draft}
-                              aria-label={`Actual cutting ${String(row.variation)}`}
-                              onChange={event => setCuttingDraft(previous => ({ ...previous, [wo.id]: event.target.value }))}
-                              onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); void saveCuttingActual(wo, planValue); } }}
-                              className="h-8 w-20 text-right text-[12px]" />
-                            {dirty && <Button type="button" size="sm" variant="outline" className="h-8 px-2 text-[11px]"
-                              aria-label={`Simpan actual cutting ${String(row.variation)}`}
-                              disabled={cuttingSaveId === wo.id}
-                              onClick={() => { void saveCuttingActual(wo, planValue); }}>
-                              {cuttingSaveId === wo.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Simpan'}
-                            </Button>}
-                          </div>;
-                        },
-                      },
-                      {
-                        key: 'difference', label: 'Selisih', width: '120px',
-                        render: (row: Record<string, unknown>) => {
-                          const wo = selectedGroup.workOrders.find(item => item.id === String(row.id));
-                          const planValue = (row.planValue as number | null) ?? null;
-                          const draftRaw = wo ? cuttingDraft[wo.id] : undefined;
-                          const actualValue = draftRaw != null && draftRaw.trim() !== '' ? Number(draftRaw) : (row.actualValue as number | null);
-                          if (planValue == null || actualValue == null || !Number.isFinite(actualValue)) return <span>—</span>;
-                          const selisih = actualValue - planValue;
-                          return <span className={selisih === 0 ? 'tabular-nums' : selisih > 0 ? 'tabular-nums text-blue-700' : 'tabular-nums text-destructive'}>{selisih > 0 ? `+${selisih}` : selisih}</span>;
-                        },
-                      },
-                    ]} data={rows} />
+                    <div className={BOM_TABLE_EMBEDDED}><DataTable variant="plain" fillTemplate columns={CUTTING_COLUMNS} data={rows.map(item => {
+                      const stored = item.actualValue;
+                      const draft = cuttingDraft[item.id] ?? String(stored ?? '');
+                      const dirty = dirtyRow(item) && draft !== '';
+                      const actualCell = !canWriteCutting || !item.planValue ? <span className="tabular-nums">{stored ?? '—'}</span> : <div className="flex items-center gap-1">
+                        <Input key={`cutting-${item.id}-${stored ?? ''}`} type="number" min={1} step={1} value={draft} disabled={lifecycleBusy}
+                          aria-label={`Actual cutting ${String(item.variation)}`}
+                          onChange={event => { const value = event.target.value; setCuttingDraft(previous => ({ ...previous, [item.id]: value })); }}
+                          onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); void saveCuttingActual(item); } }}
+                          className="h-8 w-20 text-right text-[12px]" />
+                        {dirty && <Button type="button" size="sm" variant="outline" className="h-8 px-2 text-[11px]"
+                          aria-label={`Simpan actual cutting ${String(item.variation)}`}
+                          disabled={lifecycleBusy}
+                          onClick={() => { void saveCuttingActual(item); }}>
+                          {cuttingSaveId === item.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Simpan'}
+                        </Button>}
+                      </div>;
+
+                      const selisih = cuttingDifference(item.planValue, stored, cuttingDraft[item.id]);
+                      const differenceCell = selisih == null ? <span>—</span> : <span className={selisih === 0 ? 'tabular-nums' : selisih > 0 ? 'tabular-nums text-blue-700' : 'tabular-nums text-destructive'}>{selisih > 0 ? `+${selisih}` : selisih}</span>;
+                      return { ...item, actualCell, differenceCell };
+                    })} />
+                    {canWriteCutting && <div className="flex items-center justify-end gap-2 py-2">
+                      {shortfall && <Input aria-label="Alasan kekurangan Cutting" placeholder="Alasan kekurangan Cutting"
+                        value={cuttingNote} disabled={lifecycleBusy} onChange={event => { setCuttingNote(event.target.value); cuttingSubmitKey.current = null; }} />}
+                      <Button type="button" size="sm" disabled={lifecycleBusy || !ready || (shortfall && !cuttingNote.trim())}
+                        onClick={() => void submitCutting(orderId)}>Submit ke Progress</Button>
+                    </div>}
                     {cuttingInputError && <p role="alert" className="px-2 pt-1 text-[11px] text-destructive">{cuttingInputError}</p>}
                     </div>
                     {!qrDemo && orderId && hasSingleSource && showQrLabelAdmin(profile.role) && <Suspense fallback={null}>
@@ -1836,7 +1862,7 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
                 })()}
                 costingContent={(() => {
                   const orderId = selectedGroup.sourceOrderId ?? selectedGroup.workOrders[0]?.sourceOrderId;
-                  return orderId ? <CostingPanel orderId={orderId} /> : <p className="text-sm">Harga tidak tersedia: tautan order sumber legacy tidak ada.</p>;
+                  return orderId ? <CostingPanel orderId={orderId} readOnly={readOnly} /> : <p className="text-sm">Harga tidak tersedia: tautan order sumber legacy tidak ada.</p>;
                 })()}
                 receiveContent={(() => {
                   const orderId = selectedGroup.sourceOrderId ?? selectedGroup.workOrders[0]?.sourceOrderId;
@@ -1851,10 +1877,10 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
                   if (preparationErrors[orderId]) return <div role="alert" className="space-y-2 text-sm text-destructive"><p>{preparationErrors[orderId]}</p><Button variant="outline" onClick={() => setPreparationNonce(previous => previous + 1)}>Muat ulang Preparation</Button></div>;
                   if (!value) return <p role="status" className="text-sm">Memuat Preparation…</p>;
                   return <PreparationPanel key={`${orderId}-${value.revision}`} value={value} role={profile.role}
-                    readOnly={(!EDIT_ANY_STAGE && currentLifecycleStage !== 'PREPARE') || !PRODUCTION_LIFECYCLE_WRITE_ROLES.includes(profile.role)}
+                    readOnly={readOnly || (!EDIT_ANY_STAGE && currentLifecycleStage !== 'PREPARE') || !PRODUCTION_LIFECYCLE_WRITE_ROLES.includes(profile.role)}
                     people={preparationPeople}
                     submitting={stageBusy || lifecycleBusy}
-                    onSubmitCutting={currentLifecycleStage === 'PREPARE' ? () => { void advanceSelectedStage('CUTTING'); } : undefined}
+                    onSubmitCutting={!readOnly && currentLifecycleStage === 'PREPARE' ? () => { void advanceSelectedStage('CUTTING'); } : undefined}
                     onRemnantsSaved={() => setPreparationNonce(previous => previous + 1)} />;
                 })()}
                 cuttingRecords={cuttingRecords}
