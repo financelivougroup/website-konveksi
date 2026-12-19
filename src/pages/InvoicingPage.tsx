@@ -24,6 +24,7 @@ import { PoFilterBanner } from '@/components/Table/PoFilterBanner'
 import type { InvoiceRow, InvoicePaymentRow, WorkOrder } from '@/types/pipeline'
 import type { PoJump } from '@/types'
 import { formatDate } from '@/lib/dateFormat'
+import { formatMonthYearFromYm } from '@/lib/monthYear'
 import { clampPage, paginate } from '@/lib/pagination'
 
 interface PaymentBundle {
@@ -223,7 +224,7 @@ export function InvoicingPage({ poJump, onClearPoJump }: { poJump?: PoJump | nul
   //   "Rp 1.234.567.890" (98px); nilai miliaran penuh mengecat ke
   //   "Total Dibayar".
   const invoiceColumns = useMemo(() => [
-    { key: 'monthYear', label: 'Bulan', width: '130px' },
+    { key: 'monthYear', label: 'Bulan', width: '130px', render: (row: Record<string, unknown>) => <span title={String(row.monthYear ?? '')}>{formatMonthYearFromYm(String(row.monthYear ?? '')) || String(row.monthYear ?? '')}</span> },
     { key: 'clientName', label: 'Client', width: '120px', render: (row: Record<string, unknown>) => <span title={String(row.clientName ?? '')}>{String(row.clientName ?? '—')}</span> },
     {
       key: 'workCode', label: 'Kode Produksi Konveksi', width: '255px',

@@ -133,6 +133,21 @@ test('monthOptions memberi bulan TERBARU DULU', () => {
   assert.deepEqual(monthOptions(months).map((o) => o.value), ['2026-09', '2026-01']);
 });
 
+test('monthOptions label memakai nama bulan Indonesia, value tetap YYYY-MM', () => {
+  const months = buildProfitLossMonths(
+    [],
+    [invoice({ invoiceDate: '2026-11-01' }), invoice({ invoiceDate: '2026-05-01' })],
+  );
+
+  const opts = monthOptions(months);
+  assert.deepEqual(opts.map((o) => o.value), ['2026-11', '2026-05'], 'value tetap kunci YYYY-MM apa adanya');
+  assert.deepEqual(
+    opts.map((o) => o.label),
+    ['November 2026', 'Mei 2026'],
+    'label nama bulan Indonesia penuh (Mei, bukan May), bukan YYYY-MM mentah',
+  );
+});
+
 test('rincian kategori bertingkat: main total = jumlah sub-nya', () => {
   const rows = buildCategoryBreakdown([
     expense({ mainCategoryName: 'PRODUCTION', subCategoryName: 'CUTTING', totalPayment: 60_000 }),

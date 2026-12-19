@@ -440,7 +440,7 @@ export function PlanningProduksiPage() {
   const handleExport = () => {
     const esc = (v: string | number | null | undefined) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const header = ['Nama Penjahit', 'Kode Produksi Konveksi', 'Kode Produksi Client', 'Product', 'Warna', 'Size', 'Qty', 'Bulan Target', 'Status'];
-    const lines = filtered.map((r) => [r.namaPenjahit, r.productNote ?? '', r.clientProductionCode ?? '', r.product, r.warna ?? '', r.size ?? '', r.qty, r.bulanTarget, r.status].map(esc).join(','));
+    const lines = filtered.map((r) => [r.namaPenjahit, r.productNote ?? '', r.clientProductionCode ?? '', r.product, r.warna ?? '', r.size ?? '', r.qty, formatMonthYearFromYm(r.bulanTarget) || r.bulanTarget, r.status].map(esc).join(','));
     const csv = '﻿' + [header.map(esc).join(','), ...lines].join('\r\n'); // BOM for Excel UTF-8
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
     const a = document.createElement('a');

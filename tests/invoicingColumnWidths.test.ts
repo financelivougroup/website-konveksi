@@ -104,3 +104,19 @@ test('tidak ada resize handle dan jumlah kolom tidak berubah', () => {
   assert.equal(block.includes('columnsResizable'), false, 'resize handle tidak ditambahkan');
   assert.equal((block.match(/key:\s*'/g) ?? []).length, 12, 'tetap 12 kolom');
 });
+
+test('kolom Bulan memakai formatMonthYearFromYm atas nilai mentah, dengan fallback mentah', () => {
+  // Data DB lama menyimpan teks bulan Inggris ('November 2026'); label tampil
+  // harus dinormalisasi ke nama bulan Indonesia, tetapi nilai yang tak terbaca
+  // tetap terlihat sebagai fallback — bukan hilang jadi kosong.
+  assert.match(block, /key:\s*'monthYear'[^}]*render\s*:/, 'kolom Bulan punya render khusus');
+  assert.ok(
+    block.includes('formatMonthYearFromYm(String(row.monthYear ?? \'\'))'),
+    'render Bulan memakai formatMonthYearFromYm(String(row.monthYear ?? \'\'))',
+  );
+  assert.ok(block.includes("|| String(row.monthYear ?? '')"), 'hasil kosong jatuh ke nilai mentah');
+  assert.ok(
+    src.includes("import { formatMonthYearFromYm } from '@/lib/monthYear'"),
+    'helper diimpor dari @/lib/monthYear',
+  );
+});

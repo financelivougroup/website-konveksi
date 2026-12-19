@@ -1,6 +1,7 @@
 import { X, RefreshCw } from 'lucide-react';
 import { AppDatePicker } from '@/components/AppDatePicker';
 import { formatCurrency } from '@/lib/utils';
+import { formatMonthYearFromYm } from '@/lib/monthYear';
 import { AppSelect } from '@/components/AppSelect';
 import { Button } from '@/components/ui/button';
 import { toOptions } from '@/components/selectOptions';
@@ -186,7 +187,7 @@ function SelesaiJahitForm({ row, readOnly }: { row: Record<string, unknown> | nu
         </FormField>
       </Section>
       <Section title="Auto-Calculate">
-        <FormField label="Bulan Tahun"><input type="text" id="form-bulanTahun" className="form-input readonly" defaultValue={row?.bulanTahun as string || ''} readOnly /></FormField>
+        <FormField label="Bulan Tahun"><input type="text" id="form-bulanTahun" className="form-input readonly" defaultValue={formatMonthYearFromYm(String(row?.bulanTahun ?? '')) || (row?.bulanTahun as string || '')} readOnly /></FormField>
         <FormField label="Tanggal"><input type="text" id="form-tanggal" className="form-input readonly" defaultValue={row?.tanggal as string || ''} readOnly /></FormField>
         <FormField label="Bukti Barang">
           <input type="file" id="form-buktiBarang" className="form-input" accept="image/*" disabled={readOnly} />
@@ -204,7 +205,7 @@ function TargetJahitForm({ row, readOnly }: { row: Record<string, unknown> | nul
         <FormField label="Bulan Tahun" required>
           <AppSelect
             id="form-bulanTahun"
-            defaultValue={row?.bulanTahun as string || ''}
+            defaultValue={formatMonthYearFromYm(String(row?.bulanTahun ?? '')) || (row?.bulanTahun as string || '')}
             placeholder="Pilih Bulan..."
             disabled={readOnly}
             options={toOptions(bulanList)}
@@ -265,7 +266,7 @@ function RegisterJahitForm({ row, readOnly }: { row: Record<string, unknown> | n
     <div className="space-y-5">
       <Section title="Input Manual">
         <FormField label="Bulan Tahun" required>
-          <input type="text" id="form-bulanTahun" className="form-input" defaultValue={row?.bulanTahun as string || ''} placeholder="Contoh: Juni 2026" readOnly={readOnly} />
+          <input type="text" id="form-bulanTahun" className="form-input" defaultValue={formatMonthYearFromYm(String(row?.bulanTahun ?? '')) || (row?.bulanTahun as string || '')} placeholder="Contoh: Juni 2026" readOnly={readOnly} />
         </FormField>
         <FormField label="Hari Kerja Efektif" required>
           <input type="number" id="form-hariKerjaEfektif" className="form-input" defaultValue={row?.hariKerjaEfektif as number || ''} readOnly={readOnly} />
