@@ -51,7 +51,7 @@ test('production fills list and logs but not inline lifecycle details', () => {
   // permintaan user), bukan T_FILL berborder; rantai fillHeight tetap.
   assert.match(production, /<div className="flex flex-1 min-h-0 flex-col overflow-hidden">\s*<DataTable\s+variant="plain"\s+fillHeight/);
   assert.doesNotMatch(production, /<div className=\{T_FILL\}>\s*<DataTable\s+variant="plain"\s+fillHeight\s+rowHeight="relaxed"/);
-  assert.match(production, /<DataTable variant="plain" columns=\{/);
+  assert.match(production, /<DataTable variant="plain" fillTemplate columns=\{CUTTING_COLUMNS\}/);
   assert.match(source('src/components/Production/LogTable.tsx'), /fillHeight \? T_FILL : T_WRAP/);
 });
 
