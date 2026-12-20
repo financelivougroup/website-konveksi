@@ -11,6 +11,7 @@ import { LOG_PAGE_SIZE, clampPage, paginate } from '../src/lib/pagination.ts';
 import * as permissions from '../src/lib/permissions.ts';
 import * as expenseList from '../src/lib/expenseList.ts';
 import * as approval from '../src/lib/expenseApproval.ts';
+import * as totals from '../src/lib/expenseTotals.ts';
 import * as expenseLib from '../src/lib/expenseEntries.ts';
 
 interface Element { type: unknown; props: Record<string, unknown> }
@@ -76,11 +77,11 @@ interface Column {
  * juga di-stub karena hook aslinya memanggil React asli yang dispatchernya
  * null di luar renderer.
  */
-function harness(rows: Array<Record<string, unknown>> = [entry]) {
+function harness(rows: Array<Record<string, unknown>> = [entry], role = 'owner', access = 'full') {
   const states: unknown[] = [];
   const effects: Array<() => void> = [];
   let cursor = 0;
-  const exports: Record<string, () => Element> = {};
+  const exports: Record<string, (props: { access: string }) => Element> = {};
   const fakeReact = {
     useState(initial: unknown) {
       const index = cursor++;
@@ -134,7 +135,7 @@ function harness(rows: Array<Record<string, unknown>> = [entry]) {
       case '@/services/expenseApprovals': return { listApprovals: async () => [] };
       case '@/lib/expenseEntries': return expenseLib;
       case '@/lib/expenseCategories': return { pathOf: () => '' };
-      case '@/contexts/AuthContext': return { useAuth: () => ({ profile: { role: 'owner' } }) };
+      case '@/contexts/AuthContext': return { useAuth: () => ({ profile: { role, id: 'self' } }) };
       case '@/components/Table/DataTable': return { DataTable: 'DataTable' };
       case '@/services/expenseEntries': return { fetchAll: async () => ({ data: rows, error: null }) };
       case '@/services/expenseCategories': return { fetchAll: async () => ({ data: [], error: null }) };
@@ -153,7 +154,7 @@ function harness(rows: Array<Record<string, unknown>> = [entry]) {
   );
   const render = () => {
     cursor = 0;
-    const tree = exports.ExpensePage();
+    const tree = exports.ExpensePage({ access });
     effects.splice(0).forEach(effect => effect());
     return tree;
   };
@@ -211,4 +212,156 @@ test('sel kosong "—" hanya untuk kolom lain, bukan Ongkir + Admin / Discount/C
   const row = { shippingAdmin: 0, discountCashback: 0 };
   assert.equal(h.renderColumn('shippingAdmin', row), 'Rp 0');
   assert.equal(h.renderColumn('discountCashback', row), 'Rp 0');
+});
+test('inventory receipt tasks show amounts, flow and payment proof', async () => {
+  const h = harness([], 'inventory');
+  h.render();
+  await tick();
+  const row = { ...entry, approval: { receiptOnly: true, stage: 'RECEIVE', creatorId: 'other', paymentName: 'private.pdf' } };
+  for (const key of ['unitPrice', 'total', 'shippingAdmin', 'discountCashback', 'totalPayment'] as const) {
+    assert.equal(h.renderColumn(key, row), formatCurrency(row[key]), key);
+  }
+  const flow = h.columns().find(c => c.key === 'flowTransaction')!.render!(row) as Element;
+  assert.equal(flow.props.value, 'Cash');
+  assert.equal(h.renderColumn('proofPayment', row), 'Bukti bayar');
+  assert.match(h.renderColumn('stageLabel', row), /Proses/);
+});
+
+test('dashboard view-only overrides assigned actions and creation', async () => {
+  const h = harness([], 'inventory', 'view');
+  h.render();
+  await tick();
+  assert.doesNotMatch(text(h.render()), /Create/);
+  assert.match(h.renderColumn('stageLabel', { approval: { stage: 'RECEIVE', creatorId: 'self' } }), /View/);
+});
+test('receipt tasks allow financial review and downloads independently of edit permission', async () => {
+  const downloads: string[] = [];
+  const components: Record<string, (props: Record<string, unknown>) => Element> = {};
+  const stub = new Proxy({}, { get: (_, key) => String(key) });
+  for (const name of ['ApprovalDetail', 'ExpenseApprovals']) {
+    const source = readFileSync(new URL(`../src/components/Expense/${name}.tsx`, import.meta.url), 'utf8');
+    vm.runInNewContext(ts.transpileModule(source, {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+    }).outputText, { exports: components, require: (path: string) => {
+      if (path === 'react/jsx-runtime') return jsx;
+      if (path === 'react') return { useState: (value: unknown) => [value, () => undefined], useRef: () => ({ current: false }) };
+      if (path === './ApprovalDetail') return components;
+      if (path === '@/lib/expenseList') return expenseList;
+      if (path === '@/lib/expenseApproval') return approval;
+      if (path === '@/lib/utils') return { formatCurrency };
+      if (path === '@/lib/expenseTotals') return { computeTotal: (q: number, price: number) => q * price };
+      if (path === '@/services/expenseApprovals') return {
+        downloadEvidence: (request: { id: string }, kind: string) => downloads.push(`${request.id}:${kind}`),
+      };
+      return stub;
+    } });
+  }
+  const row = { id: 'r', stage: 'RECEIVE', creatorId: 'other', receiptOnly: true, invoiceName: 'invoice.pdf',
+    paymentName: 'proof.pdf', paymentType: 'Transfer', payload: { nama_barang: 'Kain', quantity: 2, unit_price: 50,
+      shipping_admin: 5, discount_cashback: 1, flow_transaction: 'REIMBURSEMENT' } };
+  const profile = { role: 'inventory', id: 'self' };
+  const actions = (stage: string, role: string, creatorId = 'other', canEdit = true) => text(components.ApprovalDetail({
+    profile: { ...profile, role }, canEdit, row: { ...row, receiptOnly: false, stage, creatorId },
+  }));
+  assert.match(actions('REVIEW', 'owner', 'self'), /Send Back.*Approve/);
+  assert.doesNotMatch(actions('REVIEW', 'owner', 'self', false), /Send Back|Approve/);
+  assert.doesNotMatch(actions('PAYMENT', 'owner'), /Send Back/);
+  assert.match(actions('FINANCE', 'finance'), /Edit.*Validasi & catat/);
+  assert.doesNotMatch(actions('FINANCE', 'owner'), /Edit|Validasi & catat/);
+  assert.match(actions('REVISION', 'staff', 'self'), /Edit/);
+  assert.doesNotMatch(actions('REVISION', 'finance'), /Edit/);
+  for (const canEdit of [false, true]) {
+    const board = components.ExpenseApprovals({ profile, canEdit, kanban: true, rows: [row], selected: 'r' });
+    const children = nodes(board).filter(node => typeof node.type === 'function');
+    const rendered = children.map(node => (node.type as typeof components.ApprovalDetail)(node.props));
+    const body = text(rendered);
+    assert.match(body, /Kain.*Kain/);
+    assert.match(body, /Invoice terlampirRp 104/);
+    assert.match(body, /Payment typeTransferFlow TransactionREIMBURSEMENT/);
+    assert.match(body, /2 × Rp 50TotalRp 100Ongkir \+ AdminRp 5Discount\/CashbackRp 1Total PaymentRp 104/);
+    downloads.length = 0;
+    for (const name of ['Invoice · invoice.pdf', 'Bukti pembayaran · proof.pdf']) {
+      const button = nodes(rendered).find(node => node.type === 'Button' && text(node) === name);
+      if (!button) assert.fail(`Missing download: ${name}`);
+      (button.props.onClick as () => void)();
+      await tick();
+    }
+    assert.deepEqual(downloads, ['r:invoice', 'r:payment']);
+    assert.doesNotMatch(body, /Konfirmasi pembayaran|Approve|Validasi & catat/);
+    assert.equal(body.includes('Konfirmasi penerimaan'), canEdit);
+    assert.equal(body.includes('Tolak'), canEdit);
+  }
+});
+test('only the original editor can process a returned request, including their own Owner request', async () => {
+  for (const [role, access, creatorId, action] of [
+    ['owner', 'full', 'self', 'Proses'], ['staff', 'edit', 'self', 'Proses'],
+    ['finance', 'edit', 'other', 'View'], ['owner', 'full', 'other', 'View'], ['staff', 'view', 'self', 'View'],
+  ]) {
+    const h = harness([], role, access);
+    h.render();
+    await tick();
+    assert.equal(h.renderColumn('stageLabel', { stageLabel: 'Perlu Revisi', approval: { stage: 'REVISION', creatorId } }), `Perlu Revisi${action}`);
+  }
+});
+test('revision form keeps saved IDs and evidence; only Finance can replace proof and post', async () => {
+  const source = readFileSync(new URL('../src/components/Expense/ExpenseRequestDialog.tsx', import.meta.url), 'utf8');
+  const code = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+  }).outputText;
+  for (const [stage, post] of [['REVISION', false], ['FINANCE', false], ['FINANCE', true]] as const) {
+    const request = { stage, id: 'existing', transactionType: 'Expense', paymentType: 'Cash', invoiceName: 'saved.pdf',
+      paymentName: 'paid.pdf', payload: { quantity: 2, unit_price: 50, shipping_admin: 5, discount_cashback: 1,
+        type_name: 'A', main_category_name: 'B', sub_category_name: 'C', item_name: 'D', category_id: 12, item_id: 32,
+        vendor_id: 21, vendor_name: 'Vendor', pic: 'Ana', flow_transaction: 'Cash', invoice_number: 'N-2' } };
+    const calls: unknown[][] = [];
+    const components: Record<string, (props: Record<string, unknown>) => Element> = {};
+    const stub = new Proxy({}, { get: (_, key) => String(key) });
+    const states: unknown[] = [];
+    let cursor = 0;
+    vm.runInNewContext(code, { exports: components, FormData: class {
+      get(key: string) { return key === 'invoiceNumber' ? 'N-2' : ''; }
+    }, require: (name: string) => {
+      if (name === 'react/jsx-runtime') return jsx;
+      if (name === 'react') return { useState(initial: unknown) {
+        const i = cursor++;
+        if (!(i in states)) states[i] = typeof initial === 'function' ? initial() : initial;
+        return [states[i], (value: unknown) => { states[i] = value; }];
+      }, useMemo: (fn: () => unknown) => fn(), useRef: () => ({ current: false }) };
+      if (name === '@/lib/expenseList') return expenseList;
+      if (name === '@/lib/expenseApproval') return approval;
+      if (name === '@/lib/expenseTotals') return totals;
+      if (name === '@/lib/expenseEntries') return expenseLib;
+      if (name === '@/lib/utils') return { formatCurrency };
+      if (name === '@/services/expenseApprovals') return { reviseApproval: (...args: unknown[]) => calls.push(args) };
+      if (name === '@/components/selectOptions') return { toOptions: (values: string[]) => values };
+      return stub;
+    } });
+    const render = () => {
+      cursor = 0;
+      return components.ExpenseRequestDialog({ request, categories: [], history: [], vendors: [], staffs: [], staffNames: [], onSubmitted() {} });
+    };
+    const tree = render();
+    assert.match(text(tree), /saved.pdf.*Rp 104/);
+    assert.equal(text(tree).includes('Simpan & validasi'), stage === 'FINANCE');
+    const proof = nodes(tree).find(node => node.props.id === 'request-proof');
+    assert.equal(!!proof, stage === 'FINANCE');
+    const file = new File(['replacement'], 'new.pdf');
+    if (post && proof) (proof.props.onChange as (e: unknown) => void)({ target: { files: [file] } });
+    const form = nodes(render()).find(node => node.type === 'form')!;
+    await (form.props.onSubmit as (e: unknown) => Promise<void>)({ preventDefault() {}, nativeEvent: {
+      submitter: { getAttribute: () => post || stage === 'REVISION' ? 'post' : null },
+    } });
+    assert.equal(calls.length, 1);
+    const [row, input, invoice, payment, posted] = calls[0];
+    assert.equal(row, request);
+    assert.equal(invoice, null);
+    assert.equal(payment, post ? file : null);
+    assert.equal(posted, post);
+    const result = input as { payload: typeof request.payload; paymentType: string };
+    assert.equal(result.paymentType, 'Cash');
+    assert.equal(result.payload.vendor_id, 21);
+    assert.equal(result.payload.category_id, 12);
+    assert.equal(result.payload.item_id, 32);
+    assert.equal(result.payload.invoice_number, 'N-2');
+  }
 });

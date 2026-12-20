@@ -1,0 +1,7 @@
+{
+  "name": "konveksi-pancake-live",
+  "private": true,
+  "dependencies": {
+    "pg": "8.23.1"
+  }
+}

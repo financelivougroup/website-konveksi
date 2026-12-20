@@ -9,9 +9,39 @@ export function visibleExpenses(entries: ExpenseEntry[], approvals: ExpenseAppro
   if (profile.role === 'finance' || profile.role === 'owner') return { entries, approvals };
   const allowed = (staff: number | null, sub: string) => staff != null
     ? staff === profile.orangId : sub?.trim().toUpperCase() !== 'SALARY';
+  const inventory = profile.role === 'inventory';
+  const visible = approvals.filter(row => {
+    if (!allowed(row.payload.staff_id, row.payload.sub_category_name)) return false;
+    if (row.creatorId === profile.id) return true;
+    return inventory && row.stage === 'RECEIVE' && row.receiptOnly === true;
+  });
+  const history = entries.filter(row => allowed(row.staffId, row.subCategoryName));
+  if (!inventory) return { entries: history, approvals: visible };
+  const ownPosted = new Set(visible.filter(row => row.stage === 'POSTED').map(row => row.id));
   return {
-    entries: entries.filter(row => allowed(row.staffId, row.subCategoryName)),
-    approvals: approvals.filter(row => row.creatorId === profile.id && allowed(row.payload.staff_id, row.payload.sub_category_name)),
+    // Legacy ledger records have no verified requester. Keep their history, not their attachments.
+    entries: history.filter(row => !row.approvalId || ownPosted.has(row.approvalId)).map(row => row.approvalId ? row : {
+      ...row, proofPath: null, proofUrl: null, proofPaymentPath: null, proofPaymentUrl: null,
+    }),
+    approvals: visible,
+  };
+}
+
+export function canReviseRequest(row: ExpenseApproval, profile: Pick<Profile, 'id' | 'role'>) {
+  return !row.receiptOnly && ((row.stage === 'REVISION' && row.creatorId === profile.id)
+    || (row.stage === 'FINANCE' && profile.role === 'finance'));
+}
+
+export function requestFields(approval: ExpenseApproval) {
+  const p = approval.payload;
+  return {
+    categoryId: p.category_id, itemId: p.item_id, vendorId: p.vendor_id, staffId: p.staff_id,
+    createdAt: approval.createdAt, inputBy: approval.createdBy, entryDate: p.entry_date,
+    mainCategoryName: p.main_category_name, subCategoryName: p.sub_category_name, itemName: p.item_name,
+    categoryPath: p.category_path, typeName: p.type_name, namaBarang: p.nama_barang, vendorName: p.vendor_name,
+    quantity: Number(p.quantity), unitPrice: Number(p.unit_price), total: computeTotal(Number(p.quantity), Number(p.unit_price)),
+    shippingAdmin: Number(p.shipping_admin), discountCashback: Number(p.discount_cashback), totalPayment: approvalTotal(p),
+    flowTransaction: p.flow_transaction, invoiceNumber: p.invoice_number ?? null, pic: p.pic, note: p.note,
   };
 }
 
@@ -26,15 +56,9 @@ export function expenseList(entries: ExpenseEntry[], approvals: ExpenseApproval[
   });
   const pending = approvals.flatMap(approval => {
     if (approval.stage === 'POSTED' || posted.has(approval.id) || (mine && approval.creatorId !== mine)) return [];
-    const p = approval.payload;
     return [{
       id: `request:${approval.id}`, approvalId: approval.id, approval, stageLabel: stageNames[approval.stage],
-      createdAt: approval.createdAt, inputBy: approval.createdBy, entryDate: p.entry_date,
-      mainCategoryName: p.main_category_name, subCategoryName: p.sub_category_name, itemName: p.item_name,
-      categoryPath: p.category_path, typeName: p.type_name, namaBarang: p.nama_barang, vendorName: p.vendor_name,
-      quantity: Number(p.quantity), unitPrice: Number(p.unit_price), total: computeTotal(Number(p.quantity), Number(p.unit_price)),
-      shippingAdmin: Number(p.shipping_admin), discountCashback: Number(p.discount_cashback), totalPayment: approvalTotal(p),
-      flowTransaction: p.flow_transaction, pic: p.pic, note: p.note,
+      ...requestFields(approval),
     }];
   });
   return [...pending, ...ledger].sort((a, b) => b.entryDate.localeCompare(a.entryDate)

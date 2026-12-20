@@ -7,18 +7,14 @@ import assert from 'node:assert/strict';
 import { approvalStages, canAdvance, canReject, categoryFields, approvalTotal, validateAttachment } from '../src/lib/expenseApproval.ts';
 
 test('only accountable actors can advance; terminal states cannot change', () => {
-  assert.deepEqual(approvalStages, ['REVIEW','PAYMENT','RECEIVE','FINANCE']);
-  for (const stage of approvalStages) {
-    assert.ok(canAdvance(stage, 'owner', false));
-    assert.equal(canAdvance(stage, 'finance', false), stage === 'PAYMENT' || stage === 'FINANCE');
-    assert.equal(canAdvance(stage, 'staff', true), stage === 'RECEIVE');
-    assert.equal(canAdvance(stage, 'staff', false), false);
-    assert.ok(canReject(stage, 'finance'));
-    assert.ok(!canReject(stage, 'staff'));
-  }
-  for (const stage of ['POSTED', 'REJECTED'] as const) {
-    assert.ok(!canAdvance(stage, 'owner', true));
-    assert.ok(!canReject(stage, 'owner'));
+  assert.deepEqual(approvalStages, ['REVISION','REVIEW','PAYMENT','RECEIVE','FINANCE']);
+  for (const role of ['owner', 'inventory', 'finance', 'staff', 'supervisor']) {
+    for (const stage of [...approvalStages, 'POSTED', 'REJECTED'] as const) {
+      const assigned = { REVISION: null, REVIEW: 'owner', PAYMENT: 'owner', RECEIVE: 'inventory', FINANCE: 'finance', POSTED: null, REJECTED: null }[stage];
+      assert.equal(canReject(stage, role), role === assigned, `${role} reject ${stage}`);
+      assert.equal(canAdvance(stage, role, false), role === assigned, `${role} advance ${stage}`);
+      assert.equal(canAdvance(stage, role, true), role === assigned, `${role} own ${stage}`);
+    }
   }
 });
 
@@ -55,7 +51,7 @@ test('submit retries use the same ID, stages pass expected state, rejection cann
     if (name === '@/lib/expenseApproval') return {validateAttachment};
     throw new Error(name);
   }});
-  const row = {id: 'test', transactionType: 'Expense', paymentType: 'Transfer', stage: 'RECEIVE',
+  const row = {id: 'test', revision: 3, transactionType: 'Expense', paymentType: 'Transfer', stage: 'RECEIVE',
     payload: {quantity: 2, unit_price: 5000, vendor_name: 'Test'}} as ApprovalApi.ExpenseApproval;
   await assert.rejects(api.submitApproval(row, null), /network/);
   await api.submitApproval(row, null);
@@ -63,11 +59,22 @@ test('submit retries use the same ID, stages pass expected state, rejection cann
   assert.equal(calls[0][0], 'expense_approval_submit');
   assert.equal(calls[0][1].p_payload, row.payload);
   await api.stepApproval(row, null, null);
-  assert.equal(calls[2][0], 'expense_approval_step');
+  assert.equal(calls[2][0], 'expense_approval_step_v2');
+  assert.equal(calls[2][1].p_revision, 3);
   assert.equal(calls[2][1].p_stage, 'RECEIVE');
   await assert.rejects(api.stepApproval(row, '  ', null), /alasan/);
   await api.stepApproval(row, ' duplicate ', new File(['private'], 'ignore.pdf'));
   assert.equal(calls[3][1].p_attachment, null);
   assert.equal(calls[3][1].p_reject_reason, 'duplicate');
   await assert.rejects(api.stepApproval(row, null, null), /Tahap telah berubah/);
+  await assert.rejects(api.sendBackApproval({...row,stage:'REVIEW'},'   '), /alasan/);
+  await api.sendBackApproval({...row,stage:'REVIEW'},'  cek jumlah  ');
+  assert.equal(calls[5][0], 'expense_approval_return');
+  assert.equal(calls[5][1].p_reason,'cek jumlah');
+  await api.reviseApproval({...row,stage:'REVISION'},row,null,null,false);
+  assert.equal(calls[6][1].p_revision,3);
+  assert.equal(calls[6][1].p_invoice,null);
+  await api.reviseApproval({...row,stage:'FINANCE'},row,null,null,true);
+  assert.equal(calls[7][0],'expense_approval_revise');
+  assert.equal(calls[7][1].p_post,true);
 });

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { format } from 'date-fns';
-import { EMPTY_ENTRY_SELECTION, isEntryQuantityValid, selectEntryWorkOrder, entryQuantitiesByWorkOrder, eligibleEntryWorkOrders } from '@/lib/productionEntryOptions';
+import { createEntrySubmitGuard, remainingEntryQuantity, EMPTY_ENTRY_SELECTION, isEntryQuantityValid, selectEntryWorkOrder, entryQuantitiesByWorkOrder, eligibleEntryWorkOrders } from '@/lib/productionEntryOptions';
 import { ArrowLeft, CheckCircle } from 'lucide-react';
 import { ScanProductField } from '@/components/Production/ScanProductField';
 import { Card, CardContent, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
@@ -41,6 +41,7 @@ export default function FinishingEntryForm({ onBack, workOrders: externalWorkOrd
   const [qty, setQty] = useState('');
   const [tanggal, setTanggal] = useState(() => format(new Date(), 'yyyy-MM-dd'));
   const [imageFile, setImageFile] = useState<File | null>(null);
+  const [submitEntry] = useState(createEntrySubmitGuard);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [success, setSuccess] = useState(false);
   const [isLoading, setLoading] = useState(externalWorkOrders === undefined || externalFinishingRecords === undefined || externalUpstreamRecords === undefined);
@@ -105,11 +106,9 @@ export default function FinishingEntryForm({ onBack, workOrders: externalWorkOrd
   const handleScanResolved = (product: ScannedProduct | null) => {
     handleWorkOrderSelect(product?.workOrderId ?? '');
   };
-  const sudahFinishing = selectedWO
-    ? existingFinishingRecords.filter((r) => r.workOrderId === selectedWO.id).reduce((sum, r) => sum + (Number(r.qtyFinishing) || 0), 0)
-    : 0;
-  const sisaFinishing = selectedWO ? selectedWO.quantity - sudahFinishing : 0;
-  const isQtyValid = isEntryQuantityValid(qty);
+  const sudahFinishing = ownTotals.get(woId) ?? 0;
+  const sisaFinishing = remainingEntryQuantity(woId, upstreamTotals, ownTotals);
+  const isQtyValid = isEntryQuantityValid(qty, sisaFinishing);
   const isFormValid = Boolean(selectedWO && picOptions.includes(pic) && isQtyValid && tanggal);
 
   const showPic = Boolean(selectedWO && isQtyValid);
@@ -121,7 +120,7 @@ export default function FinishingEntryForm({ onBack, workOrders: externalWorkOrd
     setSubmitError(null);
     setIsSubmitting(true);
 
-    const { error } = await finishingRecordSvc.create({
+    const result = await submitEntry(() => finishingRecordSvc.create({
       workOrderId: woId,
       qtyFinishing: Number(qty),
       tanggalImport: tanggal,
@@ -131,9 +130,10 @@ export default function FinishingEntryForm({ onBack, workOrders: externalWorkOrd
       inputBy: currentDisplayName,
       picFinishing: pic,
       imageName: imageFile?.name || '',
-    });
+    }));
 
-    if (error) {
+    if (result === 'ignored') return;
+    if (result === 'failed') {
       setSubmitError('Entry belum tersimpan. Coba simpan lagi.');
       setIsSubmitting(false);
       return;
@@ -195,13 +195,13 @@ export default function FinishingEntryForm({ onBack, workOrders: externalWorkOrd
                 <dl className="grid grid-cols-1 gap-3 rounded-lg bg-muted p-4 text-sm sm:grid-cols-3">
                   <div><dt className="text-xs text-muted-foreground">Qty Order</dt><dd className="font-medium tabular-nums">{selectedWO.quantity > 0 ? `${selectedWO.quantity} pcs` : 'Belum dari POS'}</dd></div>
                   <div><dt className="text-xs text-muted-foreground">Terfinishing</dt><dd className="font-medium tabular-nums">{sudahFinishing} pcs</dd></div>
-                  <div><dt className="text-xs text-muted-foreground">Sisa Finishing (vs Qty Order)</dt><dd className="font-medium tabular-nums">{selectedWO.quantity > 0 ? `${sisaFinishing} pcs` : '—'}</dd></div>
+                  <div><dt className="text-xs text-muted-foreground">Sisa Finishing (vs Kancing)</dt><dd className="font-medium tabular-nums">{sisaFinishing} pcs</dd></div>
                 </dl>
               )}
               <Field data-invalid={qty !== '' && !isQtyValid}>
                 <FieldLabel htmlFor="finishing-qty">1. Jumlah Finishing (pcs)</FieldLabel>
-                <NumberField id="finishing-qty" value={qty} onChange={setQty} min={1} placeholder="Contoh: 30" />
-                {qty !== '' && !isQtyValid && <FieldDescription className="text-destructive">Jumlah harus berupa bilangan bulat positif.</FieldDescription>}
+                <NumberField id="finishing-qty" value={qty} onChange={setQty} min={1} max={sisaFinishing} placeholder="Contoh: 30" />
+                {qty !== '' && !isQtyValid && <FieldDescription className="text-destructive">Jumlah harus berupa bilangan bulat positif, maksimal {sisaFinishing} pcs.</FieldDescription>}
               </Field>
               <div hidden={!showPic}>
                 <Field>

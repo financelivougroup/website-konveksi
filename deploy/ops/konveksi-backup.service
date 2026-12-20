@@ -1,0 +1,16 @@
+[Unit]
+Description=Konveksi PostgreSQL backup service
+After=docker.service
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+ReadWritePaths=/var/backups/konveksi-postgres
+TimeoutStartSec=45min
+UMask=0077
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+ExecStart=/usr/bin/python3 -IB /usr/local/lib/konveksi/konveksi_ops.py backup

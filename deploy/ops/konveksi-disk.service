@@ -1,0 +1,12 @@
+[Unit]
+Description=Konveksi PostgreSQL disk service
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+UMask=0077
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+ExecStart=/usr/bin/python3 -IB /usr/local/lib/konveksi/konveksi_ops.py disk

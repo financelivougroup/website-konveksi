@@ -2,26 +2,29 @@ import { childrenOf, type ExpenseCategory } from './expenseCategories.ts';
 import type { ExpenseEntry } from './expenseEntries.ts';
 import { computeTotalPayment } from './expenseTotals.ts';
 
-export const approvalStages = ['REVIEW', 'PAYMENT', 'RECEIVE', 'FINANCE'] as const;
+export const approvalStages = ['REVISION', 'REVIEW', 'PAYMENT', 'RECEIVE', 'FINANCE'] as const;
 export type ActiveStage = typeof approvalStages[number];
 export type ApprovalStage = ActiveStage | 'POSTED' | 'REJECTED';
 export const stageNames = {
-  REVIEW: 'Review Approval', PAYMENT: 'Awaiting Payment', RECEIVE: 'Receive Confirmation',
+  REVISION: 'Perlu Revisi', REVIEW: 'Review Approval', PAYMENT: 'Awaiting Payment', RECEIVE: 'Receive Confirmation',
   FINANCE: 'Finance Validate', POSTED: 'Posted', REJECTED: 'Rejected',
 };
 export const flowOptions = ['LIVOU TRANSFER', 'REIMBURSEMENT', 'SALDO SHOPEE', 'SALDO LALAMOVE', 'DEPOSIT CASH'];
 
-export function canAdvance(stage: ApprovalStage, role: string, own: boolean) {
+function assignedTo(stage: ApprovalStage, role: string) {
   switch (stage) {
-    case 'REVIEW': return role === 'owner';
-    case 'PAYMENT': case 'FINANCE': return role === 'owner' || role === 'finance';
-    case 'RECEIVE': return own || role === 'owner';
+    case 'REVIEW': case 'PAYMENT': return role === 'owner';
+    case 'RECEIVE': return role === 'inventory';
+    case 'FINANCE': return role === 'finance';
     default: return false;
   }
 }
 
+// Keep the existing call signature; request ownership does not affect stage permissions.
+export const canAdvance: (stage: ApprovalStage, role: string, own: boolean) => boolean = assignedTo;
+
 export function canReject(stage: ApprovalStage, role: string) {
-  return stage !== 'POSTED' && stage !== 'REJECTED' && (role === 'finance' || role === 'owner');
+  return assignedTo(stage, role);
 }
 
 export function approvalTotal(row: {quantity: number; unit_price: number; shipping_admin: number; discount_cashback: number}) {

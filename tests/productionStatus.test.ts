@@ -53,12 +53,22 @@ test('jahit sebagian, belum penuh → PROGRESS', () => {
   assert.equal(deriveStatus(100, 40, 100), 'PROGRESS');
 });
 
-test('jahit mencapai qty order → FINISHED', () => {
-  assert.equal(deriveStatus(100, 100, 100), 'FINISHED');
-});
+for (const [cuttingTotal, sewingTotal, kancingTotal, finishingTotal] of [
+  [99, 100, 100, 100],
+  [100, 101, 100, 100],
+  [100, 100, 101, 100],
+  [100, 100, 100, 101],
+  [Infinity, 100, 100, 100],
+]) {
+  test(`inconsistent stage totals ${cuttingTotal}/${sewingTotal}/${kancingTotal}/${finishingTotal} cannot complete`, () => {
+    assert.equal(deriveStatus(cuttingTotal, sewingTotal, 100, kancingTotal, finishingTotal), 'PROGRESS');
+    assert.ok(!deriveVariasiStatuses({ cuttingTotal, sewingTotal, kancingTotal, finishingTotal, orderQty: 100 }).includes('COMPLETED'));
+    assert.ok(validateStatusTransition('PROGRESS', 'FINISHED', sewingTotal, cuttingTotal, 100, kancingTotal, finishingTotal));
+  });
+}
 
-test('jahit melebihi qty order (over-jahit) → tetap FINISHED', () => {
-  assert.equal(deriveStatus(100, 120, 100), 'FINISHED');
+test('consistent excess production can finish without matching every stage exactly', () => {
+  assert.equal(deriveStatus(110, 105, 100, 102, 100), 'FINISHED');
 });
 
 test('Qty 0 (belum diterima dari POS) → PROGRESS, bukan FINISHED', () => {
@@ -131,12 +141,9 @@ test('kancing & finishing penuh tapi jahit kurang → PROGRESS', () => {
   assert.equal(deriveStatus(100, 40, 100, 100, 100), 'PROGRESS');
 });
 
-test('tanpa angka kancing/finishing, perilaku lama dipertahankan (FINISHED)', () => {
-  // `kancingTotal`/`finishingTotal` opsional supaya pemanggil lama yang hanya
-  // punya cutting & jahit tidak tertahan selamanya. Tahap akhir tidak bisa
-  // dinilai dari data yang tidak diberikan — jadi FINISHED seperti sebelumnya.
-  assert.equal(deriveStatus(100, 100, 100), 'FINISHED');
-  assert.equal(deriveStatus(100, 100, 100, undefined, undefined), 'FINISHED');
+test('tanpa angka kancing/finishing, status tetap PROGRESS', () => {
+  assert.equal(deriveStatus(100, 100, 100), 'PROGRESS');
+  assert.equal(deriveStatus(100, 100, 100, undefined, undefined), 'PROGRESS');
 });
 
 test('hanya salah satu angka akhir diberikan → tetap diperiksa', () => {
@@ -214,14 +221,6 @@ test('PROGRESS → FINISHED ditolak bila qty belum diterima dari POS', () => {
   );
 });
 
-test('PROGRESS → FINISHED boleh bila cutting & jahit sudah mencapai qty', () => {
-  assert.equal(validateStatusTransition('PROGRESS', 'FINISHED', 100, 100, 100), null);
-});
-
-// Revisi 2026-09-28: FINISHED juga menunggu kancing & finishing. Dua parameter
-// terakhir OPSIONAL — pemanggil lama yang tidak punya datanya tidak ikut
-// tertahan (lihat tes terakhir di blok ini).
-
 test('PROGRESS → FINISHED ditolak bila kancing belum mencapai qty', () => {
   assert.equal(
     validateStatusTransition('PROGRESS', 'FINISHED', 100, 100, 100, 40, 100),
@@ -240,10 +239,8 @@ test('PROGRESS → FINISHED boleh bila keempat tahap sudah mencapai qty', () => 
   assert.equal(validateStatusTransition('PROGRESS', 'FINISHED', 100, 100, 100, 100, 100), null);
 });
 
-test('tanpa angka kancing/finishing, aturan lama dipertahankan (boleh finish)', () => {
-  // Pemanggil lama (mis. drag-and-drop yang belum memuat kedua angka itu)
-  // tidak boleh tiba-tiba tertahan.
-  assert.equal(validateStatusTransition('PROGRESS', 'FINISHED', 100, 100, 100), null);
+test('tanpa angka kancing/finishing, transisi ke FINISHED ditolak', () => {
+  assert.ok(validateStatusTransition('PROGRESS', 'FINISHED', 100, 100, 100));
 });
 
 test('menyebut salah satu angka akhir saja tetap memicu pemeriksaan', () => {
@@ -562,7 +559,7 @@ test('Qty tidak valid diperlakukan 0 → Completed mustahil', () => {
 
 test('status variasi Completed tidak mengubah status level-2', () => {
   // Level-2 tetap dihitung oleh deriveStatus dan tidak tahu soal Completed.
-  assert.equal(deriveStatus(100, 100, 100), 'FINISHED');
+  assert.equal(deriveStatus(100, 100, 100, 100, 100), 'FINISHED');
   assert.deepEqual(vsQty(100, 100, 100, 100, 100), ['COMPLETED']);
 });
 

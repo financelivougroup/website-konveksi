@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { format } from 'date-fns';
-import { EMPTY_ENTRY_SELECTION, isEntryQuantityValid, selectEntryWorkOrder, entryQuantitiesByWorkOrder, eligibleEntryWorkOrders } from '@/lib/productionEntryOptions';
+import { createEntrySubmitGuard, remainingEntryQuantity, EMPTY_ENTRY_SELECTION, isEntryQuantityValid, selectEntryWorkOrder, entryQuantitiesByWorkOrder, eligibleEntryWorkOrders } from '@/lib/productionEntryOptions';
 import { ArrowLeft, CheckCircle } from 'lucide-react';
 import { ScanProductField } from '@/components/Production/ScanProductField';
 import { Card, CardContent, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
@@ -41,6 +41,7 @@ export default function KancingEntryForm({ onBack, workOrders: externalWorkOrder
   const [qty, setQty] = useState('');
   const [tanggal, setTanggal] = useState(() => format(new Date(), 'yyyy-MM-dd'));
   const [imageFile, setImageFile] = useState<File | null>(null);
+  const [submitEntry] = useState(createEntrySubmitGuard);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [success, setSuccess] = useState(false);
   const [isLoading, setLoading] = useState(externalWorkOrders === undefined || externalKancingRecords === undefined || externalUpstreamRecords === undefined);
@@ -105,11 +106,9 @@ export default function KancingEntryForm({ onBack, workOrders: externalWorkOrder
   const handleScanResolved = (product: ScannedProduct | null) => {
     handleWorkOrderSelect(product?.workOrderId ?? '');
   };
-  const sudahKancing = selectedWO
-    ? existingKancingRecords.filter((r) => r.workOrderId === selectedWO.id).reduce((sum, r) => sum + (Number(r.qtyKancing) || 0), 0)
-    : 0;
-  const sisaKancing = selectedWO ? selectedWO.quantity - sudahKancing : 0;
-  const isQtyValid = isEntryQuantityValid(qty);
+  const sudahKancing = ownTotals.get(woId) ?? 0;
+  const sisaKancing = remainingEntryQuantity(woId, upstreamTotals, ownTotals);
+  const isQtyValid = isEntryQuantityValid(qty, sisaKancing);
   const isFormValid = Boolean(selectedWO && picOptions.includes(pic) && isQtyValid && tanggal);
 
   const showPic = Boolean(selectedWO && isQtyValid);
@@ -121,7 +120,7 @@ export default function KancingEntryForm({ onBack, workOrders: externalWorkOrder
     setSubmitError(null);
     setIsSubmitting(true);
 
-    const { error } = await kancingRecordSvc.create({
+    const result = await submitEntry(() => kancingRecordSvc.create({
       workOrderId: woId,
       workCode: selectedWO.workCode,
       picKancing: pic,
@@ -131,9 +130,10 @@ export default function KancingEntryForm({ onBack, workOrders: externalWorkOrder
       inputAt: new Date().toISOString().split('T')[0],
       imageName: imageFile?.name || '',
       imageUrl: '',
-    });
+    }));
 
-    if (error) {
+    if (result === 'ignored') return;
+    if (result === 'failed') {
       setSubmitError('Entry belum tersimpan. Coba simpan lagi.');
       setIsSubmitting(false);
       return;
@@ -197,13 +197,13 @@ export default function KancingEntryForm({ onBack, workOrders: externalWorkOrder
                 <dl className="grid grid-cols-1 gap-3 rounded-lg bg-muted p-4 text-sm sm:grid-cols-3">
                   <div><dt className="text-xs text-muted-foreground">Qty Order</dt><dd className="font-medium tabular-nums">{selectedWO.quantity > 0 ? `${selectedWO.quantity} pcs` : 'Belum dari POS'}</dd></div>
                   <div><dt className="text-xs text-muted-foreground">Terpasang</dt><dd className="font-medium tabular-nums">{sudahKancing} pcs</dd></div>
-                  <div><dt className="text-xs text-muted-foreground">Sisa Kancing (vs Qty Order)</dt><dd className="font-medium tabular-nums">{selectedWO.quantity > 0 ? `${sisaKancing} pcs` : '—'}</dd></div>
+                  <div><dt className="text-xs text-muted-foreground">Sisa Kancing (vs Jahit)</dt><dd className="font-medium tabular-nums">{sisaKancing} pcs</dd></div>
                 </dl>
               )}
               <Field data-invalid={qty !== '' && !isQtyValid}>
                 <FieldLabel htmlFor="kancing-qty">1. Jumlah Pasang Kancing (pcs)</FieldLabel>
-                <NumberField id="kancing-qty" value={qty} onChange={setQty} min={1} placeholder="Contoh: 30" />
-                {qty !== '' && !isQtyValid && <FieldDescription className="text-destructive">Jumlah harus berupa bilangan bulat positif.</FieldDescription>}
+                <NumberField id="kancing-qty" value={qty} onChange={setQty} min={1} max={sisaKancing} placeholder="Contoh: 30" />
+                {qty !== '' && !isQtyValid && <FieldDescription className="text-destructive">Jumlah harus berupa bilangan bulat positif, maksimal {sisaKancing} pcs.</FieldDescription>}
               </Field>
               <div hidden={!showPic}>
                 <Field>

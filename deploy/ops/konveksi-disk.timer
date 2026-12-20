@@ -1,0 +1,9 @@
+[Unit]
+Description=Konveksi PostgreSQL disk timer
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=15min
+
+[Install]
+WantedBy=timers.target

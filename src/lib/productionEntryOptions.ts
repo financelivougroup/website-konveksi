@@ -22,12 +22,21 @@ export function entryQuantitiesByWorkOrder<T extends { workOrderId: string }>(
   return totals;
 }
 
+export function remainingEntryQuantity(
+  woId: string,
+  upstreamTotals: ReadonlyMap<string, number>,
+  ownTotals: ReadonlyMap<string, number>,
+): number {
+  const remaining = (upstreamTotals.get(woId) ?? 0) - (ownTotals.get(woId) ?? 0);
+  return Number.isSafeInteger(remaining) && remaining > 0 ? remaining : 0;
+}
+
 export function eligibleEntryWorkOrders<T extends EntryWorkOrder>(
   orders: readonly T[],
   upstreamTotals: ReadonlyMap<string, number>,
   ownTotals: ReadonlyMap<string, number>,
 ): T[] {
-  return orders.filter((wo) => (upstreamTotals.get(wo.id) ?? 0) > (ownTotals.get(wo.id) ?? 0));
+  return orders.filter((wo) => remainingEntryQuantity(wo.id, upstreamTotals, ownTotals) > 0);
 }
 
 export function searchEntryWorkOrders<T extends EntryWorkOrder>(orders: T[], query: string): T[] {
@@ -41,9 +50,26 @@ export function entryProductSuggestions(orders: EntryWorkOrder[]): string[] {
   return [...new Set(orders.map((wo) => wo.product).filter((name): name is string => Boolean(name?.trim())))];
 }
 
-export function isEntryQuantityValid(qty: string): boolean {
+export function isEntryQuantityValid(qty: string, remaining = Number.MAX_SAFE_INTEGER): boolean {
   const value = Number(qty);
-  return qty.trim() !== '' && Number.isFinite(value) && Number.isInteger(value) && value > 0;
+  return Number.isSafeInteger(value) && value > 0 && Number.isFinite(remaining) && value <= remaining;
+}
+
+// One guard per mounted form. Lock synchronously, before React disables the button.
+export function createEntrySubmitGuard() {
+  let locked = false;
+  return async (create: () => Promise<{ error: unknown }>): Promise<'ignored' | 'failed' | 'saved'> => {
+    if (locked) return 'ignored';
+    locked = true;
+    try {
+      const { error } = await create();
+      if (!error) return 'saved';
+    } catch {
+      // Rejected requests use the same retry path as service errors.
+    }
+    locked = false;
+    return 'failed';
+  };
 }
 
 export interface EntrySelection {

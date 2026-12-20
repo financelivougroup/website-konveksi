@@ -1,6 +1,6 @@
 import { supabase } from '@/lib/supabase';
 import { randomUuid } from '@/lib/utils';
-import { localProductionMediaEnabled, uploadLocalProductionMedia } from '@/services/localProductionMedia';
+import { isLocalProductionMedia, loadLocalProductionMedia, localProductionMediaEnabled, uploadLocalProductionMedia } from '@/services/localProductionMedia';
 
 export interface ReceiveFormMaterial {
   material: string;
@@ -90,11 +90,33 @@ export async function uploadReceiveProof(orderId: string, file: File, token?: st
   const ext = ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' } as Record<string, string>)[file.type];
   if (!ext) throw new Error('Pilih JPG, PNG atau WebP.');
   const path = `${orderId}/${randomUuid()}.${ext}`;
-  const { error } = await supabase.storage.from('receive-proofs').upload(path, file, { contentType: file.type, upsert: false });
-  if (error) throw new Error('Foto gagal diunggah.');
+  // 300,000 bytes encode to 400,000 base64 characters without intermediate padding.
+  const partBytes = 300_000;
+  const count = Math.ceil(file.size / partBytes);
+  for (let index = 0; index < count; index++) {
+    const part = file.slice(index * partBytes, (index + 1) * partBytes);
+    const bytes = new Uint8Array(await part.arrayBuffer());
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 8192) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    }
+    const { data, error } = await supabase.rpc('receive_proof_part', {
+      p_path: path, p_token: token ?? null, p_index: index, p_count: count,
+      p_mime: file.type, p_part: btoa(binary),
+    });
+    if (error || data !== true) throw new Error('Foto gagal diunggah.');
+  }
   return path;
 }
 
-export function receiveProofUrl(path: string): string {
-  return supabase.storage.from('receive-proofs').getPublicUrl(path).data.publicUrl;
+export async function receiveProofUrl(path: string): Promise<string> {
+  if (isLocalProductionMedia(path)) return loadLocalProductionMedia(path);
+  const { data, error } = await supabase.rpc('receive_proof_read', { p_path: path });
+  const header = typeof data === 'string' && /^data:(image\/(?:jpeg|png|webp));base64,/.exec(data);
+  if (error || !header) throw new Error('Foto tidak dapat dimuat.');
+  const binary = atob(data.slice(header[0].length));
+  if (!binary.length) throw new Error('Foto tidak dapat dimuat.');
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return URL.createObjectURL(new Blob([bytes], { type: header[1] }));
 }
