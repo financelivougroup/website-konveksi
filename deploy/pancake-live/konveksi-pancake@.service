@@ -1,0 +1,36 @@
+[Unit]
+Description=Konveksi Pancake mirror (%i)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=konveksi-pancake
+Group=konveksi-pancake
+WorkingDirectory=/opt/konveksi-pancake
+RuntimeDirectory=konveksi-pancake
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+ExecStart=/usr/bin/flock -n -E 75 /run/konveksi-pancake/job.lock /usr/bin/env -i PATH=/usr/bin:/bin NODE_ENV=production /usr/bin/node --max-old-space-size=768 run.mjs %i
+TimeoutStartSec=10min
+TimeoutStopSec=10s
+KillMode=control-group
+Restart=no
+MemoryMax=1G
+CPUQuota=100%
+TasksMax=48
+Nice=10
+UMask=0077
+LimitCORE=0
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictSUIDSGID=yes
+LockPersonality=yes

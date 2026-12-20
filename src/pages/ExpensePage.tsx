@@ -16,7 +16,8 @@ import {
 import { cn } from '@/lib/utils';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
-import { expenseList, visibleExpenses } from '@/lib/expenseList';
+import { canReviseRequest, expenseList, visibleExpenses } from '@/lib/expenseList';
+import type { AccessLevel } from '@/lib/dashboardAccess';
 import { canAdvance, canReject } from '@/lib/expenseApproval';
 import { listApprovals, type ExpenseApproval } from '@/services/expenseApprovals';
 import { ExpenseApprovals } from '@/components/Expense/ExpenseApprovals';
@@ -192,7 +193,8 @@ function activeStaffs(rows: readonly RegisterPenjahitRow[]): Array<{ id: number;
     .sort((a, b) => a.nama.localeCompare(b.nama));
 }
 
-export function ExpensePage() {
+export function ExpensePage({ access }: { access: AccessLevel }) {
+  const canEdit = access === 'edit' || access === 'full';
   const { profile } = useAuth();
   const [view, setView] = useState('kanban');
   const [mine, setMine] = useState(false);
@@ -220,6 +222,7 @@ export function ExpensePage() {
   const loading = loaded !== scope;
   const { entries, approvals } = useMemo(() => visibleExpenses(loading ? [] : ledger, loading ? [] : requests, profile),
     [ledger, requests, loading, profile]);
+  const returned = approvals.filter(row => row.stage === 'REVISION' && row.creatorId === profile.id);
   const ownId = mine && canManage ? profile.id : undefined;
   const list = useMemo(() => expenseList(entries, approvals, ownId), [entries, approvals, ownId]);
   const [search, setSearch] = useState('');
@@ -239,7 +242,7 @@ export function ExpensePage() {
   const [viewTarget, setViewTarget] = useState<ExpenseEntry | null>(null);
   /** Baris yang notanya sedang diunggah/diganti lewat aksi "Attach Receipt". */
   const [receiptTarget, setReceiptTarget] = useState<ExpenseEntry | null>(null);
-  const canDelete = canPermanentlyDelete(profile.role);
+  const canDelete = access === 'full' && canPermanentlyDelete(profile.role);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deleteIds, setDeleteIds] = useState<readonly string[]>([]);
   /** Baris terpilih untuk aksi massal. id-nya number, mengikuti pola
@@ -415,8 +418,8 @@ export function ExpensePage() {
       key: 'stageLabel', label: 'Tahap', width: '235px',
       render: (row: Record<string, unknown>) => {
         const request = row.approval as ExpenseApproval | undefined;
-        const actionable = request && (canAdvance(request.stage, profile.role, request.creatorId === profile.id)
-          || canReject(request.stage, profile.role));
+        const actionable = canEdit && request && (canAdvance(request.stage, profile.role, request.creatorId === profile.id)
+          || canReject(request.stage, profile.role) || canReviseRequest(request, profile));
         return (
           <Button variant="ghost" size="sm" className="h-5 gap-2 px-0 text-xs" onClick={() => openRow(row)}>
             <Badge variant={row.stageLabel === 'Rejected' ? 'destructive' : row.stageLabel === 'Posted' ? 'secondary' : 'outline'}>
@@ -459,7 +462,7 @@ export function ExpensePage() {
         return <span className="block max-w-[140px] truncate text-gray-700" title={pic}>{pic}</span>;
       },
     },
-  ], [openRow, profile.id, profile.role]);
+  ], [canEdit, openRow, profile]);
 
   // Hide/show kolom + freeze (persist per tabel). Dipanggil setelah
   // `expenseColumns` ada: urutan kolom itu yang dipakai hook untuk merapikan
@@ -556,6 +559,10 @@ export function ExpensePage() {
       <div className="px-6 pt-3 pb-0">
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="mr-auto text-[17px] font-semibold tracking-tight">Expense</h1>
+          {returned.length > 0 && <Button variant="outline" size="sm" onClick={() => {
+            setView('kanban'); setMine(canManage); setPage(1); clearSelection();
+            if (returned.length === 1) setSelected(returned[0].id);
+          }}>Perlu Revisi ({returned.length})</Button>}
           {canManage && <Button variant={mine ? 'secondary' : 'ghost'} aria-pressed={mine}
             onClick={() => { setMine(!mine); setPage(1); clearSelection(); }} size="sm">Expense Saya</Button>}
           <Button variant="ghost" size="icon" aria-label="Refresh Expense" onClick={refresh}><RefreshCw /></Button>
@@ -563,13 +570,14 @@ export function ExpensePage() {
             <TabsTrigger value="kanban" className="gap-1 text-xs"><Columns3 className="size-4" />Kanban</TabsTrigger>
             <TabsTrigger value="table" className="gap-1 text-xs"><List className="size-4" />Table List</TabsTrigger>
           </TabsList></Tabs>
-          <Button size="sm" disabled={loading} onClick={() => { setEditTarget(null); setDialogOpen(true); }}><Plus />Create</Button>
+          {canEdit && <Button size="sm" disabled={loading} onClick={() => { setEditTarget(null); setDialogOpen(true); }}><Plus />Create</Button>}
         </div>
         {loading ? <p role="status" className="text-sm">Memuat Expense…</p>
           : errorMessage && <p role="alert" className="text-sm text-destructive">{errorMessage}</p>}
       </div>
-      {!loading && <ExpenseApprovals key={`${profile.id}-${mine}`} profile={profile} kanban={view === 'kanban'}
+      {!loading && <ExpenseApprovals key={`${profile.id}-${mine}`} profile={profile} canEdit={canEdit} kanban={view === 'kanban'}
         rows={ownId ? approvals.filter(row => row.creatorId === ownId) : approvals}
+        form={{ history: entries, categories, vendors, staffNames, staffs: canManage ? staffs : [], actor: profile.displayName || profile.username }}
         selected={selected} onSelect={setSelected} onChanged={refresh}
         onPosted={() => { setPage(1); refresh(); }} />}
       {view === 'table' && !loading && (
@@ -613,7 +621,7 @@ export function ExpensePage() {
           <ColumnSettingsButton fields={filterFields} hidden={hiddenCols} onToggle={toggleCol} frozen={frozenCols} onToggleFreeze={toggleFreezeCol} onToggleFreezeAll={toggleFreezeAllCols} headerFrozen={headerFrozen} onToggleHeaderFrozen={setHeaderFrozen} />
           <ExportButton
             onClick={() => {
-              const csv = expensesToCsv(visibleRows, true);
+              const csv = expensesToCsv(visibleRows.filter(row => !row.approval?.receiptOnly), true);
               const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
               const link = document.createElement('a');
               link.href = url;
@@ -643,7 +651,7 @@ export function ExpensePage() {
             onToggleRow={handleToggleRow}
             onRowClick={openRow}
             rowActions={(row) => {
-              if (row.approvalId || !canManage || typeof row.id !== 'number') {
+              if (row.approvalId || !canEdit || !canManage || typeof row.id !== 'number') {
                 return <Button variant="ghost" size="sm" onClick={() => openRow(row)}><Eye /> View</Button>;
               }
               const entry = row as unknown as ExpenseEntry;
@@ -720,7 +728,7 @@ export function ExpensePage() {
 
       )}
 
-      {dialogOpen && (!editTarget || !editTarget.id) && (
+      {canEdit && dialogOpen && (!editTarget || !editTarget.id) && (
         <ExpenseRequestDialog history={entries} categories={categories} vendors={vendors} initial={editTarget}
           staffNames={staffNames} staffs={canManage ? staffs : []} actor={profile.displayName || profile.username}
           onClose={() => { setDialogOpen(false); setEditTarget(null); }}
@@ -731,7 +739,7 @@ export function ExpensePage() {
             refresh();
           }} />
       )}
-      {dialogOpen && editTarget && editTarget.id > 0 && (
+      {canEdit && dialogOpen && editTarget && editTarget.id > 0 && (
         <ExpenseDialog open categories={categories} vendors={vendors} staffNames={staffNames} staffs={staffs}
           initial={editTarget} actor={profile.displayName ?? null}
           onOpenChange={(open) => { if (!open) { setDialogOpen(false); setEditTarget(null); } }}
@@ -765,7 +773,7 @@ export function ExpensePage() {
 
       <AttachReceiptDialog
         key={`receipt-${receiptTarget?.id ?? 'none'}`}
-        open={receiptTarget !== null}
+        open={canEdit && receiptTarget !== null}
         entry={receiptTarget}
         onOpenChange={(open) => { if (!open) setReceiptTarget(null); }}
         onDone={(receiptMessage) => {

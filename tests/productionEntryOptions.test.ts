@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { EMPTY_ENTRY_SELECTION, changeEntryVariant, entryVariantOptions, filterEntryWorkOrders, selectEntryWorkOrder, searchEntryWorkOrders, entryProductSuggestions, isEntryQuantityValid, entryQuantitiesByWorkOrder, eligibleEntryWorkOrders } from '../src/lib/productionEntryOptions.ts';
+import { createEntrySubmitGuard, remainingEntryQuantity, EMPTY_ENTRY_SELECTION, changeEntryVariant, entryVariantOptions, filterEntryWorkOrders, selectEntryWorkOrder, searchEntryWorkOrders, entryProductSuggestions, isEntryQuantityValid, entryQuantitiesByWorkOrder, eligibleEntryWorkOrders } from '../src/lib/productionEntryOptions.ts';
 
 test('sewing eligibility follows remaining cutting per variation, not code or persisted status', () => {
   const variants = [
@@ -145,4 +145,33 @@ test('colour change retains a size supported by the new colour but clears old WO
   assert.deepEqual(changeEntryVariant(extended, selectEntryWorkOrder(extended, 'a'), 'colour', 'White'), {
     woId: '', colour: 'White', size: 'S',
   });
+});
+test('entry accepts partial or exact pcs but never more than the remaining upstream balance', () => {
+  assert.equal(isEntryQuantityValid('4', 3), false);
+  assert.equal(isEntryQuantityValid('1', 3), true);
+  assert.equal(isEntryQuantityValid('3', 3), true);
+  for (const balance of [0, -1, NaN, Infinity]) assert.equal(isEntryQuantityValid('1', balance), false);
+});
+test('each variation consumes only its immediate upstream balance across partial reports', () => {
+  const cut = new Map([['a', 15], ['b', 40]]);
+  const sewn = entryQuantitiesByWorkOrder([{ workOrderId: 'a', pcs: 7 }, { workOrderId: 'a', pcs: 4 }], r => r.pcs);
+  const buttons = new Map([['a', 8]]);
+  const finished = new Map([['a', 6]]);
+  assert.equal(remainingEntryQuantity('a', cut, sewn), 4);
+  assert.equal(remainingEntryQuantity('a', sewn, buttons), 3);
+  assert.equal(remainingEntryQuantity('a', buttons, finished), 2);
+  assert.equal(remainingEntryQuantity('b', sewn, buttons), 0);
+  assert.equal(remainingEntryQuantity('a', finished, buttons), 0);
+});
+test('a second click cannot write during or after a successful entry; failures allow retry', async () => {
+  const submit = createEntrySubmitGuard();
+  let writes = 0;
+  const save = async () => { writes++; return { error: null }; };
+  assert.equal(await submit(async () => ({ error: 'failed' })), 'failed');
+  assert.equal(await submit(async () => { throw new Error('offline'); }), 'failed');
+  const pending = submit(save);
+  assert.equal(await submit(save), 'ignored');
+  assert.equal(await pending, 'saved');
+  assert.equal(await submit(save), 'ignored');
+  assert.equal(writes, 1);
 });

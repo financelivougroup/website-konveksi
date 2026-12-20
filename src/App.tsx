@@ -159,6 +159,7 @@ function AuthenticatedApp({ access, qrUnresolved, setQrUnresolved }: {
   const canOpen = useCallback((id: string) => allowed(access, id), [access]);
   const productionLimit = moduleLimit(access, 'production-monitoring');
   const receiveLimit = moduleLimit(access, 'receive-barang');
+  const expenseLimit = moduleLimit(access, 'expense');
   const denied = !canOpen(activeView) || (productionLimit === 'view' && ['order-entry', 'sewing-entry', 'kancing-entry', 'finishing-entry'].includes(activeView));
   const accessPage = activeView === 'atur-akses';
   const warehouse = !qrUnresolved && !samplingUnresolved && /^\/terima\/?$/.test(location.pathname);
@@ -770,7 +771,7 @@ function AuthenticatedApp({ access, qrUnresolved, setQrUnresolved }: {
                 {currentView === 'master-product' && <RegisterProductPage />}
                 {currentView === 'pancake' && <PancakeStockPage />}
                 {currentView === 'kategori-biaya' && <KategoriBiayaPage />}
-                {currentView === 'expense' && <ExpensePage />}
+                {currentView === 'expense' && <ExpensePage key={`${profile.role}:${expenseLimit}`} access={expenseLimit} />}
                 {currentView === 'contact' && <ContactPage qrDemo={qrContact} />}
                 {currentView === 'laporan-target-jahit' && <LaporanTargetJahitPage />}
                 {currentView === 'stock-monitoring' && <StockMonitoringPage />}

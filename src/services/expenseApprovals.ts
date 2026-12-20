@@ -2,6 +2,7 @@ import { supabase } from '@/lib/supabase';
 import { validateAttachment, type ApprovalStage } from '@/lib/expenseApproval';
 
 export interface ApprovalPayload {
+  invoice_number?: string | null;
   entry_date: string; category_id: number | null; item_id: number | null;
   type_name: string; main_category_name: string; sub_category_name: string; item_name: string; category_path: string;
   vendor_id: number | null; staff_id: number | null; vendor_name: string; nama_barang: string; note: string; pic: string;
@@ -11,6 +12,9 @@ interface RequestData {
   id: string; payload: ApprovalPayload; transactionType: 'Expense' | 'Procurement'; paymentType: string;
 }
 export interface ExpenseApproval extends RequestData {
+  revision: number;
+  history?: Array<{ at: string; from: string; to: string; actor: string; reason?: string; changed?: string[] }>;
+  receiptOnly?: boolean;
   stage: ApprovalStage; createdAt: string; createdBy: string; creatorId: string;
   expenseId: number | null; invoiceName: string | null; paymentName: string | null; reason: string | null;
 }
@@ -58,7 +62,8 @@ export async function submitApproval(input: RequestData, file: File | null) {
 
 export async function stepApproval(row: ExpenseApproval, reason: string | null, file: File | null) {
   if (reason !== null && !reason.trim()) throw new Error('Isi alasan penolakan.');
-  const ok = await rpc('expense_approval_step', {
+  const ok = await rpc('expense_approval_step_v2', {
+    p_revision: row.revision,
     p_id: row.id, p_stage: row.stage, p_reject_reason: reason?.trim() ?? null,
     p_attachment: reason ? null : await attachment(file),
   });
@@ -74,4 +79,21 @@ export async function downloadEvidence(row: ExpenseApproval, kind: 'invoice' | '
   link.href = url;
   link.download = (kind === 'invoice' ? row.invoiceName : row.paymentName) || kind;
   link.click();
+}
+export async function sendBackApproval(row: ExpenseApproval, reason: string) {
+  if (!reason.trim()) throw new Error('Isi alasan revisi.');
+  const ok = await rpc('expense_approval_return', {
+    p_id: row.id, p_revision: row.revision, p_reason: reason.trim(),
+  });
+  if (ok !== true) throw new Error('Pengembalian belum terkonfirmasi.');
+}
+
+export async function reviseApproval(row: ExpenseApproval, input: Omit<RequestData, 'id'>,
+  invoice: File | null, payment: File | null, post: boolean) {
+  const ok = await rpc('expense_approval_revise', {
+    p_id: row.id, p_stage: row.stage, p_revision: row.revision,
+    p_payload: input.payload, p_transaction_type: input.transactionType, p_payment_type: input.paymentType,
+    p_invoice: await attachment(invoice), p_payment: await attachment(payment), p_post: post,
+  });
+  if (ok !== true) throw new Error('Perubahan belum terkonfirmasi.');
 }

@@ -47,10 +47,8 @@ export const STATUS_ORDER: ProductionStatus[] = [
  * tertunda** sampai kancing & finishing penuh — itu memang yang diminta, tetapi
  * perlu diketahui karena ia mengubah kapan uang boleh ditagih.
  *
- * `kancingTotal`/`finishingTotal` dibuat OPSIONAL supaya pemanggil lama yang
- * hanya punya cutting & jahit tidak langsung dianggap "kancing kosong" lalu
- * tertahan selamanya. Pemanggil yang peduli tahap akhir wajib mengisinya —
- * lihat `deriveVariasiStatuses` yang memang selalu punya keempatnya.
+ * Tahap yang belum dilaporkan tidak membuktikan selesai. Setiap tahap
+ * juga dibatasi oleh jumlah pcs dari tahap sebelumnya.
  */
 export function deriveStatus(
   cuttingTotal: number,
@@ -60,15 +58,16 @@ export function deriveStatus(
   finishingTotal?: number,
 ): ProductionStatus {
   if (cuttingTotal <= 0) return 'NEW';
-  if (orderQty <= 0 || sewingTotal <= 0) return 'PROGRESS';
-  if (sewingTotal < orderQty) return 'PROGRESS';
-  // Sampai sini cutting, jahit, dan qty sudah tercapai. Kalau pemanggil tidak
-  // memberi angka kancing/finishing, perilakunya sama seperti sebelumnya
-  // (FINISHED) — tahap akhir tidak bisa dinilai dari data yang tidak ada.
-  if (kancingTotal === undefined && finishingTotal === undefined) return 'FINISHED';
-  const kancing = Number(kancingTotal) || 0;
-  const finishing = Number(finishingTotal) || 0;
-  return kancing >= orderQty && finishing >= orderQty ? 'FINISHED' : 'PROGRESS';
+  if (![cuttingTotal, sewingTotal, orderQty, kancingTotal, finishingTotal].every(Number.isFinite)) return 'PROGRESS';
+  return orderQty > 0 && kancingTotal !== undefined && finishingTotal !== undefined &&
+    cuttingTotal >= sewingTotal && sewingTotal >= kancingTotal &&
+    kancingTotal >= finishingTotal && finishingTotal >= orderQty
+    ? 'FINISHED' : 'PROGRESS';
+}
+
+export function isProductionInvoiced(productionStatus: unknown, invoiceStatus: unknown): boolean {
+  return productionStatus === 'INVOICED' || invoiceStatus === 'INVOICED' ||
+    invoiceStatus === 'PARTIAL_PAID' || invoiceStatus === 'PAID';
 }
 
 /** Invoice issuance is terminal for monitoring; physical totals alone cannot derive it. */
@@ -80,7 +79,7 @@ export function monitoringProductionStatus(
   kancingTotal: number,
   finishingTotal: number,
 ): ProductionStatus {
-  if (workOrder.productionStatus === 'INVOICED' || ['INVOICED', 'PARTIAL_PAID', 'PAID'].includes(workOrder.invoiceStatus)) {
+  if (isProductionInvoiced(workOrder.productionStatus, workOrder.invoiceStatus)) {
     return 'INVOICED';
   }
   return deriveStatus(cuttingTotal, sewingTotal, orderQty, kancingTotal, finishingTotal);
@@ -196,7 +195,7 @@ export function deriveVariasiStatuses(input: VariasiStatusInput): VariasiStatus[
 
   // Terminal: keempat tahap sudah mencapai Qty. Diperiksa paling awal karena ia
   // menggantikan badge lain, bukan menambah.
-  if (qty > 0 && cutting >= qty && sewing >= qty && kancing >= qty && finishing >= qty) {
+  if (deriveStatus(cutting, sewing, qty, kancing, finishing) === 'FINISHED') {
     return ['COMPLETED'];
   }
 
@@ -344,18 +343,14 @@ export function validateStatusTransition(
   // ke FINISHED lolos tanpa target yang jelas — lihat catatan di deriveStatus.
   if (from === 'PROGRESS' && to === 'FINISHED') {
     if (quantity <= 0) return 'Qty dari POS client belum diterima, status belum bisa Finish';
-    if (sewingTotal < quantity || cuttingTotal <= 0) {
+    if (sewingTotal < quantity || cuttingTotal < quantity) {
       return 'Cutting dan jahit harus sampai qty order untuk finish';
     }
-    // Revisi user 2026-09-28: FINISHED juga menunggu kancing & finishing.
-    // Dua tahap ini hanya diperiksa bila angkanya diberikan; pemanggil lama
-    // yang tidak punya datanya tidak ikut tertahan (sama seperti deriveStatus).
-    if (kancingTotal !== undefined || finishingTotal !== undefined) {
-      const kancing = Number(kancingTotal) || 0;
-      const finishing = Number(finishingTotal) || 0;
-      if (kancing < quantity || finishing < quantity) {
-        return 'Kancing dan finishing harus sampai qty order untuk finish';
-      }
+    if (kancingTotal === undefined || finishingTotal === undefined || kancingTotal < quantity || finishingTotal < quantity) {
+      return 'Kancing dan finishing harus sampai qty order untuk finish';
+    }
+    if (deriveStatus(cuttingTotal, sewingTotal, quantity, kancingTotal, finishingTotal) !== 'FINISHED') {
+      return 'Jumlah produksi tidak konsisten antar tahap';
     }
   }
   return null;

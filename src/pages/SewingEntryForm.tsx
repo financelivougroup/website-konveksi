@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { format } from 'date-fns';
-import { EMPTY_ENTRY_SELECTION, isEntryQuantityValid, selectEntryWorkOrder, entryQuantitiesByWorkOrder, eligibleEntryWorkOrders } from '@/lib/productionEntryOptions';
+import { createEntrySubmitGuard, remainingEntryQuantity, EMPTY_ENTRY_SELECTION, isEntryQuantityValid, selectEntryWorkOrder, entryQuantitiesByWorkOrder, eligibleEntryWorkOrders } from '@/lib/productionEntryOptions';
 import { ArrowLeft, CheckCircle } from 'lucide-react';
 import { ScanProductField } from '@/components/Production/ScanProductField';
 import { Card, CardContent, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
@@ -40,6 +40,7 @@ export default function SewingEntryForm({ onBack, workOrders: externalWorkOrders
   const [qty, setQty] = useState('');
   const [tanggal, setTanggal] = useState(() => format(new Date(), 'yyyy-MM-dd'));
   const [imageFile, setImageFile] = useState<File | null>(null);
+  const [submitEntry] = useState(createEntrySubmitGuard);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [success, setSuccess] = useState(false);
   const [isLoading, setLoading] = useState(externalWorkOrders === undefined || externalSewingRecords === undefined || externalUpstreamRecords === undefined);
@@ -119,11 +120,9 @@ export default function SewingEntryForm({ onBack, workOrders: externalWorkOrders
   const handleScanResolved = (product: ScannedProduct | null) => {
     handleWorkOrderSelect(product?.workOrderId ?? '');
   };
-  const sudahTerjahit = selectedWO
-    ? existingSewingRecords.filter((s) => s.workOrderId === selectedWO.id).reduce((sum, r) => sum + r.qtySelesai, 0)
-    : 0;
-  const sisaJahit = selectedWO ? selectedWO.quantity - sudahTerjahit : 0;
-  const isQtyValid = isEntryQuantityValid(qty);
+  const sudahTerjahit = ownTotals.get(woId) ?? 0;
+  const sisaJahit = remainingEntryQuantity(woId, upstreamTotals, ownTotals);
+  const isQtyValid = isEntryQuantityValid(qty, sisaJahit);
   const isFormValid = Boolean(selectedWO && pic && isQtyValid && tanggal);
 
   const showPic = Boolean(selectedWO && isQtyValid);
@@ -135,7 +134,7 @@ export default function SewingEntryForm({ onBack, workOrders: externalWorkOrders
     setSubmitError(null);
     setIsSubmitting(true);
 
-    const { error } = await sewingRecordSvc.create({
+    const result = await submitEntry(() => sewingRecordSvc.create({
       workOrderId: woId,
       workCode: selectedWO.workCode,
       picPenjahit: pic,
@@ -145,9 +144,10 @@ export default function SewingEntryForm({ onBack, workOrders: externalWorkOrders
       inputAt: new Date().toISOString().split('T')[0],
       imageName: imageFile?.name || '',
       imageUrl: '',
-    });
+    }));
 
-    if (error) {
+    if (result === 'ignored') return;
+    if (result === 'failed') {
       setSubmitError('Entry belum tersimpan. Coba simpan lagi.');
       setIsSubmitting(false);
       return;
@@ -220,13 +220,13 @@ export default function SewingEntryForm({ onBack, workOrders: externalWorkOrders
                 <dl className="grid grid-cols-1 gap-3 rounded-lg bg-muted p-4 text-sm sm:grid-cols-3">
                   <div><dt className="text-xs text-muted-foreground">Qty Order</dt><dd className="font-medium tabular-nums">{selectedWO.quantity > 0 ? `${selectedWO.quantity} pcs` : 'Belum dari POS'}</dd></div>
                   <div><dt className="text-xs text-muted-foreground">Terjahit</dt><dd className="font-medium tabular-nums">{sudahTerjahit} pcs</dd></div>
-                  <div><dt className="text-xs text-muted-foreground">Sisa Jahit (vs Qty Order)</dt><dd className="font-medium tabular-nums">{selectedWO.quantity > 0 ? `${sisaJahit} pcs` : '—'}</dd></div>
+                  <div><dt className="text-xs text-muted-foreground">Sisa Jahit (vs Cutting)</dt><dd className="font-medium tabular-nums">{sisaJahit} pcs</dd></div>
                 </dl>
               )}
               <Field data-invalid={qty !== '' && !isQtyValid}>
                 <FieldLabel htmlFor="sewing-qty">1. Jumlah Selesai Jahit (pcs)</FieldLabel>
-                <NumberField id="sewing-qty" value={qty} onChange={setQty} min={1} placeholder="Contoh: 30" />
-                {qty !== '' && !isQtyValid && <FieldDescription className="text-destructive">Jumlah harus berupa bilangan bulat positif.</FieldDescription>}
+                <NumberField id="sewing-qty" value={qty} onChange={setQty} min={1} max={sisaJahit} placeholder="Contoh: 30" />
+                {qty !== '' && !isQtyValid && <FieldDescription className="text-destructive">Jumlah harus berupa bilangan bulat positif, maksimal {sisaJahit} pcs.</FieldDescription>}
               </Field>
               <div hidden={!showPic}>
                 <Field>

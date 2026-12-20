@@ -1,0 +1,11 @@
+[Unit]
+Description=Schedule Konveksi Pancake mirror after previous run finishes
+
+[Timer]
+Unit=konveksi-pancake@sync.service
+OnActiveSec=60s
+OnUnitInactiveSec=60s
+AccuracySec=2s
+
+[Install]
+WantedBy=timers.target

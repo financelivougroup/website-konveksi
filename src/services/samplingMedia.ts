@@ -11,7 +11,23 @@ import { getDevEvidence, putDevEvidence, useDevEvidence } from './samplingDevEvi
 
 export async function resolveSamplingMediaUrl(path: string): Promise<string | null> {
   if (!isSamplingMediaPath(path)) return null;
-  return useDevEvidence ? getDevEvidence(path) : samplingMediaUrl(path);
+  if (useDevEvidence) return getDevEvidence(path);
+
+  try {
+    const { supabase } = await import('@/lib/supabase');
+    const { data, error } = await supabase.rpc('sampling_imported_evidence', { p_path: path });
+    if (!error && typeof data === 'string') {
+      const header = /^data:([a-z]+\/[a-z0-9]+);base64,/.exec(data);
+      if (header && isSamplingMediaContentType(header[1]) &&
+          path.toLowerCase().endsWith(`.${SAMPLING_MEDIA_EXTENSIONS[header[1]]}`)) {
+        const payload = data.slice(header[0].length);
+        if (payload.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(payload)) return data;
+      }
+    }
+  } catch {
+    // Imported test evidence is optional; keep existing R2 playback available.
+  }
+  return samplingMediaUrl(path);
 }
 
 /** Upload output only: the Progress mutation must persist and read back the reference. */

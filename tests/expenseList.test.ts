@@ -40,3 +40,30 @@ test('non-manager receives only own requests and no other staff salary or salary
   assert.deepEqual(own.approvals, approvals);
   assert.equal(visibleExpenses(entries, all, {id:'manager', orangId:null, role:'owner'}).entries.length, 4);
 });
+test('inventory sees third-party receipt amounts without gaining access to other stages', () => {
+  const profile = { id: 'self', orangId: 7, role: 'inventory' as const };
+  const receipt = { ...approval('receive', 'RECEIVE'), creatorId: 'other', receiptOnly: true };
+  const salary = { ...receipt, id: 'salary', payload: { ...receipt.payload, staff_id: null, sub_category_name: '—' } };
+  const rows = [...approvals, receipt, salary, { ...receipt, receiptOnly: false },
+    ...(['REVIEW', 'PAYMENT', 'FINANCE', 'REJECTED', 'POSTED'] as const).map(stage => ({ ...receipt, stage }))];
+  const legacy = { ...history[1], proofUrl: 'private', proofPaymentUrl: 'private' };
+  const scoped = visibleExpenses([legacy, { ...history[0], approvalId: 'other-posted' }], rows, profile);
+  assert.deepEqual(scoped.approvals, [...approvals, receipt, salary]);
+  const tasks = expenseList([], scoped.approvals).filter(row => row.approval?.receiptOnly);
+  assert.deepEqual(tasks.map(row => row.totalPayment), [104, 104]);
+  assert.deepEqual(expenseList([], scoped.approvals, 'self'), expenseList([], approvals));
+  assert.deepEqual(scoped.entries.map(row => row.id), [legacy.id]);
+  assert.equal(scoped.entries[0].proofUrl, null);
+  assert.equal(scoped.entries[0].proofPaymentUrl, null);
+  assert.deepEqual(visibleExpenses([], rows, { ...profile, role: 'staff' }).approvals, approvals);
+});
+test('returned rows keep the saved business identifiers and invoice when editing from the list', () => {
+  const row = approval('rev', 'REVISION');
+  Object.assign(row.payload, { vendor_id: 4, category_id: 10, item_id: 22, invoice_number: 'N-1' });
+  const [result] = expenseList([], [row], 'self');
+  assert.equal(result.stageLabel, 'Perlu Revisi');
+  assert.equal(result.invoiceNumber, 'N-1');
+  assert.equal(result.vendorId, 4);
+  assert.equal(result.categoryId, 10);
+  assert.equal(result.itemId, 22);
+});

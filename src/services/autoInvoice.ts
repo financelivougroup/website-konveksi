@@ -18,7 +18,7 @@ import {
   fetchMaxSequenceNumber,
   createInvoiceAuto,
 } from '@/services/invoices';
-import { deriveStatus } from '@/lib/productionStatus';
+import { deriveStatus, isProductionInvoiced } from '@/lib/productionStatus';
 import type { WorkOrder, InvoiceRow } from '@/types/pipeline';
 
 export interface TransitionResult {
@@ -39,13 +39,14 @@ function todayIso(): string {
  * dari satu work order saja, sehingga variasi pertama yang selesai langsung
  * menerbitkan invoice sebagian.
  */
-async function loadGroupVariations(productionOrderId: string): Promise<ProductionCodeVariation[]> {
+async function loadGroupVariations(productionOrderId: string): Promise<Array<ProductionCodeVariation & { id: string }>> {
   const { data, error } = await supabase
     .from('work_orders')
-    .select('prod_status, quantity')
+    .select('id, prod_status, quantity')
     .eq('source_order_id', productionOrderId);
   if (error) throw error;
-  return ((data ?? []) as Array<{ prod_status: string; quantity: number }>).map((row) => ({
+  return ((data ?? []) as Array<{ id: string; prod_status: string; quantity: number }>).map((row) => ({
+    id: row.id,
     status: row.prod_status as ProductionCodeVariation['status'],
     quantity: row.quantity,
   }));
@@ -132,7 +133,7 @@ export async function syncWorkOrderStatus(workOrderId: string): Promise<Transiti
   const poId = (wo.source_order_id as string | null) ?? null;
 
   // 2. Idempotency — already at FINISHED or INVOICED
-  if (wo.prod_status === 'FINISHED' || wo.prod_status === 'INVOICED') {
+  if (wo.prod_status === 'FINISHED' || isProductionInvoiced(wo.prod_status, wo.invoice_status)) {
     return {
       workOrder: wo as unknown as WorkOrder,
       invoiceCreated: false,
@@ -195,6 +196,12 @@ export async function syncWorkOrderStatus(workOrderId: string): Promise<Transiti
   };
 }
 
+async function lookupInvoice(productionOrderId: string): Promise<InvoiceRow | null> {
+  const { data, error } = await fetchInvoiceByProductionOrderId(productionOrderId);
+  if (error) throw error;
+  return data;
+}
+
 /**
  * Terbitkan invoice untuk satu Kode Produksi Konveksi bila semua variasi
  * selesai dan belum ada invoice-nya. Mengembalikan invoice yang SUDAH ada
@@ -209,7 +216,7 @@ export async function ensureInvoiceForProductionOrder(
   fallbackWo?: WorkOrder,
 ): Promise<InvoiceRow | null> {
   // Sudah ada invoice untuk kode produksi ini? Jangan buat kedua.
-  const { data: existing } = await fetchInvoiceByProductionOrderId(productionOrderId);
+  const existing = await lookupInvoice(productionOrderId);
   if (existing) return existing;
 
   const variations = await loadGroupVariations(productionOrderId);
@@ -217,6 +224,13 @@ export async function ensureInvoiceForProductionOrder(
   // Belum siap = belum semua selesai. Ini BUKAN error: pemanggilnya bisa saja
   // baru menyelesaikan satu variasi dari empat.
   if (!readiness.ready) return null;
+
+  // Status tersimpan bisa tertinggal setelah koreksi laporan. Periksa per WO
+  // agar kelebihan satu variasi tidak menutupi kekurangan variasi lain.
+  for (const { id, quantity } of variations) {
+    const { cutting, sewing, kancing, finishing } = await loadWorkOrderTotals(id);
+    if (deriveStatus(cutting, sewing, Number(quantity), kancing, finishing) !== 'FINISHED') return null;
+  }
 
   const orderPrice = await fetchOrderPriceByProductionOrderId(productionOrderId);
   if (!orderPrice?.complete || !orderPrice.id || orderPrice.totalPerPiece <= 0) return null;
@@ -313,7 +327,18 @@ export async function ensureInvoiceForProductionOrder(
   };
 
   const { data: createdInvoice, error: invErr } = await createInvoiceAuto(invoiceInput);
-  if (invErr) throw invErr;
+  if (invErr) {
+    if ('code' in invErr && invErr.code === '23505') {
+      const winner = await lookupInvoice(productionOrderId);
+      // Nomor invoice juga bisa bentrok antar-order. Invoice lama hanya
+      // cocok bila WO wakilnya termasuk variasi order yang sedang ditagih.
+      if (winner && (winner.productionOrderId === productionOrderId ||
+        (winner.productionOrderId === null && variations.some(({ id }) => id === winner.workOrderId)))) {
+        return winner;
+      }
+    }
+    throw invErr;
+  }
   return createdInvoice ?? null;
 }
 
@@ -339,7 +364,7 @@ export async function backfillMissingInvoices(): Promise<number> {
   let created = 0;
   for (const poId of candidateIds) {
     try {
-      const { data: existing } = await fetchInvoiceByProductionOrderId(poId);
+      const existing = await lookupInvoice(poId);
       if (existing) continue;
       const invoice = await ensureInvoiceForProductionOrder(poId);
       if (invoice) created += 1;
