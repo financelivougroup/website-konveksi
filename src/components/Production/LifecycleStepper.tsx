@@ -50,13 +50,13 @@ function StepperSteps<Stage extends string>({ steps, current, selected, canView,
 }) {
   const currentIndex = steps.findIndex((step) => step.status === current);
 
-  return <nav aria-label="Tahap order" aria-busy={busy || undefined} className="flex w-full items-center">
+  return <nav aria-label="Tahap order" aria-busy={busy || undefined} className="flex w-full items-center overflow-x-auto py-1">
     {steps.map((step, index) => {
       const available = EDIT_ANY_STAGE || canView(current, step.status);
       const active = selected === step.status;
       const passed = available && currentIndex > -1 && index < currentIndex;
       const reachable = available && currentIndex > -1 && index <= currentIndex;
-      return <div key={step.status} className="flex min-w-0 flex-1 items-center last:flex-none">
+      return <div key={step.status} className="flex min-w-max flex-1 items-center last:flex-none">
         <div className={cn('flex min-w-0 items-center gap-2 rounded-full px-2.5 py-1', active && 'bg-muted')}>
           <Button
             variant="ghost"

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
 import { CloudDownload, PackageSearch, RefreshCw, Search } from 'lucide-react';
 import { PillTabs, type PillTabItem } from '@/components/Production/PillTabs';
 import { Badge } from '@/components/ui/badge';
@@ -271,6 +272,7 @@ export function PancakeStockPage({ loader = loadPancakeOverview }: PancakeStockP
           >
             <RefreshCw className={`mr-1 size-4 ${refreshing ? 'animate-spin' : ''}`} />Muat ulang
           </Button>
+          <ActivityLogButton />
         </div>
       </div>
 

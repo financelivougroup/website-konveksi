@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Loader2, RefreshCw } from 'lucide-react';
+import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
+import { Loader2 } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -114,12 +115,10 @@ export default function ReceiveBarangPage({ initialOrderId = null, readOnly = fa
     <div className="min-h-full min-w-0 shrink-0 space-y-5 px-4 pb-6 pt-3 md:px-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-[17px] font-semibold tracking-tight">Receive Barang</h1>
+          <h1 className="text-[17px] font-semibold tracking-tight">Inbound · Penerimaan Material</h1>
         </div>
         <Button variant="outline" size="sm" className="ml-auto" onClick={() => void copyWarehouseLink()}>Salin link gudang</Button>
-        <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
-          <RefreshCw className={`size-4 ${loading ? 'animate-spin' : ''}`} />Refresh
-        </Button>
+        <ActivityLogButton />
       </div>
 
       {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
@@ -170,7 +169,7 @@ export default function ReceiveBarangPage({ initialOrderId = null, readOnly = fa
 
       <Card id="receive-history">
         <CardHeader className="pb-2">
-          <CardTitle className="text-[14px]">Riwayat penerimaan</CardTitle>
+          <CardTitle className="text-[14px]">Riwayat Inbound</CardTitle>
           {historyOrder && <div className="mt-1 flex items-center gap-2 text-[11px] text-muted-foreground">
             <span>Menampilkan order {queue.find(item => item.order.id === historyOrder)?.order.productionCode || historyOrder}</span>
             <Button type="button" variant="ghost" size="sm" className="h-6 px-2 text-[11px]" onClick={() => { setHistoryOrder(null); receipts.setPage(1); }}>Tampilkan semua</Button>
@@ -181,6 +180,7 @@ export default function ReceiveBarangPage({ initialOrderId = null, readOnly = fa
             <Table className="w-full min-w-[960px] border-collapse text-[12px] font-normal text-neutral-950 dark:text-foreground">
               <TableHeader><TableRow className="border-b border-[#F0F0F0] dark:border-border hover:bg-transparent">
                 <TableHead className="sticky top-0 z-10 h-10 whitespace-nowrap bg-[#F2F4F7] px-3 py-2 text-[12px] font-medium text-[#101828] dark:bg-card dark:text-foreground">Tanggal</TableHead>
+                <TableHead className="sticky top-0 z-10 h-10 whitespace-nowrap bg-[#F2F4F7] px-3 py-2 text-[12px] font-medium text-[#101828] dark:bg-card dark:text-foreground">No. Inbound</TableHead>
                 <TableHead className="sticky top-0 z-10 h-10 whitespace-nowrap bg-[#F2F4F7] px-3 py-2 text-[12px] font-medium text-[#101828] dark:bg-card dark:text-foreground">Kode Produksi Konveksi</TableHead>
                 <TableHead className="sticky top-0 z-10 h-10 whitespace-nowrap bg-[#F2F4F7] px-3 py-2 text-[12px] font-medium text-[#101828] dark:bg-card dark:text-foreground">Client</TableHead>
                 <TableHead className="sticky top-0 z-10 h-10 whitespace-nowrap bg-[#F2F4F7] px-3 py-2 text-[12px] font-medium text-[#101828] dark:bg-card dark:text-foreground">Order</TableHead>
@@ -191,11 +191,12 @@ export default function ReceiveBarangPage({ initialOrderId = null, readOnly = fa
                 <TableHead className="sticky top-0 z-10 h-10 w-28 whitespace-nowrap bg-[#F2F4F7] px-3 py-2 text-[12px] font-medium text-[#101828] dark:bg-card dark:text-foreground">Diterima Oleh</TableHead>
               </TableRow></TableHeader>
               <TableBody>
-                {historyRows.length === 0 && <TableRow className="border-b border-[#F0F0F0] bg-[#FFFFFF] dark:border-border dark:bg-card hover:bg-[#F2F4F7] dark:hover:bg-muted"><TableCell colSpan={9} className="px-3 py-2 text-center text-[12px] font-normal text-neutral-950 dark:text-foreground">
+                {historyRows.length === 0 && <TableRow className="border-b border-[#F0F0F0] bg-[#FFFFFF] dark:border-border dark:bg-card hover:bg-[#F2F4F7] dark:hover:bg-muted"><TableCell colSpan={10} className="px-3 py-2 text-center text-[12px] font-normal text-neutral-950 dark:text-foreground">
                   Belum ada penerimaan tersimpan. Catat lewat form atau pilih order di antrean.
                 </TableCell></TableRow>}
                 {receipts.pageRows.map((line, index) => <TableRow key={`${line.orderId}-${line.material}-${index}`} className={index % 2 === 1 ? 'border-b border-[#F0F0F0] bg-[#F9FAFA] dark:border-border dark:bg-muted/40 hover:bg-[#F2F4F7] dark:hover:bg-muted' : 'border-b border-[#F0F0F0] bg-[#FFFFFF] dark:border-border dark:bg-card hover:bg-[#F2F4F7] dark:hover:bg-muted'}>
                   <TableCell className="px-3 py-2 text-[12px] font-normal text-neutral-950 tabular-nums dark:text-foreground">{line.date ?? (line.updatedAt ? line.updatedAt.slice(0, 10) : '—')}</TableCell>
+                  <TableCell className="px-3 py-2 text-[12px] font-normal text-neutral-950 dark:text-foreground">{line.receiptNo || '—'}</TableCell>
                   <TableCell className="px-3 py-2 text-[12px] font-normal text-neutral-950 dark:text-foreground">{line.productionCode || '—'}</TableCell>
                   <TableCell className="px-3 py-2 text-[12px] font-normal text-neutral-950 dark:text-foreground">{line.brand || '—'}</TableCell>
                   <TableCell className="px-3 py-2 text-[12px] font-normal text-neutral-950 dark:text-foreground">{line.product || '—'}</TableCell>

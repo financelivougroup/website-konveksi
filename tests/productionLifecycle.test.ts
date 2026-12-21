@@ -37,15 +37,15 @@ function buttons(props: Record<string, unknown>) {
   return renderStepper(props).filter(element => element.type === 'Button');
 }
 
-test('explicit lifecycle renders seven stages with history selection and no future locks', () => {
+test('explicit lifecycle renders eight stages with history selection and no future locks', () => {
   const calls: unknown[] = [];
   const props = { lifecycleCurrent: 'RECEIVE', lifecycleSelected: 'COSTING', onLifecycleSelect: (stage: unknown) => calls.push(stage) };
   const steps = buttons(props);
-  assert.deepEqual(steps.map(step => step.props['aria-label']), ['Request', 'Costing', 'Receive', 'Prepare', 'Cutting', 'Progress', 'Completed']);
-  assert.deepEqual(steps.map(step => step.props.disabled), [false, false, false, false, false, false, false]);
+  assert.deepEqual(steps.map(step => step.props['aria-label']), ['Request', 'Costing', 'Receive', 'Prepare', 'Cutting', 'Progress', 'Delivery', 'Completed']);
+  assert.deepEqual(steps.map(step => step.props.disabled), [false, false, false, false, false, false, false, false]);
   assert.deepEqual(steps.filter(step => step.props['aria-current']).map(step => step.props['aria-label']), ['Costing']);
   for (const step of steps) (step.props.onClick as () => void)();
-  assert.deepEqual(calls, ['REQUEST', 'COSTING', 'RECEIVE', 'PREPARE', 'CUTTING', 'PROGRESS', 'COMPLETED']);
+  assert.deepEqual(calls, ['REQUEST', 'COSTING', 'RECEIVE', 'PREPARE', 'CUTTING', 'PROGRESS', 'DELIVERY', 'COMPLETED']);
 });
 
 test('board preview highlights the selected stage, not the earlier persisted stage', () => {
@@ -70,7 +70,7 @@ test('explicit lifecycle never derives from financial legacy status or calls leg
   let legacyCalls = 0;
   const steps = buttons({ current: 'INVOICED', selected: 'INVOICED', onSelect: () => legacyCalls++, lifecycleCurrent: 'REQUEST', lifecycleSelected: 'COMPLETED' });
   assert.deepEqual(steps.filter(step => step.props['aria-current']).map(step => step.props['aria-label']), ['Request']);
-  assert.deepEqual(steps.map(step => step.props.disabled), [false, false, false, false, false, false, false]);
+  assert.deepEqual(steps.map(step => step.props.disabled), [false, false, false, false, false, false, false, false]);
   (steps[0].props.onClick as () => void)();
   assert.equal(legacyCalls, 0);
 });
@@ -84,17 +84,17 @@ test('legacy callers retain four status steps and legacy callbacks', () => {
   assert.deepEqual(calls, ['NEW', 'PROGRESS', 'FINISHED', 'INVOICED']);
 });
 
-test('Production has seven physical stages and no financial invoice stage', () => {
+test('Production has eight physical stages and no financial invoice stage', () => {
   assert.deepEqual(productionLifecycleSteps.map(step => [step.status, step.label]), [
     ['REQUEST', 'Request'], ['COSTING', 'Costing'], ['RECEIVE', 'Receive'], ['PREPARE', 'Prepare'],
-    ['CUTTING', 'Cutting'], ['PROGRESS', 'Progress'], ['COMPLETED', 'Completed'],
+    ['CUTTING', 'Cutting'], ['PROGRESS', 'Progress'], ['DELIVERY', 'Delivery'], ['COMPLETED', 'Completed'],
   ]);
 });
 
-for (const [index, current] of ['REQUEST', 'COSTING', 'RECEIVE', 'PREPARE', 'CUTTING', 'PROGRESS', 'COMPLETED'].entries()) {
+for (const [index, current] of ['REQUEST', 'COSTING', 'RECEIVE', 'PREPARE', 'CUTTING', 'PROGRESS', 'DELIVERY', 'COMPLETED'].entries()) {
   test(`${current} allows viewing only current and previous stages`, () => {
     assert.deepEqual(productionLifecycleSteps.map(step => canViewProductionLifecycleStep(current, step.status)),
-      [0, 1, 2, 3, 4, 5, 6].map(target => target <= index));
+      [0, 1, 2, 3, 4, 5, 6, 7].map(target => target <= index));
   });
 }
 
@@ -106,6 +106,8 @@ test('unknown and financial statuses fail closed', () => {
 });
 
 test('selection uses the current snapshot and discards stale or future navigation', () => {
+  assert.equal(resolveProductionLifecycleStage('COMPLETED', { current: 'DELIVERY', stage: 'DELIVERY' }), 'COMPLETED');
+  assert.equal(resolveProductionLifecycleStage('DELIVERY', { current: 'DELIVERY', stage: 'PROGRESS' }), 'PROGRESS');
   assert.equal(resolveProductionLifecycleStage('CUTTING', null), 'CUTTING');
   assert.equal(resolveProductionLifecycleStage('CUTTING', { current: 'CUTTING', stage: 'RECEIVE' }), 'RECEIVE');
   // EDIT_ANY_STAGE aktif: pilihan tahap tidak lagi dibatasi tahap berjalan.

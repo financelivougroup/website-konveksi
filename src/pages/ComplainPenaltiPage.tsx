@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
 import type { ChangeEvent } from 'react';
-import { Plus, RefreshCw, Search, Camera, X, Trash2, Check, ChevronsUpDown } from 'lucide-react';
+import { Plus, Search, Camera, X, Trash2, Check, ChevronsUpDown } from 'lucide-react';
 import { cn, formatCurrency } from '@/lib/utils';
 import { T_CODE, softBadgeClass, TABLE_TEMPLATE_WRAPPER, TABLE_TEMPLATE_EDGE_PAD } from '@/lib/tableStyles';
 import { formatDate } from '@/lib/dateFormat';
@@ -1046,6 +1047,7 @@ export function ComplainPenaltiPage() {
       <div className="px-6 pt-3 pb-0">
         <div className="flex items-center justify-between mb-3">
           <h1 className="text-[17px] font-semibold tracking-tight text-slate-900">Complain & Penalti</h1>
+          <ActivityLogButton />
         </div>
         {message && (
           <div className="mb-3 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-[12px] text-blue-700">
@@ -1078,9 +1080,6 @@ export function ComplainPenaltiPage() {
             </button>
           </div>
           <div className="flex items-center gap-2.5">
-            <Button onClick={refresh} variant="outline" size="sm" className="h-8 px-3.5">
-              <RefreshCw className="w-3.5 h-3.5 mr-2" /> Refresh
-            </Button>
             <Button onClick={openCreate} size="sm" className="h-8 px-3.5 bg-primary hover:bg-primary/90">
               <Plus className="w-3.5 h-3.5 mr-2" /> Tambah Complain
             </Button>

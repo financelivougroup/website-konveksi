@@ -44,7 +44,9 @@ export const sidebarModules: SidebarModule[] = [
       // Pindah dari Laporan: penerimaan material adalah langkah produksi,
       // bukan laporan. Id teknisnya tetap 'receive-barang' supaya tautan,
       // deep-link, dan halaman yang sudah ada tidak berubah.
-      { id: 'receive-barang', label: 'Receive Material', icon: 'ClipboardList' },
+      { id: 'receive-barang', label: 'Inbound · Receive Material', icon: 'ClipboardList' },
+      { id: 'material-inventory', label: 'Material Inventory', icon: 'Boxes' },
+      { id: 'delivery', label: 'Outbound · Delivery', icon: 'ClipboardList' },
     ],
   },
   {
@@ -120,6 +122,7 @@ const VIEW_MODULE_OVERRIDES: Record<string, SidebarModuleId> = {
   reports: 'laporan',
   settings: 'sistem',
   'atur-akses': 'sistem',
+  'approval-center': 'sistem',
 };
 
 export function findModule(id: SidebarModuleId): SidebarModule {
@@ -141,6 +144,7 @@ export function moduleForView(view: string): SidebarModuleId {
 export function visibleModules(canOpen: (id: string) => boolean, qrEnabled: boolean, demo: boolean) {
   return sidebarModules.map(module => {
     const items = module.items.filter(item => canOpen(item.id) && (item.id !== 'qr-operator' || qrEnabled || demo));
+    if (module.id === 'sistem' && canOpen('approval-center')) items.unshift({ id:'approval-center', label:'Approval Center', icon:'ClipboardCheck' });
     if (module.id === 'sistem' && canOpen('atur-akses')) items.unshift({ id:'atur-akses', label:'Atur Akses', icon:'ShieldCheck' });
     return { ...module, items };
   }).filter(module => module.items.length > 0);

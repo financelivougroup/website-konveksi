@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Plus, RefreshCw, Search, Trash2 } from 'lucide-react';
+import { Plus, Search, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { PermanentDeleteDialog } from '@/components/Modals/PermanentDeleteDialog';
 import { canPermanentlyDelete } from '@/lib/permissions';
@@ -214,12 +214,6 @@ export function VendorTab({ tabs }: { tabs?: ReactNode } = {}) {
         <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
           {tabs}
           <div className="ml-auto flex items-center gap-2.5">
-            <button
-              onClick={() => void refresh()}
-              className="h-8 px-3.5 text-[12px] font-medium text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 hover:shadow-md hover:shadow-slate-200 transition-all flex items-center gap-2"
-            >
-              <RefreshCw className="w-3.5 h-3.5" /> Refresh
-            </button>
             {canManage && (
               <button
                 onClick={() => { setEditTarget(null); setDialogOpen(true); }}

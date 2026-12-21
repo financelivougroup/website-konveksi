@@ -54,7 +54,7 @@ export interface KpiHeaderProps {
 }
 
 /**
- * Header halaman: judul, switch mode, dan tombol Refresh.
+ * Header halaman: judul, switch mode.
  *
  * Switch disembunyikan untuk role terbatas. Bukan sekadar kosmetik: mode
  * Akumulasi menampilkan perbandingan lintas bulan yang tidak berguna untuk
@@ -65,8 +65,6 @@ export function KpiHeader({
   subjudul,
   mode,
   onModeChange,
-  onRefresh,
-  refreshing = false,
   tampilkanMode = true,
   aksi,
   tampilan = 'datar',
@@ -148,22 +146,6 @@ export function KpiHeader({
             </ToggleGroupItem>
           </ToggleGroup>
         )}
-
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={onRefresh}
-          aria-label="Muat ulang kinerja produksi"
-          disabled={refreshing}
-          className={cn(
-            'h-8 gap-1.5 text-xs',
-            navy &&
-              'border-white/25 bg-transparent text-[hsl(var(--kpi-navy-foreground))] shadow-none hover:bg-white/10 hover:text-[hsl(var(--kpi-navy-foreground))]',
-          )}
-        >
-          <RefreshCw aria-hidden="true" className={cn('h-3.5 w-3.5', refreshing && 'animate-spin')} />
-          <span className="hidden sm:inline">Refresh</span>
-        </Button>
 
         <KpiThemeControl />
         {aksi}

@@ -71,3 +71,6 @@ verify-sampling-board/
 vite.sampling-board-verify.config.ts
 tests/*.evidence.json
 tests/*.rollback.sql
+
+# Build output alternatif (dist-live, dist-*, dll)
+dist-*/

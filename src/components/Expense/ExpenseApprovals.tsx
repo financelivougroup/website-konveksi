@@ -39,7 +39,7 @@ export function ExpenseApprovals({profile, canEdit, form, rows, kanban, selected
   const current = rows.find(row => row.id === selected);
   const stages = approvalStages.filter(stage => stage !== 'REVISION' || rows.some(row => row.stage === stage));
   return <>
-    {kanban && <div className="min-h-0 flex-1 overflow-auto px-4 py-3 sm:px-6">
+    {kanban && <div className="min-h-0 flex-1 overflow-auto px-4 pb-3 pt-5 sm:px-6">
       <div className={`grid items-start gap-3 sm:grid-cols-2 ${stages.length === 5 ? 'xl:grid-cols-5' : 'xl:grid-cols-4'}`}>
         {stages.map(stage => <Lane key={stage} stage={stage} rows={rows.filter(row => row.stage === stage)} open={onSelect} />)}
       </div>

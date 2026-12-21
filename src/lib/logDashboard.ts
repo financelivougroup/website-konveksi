@@ -32,15 +32,19 @@ function validLogDate(value:string):boolean {
   return date.getFullYear()===y&&date.getMonth()===m-1&&date.getDate()===d;
 }
 /** Targets are full person/month goals; product/code only narrow actual output. */
-export function logCardMetrics(scopedRows:LaporanRow[],filters:LaporanFilters,targets:readonly LogTarget[],holidays:readonly string[],today:Date):LogCardMetrics {
+export function logCardMetrics(scopedRows:LaporanRow[],filters:LaporanFilters,targets:readonly LogTarget[],holidays:readonly string[],today:Date,targetOverride?:number|null):LogCardMetrics {
   const now=tanggalHariIni(today);
   const rows=applyLaporanFilters(scopedRows,filters);
   const actual=rows.reduce((sum,row)=>sum+(Number(row.qty)||0),0);
   const targetRows=targets.filter(t=>(!filters.pic||t.nama===filters.pic)&&monthKey(t.bulan_tahun)!==''&&(filters.bulan?monthKey(t.bulan_tahun)===monthKey(filters.bulan):monthKey(t.bulan_tahun)<=monthKey(now)));
   const unique=new Map(targetRows.map(t=>[t.id,t]));
   const values=[...unique.values()];
-  const target=values.length&&values.every(t=>t.target_monthly!=null&&Number.isFinite(Number(t.target_monthly))&&Number(t.target_monthly)>=0)
+  const scopedTarget=values.length&&values.every(t=>t.target_monthly!=null&&Number.isFinite(Number(t.target_monthly))&&Number(t.target_monthly)>=0)
     ?values.reduce((sum,t)=>sum+Number(t.target_monthly),0):null;
+  // Satu Kode Produksi Konveksi yang dipilih memakai Qty Cutting-nya sendiri
+  // sebagai target (bukan target bulanan KPI seluruh penjahit).
+  const target=targetOverride!==undefined&&targetOverride!==null&&Number.isFinite(targetOverride)&&targetOverride>=0
+    ?targetOverride:scopedTarget;
   const scopePeople=new Set(rows.map(row=>row.pic).filter(Boolean));
   const missingPeople=[...scopePeople].filter(name=>!targetRows.some(t=>t.nama===name)).length;
   let from:string|null=null;let to:string|null=null;
@@ -146,11 +150,18 @@ export function buildKodeList(
     if (rowCount > 0) entries.push({ group, rowQty, rowCount });
   }
 
-  // Urut menurun berdasarkan qty; seri dipecah alfabet pada kode produksi
-  // supaya urutannya tidak bergantung urutan Map (stabil antar render).
+  // Terbaru lebih dahulu — sama seperti tabel List Production Order (Date
+  // Created menurun). "Terbaru" = createdAt terbaru di antara work order milik
+  // kode tersebut; seri dipecah alfabet pada kode produksi supaya urutannya
+  // tidak bergantung urutan Map (stabil antar render).
+  const latest = (g: KanbanGroup) => g.workOrders.reduce((max, wo) => {
+    const time = Date.parse(wo.createdAt || wo.pulledAt || '');
+    return Number.isFinite(time) ? Math.max(max, time) : max;
+  }, 0);
   return entries.sort(
     (a, b) =>
-      b.rowQty - a.rowQty || a.group.productNote.localeCompare(b.group.productNote),
+      latest(b.group) - latest(a.group) ||
+      a.group.productNote.localeCompare(b.group.productNote),
   );
 }
 

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
 import { format } from 'date-fns';
 import { createEntrySubmitGuard, remainingEntryQuantity, EMPTY_ENTRY_SELECTION, isEntryQuantityValid, selectEntryWorkOrder, entryQuantitiesByWorkOrder, eligibleEntryWorkOrders } from '@/lib/productionEntryOptions';
 import { ArrowLeft, CheckCircle } from 'lucide-react';
@@ -165,7 +166,10 @@ export default function KancingEntryForm({ onBack, workOrders: externalWorkOrder
             <Button type="button" variant="link" onClick={() => onBack?.()} className="h-auto justify-start p-0 text-xs text-muted-foreground"><ArrowLeft /> Kembali ke Production Monitoring</Button>
             <h1 className="text-lg font-semibold text-foreground">Entry Pasang Kancing Baru</h1>
           </div>
-          <span className="max-w-full break-words text-xs text-muted-foreground">{currentDisplayName}</span>
+          <div className="flex items-center gap-2">
+            <span className="max-w-full break-words text-xs text-muted-foreground">{currentDisplayName}</span>
+            <ActivityLogButton />
+          </div>
         </header>
 
         {success && <Alert><CheckCircle /><AlertDescription>Entry berhasil disimpan! Mengalihkan...</AlertDescription></Alert>}

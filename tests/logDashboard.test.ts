@@ -160,14 +160,14 @@ test('qty kode dijumlah lintas semua variasi work order-nya', () => {
   assert.equal(list[0].rowCount, 2);
 });
 
-test('daftar urut menurun berdasarkan qty', () => {
-  const kecil = group({ productNote: 'PO-KECIL', workOrders: [wo({ id: 'wo-k' })] });
-  const besar = group({ productNote: 'PO-BESAR', workOrders: [wo({ id: 'wo-b' })] });
-  const list = buildKodeList([kecil, besar], [
-    row({ id: 'r1', workOrderId: 'wo-k', qty: 10 }),
-    row({ id: 'r2', workOrderId: 'wo-b', qty: 90 }),
+test('daftar urut terbaru lebih dahulu berdasarkan createdAt work order', () => {
+  const lama = group({ productNote: 'PO-LAMA', workOrders: [wo({ id: 'wo-l', createdAt: '2026-09-01T00:00:00Z' })] });
+  const baru = group({ productNote: 'PO-BARU', workOrders: [wo({ id: 'wo-b', createdAt: '2026-10-05T00:00:00Z' })] });
+  const list = buildKodeList([lama, baru], [
+    row({ id: 'r1', workOrderId: 'wo-l', qty: 90 }),
+    row({ id: 'r2', workOrderId: 'wo-b', qty: 10 }),
   ]);
-  assert.deepEqual(list.map((e) => e.group.productNote), ['PO-BESAR', 'PO-KECIL']);
+  assert.deepEqual(list.map((e) => e.group.productNote), ['PO-BARU', 'PO-LAMA']);
 });
 
 test('urutan input tidak mempengaruhi hasil — urutannya stabil', () => {
@@ -183,7 +183,7 @@ test('urutan input tidak mempengaruhi hasil — urutannya stabil', () => {
   );
 });
 
-test('qty seri dipecah alfabet agar urutan tidak acak antar render', () => {
+test('createdAt seri dipecah alfabet agar urutan tidak acak antar render', () => {
   const a = group({ productNote: 'PO-B', workOrders: [wo({ id: 'wo-a' })] });
   const b = group({ productNote: 'PO-A', workOrders: [wo({ id: 'wo-b' })] });
   const rows = [

@@ -40,6 +40,7 @@ export interface ReceiveFormSaveInput {
 }
 
 export interface ReceiptHistoryLine {
+  receiptNo?: string | null;
   orderId: string;
   productionCode: string;
   product: string;

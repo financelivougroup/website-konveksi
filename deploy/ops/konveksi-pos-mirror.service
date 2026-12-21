@@ -1,0 +1,9 @@
+[Unit]
+Description=Konveksi test mirror via private Supabase MCP
+After=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -B %h/.local/lib/konveksi-pos-mirror/mirror.py
+TimeoutStartSec=110s
+NoNewPrivileges=true
+UMask=0077

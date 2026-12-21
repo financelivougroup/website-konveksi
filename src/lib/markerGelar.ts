@@ -9,12 +9,26 @@
 /** Bulatkan ke 2 desimal tanpa jebakan floating point (sama dengan output marker). */
 const roundTo2 = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
 
+/** Bulatkan ke 6 desimal, sama dengan kolom metresPerPiece dari server. */
+const roundTo6 = (value: number) => Math.round((value + Number.EPSILON) * 1_000_000) / 1_000_000;
+
 /** String input → angka; kosong / bukan angka menjadi null. */
 export function gelarNumber(raw: string): number | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
   const value = Number(trimmed);
   return Number.isFinite(value) ? value : null;
+}
+
+export interface GelarMember {
+  orderId: string;
+  product: string | null;
+  pcsPerGelar: number;
+}
+
+export interface GelarSharedDraft {
+  orderId: string;
+  pcsPerGelar: string;
 }
 
 /**
@@ -26,13 +40,35 @@ export interface GelarDraftRow {
   workCode: string;
   panjangPerGelar: string;
   jumlahGelar: string;
-  sisaKain: string;
   notes: string;
+  /** Marker id milik server; null untuk baris yang belum tersimpan. */
+  markerId: string | null;
+  /** true = baris milik order ini (editable & dikirim saat save). */
+  isOwner: boolean;
+  ownerOrderId: string | null;
+  /** Pcs per gelar order ini (untuk baris owner yang di-share). */
+  pcsPerGelar: string;
+  totalPcsPerGelar: number | null;
+  metresPerPiece: number | null;
+  members: GelarMember[];
+  sharedWith: GelarSharedDraft[];
 }
 
 /** Baris baru untuk satu warna rencana; semua isian masih kosong. */
 export const blankGelarRow = (color: string): GelarDraftRow => ({
-  color, workCode: '', panjangPerGelar: '', jumlahGelar: '', sisaKain: '', notes: '',
+  color,
+  workCode: '',
+  panjangPerGelar: '',
+  jumlahGelar: '',
+  notes: '',
+  markerId: null,
+  isOwner: true,
+  ownerOrderId: null,
+  pcsPerGelar: '',
+  totalPcsPerGelar: null,
+  metresPerPiece: null,
+  members: [],
+  sharedWith: [],
 });
 
 export interface GelarNumbers {
@@ -87,4 +123,56 @@ export function gelarMetresPerPiece(
   const totals = gelarTotals(rows);
   if (totals.lembar <= 0 || totals.meter <= 0) return null;
   return totals.meter / totalPcs;
+}
+
+export interface GelarShareNumbers {
+  readonly pcsPerGelar: number | null;
+  readonly sharedWith: readonly { readonly pcsPerGelar: number | null }[];
+}
+
+/**
+ * Total pcs per gelar satu marker = pcs order ini + pcs semua order bersama.
+ * Semua nilai harus > 0; kalau ada yang kosong hasilnya `null` (belum lengkap).
+ */
+export function gelarTotalPcsPerGelar(row: GelarShareNumbers): number | null {
+  const own = row.pcsPerGelar;
+  if (typeof own !== 'number' || !Number.isFinite(own) || own <= 0) return null;
+  let total = own;
+  for (const share of row.sharedWith) {
+    const value = share.pcsPerGelar;
+    if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return null;
+    total += value;
+  }
+  return total;
+}
+
+/** m/pcs satu baris = panjang 1 gelar ÷ total pcs/gelar marker. */
+export function gelarRowMetresPerPiece(
+  panjangPerGelar: number | null | undefined,
+  totalPcsPerGelar: number | null | undefined,
+): number | null {
+  if (typeof panjangPerGelar !== 'number' || !Number.isFinite(panjangPerGelar) || panjangPerGelar <= 0) return null;
+  if (typeof totalPcsPerGelar !== 'number' || !Number.isFinite(totalPcsPerGelar) || totalPcsPerGelar <= 0) return null;
+  return roundTo6(panjangPerGelar / totalPcsPerGelar);
+}
+
+/** Total pcs/gelar dari draft input (teks) untuk baris ini. */
+export function gelarDraftTotalPcsPerGelar(
+  row: Pick<GelarDraftRow, 'pcsPerGelar' | 'sharedWith'>,
+): number | null {
+  return gelarTotalPcsPerGelar({
+    pcsPerGelar: gelarNumber(row.pcsPerGelar),
+    sharedWith: row.sharedWith.map(share => ({ pcsPerGelar: gelarNumber(share.pcsPerGelar) })),
+  });
+}
+
+/** Total pcs/gelar + m/pcs draft satu baris (dipakai sebelum disimpan). */
+export function gelarDraftMetrics(
+  row: Pick<GelarDraftRow, 'panjangPerGelar' | 'pcsPerGelar' | 'sharedWith'>,
+): { totalPcsPerGelar: number | null; metresPerPiece: number | null } {
+  const totalPcsPerGelar = gelarDraftTotalPcsPerGelar(row);
+  return {
+    totalPcsPerGelar,
+    metresPerPiece: gelarRowMetresPerPiece(gelarNumber(row.panjangPerGelar), totalPcsPerGelar),
+  };
 }

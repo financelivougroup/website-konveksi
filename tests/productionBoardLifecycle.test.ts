@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { moduleLimit } from '../src/lib/dashboardAccess.ts';
 import ts from 'typescript';
 import {
+  PRODUCTION_LIFECYCLE_WRITE_ROLES,
   legacyProductionBoardStage,
   productionBoardStageForGroup,
   canAdvanceProductionToCosting,
@@ -29,8 +31,8 @@ test('legacy mapping does not manufacture execution from a sample or legacy prog
   assert.equal(legacyProductionBoardStage(group(), snapshot), 'REQUEST');
   assert.equal(legacyProductionBoardStage(group('PROGRESS', { cuttingTotal: 10 })), 'CUTTING');
   assert.equal(legacyProductionBoardStage(group('PROGRESS', { sewingTotal: 1 })), 'PROGRESS');
-  assert.equal(legacyProductionBoardStage(group('FINISHED')), 'COMPLETED');
-  assert.equal(legacyProductionBoardStage(group('INVOICED')), 'COMPLETED');
+  assert.equal(legacyProductionBoardStage(group('FINISHED')), 'PROGRESS');
+  assert.equal(legacyProductionBoardStage(group('INVOICED')), 'PROGRESS');
 });
 
 test('saved readiness can expose Cutting without inventing any actual output', () => {
@@ -85,13 +87,13 @@ test('stage details have separate Prepare/Cutting slots and financial info is no
   const prep = readFileSync(new URL('../src/components/Production/PreparationPanel.tsx', import.meta.url), 'utf8');
   assert.match(prep, /const locked = readOnly \|\|/);
   // Semua blok Prepare memakai satu status kunci yang sama (read-only saat stage lewat).
-  assert.match(prep, /<GelarKainCard rows=\{rows\} picId=\{picId\} date=\{date\} people=\{people\} locked=\{locked\}/);
+  assert.match(prep, /<GelarKainCard orderId=\{orderId\} rows=\{rows\} picId=\{picId\} date=\{date\} people=\{people\} locked=\{locked\}/);
 });
 
 test('page renders every lifecycle lane even empty, creation only in Request and no drag mutation', () => {
   const page = readFileSync(new URL('../src/pages/ProductionMonitoring.tsx', import.meta.url), 'utf8');
   assert.match(page, /productionLifecycleSteps\.map\(col =>/);
-  assert.match(page, /grid-cols-7/);
+  assert.match(page, /grid-cols-8/);
   assert.match(page, /col\.status === 'REQUEST'/);
   assert.match(page, /No work orders/);
   assert.doesNotMatch(page, /handleDragEnd|DndContext|useDraggable/);
@@ -109,6 +111,7 @@ test('an explicit server stage wins over the derived mapping for the same order'
   assert.equal(productionBoardStageForGroup(started(), { 'order-1': snapshot }, { 'order-1': 'REQUEST' }), 'REQUEST');
   assert.equal(productionBoardStageForGroup(started(), { 'order-1': snapshot }, { 'order-1': 'CUTTING' }), 'CUTTING');
   assert.equal(productionBoardStageForGroup(started(), { 'order-1': snapshot }, { 'order-1': 'PROGRESS' }), 'PROGRESS');
+  assert.equal(productionBoardStageForGroup(started('PROGRESS', { finishingTotal: 1 }), { 'order-1': snapshot }, { 'order-1': 'DELIVERY' }), 'DELIVERY');
   assert.equal(productionBoardStageForGroup(started(), { 'order-1': snapshot }, { 'order-1': 'COMPLETED' }), 'COMPLETED');
 });
 
@@ -116,9 +119,54 @@ test('absent, unknown or malformed explicit stages keep the legacy mapping intac
   assert.equal(productionBoardStageForGroup(started(), { 'order-1': snapshot }, {}), 'PREPARE');
   assert.equal(productionBoardStageForGroup(started(), { 'order-1': snapshot }, { 'order-1': 'SHIPPED' }), 'PREPARE');
   assert.equal(productionBoardStageForGroup(started(), { 'order-1': snapshot }, { 'order-other': 'REQUEST' }), 'PREPARE');
-  // Legacy rows are absent from production_lifecycle_states on purpose.
+  // Missing RPC data cannot prove closure.
   assert.equal(productionBoardStageForGroup(group('PROGRESS', { cuttingTotal: 10 }), {}, undefined), 'CUTTING');
-  assert.equal(productionBoardStageForGroup(group('FINISHED'), {}, {}), 'COMPLETED');
+  assert.equal(productionBoardStageForGroup(group('FINISHED'), {}, {}), 'PROGRESS');
+});
+
+test('Delivery mounts only the selected source order within role, module and stage limits', () => {
+  const page = readFileSync(new URL('../src/pages/ProductionMonitoring.tsx', import.meta.url), 'utf8');
+  const detail = readFileSync(new URL('../src/components/Production/KanbanCardDetail.tsx', import.meta.url), 'utf8');
+  assert.match(detail, /lifecycleStage === 'DELIVERY'.*\{deliveryContent\}/);
+  const limits = page.split('\n').find(line => line.includes('const canViewFinance ='));
+  const content = page.split('deliveryContent={')[1].split('}\n                costingContent=')[0];
+  const script = ts.transpileModule(`${limits} const element = ${content}; element;`, {
+    compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  function render(role: import('../src/types/pipeline.ts').AppRole, overrides: { deliveryAccess?: string; readOnly?: boolean; currentLifecycleStage?: string; requestOrderId?: string } = {}) {
+    return vm.runInNewContext(script, {
+      PRODUCTION_LIFECYCLE_WRITE_ROLES, profile: { role }, readOnly: false, deliveryAccess: moduleLimit({ role, rules: {} }, 'delivery'),
+      selectedGroup: started(), requestOrderId: 'order-1', currentLifecycleStage: 'DELIVERY',
+      DeliveryPage: 'DeliveryPage', React: { createElement: (type: string, props: object) => ({ type, ...props }) }, ...overrides,
+    });
+  }
+  for (const role of ['owner', 'inventory'] as const) {
+    const element = render(role);
+    assert.equal(element.type, 'DeliveryPage');
+    assert.equal(element.orderId, 'order-1');
+    assert.equal(element.access, 'full');
+  }
+  assert.equal(render('inventory', { deliveryAccess: 'edit' }).access, 'edit');
+  assert.equal(render('inventory', { readOnly: true }).access, 'view');
+  assert.equal(render('inventory', { deliveryAccess: 'none' }).type, 'p');
+  assert.equal(render('finance').access, 'view');
+  for (const role of ['staff', 'supervisor'] as const) assert.equal(render(role, { deliveryAccess: 'full' }).type, 'p');
+  for (const currentLifecycleStage of ['PROGRESS', 'COMPLETED']) assert.equal(render('owner', { currentLifecycleStage }).access, 'view');
+  for (const requestOrderId of [undefined, 'other']) assert.equal(render('owner', { requestOrderId }).type, 'p');
+});
+
+test('Delivery changes reload lifecycle and unsubscribe on unmount', () => {
+  const page = readFileSync(new URL('../src/pages/ProductionMonitoring.tsx', import.meta.url), 'utf8');
+  const start = page.lastIndexOf('useEffect(', page.indexOf("window.addEventListener('konveksi:delivery-changed'"));
+  const effect = page.slice(start, page.indexOf('}, [reloadLifecycleStages]);', start) + '}, [reloadLifecycleStages]);'.length);
+  const window = new EventTarget();
+  let calls = 0;
+  const cleanup = vm.runInNewContext(effect, { window, useEffect: (fn: () => unknown) => fn(), reloadLifecycleStages: () => calls++ });
+  window.dispatchEvent(new Event('konveksi:delivery-changed'));
+  assert.equal(calls, 1);
+  cleanup();
+  window.dispatchEvent(new Event('konveksi:delivery-changed'));
+  assert.equal(calls, 1);
 });
 
 test('the explicit stage follows sourceOrderId before the first Work Order link', () => {
@@ -135,7 +183,7 @@ test('Costing is offered only on Request to a production-write role', () => {
   for (const role of ['admin', 'viewer', 'staff', null, undefined] as unknown as (string | null | undefined)[]) {
     assert.equal(canAdvanceProductionToCosting('REQUEST', role as never), false, String(role));
   }
-  for (const stage of ['COSTING', 'RECEIVE', 'PREPARE', 'CUTTING', 'PROGRESS', 'COMPLETED', 'NEW', '']) {
+  for (const stage of ['COSTING', 'RECEIVE', 'PREPARE', 'CUTTING', 'PROGRESS', 'DELIVERY', 'COMPLETED', 'NEW', '']) {
     assert.equal(canAdvanceProductionToCosting(stage, 'owner'), false, stage);
   }
 });
@@ -147,7 +195,7 @@ test('owner or supervisor approves Costing, only while the order waits in Costin
   for (const role of ['inventory', 'staff', 'admin', null, undefined] as unknown as (string | null | undefined)[]) {
     assert.equal(canApproveProductionCosting('COSTING', role as never), false, String(role));
   }
-  for (const stage of ['REQUEST', 'RECEIVE', 'PREPARE', 'CUTTING', 'PROGRESS', 'COMPLETED']) {
+  for (const stage of ['REQUEST', 'RECEIVE', 'PREPARE', 'CUTTING', 'PROGRESS', 'DELIVERY', 'COMPLETED']) {
     assert.equal(canApproveProductionCosting(stage, 'owner'), false, stage);
   }
 });
@@ -159,7 +207,7 @@ test('owner or supervisor approves receipt, only while the order waits in Receiv
   for (const role of ['inventory', 'staff', 'admin', null, undefined] as unknown as (string | null | undefined)[]) {
     assert.equal(canApproveProductionReceipt('RECEIVE', role as never), false, String(role));
   }
-  for (const stage of ['REQUEST', 'COSTING', 'PREPARE', 'CUTTING', 'PROGRESS', 'COMPLETED']) {
+  for (const stage of ['REQUEST', 'COSTING', 'PREPARE', 'CUTTING', 'PROGRESS', 'DELIVERY', 'COMPLETED']) {
     assert.equal(canApproveProductionReceipt(stage, 'owner'), false, stage);
   }
 });

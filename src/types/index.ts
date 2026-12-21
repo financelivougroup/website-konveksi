@@ -98,6 +98,8 @@ export type ModuleId =
   | 'register-penjahit'
   | 'register-client'
   | 'register-harga'
+  | 'delivery'
+  | 'material-inventory'
   | 'register-material'
   | 'kategori-biaya'
   | 'expense'

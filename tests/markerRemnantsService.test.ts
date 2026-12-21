@@ -8,11 +8,26 @@ import { z } from 'zod';
 const source = readFileSync(new URL('../src/services/productionOrders.ts', import.meta.url), 'utf8');
 const photoSource = readFileSync(new URL('../src/services/productPhotos.ts', import.meta.url), 'utf8');
 
+const markerA = '11111111-1111-4111-8111-111111111111';
+const markerB = '22222222-2222-4222-8222-222222222222';
+const markerC = '33333333-3333-4333-8333-333333333333';
+
 const saved = {
   orderId: 'PO-1',
   rows: [
-    { color: 'Black', yards: 0, photoPath: null },
-    { color: ' Champagne ', yards: 1.17, photoPath: 'marker-remnants/PO-1/Champagne-1-kain.jpg' },
+    {
+      markerId: markerA, color: 'Black', workCode: ' FP1 ', ownerOrderId: 'PO-1', isOwner: true,
+      quantityM: 0, status: 'RETURNED', photoPath: null, picId: 12, date: '2026-11-12', notes: ' ok ',
+    },
+    {
+      markerId: markerB, color: ' Champagne ', workCode: null, ownerOrderId: 'PO-2', isOwner: false,
+      quantityM: 1.17, status: 'KEPT', photoPath: 'marker-remnants/PO-1/Champagne-1-kain.jpg',
+      picId: null, date: null, notes: null,
+    },
+    {
+      markerId: markerC, color: 'Ivory', workCode: null, ownerOrderId: 'PO-1', isOwner: true,
+      quantityM: 0, status: null, photoPath: null, picId: null, date: null, notes: null,
+    },
   ],
 };
 
@@ -43,15 +58,26 @@ function harness(reply: (name: string) => unknown = () => saved, rpcError: unkno
   return { service: exports, calls };
 }
 
-test('fetch reads remnants by order id and trims the returned colors', async () => {
+test('fetch reads remnants for every followed marker, including shared read-only rows', async () => {
   const { service, calls } = harness();
   const result = await service.fetchMarkerRemnants('PO-1') as { data: unknown; error: unknown };
   assert.equal(result.error, null);
   assert.deepEqual(JSON.parse(JSON.stringify(result.data)), {
     orderId: 'PO-1',
     rows: [
-      { color: 'Black', yards: 0, photoPath: null },
-      { color: 'Champagne', yards: 1.17, photoPath: 'marker-remnants/PO-1/Champagne-1-kain.jpg' },
+      {
+        markerId: markerA, color: 'Black', workCode: 'FP1', ownerOrderId: 'PO-1', isOwner: true,
+        quantityM: 0, status: 'RETURNED', photoPath: null, picId: '12', date: '2026-11-12', notes: 'ok',
+      },
+      {
+        markerId: markerB, color: 'Champagne', workCode: null, ownerOrderId: 'PO-2', isOwner: false,
+        quantityM: 1.17, status: 'KEPT', photoPath: 'marker-remnants/PO-1/Champagne-1-kain.jpg',
+        picId: null, date: null, notes: null,
+      },
+      {
+        markerId: markerC, color: 'Ivory', workCode: null, ownerOrderId: 'PO-1', isOwner: true,
+        quantityM: 0, status: null, photoPath: null, picId: null, date: null, notes: null,
+      },
     ],
   });
   assert.deepEqual(JSON.parse(JSON.stringify(calls)), [{ name: 'production_marker_remnants_get', args: { p_order_id: 'PO-1' } }]);
@@ -64,13 +90,17 @@ test('no remnants yet is empty rows, not a fabricated row', async () => {
   assert.deepEqual(JSON.parse(JSON.stringify(result.data)), { orderId: 'PO-1', rows: [] });
 });
 
-test('save sends exactly {orderId, rows} to production_marker_remnants_save', async () => {
+test('save sends {orderId, rows} with markerId, quantityM, status and normalized metadata', async () => {
   const { service, calls } = harness();
   const result = await service.saveMarkerRemnants({
     orderId: 'PO-1',
     rows: [
-      { color: ' Black ', yards: 0, photoPath: null },
-      { color: 'Champagne', yards: 1.17, photoPath: 'marker-remnants/PO-1/Champagne-1-kain.jpg' },
+      { markerId: markerA, quantityM: 0, status: 'RETURNED', photoPath: null },
+      {
+        markerId: markerB, quantityM: 1.17, status: 'KEPT',
+        photoPath: ' marker-remnants/PO-1/Champagne-1-kain.jpg ',
+        picId: 12, date: '2026-11-12', notes: ' sisa ',
+      },
     ],
   }) as { data: unknown; error: unknown };
   assert.equal(result.error, null);
@@ -80,37 +110,57 @@ test('save sends exactly {orderId, rows} to production_marker_remnants_save', as
     p_input: {
       orderId: 'PO-1',
       rows: [
-        { color: 'Black', yards: 0, photoPath: null },
-        { color: 'Champagne', yards: 1.17, photoPath: 'marker-remnants/PO-1/Champagne-1-kain.jpg' },
+        { markerId: markerA, quantityM: 0, status: 'RETURNED', photoPath: null, picId: null, date: null, notes: null },
+        {
+          markerId: markerB, quantityM: 1.17, status: 'KEPT',
+          photoPath: 'marker-remnants/PO-1/Champagne-1-kain.jpg',
+          picId: '12', date: '2026-11-12', notes: 'sisa',
+        },
       ],
     },
   });
   assert.deepEqual(Object.keys((calls[0].args as { p_input: object }).p_input), ['orderId', 'rows']);
+  assert.deepEqual(Object.keys(((calls[0].args as { p_input: { rows: object[] } }).p_input.rows[0])), [
+    'markerId', 'quantityM', 'status', 'photoPath', 'picId', 'date', 'notes',
+  ]);
 });
 
-test('negative yards, blank colors, duplicates and unsafe paths are rejected locally', async () => {
-  for (const rows of [
-    [{ color: 'Black', yards: -0.01, photoPath: null }],
-    [{ color: '  ', yards: 1, photoPath: null }],
-    [{ color: 'Black', yards: 1, photoPath: null }, { color: ' black ', yards: 2, photoPath: null }],
-    [{ color: 'Black', yards: 1, photoPath: '../etc/passwd' }],
-    [{ color: 'Black', yards: 1, photoPath: '/absolute/kain.jpg' }],
-    [{ color: 'Black', yards: 1, photoPath: 'a\\\\b.jpg' }],
-    [{ color: 'Black', yards: Number.NaN, photoPath: null }],
-  ]) {
+test('PENDING status, invalid marker ids, negative quantity, duplicates and unsafe paths are rejected locally', async () => {
+  const cases: unknown[][] = [
+    [{ markerId: markerA, quantityM: 1, status: 'PENDING' }],
+    [{ markerId: markerA, quantityM: 1, status: 'BLAH' }],
+    [{ markerId: markerA, quantityM: -0.01, status: 'RETURNED' }],
+    [{ markerId: markerA, quantityM: Number.NaN, status: 'RETURNED' }],
+    [{ markerId: '', quantityM: 1, status: 'RETURNED' }],
+    [{ markerId: 'bukan-uuid', quantityM: 1, status: 'RETURNED' }],
+    [{ markerId: markerA, quantityM: 1, status: 'RETURNED' }, { markerId: markerA, quantityM: 2, status: 'KEPT' }],
+    [{ markerId: markerA, quantityM: 1, status: 'RETURNED', photoPath: '../etc/passwd' }],
+    [{ markerId: markerA, quantityM: 1, status: 'RETURNED', photoPath: '/absolute/kain.jpg' }],
+    [{ markerId: markerA, quantityM: 1, status: 'RETURNED', photoPath: 'a\\b.jpg' }],
+    [{ markerId: markerA, color: 'Black', yards: 1, status: 'RETURNED' }],
+  ];
+  for (const rows of cases) {
     const { service, calls } = harness();
-    const result = await service.saveMarkerRemnants({ orderId: 'PO-1', rows }) as { data: unknown; error: Error | null };
+    const result = await service.saveMarkerRemnants({ orderId: 'PO-1', rows } as never) as { data: unknown; error: Error | null };
     assert.equal(result.data, null);
     assert.ok(result.error instanceof Error);
     assert.equal(calls.length, 0, 'invalid rows must never reach the RPC');
   }
 });
 
+test('duplicate marker ids in the response are rejected', async () => {
+  const duplicate = { orderId: 'PO-1', rows: [saved.rows[0], { ...saved.rows[0], color: 'Duplicate' }] };
+  const { service } = harness(() => duplicate);
+  const result = await service.fetchMarkerRemnants('PO-1') as { data: unknown; error: Error | null };
+  assert.equal(result.data, null);
+  assert.ok(result.error instanceof Error);
+});
+
 test('server refusal is propagated verbatim, not replaced with a generic error', async () => {
   const failure = new Error('INVALID_STATE: marker locked');
   const { service } = harness(() => null, failure);
   const result = await service.saveMarkerRemnants({
-    orderId: 'PO-1', rows: [{ color: 'Black', yards: 1, photoPath: null }],
+    orderId: 'PO-1', rows: [{ markerId: markerA, quantityM: 1, status: 'RETURNED' }],
   }) as { data: unknown; error: Error | null };
   assert.equal(result.data, null);
   assert.equal(result.error?.message, 'INVALID_STATE: marker locked');
@@ -118,11 +168,13 @@ test('server refusal is propagated verbatim, not replaced with a generic error',
 
 test('minimal {orderId} acknowledgement is accepted; a foreign order is not', async () => {
   const ack = harness(() => ({ orderId: 'PO-1' }));
-  const ok = await ack.service.saveMarkerRemnants({ orderId: 'PO-1', rows: [{ color: 'Black', yards: 1, photoPath: null }] }) as { data: unknown; error: unknown };
+  const ok = await ack.service.saveMarkerRemnants({
+    orderId: 'PO-1', rows: [{ markerId: markerA, quantityM: 1, status: 'RETURNED' }],
+  }) as { data: unknown; error: unknown };
   assert.equal(ok.error, null);
-  assert.deepEqual(JSON.parse(JSON.stringify((ok.data as { rows: unknown[] }).rows)), [{ color: 'Black', yards: 1, photoPath: null }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(ok.data)), { orderId: 'PO-1', rows: [] });
 
-  const foreign = harness(() => ({ orderId: 'PO-1', rows: [...saved.rows] }));
+  const foreign = harness(() => saved);
   const wrong = await foreign.service.fetchMarkerRemnants('PO-2') as { data: unknown; error: Error | null };
   assert.equal(wrong.data, null);
   assert.match(wrong.error?.message ?? '', /orderId/);

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Download, RefreshCw, Search, Sparkles, Trash2 } from 'lucide-react'
+import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
+import { Download, Search, Sparkles, Trash2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { fetchAllInvoices } from '@/services/invoices'
 import { fetchPaymentsByInvoiceIds } from '@/services/invoicePayments'
@@ -430,18 +431,13 @@ export function InvoicingPage({ poJump, onClearPoJump }: { poJump?: PoJump | nul
           <h1 className="text-[17px] font-semibold tracking-tight text-slate-900">Invoicing</h1>
           <div className="flex flex-wrap items-center justify-end gap-2.5">
             <button
-              onClick={() => void refresh()}
-              className="h-8 px-3.5 text-[12px] font-medium text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 hover:shadow-md hover:shadow-slate-200 transition-all flex items-center gap-2"
-            >
-              <RefreshCw className="w-3.5 h-3.5" /> Refresh
-            </button>
-            <button
               onClick={() => void handleBackfill()}
               disabled={backfilling}
               className="h-8 px-3.5 text-[12px] font-medium bg-violet-500 text-white rounded-lg hover:bg-violet-600 hover:shadow-md hover:shadow-violet-200 transition-all flex items-center gap-2 disabled:opacity-50"
             >
               <Sparkles className="w-3.5 h-3.5" /> {backfilling ? 'Generating…' : 'Generate Missing Invoices'}
             </button>
+            <ActivityLogButton />
           </div>
         </div>
       </div>

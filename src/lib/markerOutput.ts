@@ -39,6 +39,27 @@ export function roundTo2(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
 }
 
+function usableRate(value: number | null | undefined): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0;
+}
+
+function outputRowForPlan(plan: MarkerOutputPlan, metresPerPiece: number): MarkerOutputRow | null {
+  const pcs = plan?.plannedQuantity;
+  if (typeof pcs !== 'number' || !Number.isFinite(pcs) || pcs < 0) return null;
+  const metresPerPieceRounded = roundTo2(metresPerPiece);
+  const metres = roundTo2(pcs * metresPerPiece);
+  return {
+    variationId: plan.variationId,
+    color: plan.color?.trim() || '—',
+    size: plan.size?.trim() || '—',
+    pcs,
+    metresPerPiece: metresPerPieceRounded,
+    yardsPerPiece: roundTo2(metresPerPieceRounded * METRES_PER_YARD),
+    metres,
+    yards: roundTo2(metres * METRES_PER_YARD),
+  };
+}
+
 /**
  * Baris output hanya untuk variasi yang punya qty rencana.
  * Marker final selalu berarti qty lengkap; baris tanpa qty dilewati daripada
@@ -48,25 +69,38 @@ export function markerOutputRows(
   plans: readonly MarkerOutputPlan[],
   metresPerPiece: number | null | undefined,
 ): MarkerOutputRow[] {
-  if (!Array.isArray(plans) || typeof metresPerPiece !== 'number'
-    || !Number.isFinite(metresPerPiece) || metresPerPiece <= 0) return [];
-  const metresPerPieceRounded = roundTo2(metresPerPiece);
-  const yardsPerPiece = roundTo2(metresPerPieceRounded * METRES_PER_YARD);
+  if (!Array.isArray(plans) || !usableRate(metresPerPiece)) return [];
   const rows: MarkerOutputRow[] = [];
   for (const plan of plans) {
-    const pcs = plan?.plannedQuantity;
-    if (typeof pcs !== 'number' || !Number.isFinite(pcs) || pcs < 0) continue;
-    const metres = roundTo2(pcs * metresPerPiece);
-    rows.push({
-      variationId: plan.variationId,
-      color: plan.color?.trim() || '—',
-      size: plan.size?.trim() || '—',
-      pcs,
-      metresPerPiece: metresPerPieceRounded,
-      yardsPerPiece,
-      metres,
-      yards: roundTo2(metres * METRES_PER_YARD),
-    });
+    const row = outputRowForPlan(plan, metresPerPiece);
+    if (row) rows.push(row);
+  }
+  return rows;
+}
+
+/**
+ * Baris output memakai m/pcs per warna/marker masing-masing.
+ * Warna yang tidak punya marker (atau m/pcs-nya kosong) tidak ditampilkan.
+ */
+export function markerOutputRowsByColor(
+  plans: readonly MarkerOutputPlan[],
+  metresPerPieceByColor: Readonly<Record<string, number | null | undefined>>,
+): MarkerOutputRow[] {
+  if (!Array.isArray(plans)) return [];
+  const rates = new Map<string, number>();
+  for (const [key, value] of Object.entries(metresPerPieceByColor ?? {})) {
+    const color = key.trim().toLowerCase();
+    if (!color || !usableRate(value)) continue;
+    rates.set(color, value);
+  }
+  const rows: MarkerOutputRow[] = [];
+  for (const plan of plans) {
+    const color = plan?.color?.trim().toLowerCase();
+    if (!color) continue;
+    const rate = rates.get(color);
+    if (!usableRate(rate)) continue;
+    const row = outputRowForPlan(plan, rate);
+    if (row) rows.push(row);
   }
   return rows;
 }

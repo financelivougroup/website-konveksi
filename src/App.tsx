@@ -1,5 +1,10 @@
+import { PageActivity } from '@/components/Control/PageActivity';
+import { PageActivityContext } from '@/contexts/PageActivityContext';
+import { activityScope } from '@/lib/pageActivity';
 import { myAccess } from '@/services/dashboardAccess';
 import { allowed, moduleLimit, routeView, type Access } from '@/lib/dashboardAccess';
+import { ApprovalPanel } from '@/components/Control/ApprovalPanel';
+import type { ApprovalRow } from '@/services/control';
 import { DashboardAccessPage } from '@/pages/DashboardAccessPage';
 import { lazy, Suspense, useState, useEffect, useMemo, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router';
@@ -16,6 +21,8 @@ import { PlanningProduksiPage } from '@/pages/PlanningProduksiPage';
 import { ComplainPenaltiPage } from '@/pages/ComplainPenaltiPage';
 import { TargetJahitPage } from '@/pages/TargetJahitPage';
 import { RegisterHargaPage } from '@/pages/RegisterHargaPage';
+import { DeliveryPage } from '@/pages/DeliveryPage';
+import { MaterialInventoryPage } from '@/pages/MaterialInventoryPage';
 import { RegisterMaterialPage } from '@/pages/RegisterMaterialPage';
 import { RegisterProductPage } from '@/pages/RegisterProductPage';
 import { PancakeStockPage } from '@/pages/PancakeStockPage';
@@ -161,7 +168,29 @@ function AuthenticatedApp({ access, qrUnresolved, setQrUnresolved }: {
   const receiveLimit = moduleLimit(access, 'receive-barang');
   const expenseLimit = moduleLimit(access, 'expense');
   const denied = !canOpen(activeView) || (productionLimit === 'view' && ['order-entry', 'sewing-entry', 'kancing-entry', 'finishing-entry'].includes(activeView));
-  const accessPage = activeView === 'atur-akses';
+  const [activityVisible, setActivityVisible] = useState(false);
+  const activity = denied ? null : activityScope(activeView,profile.role);
+  const closeActivity = useCallback(() => {
+    setActivityVisible(false);
+    document.querySelector<HTMLButtonElement>('button[aria-label="Activity Log"]')?.focus();
+  }, []);
+  const showActivity = !!activity && activityVisible;
+  const activityControls = useMemo(() => ({
+    visible: !!activity,
+    open: showActivity,
+    toggle: () => setActivityVisible(v => !v),
+  }), [activity, showActivity]);
+  useEffect(() => {
+    if (!showActivity) return;
+    function onEscape(e: KeyboardEvent) {
+      if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('[role="dialog"][data-state="open"], [role="listbox"], [role="alertdialog"]')) closeActivity();
+    }
+    window.addEventListener('keydown',onEscape);
+    return () => window.removeEventListener('keydown',onEscape);
+  }, [showActivity,closeActivity]);
+  const controlPage = activeView === 'approval-center';
+  const accessPage = activeView === 'atur-akses' || controlPage;
+  const [approvalJump, setApprovalJump] = useState<ApprovalRow | null>(null);
   const warehouse = !qrUnresolved && !samplingUnresolved && /^\/terima\/?$/.test(location.pathname);
   const [currentViewTab, setCurrentViewTab] = useState(0);
   /** Order yang harus dipilih otomatis saat halaman Receive Barang dibuka dari kartu. */
@@ -413,6 +442,7 @@ function AuthenticatedApp({ access, qrUnresolved, setQrUnresolved }: {
       return;
     }
     if (!canOpen(view)) { showToast('Tidak ada akses ke modul ini.', 'error'); return; }
+    if (view === 'approval-center') { navigate(`/${view}`); return; }
     if (view === 'atur-akses') { navigate('/atur-akses'); return; }
     if (view === 'qr-operator') {
       if (QrOperator && !qrOperatorRoute) navigate(QR_OPERATOR_PATH);
@@ -500,6 +530,7 @@ function AuthenticatedApp({ access, qrUnresolved, setQrUnresolved }: {
    */
   const handleSidebarSwitch = useCallback((view: string) => {
     setPoJump(null);
+    setApprovalJump(null);
     handleSwitchView(view);
   }, [handleSwitchView]);
 
@@ -699,7 +730,7 @@ function AuthenticatedApp({ access, qrUnresolved, setQrUnresolved }: {
           <SidebarProvider data-qr-contact-shell={qrContact || undefined} className={cn('h-dvh min-h-0 overflow-hidden', qrContact && 'bg-background text-foreground')}>
             <AppSidebar
               canOpen={canOpen}
-              currentView={accessPage ? 'atur-akses' : qrOperatorActive ? 'qr-operator' : qrActive ? 'qr-prototype' : currentView}
+              currentView={controlPage ? activeView : accessPage ? 'atur-akses' : qrOperatorActive ? 'qr-operator' : qrActive ? 'qr-prototype' : currentView}
               onSwitchView={handleSidebarSwitch}
               renames={sidebarRenames}
               samplingActive={diSampling || samplingUnresolved}
@@ -730,8 +761,15 @@ function AuthenticatedApp({ access, qrUnresolved, setQrUnresolved }: {
                   sumber utama ruang kosong yang dikeluhkan user. `gap-4` juga
                   dihapus: anak-anaknya (TopBar, ViewTabs, Toolbar, SearchBar,
                   DataTable) memang dirancang menempel, bukan berjarak. */}
-              <div className="flex min-h-0 flex-1 flex-col overflow-auto">
+              <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
+              <PageActivityContext.Provider value={activityControls}>
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
                 {denied ? <p className="p-6 text-sm" role="alert">Tidak ada akses ke modul ini. Pilih modul lain dari menu.</p>
+                  : activeView === 'approval-center' ? <ApprovalPanel key={profile.id} onOpen={item => {
+                    setApprovalJump(item);
+                    if (item.kind === 'COSTING') openPoIn('production-monitoring', { orderId:item.id, code:item.ref });
+                    else handleSwitchView(item.kind === 'STOCK' ? 'material-inventory' : 'expense');
+                  }} />
                   : accessPage ? <DashboardAccessPage />
                   : (qrUnresolved || (qrOperatorRoute && !samplingUnresolved)) && QrOperator ? (
                   <Suspense fallback={<p className="px-6 py-4 text-sm text-muted-foreground" role="status">Memuat stasiun QR…</p>}>
@@ -751,6 +789,7 @@ function AuthenticatedApp({ access, qrUnresolved, setQrUnresolved }: {
                     key={productionLimit}
                     readOnly={productionLimit === 'view'}
                     allowDelete={productionLimit === 'full'}
+                    deliveryAccess={moduleLimit(access, 'delivery')}
                     qrDemo={qrEnabled}
                     poJump={poJump}
                     onClearPoJump={clearPoJump}
@@ -767,11 +806,13 @@ function AuthenticatedApp({ access, qrUnresolved, setQrUnresolved }: {
                 {currentView === 'complain-penalti' && <ComplainPenaltiPage />}
                 {currentView === 'target-jahit' && <TargetJahitPage />}
                 {currentView === 'register-harga' && <RegisterHargaPage onOpenPo={openPoIn} />}
+                {currentView === 'delivery' && <DeliveryPage access={moduleLimit(access, 'delivery')} />}
+                {currentView === 'material-inventory' && <MaterialInventoryPage initialCount={approvalJump?.kind === 'STOCK' ? approvalJump.id : undefined} access={moduleLimit(access, 'material-inventory')} />}
                 {currentView === 'register-material' && <RegisterMaterialPage />}
                 {currentView === 'master-product' && <RegisterProductPage />}
                 {currentView === 'pancake' && <PancakeStockPage />}
                 {currentView === 'kategori-biaya' && <KategoriBiayaPage />}
-                {currentView === 'expense' && <ExpensePage key={`${profile.role}:${expenseLimit}`} access={expenseLimit} />}
+                {currentView === 'expense' && <ExpensePage initialApproval={approvalJump && ['EXPENSE','PROCUREMENT'].includes(approvalJump.kind) ? approvalJump.id : undefined} key={`${profile.role}:${expenseLimit}`} access={expenseLimit} />}
                 {currentView === 'contact' && <ContactPage qrDemo={qrContact} />}
                 {currentView === 'laporan-target-jahit' && <LaporanTargetJahitPage />}
                 {currentView === 'stock-monitoring' && <StockMonitoringPage />}
@@ -779,7 +820,7 @@ function AuthenticatedApp({ access, qrUnresolved, setQrUnresolved }: {
                 {currentView === 'profit-loss' && <ProfitLossPage />}
 
                 {/* DataTable pages with toolbar - only for views not listed above */}
-                {!['sewing-entry', 'finishing-entry', 'kancing-entry', 'production-monitoring', 'invoicing', 'order-entry', 'planning-produksi', 'complain-penalti', 'target-jahit', 'register-penjahit', 'register-client', 'register-harga', 'register-material', 'master-product', 'pancake', 'kategori-biaya', 'expense', 'vendor', 'contact', 'laporan-target-jahit', 'stock-monitoring', 'receive-barang', 'profit-loss'].includes(currentView) && (
+                {!['sewing-entry', 'finishing-entry', 'kancing-entry', 'production-monitoring', 'invoicing', 'order-entry', 'planning-produksi', 'complain-penalti', 'target-jahit', 'register-penjahit', 'register-client', 'register-harga', 'delivery', 'material-inventory', 'register-material', 'master-product', 'pancake', 'kategori-biaya', 'expense', 'vendor', 'contact', 'laporan-target-jahit', 'stock-monitoring', 'receive-barang', 'profit-loss'].includes(currentView) && (
                   <>
                     <TopBar onRefresh={handleRefresh} onAddNew={handleAddNew} />
                     <ViewTabs
@@ -924,6 +965,12 @@ function AuthenticatedApp({ access, qrUnresolved, setQrUnresolved }: {
                   </>
                 )}
                 </>}
+              </div>
+              </PageActivityContext.Provider>
+              {activity && showActivity && <aside id="page-activity" aria-label="Activity Log"
+                className="absolute inset-y-0 right-0 z-30 order-last w-full max-w-[356px] shrink-0 border-l bg-background shadow-lg max-sm:max-w-none lg:static lg:z-auto lg:shadow-none">
+                <PageActivity key={activeView} {...activity} onClose={closeActivity} />
+              </aside>}
               </div>
             </SidebarInset>
           </SidebarProvider>

@@ -1,4 +1,5 @@
 import { lazy, Suspense, useState } from 'react';
+import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
 import { PillTabs, type PillTabItem } from '@/components/Production/PillTabs';
 import { KaryawanTab } from '@/components/Contact/KaryawanTab';
 import { ClientTab } from '@/components/Contact/ClientTab';
@@ -56,6 +57,7 @@ export function ContactPage({ qrDemo = false }: { qrDemo?: boolean }) {
           <div>
             <h1 className="text-[17px] font-semibold tracking-tight text-slate-900">Contact</h1>
           </div>
+          <ActivityLogButton />
         </div>
       </div>
 

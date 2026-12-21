@@ -8,6 +8,7 @@ export type ProductionLifecycleStage =
   | 'PREPARE'
   | 'CUTTING'
   | 'PROGRESS'
+  | 'DELIVERY'
   | 'COMPLETED';
 
 export const productionLifecycleSteps: ReadonlyArray<{ status: ProductionLifecycleStage; label: string }> = [
@@ -17,6 +18,7 @@ export const productionLifecycleSteps: ReadonlyArray<{ status: ProductionLifecyc
   { status: 'PREPARE', label: 'Prepare' },
   { status: 'CUTTING', label: 'Cutting' },
   { status: 'PROGRESS', label: 'Progress' },
+  { status: 'DELIVERY', label: 'Delivery' },
   { status: 'COMPLETED', label: 'Completed' },
 ];
 
@@ -34,7 +36,7 @@ export function resolveProductionLifecycleStage(
   current: ProductionLifecycleStage,
   selection: { stage: ProductionLifecycleStage; current: ProductionLifecycleStage } | null,
 ): ProductionLifecycleStage {
-  if (!selection) return current;
+  if (!selection || (selection.current === 'DELIVERY' && current === 'COMPLETED')) return current;
   if (EDIT_ANY_STAGE) return selection.stage;
   return selection.current === current && canViewProductionLifecycleStep(current, selection.stage) ? selection.stage : current;
 }

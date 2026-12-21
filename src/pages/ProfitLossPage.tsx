@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
 import { AppDatePicker } from '@/components/AppDatePicker';
-import { Calendar as CalendarIcon, ChevronDown, ChevronRight, RefreshCw } from 'lucide-react';
+import { Calendar as CalendarIcon, ChevronDown, ChevronRight } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, ReferenceLine, XAxis, YAxis } from 'recharts';
 import { cn, formatCurrency } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -114,17 +115,6 @@ export function ProfitLossPage() {
     });
 
     return () => { cancelled = true; };
-  }, []);
-
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    const { data: result, error } = await fetchProfitLossData();
-    if (error) setErrorMessage(`Gagal memuat laporan: ${error.message}`);
-    else {
-      setErrorMessage(null);
-      setData(result);
-    }
-    setLoading(false);
   }, []);
 
   const months = useMemo(() => data?.months ?? [], [data]);
@@ -304,15 +294,6 @@ export function ProfitLossPage() {
           <h1 className="text-[26px] font-bold tracking-tight text-slate-900">Laba &amp; Rugi</h1>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* Tombol Refresh — gaya yang sama dengan tabel lain di app ini
-                (`KaryawanTab`, `ExpensePage`), bukan teks polos. */}
-            <button
-              type="button"
-              onClick={() => void refresh()}
-              className="flex h-8 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 text-[12px] font-medium text-slate-600 transition-all hover:bg-slate-50 hover:shadow-md hover:shadow-slate-200"
-            >
-              <RefreshCw className="h-3.5 w-3.5" /> Refresh
-            </button>
             {/* Rentang tanggal bebas. Dua input tanggal native dengan ikon
                 kalender di dalam pilnya — meniru pil tanggal di referensi
                 tanpa menambah komponen baru. */}
@@ -362,6 +343,7 @@ export function ProfitLossPage() {
               </select>
               <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" aria-hidden />
             </div>
+            <ActivityLogButton />
           </div>
         </div>
 

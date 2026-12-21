@@ -9,7 +9,7 @@ export interface ProductionBoardPreparation {
   readiness: { fabric: { ready: boolean }; material: { ready: boolean }; marker: { ready: boolean } } | null;
 }
 
-const KNOWN_STAGES: readonly ProductionLifecycleStage[] = ['REQUEST', 'COSTING', 'RECEIVE', 'PREPARE', 'CUTTING', 'PROGRESS', 'COMPLETED'];
+const KNOWN_STAGES: readonly ProductionLifecycleStage[] = ['REQUEST', 'COSTING', 'RECEIVE', 'PREPARE', 'CUTTING', 'PROGRESS', 'DELIVERY', 'COMPLETED'];
 
 /** Unknown values are not a stage; callers fall back to the derived mapping. */
 export function isProductionLifecycleStage(value: unknown): value is ProductionLifecycleStage {
@@ -87,7 +87,8 @@ export const prepareAdvanceErrorMessage = productionAdvanceErrorMessage;
 
 /** Display-only compatibility mapping, never a saved transition or completion receipt. */
 export function legacyProductionBoardStage(group: KanbanGroup, preparation?: ProductionBoardPreparation): ProductionLifecycleStage {
-  if (group.status === 'FINISHED' || group.status === 'INVOICED') return 'COMPLETED';
+  // The server alone can confirm delivery eligibility or explicit closure.
+  if (group.status === 'FINISHED' || group.status === 'INVOICED') return 'PROGRESS';
   if (group.workOrders.some(wo => (wo.sewingTotal ?? 0) > 0 || (wo.kancingTotal ?? 0) > 0 || (wo.finishingTotal ?? 0) > 0)) return 'PROGRESS';
   if (group.workOrders.some(wo => (wo.cuttingTotal ?? 0) > 0)) return 'CUTTING';
   // A saved order keeps a preparation snapshot from the moment it is written,
@@ -105,8 +106,8 @@ export function legacyProductionBoardStage(group: KanbanGroup, preparation?: Pro
  * Single source of truth for a card's board stage: lanes and the opened detail
  * both resolve the same preparation record through the same order id.
  *
- * An explicit server stage wins when present and known; legacy orders have no
- * entry and keep the derived mapping above unchanged.
+ * Server projections take precedence, including Delivery for legacy orders.
+ * Missing entries fall back to local production evidence only.
  */
 export function productionBoardStageForGroup(
   group: KanbanGroup,
