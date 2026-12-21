@@ -19,6 +19,7 @@ import {
   type RegisterClientRow,
 } from '@/services/registerClient';
 import { formatDateForFilename } from '@/lib/dateFormat';
+import type { AccessLevel } from '@/lib/dashboardAccess';
 
 // Badge status soft (lihat `softBadgeClass` di '@/lib/tableStyles'). Nilai
 // disimpan sebagai nama warna, bukan kelas penuh, supaya tidak ada kelas
@@ -37,9 +38,10 @@ const EMPTY_CELL = <span className="text-gray-300">—</span>;
  * `<h1>` yang naik ke shell `ContactPage`. Kunci `useColumnSettings` sengaja
  * tidak diubah supaya pengaturan kolom user tidak kembali ke awal.
  */
-export function ClientTab({ tabs }: { tabs?: ReactNode } = {}) {
+export function ClientTab({ tabs, access = 'full' }: { tabs?: ReactNode; access?: AccessLevel } = {}) {
   const { profile } = useAuth();
-  const canDelete = canPermanentlyDelete(profile.role);
+  const canManage = access !== 'view' && access !== 'none';
+  const canDelete = canPermanentlyDelete(profile.role) && access === 'full';
   const [items, setItems] = useState<RegisterClientRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -73,14 +75,16 @@ export function ClientTab({ tabs }: { tabs?: ReactNode } = {}) {
   }, []);
 
   const openCreate = useCallback(() => {
+    if (!canManage) return;
     setEditTarget(null);
     setModalOpen(true);
-  }, []);
+  }, [canManage]);
 
   const openEdit = useCallback((item: RegisterClientRow) => {
+    if (!canManage) return;
     setEditTarget(item);
     setModalOpen(true);
-  }, []);
+  }, [canManage]);
 
   /**
    * Dipanggil setelah AddClientDialog menyimpan.
@@ -205,9 +209,11 @@ export function ClientTab({ tabs }: { tabs?: ReactNode } = {}) {
         <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
           {tabs}
           <div className="ml-auto flex items-center gap-2.5">
-            <button onClick={openCreate} className="h-8 px-3.5 text-[12px] font-medium bg-primary text-white rounded-lg hover:bg-primary/90 hover:shadow-md hover:shadow-slate-300 transition-all flex items-center gap-2">
-              <Plus className="w-3.5 h-3.5" /> Tambah Client
-            </button>
+            {canManage && (
+              <button onClick={openCreate} className="h-8 px-3.5 text-[12px] font-medium bg-primary text-white rounded-lg hover:bg-primary/90 hover:shadow-md hover:shadow-slate-300 transition-all flex items-center gap-2">
+                <Plus className="w-3.5 h-3.5" /> Tambah Client
+              </button>
+            )}
           </div>
         </div>
         {message && <div className="mb-3 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-[12px] text-blue-700">{message}</div>}
@@ -240,7 +246,7 @@ export function ClientTab({ tabs }: { tabs?: ReactNode } = {}) {
             data={pagination.pageRows as unknown as Record<string, unknown>[]}
             selectedRows={selectedRows}
             onToggleRow={handleToggleRow}
-            onRowClick={(row) => openEdit(row as unknown as RegisterClientRow)}
+            onRowClick={canManage ? (row) => openEdit(row as unknown as RegisterClientRow) : undefined}
             hiddenColumns={hiddenCols}
             frozenColumns={frozenCols}
             headerFrozen={headerFrozen}
@@ -274,7 +280,7 @@ export function ClientTab({ tabs }: { tabs?: ReactNode } = {}) {
           kosong maupun dari baris yang diedit). */}
       <AddClientDialog
         key={String(modalOpen)}
-        open={modalOpen}
+        open={canManage && modalOpen}
         initial={editTarget}
         onOpenChange={(open) => {
           setModalOpen(open);

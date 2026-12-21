@@ -10,8 +10,8 @@ import { DesignPhoto } from './DesignPhoto';
 import { appendMedia } from './photos';
 import './viewer.css';
 
-type Props = { row: Design; canWrite: boolean; close: () => void };
-export function ProductViewer({ row, canWrite, close }: Props) {
+type Props = { row: Design; canWrite: boolean; canDelete?: boolean; close: () => void };
+export function ProductViewer({ row, canWrite, canDelete = true, close }: Props) {
   const [photos, setPhotos] = useState<Photo[]>();
   const [original, setOriginal] = useState<Photo[]>([]);
   const [pic, setPic] = useState(row.pic ?? '');
@@ -229,7 +229,7 @@ export function ProductViewer({ row, canWrite, close }: Props) {
                   <Pencil />
                   Drawing
                 </Button>
-                {current && (
+                {current && canDelete && (
                   <Button
                     size="icon"
                     variant="ghost"

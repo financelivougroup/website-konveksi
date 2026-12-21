@@ -6,6 +6,7 @@ import { ClientTab } from '@/components/Contact/ClientTab';
 import { VendorTab } from '@/components/Contact/VendorTab';
 import { useAuth } from '@/contexts/AuthContext';
 import { showQrLabelAdmin } from '@/services/qrLabelAdmin';
+import type { AccessLevel } from '@/lib/dashboardAccess';
 
 const QrContactDemo = import.meta.env.DEV ? lazy(() => import('@/components/Contact/QrContactDemo')) : null;
 
@@ -34,7 +35,7 @@ const TABS: PillTabItem<ContactTabId>[] = [
  * `<main>` ada DI SINI, bukan di dalam tab: dua `<main>` bersarang tidak sah,
  * dan tinggi penuh milik halaman, bukan milik satu tab.
  */
-export function ContactPage({ qrDemo = false }: { qrDemo?: boolean }) {
+export function ContactPage({ qrDemo = false, access = 'full' }: { qrDemo?: boolean; access?: AccessLevel }) {
   const { profile } = useAuth();
   const [activeTab, setActiveTab] = useState<ContactTabId>('register-penjahit');
   if (qrDemo && QrContactDemo) return <main className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -63,9 +64,9 @@ export function ContactPage({ qrDemo = false }: { qrDemo?: boolean }) {
 
       {/* Isi tab mengisi sisa tinggi; tiap tab menggulir sendiri di dalamnya. */}
       <div className="flex-1 flex flex-col min-h-0">
-        {activeTab === 'register-penjahit' && <KaryawanTab tabs={tabs} />}
-        {activeTab === 'register-client' && <ClientTab tabs={tabs} />}
-        {activeTab === 'vendor' && <VendorTab tabs={tabs} />}
+        {activeTab === 'register-penjahit' && <KaryawanTab tabs={tabs} access={access} />}
+        {activeTab === 'register-client' && <ClientTab tabs={tabs} access={access} />}
+        {activeTab === 'vendor' && <VendorTab tabs={tabs} access={access} />}
       </div>
     </main>
   );

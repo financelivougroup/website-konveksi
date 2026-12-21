@@ -32,7 +32,7 @@ test('kontrak parent: fillTemplate mengikat token template, prop eksplisit calle
   assert.match(table, /const effectiveBodyTextClass = bodyTextClass \?\? \(fillTemplate \? 'text-\[12px\] font-normal text-neutral-950 dark:text-foreground' : 'text-\[13px\]'\);/, 'body template 12px font-normal hitam pekat');
   assert.match(table, /const effectiveRowHeight: RowHeight = rowHeight \?\? \(fillTemplate \? 'relaxed' : 'medium'\);/, 'rowHeight relaxed (37px) bila fillTemplate');
   assert.match(table, /fillTemplate && isPlain && 'rounded-lg border-0 bg-white dark:bg-card shadow-none'/, 'surface plain template rounded-lg border-0 tanpa outline luar');
-  assert.match(table, /fillTemplate\s*\?\s*'\[\&>th\]:h-10 \[\&>th\]:text-\[12px\] \[\&>th\]:font-medium/, 'header plain template font-medium 12px');
+  assert.match(table, /fillTemplate\s*\?\s*'\[&>th\]:h-10 \[&>th\]:text-\[12px\] \[&>th\]:font-medium/, 'header plain template font-medium 12px');
   // Helper ekspor parent di tableStyles.
   assert.match(styles, /export const TABLE_TEMPLATE_WRAPPER = 'flex flex-1 min-h-0 flex-col overflow-hidden';/, 'TABLE_TEMPLATE_WRAPPER tanpa border');
   assert.match(styles, /export const TABLE_TEMPLATE_HFULL_WRAPPER = 'h-full w-full flex flex-col overflow-hidden';/, 'TABLE_TEMPLATE_HFULL_WRAPPER ada');
@@ -88,7 +88,7 @@ test('StaffSettlementDialog: 3 tabel dialog fillTemplate, tanpa kolom select bar
   assert.equal(count(settlement, /<DataTable\b/g), 3, 'StaffSettlementDialog punya tepat 3 DataTable');
   assert.equal(count(settlement, /variant="plain" fillTemplate/g), 3, 'ketiga tabel settlement mengeset fillTemplate');
   assert.doesNotMatch(settlement, /selectedRows|onToggleRow/, 'tabel settlement tidak menambah selection controlled baru');
-  assert.match(settlement, /rowActions=\{canPay \? row =>/, 'rowActions pembayaran dipertahankan (checkbox template ikut otomatis lewat hasSelection)');
+  assert.match(settlement, /rowActions=\{canVoid \? row =>/, 'rowActions pembayaran dipertahankan (checkbox template ikut otomatis lewat hasSelection)');
 });
 
 test('tabel tanpa selection tidak mendapat kolom select baru (pin sumber)', () => {

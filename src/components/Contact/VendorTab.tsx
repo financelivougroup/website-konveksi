@@ -18,6 +18,7 @@ import {
   type VendorRow,
 } from '@/services/vendors';
 import { formatDateForFilename } from '@/lib/dateFormat';
+import type { AccessLevel } from '@/lib/dashboardAccess';
 
 // Badge status soft (lihat `softBadgeClass` di '@/lib/tableStyles'). Nilai
 // disimpan sebagai nama warna, bukan kelas penuh.
@@ -45,11 +46,11 @@ function csvCell(value: unknown): string {
  * KaryawanTab: checkbox paling kiri, kolom "#" tidak lagi dipakai, dan lebar
  * kolom mengisi penuh halamannya.
  */
-export function VendorTab({ tabs }: { tabs?: ReactNode } = {}) {
+export function VendorTab({ tabs, access = 'full' }: { tabs?: ReactNode; access?: AccessLevel } = {}) {
   const { profile } = useAuth();
   // Hanya owner dan finance yang boleh mengubah master vendor; role lain
   // tetap bisa melihat. Mengikuti pola yang sudah dipakai InvoicingPage.
-  const canManage = profile.role === 'owner' || profile.role === 'finance';
+  const canManage = (profile.role === 'owner' || profile.role === 'finance') && access !== 'view' && access !== 'none';
 
   const [vendors, setVendors] = useState<VendorRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -63,7 +64,7 @@ export function VendorTab({ tabs }: { tabs?: ReactNode } = {}) {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<VendorRow | null>(null);
 
-  const canDelete = canPermanentlyDelete(profile.role);
+  const canDelete = canPermanentlyDelete(profile.role) && access === 'full';
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deleteIds, setDeleteIds] = useState<readonly string[]>([]);
 
@@ -299,7 +300,7 @@ export function VendorTab({ tabs }: { tabs?: ReactNode } = {}) {
 
       <AddVendorDialog
         key={editTarget?.id ?? 'new'}
-        open={dialogOpen}
+        open={dialogOpen && canManage}
         initial={editTarget}
         onOpenChange={(open) => { if (!open) { setDialogOpen(false); setEditTarget(null); } }}
         onSaved={(vendor) => {

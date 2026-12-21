@@ -38,7 +38,7 @@ test('photo edits are staged, revision guarded and role gated', () => {
 test('the view is registered for master-product and the nav lock is removed', () => {
   const app = read('App.tsx');
   assert.match(app, /import \{ RegisterProductPage \} from '@\/pages\/RegisterProductPage'/);
-  assert.match(app, /currentView === 'master-product' && <RegisterProductPage \/>/);
+  assert.match(app, /currentView === 'master-product' && <RegisterProductPage\b[^>]*\/>/);
   assert.match(app, /'register-material', 'master-product', 'pancake', 'kategori-biaya'/);
 
   const navigation = read('data/navigation.ts');

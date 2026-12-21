@@ -23,6 +23,7 @@ import {
   productStatusLabel,
   type PancakeVariantColumn,
 } from '@/lib/pancakeVariants';
+import type { AccessLevel } from '@/lib/dashboardAccess';
 import {
   loadPancakeOverview,
   PANCAKE_DEFAULT_PAGE_SIZE,
@@ -81,6 +82,7 @@ export type PancakeLoader = (request?: {
 interface PancakeStockPageProps {
   /** Titik ganti untuk uji render headless; produksi memakai service asli. */
   loader?: PancakeLoader;
+  access?: AccessLevel;
 }
 
 function errorText(cause: unknown): string {

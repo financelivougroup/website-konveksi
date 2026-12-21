@@ -11,12 +11,13 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import * as catalog from '@/services/materialCatalog';
 import type { MaterialCatalogRow } from '@/services/materialCatalog';
+import type { AccessLevel } from '@/lib/dashboardAccess';
 
 const emptyDraft = { materialId: '', name: '', category: '', unit: '', active: true };
-export function RegisterMaterialPage() {
+export function RegisterMaterialPage({ access = 'full' }: { access?: AccessLevel } = {}) {
   const { profile } = useAuth();
   const canRead = ['owner', 'inventory', 'finance', 'staff', 'supervisor'].includes(profile.role);
-  const canManage = ['owner', 'inventory', 'finance'].includes(profile.role);
+  const canManage = ['owner', 'inventory', 'finance'].includes(profile.role) && access !== 'view' && access !== 'none';
   const [rows, setRows] = useState<MaterialCatalogRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
