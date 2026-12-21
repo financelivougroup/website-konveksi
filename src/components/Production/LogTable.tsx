@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { Image } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { T_TD, T_WRAP, T_FILL } from '@/lib/tableStyles';
+import { T_TD } from '@/lib/tableStyles';
 import { DataTable } from '@/components/Table/DataTable';
 import { PageFooter, LOG_PAGE_SIZES } from '@/components/Table/PageFooter';
 import { LOG_PAGE_SIZE, clampPage, paginate } from '@/lib/pagination';
@@ -17,11 +17,16 @@ import {
 //
 // Bentuk kolomnya mengikuti tabel laporan yang sudah ada
 // (LaporanReportPage: Tanggal / Produk / Warna / Size / Qty / PIC / Bukti) —
-// termasuk swatch warna dan badge size — supaya tidak ada informasi yang
+// termasuk swatch warna dan ikon bukti — supaya tidak ada informasi yang
 // hilang saat halaman laporan dilebur ke sini.
 //
 // Tabel ini TIDAK menampilkan Kode Produksi: daftarnya sudah menjadi panel
 // kiri, jadi mengulanginya di sini hanya menduplikasi kolom.
+//
+// Tampilan mengikuti template tabel final (sama dengan tabel List Production
+// Order / Delivery / Material Inventory): `fillTemplate`, header 40px
+// font-medium, baris 12px font-normal neutral-950, garis #F0F0F0, tanpa border
+// luar.
 
 const PHOTO_TONE = {
   blue: 'text-blue-500',
@@ -70,16 +75,16 @@ export function LogTable({
     {
       key: 'tanggal', label: 'Tanggal', width: '110px',
       render: (row: Record<string, unknown>) => (
-        <span className="whitespace-nowrap text-gray-700">
-          {row.tanggal ? formatDate(String(row.tanggal)) : <span className="text-gray-300">{EM_DASH}</span>}
+        <span className="whitespace-nowrap">
+          {row.tanggal ? formatDate(String(row.tanggal)) : <span className="text-neutral-300">{EM_DASH}</span>}
         </span>
       ),
     },
     {
       key: 'produk', label: 'Produk', width: '220px',
       render: (row: Record<string, unknown>) => (
-        <span className="block max-w-[220px] truncate font-medium text-gray-900" title={String(row.produk ?? '')}>
-          {row.produk ? String(row.produk) : <span className="text-gray-300">{EM_DASH}</span>}
+        <span className="block max-w-full truncate" title={String(row.produk ?? '')}>
+          {row.produk ? String(row.produk) : <span className="text-neutral-300">{EM_DASH}</span>}
         </span>
       ),
     },
@@ -87,17 +92,17 @@ export function LogTable({
       key: 'warna', label: 'Warna', width: '130px',
       render: (row: Record<string, unknown>) => {
         const warna = String(row.warna ?? '');
-        if (!warna) return <span className="text-gray-300">{EM_DASH}</span>;
+        if (!warna) return <span className="text-neutral-300">{EM_DASH}</span>;
         return (
           <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
             <span
               className={cn(
                 'inline-block w-3 h-3 rounded-full shrink-0',
-                warnaButuhBorder(warna) && 'ring-1 ring-gray-300',
+                warnaButuhBorder(warna) && 'ring-1 ring-neutral-300',
               )}
               style={{ backgroundColor: warnaSwatch(warna) }}
             />
-            <span className="text-gray-700">{warna}</span>
+            <span>{warna}</span>
           </span>
         );
       },
@@ -105,15 +110,15 @@ export function LogTable({
     {
       key: 'size', label: 'Size', width: '80px',
       render: (row: Record<string, unknown>) => (
-        <span className="whitespace-nowrap text-gray-700">
-          {row.size ? String(row.size) : <span className="text-gray-300">{EM_DASH}</span>}
+        <span className="whitespace-nowrap">
+          {row.size ? String(row.size) : <span className="text-neutral-300">{EM_DASH}</span>}
         </span>
       ),
     },
     {
       key: 'qty', label: 'Qty', width: '80px', align: 'right' as const,
       render: (row: Record<string, unknown>) => (
-        <span className="font-medium tabular-nums text-gray-900">
+        <span className="tabular-nums">
           {(Number(row.qty) || 0).toLocaleString('id-ID')}
         </span>
       ),
@@ -121,15 +126,15 @@ export function LogTable({
     {
       key: 'pic', label: picLabel, width: '130px',
       render: (row: Record<string, unknown>) => (
-        <span className="whitespace-nowrap text-gray-700">
-          {row.pic ? String(row.pic) : <span className="text-gray-300">{EM_DASH}</span>}
+        <span className="whitespace-nowrap">
+          {row.pic ? String(row.pic) : <span className="text-neutral-300">{EM_DASH}</span>}
         </span>
       ),
     },
     {
       key: 'bukti', label: 'Bukti Barang', width: '110px', align: 'center' as const,
       render: (row: Record<string, unknown>) => {
-        if (!row.bukti) return <span className="text-gray-300">{EM_DASH}</span>;
+        if (!row.bukti) return <span className="text-neutral-300">{EM_DASH}</span>;
         const bukti = String(row.bukti);
         return (
           <span title={bukti}>
@@ -142,10 +147,15 @@ export function LogTable({
 
   return (
     <div className={cn(fillHeight && 'flex flex-1 min-h-[240px] flex-col')}>
-      <div className={cn(fillHeight ? T_FILL : T_WRAP, !fillHeight && maxHeightClass, 'rounded-b-none border-b-0')}>
+      <div className={cn(fillHeight ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : cn('overflow-auto', maxHeightClass))}>
         <DataTable
           variant="plain"
+          fillTemplate
           fillHeight={fillHeight}
+          rowHeight="relaxed"
+          bodyTextClass="text-[12px] font-normal text-neutral-950 dark:text-foreground"
+          surfaceClassName="rounded-lg border-0 bg-white dark:bg-card shadow-none"
+          headerRowClassName="[&>th]:font-medium [&>th]:text-neutral-950 dark:[&>th]:text-foreground"
           columns={columns}
           data={pageRows as unknown as Record<string, unknown>[]}
           rowActions={
@@ -155,10 +165,10 @@ export function LogTable({
           }
           emptyMessage={<div className="py-10 text-center text-[13px] text-gray-400">{emptyText}</div>}
           footer={
-            <tr className="border-t-2 border-[#D1D5DB] bg-[#F9FAFB]">
-              <td className={cn(T_TD, 'text-[12px] font-semibold text-[#4B5563]')}>Total Qty</td>
+            <tr className="border-t border-[#F0F0F0] bg-[#FAFAFA]">
+              <td className={cn(T_TD, 'text-[12px] font-medium text-neutral-950')}>Total Qty</td>
               <td className={T_TD} colSpan={3} />
-              <td className={cn(T_TD, 'text-right font-semibold tabular-nums text-gray-900')}>
+              <td className={cn(T_TD, 'text-right font-medium tabular-nums text-neutral-950')}>
                 {totalQty.toLocaleString('id-ID')}
               </td>
               {/* PIC and evidence remain after Qty; selection is reserved above. */}

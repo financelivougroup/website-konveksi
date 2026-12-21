@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
 import {
   ArrowRight,
   Ban,
@@ -6,7 +7,6 @@ import {
   Loader2,
   Pencil,
   Plus,
-  RefreshCw,
   Search,
   Trash2,
   X,
@@ -382,12 +382,10 @@ export default function OrderEntry({ poJump, onClearPoJump }: { poJump?: PoJump 
             <h1 className="text-[17px] font-semibold tracking-tight text-slate-800">Order Entry</h1>
           </div>
           <div className="flex items-center gap-2">
-            <Button variant="outline" className="h-8 px-3 text-[13px]" onClick={() => void fetchOrders()} disabled={loading}>
-              <RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} /> Refresh
-            </Button>
             <Button className="h-8 px-3 text-[13px]" onClick={() => openDialog('create')}>
               <Plus className="h-3.5 w-3.5" /> Create New Order
             </Button>
+            <ActivityLogButton />
           </div>
         </div>
 

@@ -83,6 +83,8 @@ interface Props {
   receiveContent?: ReactNode;
   preparationContent?: ReactNode;
   cuttingContent?: ReactNode;
+  deliveryContent?: ReactNode;
+  canViewFinance?: boolean;
   discussionContent?: ReactNode;
   lifecycleNavigation?: ReactNode;
   lifecycleActions?: ReactNode;
@@ -104,6 +106,8 @@ export function KanbanCardDetail({
   receiveContent,
   preparationContent,
   cuttingContent,
+  deliveryContent,
+  canViewFinance = false,
   discussionContent,
   lifecycleNavigation,
   lifecycleActions,
@@ -477,7 +481,8 @@ export function KanbanCardDetail({
           : lifecycleStage === 'RECEIVE' ? <div className="min-h-0 flex-1 overflow-y-auto p-4">{receiveContent}</div>
           : lifecycleStage === 'PREPARE' ? <div className="min-h-0 flex-1 overflow-y-auto p-4">{preparationContent}</div>
           : lifecycleStage === 'CUTTING' ? <div className="min-h-0 flex-1 overflow-y-auto p-4">{cuttingContent}</div>
-          : <div className="min-h-0 flex-1 overflow-y-auto"><OrderLifecycleResult key={`${group.productNote}-${group.sourceOrderId ?? group.workOrders[0]?.sourceOrderId ?? 'legacy'}`} group={group} invoiced={group.status === 'INVOICED'} /></div>}
+          : lifecycleStage === 'DELIVERY' ? <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto p-1">{deliveryContent}</div>
+          : <div className="min-h-0 flex-1 overflow-y-auto"><OrderLifecycleResult canViewFinance={canViewFinance} key={`${group.productNote}-${group.sourceOrderId ?? group.workOrders[0]?.sourceOrderId ?? 'legacy'}`} group={group} invoiced={group.status === 'INVOICED'} /></div>}
       </div>}
       </section>
 

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronDown, RefreshCw, Search, Trash2 } from 'lucide-react';
+import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
+import { ChevronDown, Search, Trash2 } from 'lucide-react';
 import { formatCurrency } from '@/lib/utils';
 import { T_CODE, TABLE_TEMPLATE_WRAPPER } from '@/lib/tableStyles';
 import { Button } from '@/components/ui/button';
@@ -373,12 +374,7 @@ export function RegisterHargaPage({
               Register Harga
             </h1>
           </div>
-          <button
-            onClick={refresh}
-            className="h-8 px-3.5 text-[12px] font-medium text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 hover:shadow-md hover:shadow-slate-200 transition-all flex items-center gap-2"
-          >
-            <RefreshCw className="w-3.5 h-3.5" /> Refresh
-          </button>
+          <ActivityLogButton />
         </div>
       </div>
 

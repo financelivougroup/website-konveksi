@@ -2,10 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { AccessoryBomCard } from '@/components/Production/AccessoryBomCard';
-import { gelarMetresPerPiece, gelarNumber, gelarTotals, blankGelarRow, type GelarDraftRow } from '@/lib/markerGelar';
+import { blankGelarRow, gelarNumber, gelarTotals, type GelarDraftRow } from '@/lib/markerGelar';
 import { GelarKainCard } from '@/components/Production/GelarKainCard';
 import { MarkerOutput } from '@/components/Production/MarkerOutput';
 import { MarkerPhotoCard } from '@/components/Production/MarkerPhotoCard';
+import { MaterialClientSummaryCard } from '@/components/Production/MaterialClientSummaryCard';
 import type { ProductionPreparation } from '@/services/productionPreparation';
 import * as orders from '@/services/productionOrders';
 import { uploadMarkerGelarPhoto } from '@/services/productPhotos';
@@ -19,7 +20,7 @@ interface Props {
   value: ProductionPreparation;
   role: AppRole;
   people: RegisterPenjahitRow[];
-  /** Dipanggil setelah sisa kain per warna tersimpan (bukan bagian save gelar). */
+  /** Dipanggil setelah sisa kain per marker tersimpan (bukan bagian save gelar). */
   onRemnantsSaved?: (value: orders.MarkerRemnants) => void;
 }
 
@@ -42,17 +43,33 @@ function planColors(plans: ProductionPreparation['plans']): string[] {
  * Gabungkan baris tersimpan dengan warna rencana.
  *
  * Baris tersimpan dipertahankan (termasuk warna yang sudah tidak ada di
- * rencana) supaya menyimpan ulang tidak menghapus data fisik yang sudah
- * dicatat; warna rencana yang belum punya baris ditambahkan kosong.
+ * rencana dan baris bersama milik order lain yang read-only) supaya menyimpan
+ * ulang tidak menghapus data fisik yang sudah dicatat; warna rencana yang
+ * belum punya baris ditambahkan kosong.
  */
-function draftRows(saved: readonly orders.MarkerGelarRow[], colors: readonly string[]): GelarDraftRow[] {
-  const rows = saved.map(row => ({
+function draftRows(saved: readonly orders.MarkerGelarRow[], colors: readonly string[], orderId: string): GelarDraftRow[] {
+  const rows: GelarDraftRow[] = saved.map(row => ({
     color: row.color,
     workCode: row.workCode ?? '',
     panjangPerGelar: String(row.panjangPerGelar),
     jumlahGelar: String(row.jumlahGelar),
-    sisaKain: row.sisaKain == null ? '' : String(row.sisaKain),
     notes: row.notes ?? '',
+    markerId: row.markerId,
+    isOwner: row.isOwner,
+    ownerOrderId: row.ownerOrderId,
+    pcsPerGelar: String(row.pcsPerGelar),
+    totalPcsPerGelar: row.totalPcsPerGelar,
+    metresPerPiece: row.metresPerPiece,
+    members: row.members.map(member => ({
+      orderId: member.orderId,
+      product: member.product,
+      pcsPerGelar: member.pcsPerGelar,
+    })),
+    sharedWith: row.isOwner
+      ? row.members
+        .filter(member => member.orderId !== orderId)
+        .map(member => ({ orderId: member.orderId, pcsPerGelar: String(member.pcsPerGelar) }))
+      : [],
   }));
   const known = new Set(rows.map(row => row.color.toLowerCase()));
   for (const color of colors) {
@@ -87,10 +104,11 @@ export function PreparationPanel({ value, role, people, onSubmitCutting, submitt
   const [busy, setBusy] = useState(false);
   const [photoBusy, setPhotoBusy] = useState<orders.MarkerGelarPhotoKey | null>(null);
   const [error, setError] = useState('');
-  const [remnantsPending, setRemnantsPending] = useState(false);
+  const [remnantsPending, setRemnantsPending] = useState(true);
   const [accessoryBusy, setAccessoryBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [savedNote, setSavedNote] = useState(false);
+  const [summaryVersion, setSummaryVersion] = useState(0);
   const inFlight = useRef(false);
   // Rencana dibaca lewat ref agar effect hanya berjalan sekali per order:
   // identitas array dari parent bisa berubah tanpa isi berubah, dan memuat
@@ -114,7 +132,7 @@ export function PreparationPanel({ value, role, people, onSubmitCutting, submitt
       setPicId(gelar.picId ?? '');
       setDate(gelar.date ?? '');
       setPhotos(gelar.photos);
-      setRows(draftRows(gelar.rows, planColors(plansRef.current)));
+      setRows(draftRows(gelar.rows, planColors(plansRef.current), orderId));
       setSavedGelar(gelar.rows.length > 0 ? { rows: gelar.rows, date: gelar.date } : null);
       setLoading(false);
     });
@@ -124,7 +142,8 @@ export function PreparationPanel({ value, role, people, onSubmitCutting, submitt
   const planComplete = value.plans.length > 0 && value.plans.every(plan => plan.color?.trim() && plan.size?.trim() && plan.plannedQuantity != null && plan.plannedQuantity > 0);
   const locked = readOnly || !planComplete || !['owner', 'inventory'].includes(role) || loading || !!loadError || busy || submitting;
   const gelarReady = !!savedGelar && !dirty && !!picId.trim() && !!date && colors.every(color =>
-    savedGelar.rows.some(row => row.color.toLowerCase() === color.toLowerCase() && row.panjangPerGelar > 0 && row.jumlahGelar > 0));
+    savedGelar.rows.some(row => row.color.toLowerCase() === color.toLowerCase()
+      && !!row.markerId && row.panjangPerGelar > 0 && row.jumlahGelar > 0));
   const canSubmit = !locked && gelarReady && !photoBusy && !remnantsPending && !accessoryBusy;
 
   function markDirty() {
@@ -140,7 +159,6 @@ export function PreparationPanel({ value, role, people, onSubmitCutting, submitt
     panjangPerGelar: row.panjangPerGelar,
     jumlahGelar: row.jumlahGelar,
   })));
-  const metresPerPiece = savedGelar ? gelarMetresPerPiece(savedGelar.rows, totalPcs) : null;
 
   function updateRow(index: number, patch: Partial<GelarDraftRow>) {
     markDirty();
@@ -168,20 +186,39 @@ export function PreparationPanel({ value, role, people, onSubmitCutting, submitt
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { setError('Isi tanggal gelar.'); return; }
     const payloadRows: orders.MarkerGelarRowInput[] = [];
     for (const row of rows) {
+      if (!row.isOwner) continue;
       const panjang = gelarNumber(row.panjangPerGelar);
       const jumlah = gelarNumber(row.jumlahGelar);
-      const sisa = gelarNumber(row.sisaKain);
       if (panjang == null || panjang <= 0) { setError(`Panjang 1 gelar ${row.color} harus lebih dari 0`); return; }
       if (jumlah == null || jumlah <= 0) { setError(`Jumlah gelar ${row.color} harus lebih dari 0`); return; }
-      if (row.sisaKain.trim() !== '' && (sisa == null || sisa < 0)) { setError(`Sisa kain ${row.color} harus angka 0 atau lebih`); return; }
-      payloadRows.push({
+      const shared: orders.MarkerGelarSharedInput[] = [];
+      let pcs: number | null = null;
+      if (row.sharedWith.length > 0) {
+        pcs = gelarNumber(row.pcsPerGelar);
+        if (pcs == null || pcs <= 0) { setError(`Pcs/gelar ${row.color} harus lebih dari 0`); return; }
+        for (const share of row.sharedWith) {
+          const shareOrderId = share.orderId.trim();
+          const sharePcs = gelarNumber(share.pcsPerGelar);
+          if (!shareOrderId) { setError(`Order bersama ${row.color} wajib dipilih`); return; }
+          if (shareOrderId === orderId) { setError(`Order bersama ${row.color} tidak valid`); return; }
+          if (sharePcs == null || sharePcs <= 0) { setError(`Pcs/gelar order bersama ${row.color} harus lebih dari 0`); return; }
+          if (shared.some(item => item.orderId === shareOrderId)) { setError(`Order bersama ${row.color} duplikat`); return; }
+          shared.push({ orderId: shareOrderId, pcsPerGelar: sharePcs });
+        }
+      }
+      const payloadRow: orders.MarkerGelarRowInput = {
         color: row.color,
         workCode: row.workCode.trim() || null,
         panjangPerGelar: panjang,
         jumlahGelar: jumlah,
-        sisaKain: sisa ?? 0,
         notes: row.notes.trim() || null,
-      });
+        markerId: row.markerId,
+      };
+      if (shared.length > 0) {
+        payloadRow.pcsPerGelar = pcs;
+        payloadRow.sharedWith = shared;
+      }
+      payloadRows.push(payloadRow);
     }
     if (payloadRows.length === 0) { setError('Isi minimal satu baris gelar kain.'); return; }
 
@@ -198,10 +235,11 @@ export function PreparationPanel({ value, role, people, onSubmitCutting, submitt
       setPicId(gelar.picId ?? '');
       setDate(gelar.date ?? '');
       setPhotos(gelar.photos);
-      setRows(draftRows(gelar.rows, planColors(plansRef.current)));
+      setRows(draftRows(gelar.rows, planColors(plansRef.current), orderId));
       setSavedGelar(gelar.rows.length > 0 ? { rows: gelar.rows, date: gelar.date } : null);
       setDirty(false);
       setSavedNote(true);
+      setSummaryVersion(previous => previous + 1);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Gelar kain gagal disimpan');
     } finally {
@@ -220,7 +258,7 @@ export function PreparationPanel({ value, role, people, onSubmitCutting, submitt
       onRemove={() => { markDirty(); setPhotos(previous => ({ ...previous, marker: null })); }} />
 
     <div className="space-y-2">
-      <GelarKainCard rows={rows} picId={picId} date={date} people={people} locked={locked}
+      <GelarKainCard orderId={orderId} rows={rows} picId={picId} date={date} people={people} locked={locked}
         onRowChange={updateRow} onPicChange={id => { markDirty(); setPicId(id); }} onDateChange={day => { markDirty(); setDate(day); }} />
     </div>
 
@@ -242,8 +280,15 @@ export function PreparationPanel({ value, role, people, onSubmitCutting, submitt
       {savedNote && <span className="text-xs text-muted-foreground">Gelar kain tersimpan.</span>}
     </div>}
 
-    <MarkerOutput onPendingChange={setRemnantsPending} orderId={orderId} plans={value.plans}
-      metresPerPiece={metresPerPiece} totalPanjang={savedTotals.meter} totalLembar={savedTotals.lembar} locked={locked} onSaved={onRemnantsSaved} />
+    <MarkerOutput orderId={orderId} plans={value.plans} markerRows={savedGelar?.rows ?? []} people={people}
+      totalPanjang={savedTotals.meter} totalLembar={savedTotals.lembar}
+      locked={locked} onPendingChange={setRemnantsPending}
+      onSaved={savedRemnant => {
+        setSummaryVersion(previous => previous + 1);
+        onRemnantsSaved?.(savedRemnant);
+      }} />
+
+    <MaterialClientSummaryCard orderId={orderId} refreshKey={summaryVersion} />
 
     <AccessoryBomCard orderId={orderId} lines={value.snapshot?.lines ?? []} totalPcs={totalPcs} locked={locked} onBusyChange={setAccessoryBusy} plans={value.plans} />
 

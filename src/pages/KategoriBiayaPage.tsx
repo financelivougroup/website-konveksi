@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Plus, RefreshCw, Search, Trash2 } from 'lucide-react';
+import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
+import { Plus, Search, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { PermanentDeleteDialog } from '@/components/Modals/PermanentDeleteDialog';
 import { canPermanentlyDelete } from '@/lib/permissions';
@@ -274,12 +275,6 @@ export function KategoriBiayaPage() {
           <h1 className="text-[17px] font-semibold tracking-tight text-slate-900">Kategori Biaya</h1>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2.5 mb-1">
-          <button
-            onClick={() => void refresh()}
-            className="h-8 px-3.5 text-[12px] font-medium text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 hover:shadow-md hover:shadow-slate-200 transition-all flex items-center gap-2"
-          >
-            <RefreshCw className="w-3.5 h-3.5" /> Refresh
-          </button>
           {canManage && ADDABLE_LEVELS.map((level) => (
             <button
               key={level}
@@ -289,6 +284,7 @@ export function KategoriBiayaPage() {
               <Plus className="w-3.5 h-3.5" /> {levelLabel(level)}
             </button>
           ))}
+          <ActivityLogButton />
         </div>
       </div>
 

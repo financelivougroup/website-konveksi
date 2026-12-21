@@ -1,0 +1,8 @@
+[Unit]
+Description=Refresh Konveksi test mirror from existing POS sync
+[Timer]
+OnStartupSec=60s
+OnUnitInactiveSec=60s
+AccuracySec=5s
+[Install]
+WantedBy=timers.target

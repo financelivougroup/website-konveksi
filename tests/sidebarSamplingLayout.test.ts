@@ -81,7 +81,9 @@ test('Sampling sits in the Produksi popover exactly once, behind Production Orde
     'Sampling',
     'Planning Produksi',
     'Target Jahit',
-    'Receive Material',
+    'Inbound · Receive Material',
+    'Material Inventory',
+    'Outbound · Delivery',
   ]);
   assert.equal(tree.find((node) => node.props['data-module-menu-title'])?.props.children, 'Produksi');
 });
@@ -150,7 +152,9 @@ test('Stasiun QR follows the old enable rule, demo label included when provided'
     'Target Jahit',
     'Stasiun QR',
     'Stasiun QR (Demo)',
-    'Receive Material',
+    'Inbound · Receive Material',
+    'Material Inventory',
+    'Outbound · Delivery',
   ]);
 });
 

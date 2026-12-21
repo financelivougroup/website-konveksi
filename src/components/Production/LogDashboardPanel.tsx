@@ -5,6 +5,7 @@ import { logCardMetrics, type LogTarget } from '@/lib/logDashboard';
 import { getNationalHolidaysForYear } from '@/data/nationalHolidays';
 import { AppSelect } from '@/components/AppSelect';
 import { LaporanKpiCards } from '@/components/Laporan/LaporanKpiCards';
+import { LogTrendChart } from '@/components/Production/LogTrendChart';
 import {
   EMPTY_FILTERS,
   PIC_LABEL,
@@ -48,16 +49,6 @@ interface Props {
    */
   searchQuery: string;
   onSearchChange: (value: string) => void;
-  /**
-   * Tombol aksi halaman (mis. "Entry Jahitan Baru") yang ikut duduk di baris
-   * slicer ini.
-   *
-   * Dulu tombol ini punya barisnya sendiri di atas KPI, sebaris dengan kotak
-   * pencarian. Karena pencariannya pindah ke sini, baris itu tinggal berisi
-   * satu tombol yang menggantung — jadi tombolnya ikut ke sini alih-alih
-   * menyisakan satu baris kosong di dashboard yang padat.
-   */
-  actions?: React.ReactNode;
   targets?: LogTarget[];
   holidays?: string[];
   metricsLoading?: boolean;
@@ -65,6 +56,8 @@ interface Props {
   calendarError?: string | null;
   onRetryMetrics?: () => void;
   today?: Date;
+  /** Qty Cutting kode produksi terpilih — target saat satu kode dipilih. */
+  cuttingTarget?: number | null;
 }
 
 export function LogDashboardPanel({
@@ -76,8 +69,7 @@ export function LogDashboardPanel({
   loading,
   searchQuery,
   onSearchChange,
-  actions,
-  targets = [], holidays = [], metricsLoading = false, targetError, calendarError, onRetryMetrics, today = new Date(),
+  targets = [], holidays = [], metricsLoading = false, targetError, calendarError, onRetryMetrics, today = new Date(), cuttingTarget,
 }: Props) {
   const picLabel = PIC_LABEL[kind];
 
@@ -92,7 +84,9 @@ export function LogDashboardPanel({
   const years = new Set([today.getFullYear(), ...[filters.bulan,...scopedRows.map(row=>row.tanggal)].map(value=>Number(value.slice(0,4))).filter(y=>Number.isInteger(y)&&y>=1900&&y<=today.getFullYear())]);
   const firstYear = Math.min(...years);
   const nationalHolidays = Array.from({length:today.getFullYear()-firstYear+1},(_,i)=>getNationalHolidaysForYear(firstYear+i)).flat();
-  const metrics = logCardMetrics(scopedRows,filters,targets,[...holidays,...nationalHolidays],today);
+  // Saat satu Kode Produksi dipilih, targetnya adalah Qty Cutting kode itu
+  // sendiri (bukan target bulanan KPI seluruh penjahit).
+  const metrics = logCardMetrics(scopedRows,filters,targets,[...holidays,...nationalHolidays],today,group ? cuttingTarget ?? null : undefined);
 
   const hasFilter = Boolean(filters.bulan || filters.produk || filters.pic);
 
@@ -110,12 +104,30 @@ export function LogDashboardPanel({
 
   return (
     <div className="flex flex-col gap-4">
-      <LaporanKpiCards kind={kind} summary={summary} picLabel={picLabel} logMetrics={metrics}
-        targetState={metricsLoading?'Memuat target…':targetError?'Target belum tersedia':undefined}
-        calendarState={metricsLoading?'Memuat kalender…':calendarError?'Kalender belum tersedia':undefined} />
+      <div className="flex flex-wrap items-stretch gap-3">
+        <LaporanKpiCards kind={kind} summary={summary} picLabel={picLabel} logMetrics={metrics}
+          targetState={metricsLoading?'Memuat target…':targetError?'Target belum tersedia':undefined}
+          calendarState={metricsLoading?'Memuat kalender…':calendarError?'Kalender belum tersedia':undefined} />
+        <LogTrendChart kind={kind} rows={rows} />
+      </div>
       {(targetError || calendarError) && <div role="alert" className="text-xs text-destructive">{targetError || calendarError}{onRetryMetrics && <Button size="sm" variant="outline" className="ml-2" onClick={onRetryMetrics}>Muat ulang KPI</Button>}</div>}
 
       <div className="flex flex-wrap items-center gap-2">
+        {/* Pencarian berdiri tepat di sebelah slicer PIC — sebelumnya
+            terpisah di baris atas panel kanan, sehingga terlihat seperti
+            milik tabel padahal yang disaringnya adalah daftar kode di
+            panel KIRI. Tingginya `h-7` mengikuti trigger AppSelect `bare`
+            di sebelahnya supaya satu baris rata. */}
+        <div className="relative w-[190px]">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+          <input
+            type="text"
+            placeholder="Cari kode / produk / PIC..."
+            value={searchQuery}
+            onChange={(e) => onSearchChange(e.target.value)}
+            className="h-7 w-full rounded-lg border border-border bg-card pl-8 pr-3 text-[11px] text-slate-700 outline-none transition-colors placeholder:text-slate-400 focus:border-slate-400 focus:ring-2 focus:ring-slate-200"
+          />
+        </div>
         {hasScoped && (
           <>
             <div className="w-[160px]">
@@ -153,21 +165,6 @@ export function LogDashboardPanel({
             </div>
           </>
         )}
-        {/* Pencarian berdiri tepat di sebelah slicer PIC — sebelumnya
-            terpisah di baris atas panel kanan, sehingga terlihat seperti
-            milik tabel padahal yang disaringnya adalah daftar kode di
-            panel KIRI. Tingginya `h-7` mengikuti trigger AppSelect `bare`
-            di sebelahnya supaya satu baris rata. */}
-        <div className="relative w-[190px]">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-          <input
-            type="text"
-            placeholder="Cari kode / produk / PIC..."
-            value={searchQuery}
-            onChange={(e) => onSearchChange(e.target.value)}
-            className="h-7 w-full rounded-lg border border-border bg-card pl-8 pr-3 text-[11px] text-slate-700 outline-none transition-colors placeholder:text-slate-400 focus:border-slate-400 focus:ring-2 focus:ring-slate-200"
-          />
-        </div>
         {hasFilter && (
           <button
             onClick={() => onFiltersChange(EMPTY_FILTERS)}
@@ -176,12 +173,6 @@ export function LogDashboardPanel({
             Reset
           </button>
         )}
-        {/* Tombol aksi halaman, didorong ke ujung kanan baris.
-            Dulu di sebelah kirinya ada ringkasan "{N} baris · {N} work order";
-            user meminta teks itu dihapus (2026-09-29) karena KPI di atasnya
-            sudah menampilkan angka yang sama (Total Qty, Produk, work order),
-            jadi baris ini tidak perlu mengulanginya. */}
-        {actions && <div className="ml-auto flex items-center gap-3">{actions}</div>}
       </div>
 
       {!hasScoped && (
@@ -192,4 +183,3 @@ export function LogDashboardPanel({
     </div>
   );
 }
-

@@ -1,4 +1,5 @@
 import { lazy, Suspense, useState, useMemo, useEffect, useCallback, useRef } from 'react';
+import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
 import { KanbanPagination } from '@/components/KanbanPagination';
 import { AppDatePicker } from '@/components/AppDatePicker';
 import { PreparationPanel } from '@/components/Production/PreparationPanel';
@@ -81,6 +82,8 @@ import { StatusBadge } from '@/components/Production/StatusBadge';
 import { KodeProduksiList } from '@/components/Production/KodeProduksiList';
 import { LogTable } from '@/components/Production/LogTable';
 import { LogDashboardPanel } from '@/components/Production/LogDashboardPanel';
+import { DeliveryPage } from '@/pages/DeliveryPage';
+import type { AccessLevel } from '@/lib/dashboardAccess';
 import { LifecycleStepper } from '@/components/Production/LifecycleStepper';
 import { CostingPanel } from '@/components/Production/CostingPanel';
 import { ReceiveSummary } from '@/components/Production/ReceivePanel';
@@ -164,7 +167,7 @@ type AllView = 'board' | 'list';
 
 const BOARD_DOTS: Record<ProductionLifecycleStage, string> = {
   REQUEST: 'bg-slate-400', COSTING: 'bg-sky-500', RECEIVE: 'bg-teal-500',
-  PREPARE: 'bg-amber-500', CUTTING: 'bg-violet-500', PROGRESS: 'bg-blue-500', COMPLETED: 'bg-emerald-500',
+  PREPARE: 'bg-amber-500', CUTTING: 'bg-violet-500', PROGRESS: 'bg-blue-500', DELIVERY: 'bg-cyan-500', COMPLETED: 'bg-emerald-500',
 };
 
 function BoardCardContent({ group, draft, sample, plans }: {
@@ -339,7 +342,7 @@ const RAW_COLUMNS: ColumnOption[] = (() => {
 })();
 
 // ===== Main Page =====
-export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewingEntry, onOpenFinishingEntry, onOpenKancingEntry, onOpenReceiveBarang, qrDemo = false, readOnly = false, allowDelete = true }: { readOnly?: boolean; allowDelete?: boolean; poJump?: PoJump | null; onClearPoJump?: () => void; onOpenSewingEntry?: () => void; onOpenFinishingEntry?: () => void; onOpenKancingEntry?: () => void; onOpenReceiveBarang?: (orderId: string) => void; qrDemo?: boolean }) {
+export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenReceiveBarang, qrDemo = false, readOnly = false, allowDelete = true, deliveryAccess }: { deliveryAccess: AccessLevel; readOnly?: boolean; allowDelete?: boolean; poJump?: PoJump | null; onClearPoJump?: () => void; onOpenSewingEntry?: () => void; onOpenFinishingEntry?: () => void; onOpenKancingEntry?: () => void; onOpenReceiveBarang?: (orderId: string) => void; qrDemo?: boolean }) {
   const [activeTab, setActiveTab] = useState<TabType>('all');
   // Tampilan tab ALL: Kanban (default) atau List. Diingat selama sesi.
   const [allView, setAllView] = useState<AllView>('board');
@@ -413,11 +416,18 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
   // loaded beside Preparation: same initial load, same retry, and reloaded
   // after a successful advance. A failed load keeps the last known map so the
   // board falls back to the derived mapping instead of moving every card.
+  const lifecycleRequest = useRef(0);
   const reloadLifecycleStages = useCallback(async () => {
+    const request = ++lifecycleRequest.current;
     const result = await productionOrderSvc.fetchLifecycleStages();
-    if (result.data) setLifecycleStages(result.data);
+    if (request === lifecycleRequest.current && result.data) setLifecycleStages(result.data);
   }, []);
   useEffect(() => { void reloadLifecycleStages(); }, [reloadLifecycleStages, preparationNonce]);
+  useEffect(() => {
+    const refresh = () => { void reloadLifecycleStages(); };
+    window.addEventListener('konveksi:delivery-changed', refresh);
+    return () => window.removeEventListener('konveksi:delivery-changed', refresh);
+  }, [reloadLifecycleStages]);
   const [cuttingRecords, setCuttingRecords] = useState<CuttingRecord[]>([]);
   const [cuttingPic, setCuttingPic] = useState('');
   const [cuttingNote, setCuttingNote] = useState('');
@@ -482,6 +492,7 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
 
   const { profile } = useAuth();
   const currentDisplayName = profile.displayName;
+  const canViewFinance = PRODUCTION_LIFECYCLE_WRITE_ROLES.includes(profile.role);
 
   const reloadIntake = useCallback(async () => {
     try {
@@ -1193,7 +1204,9 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
     },
     {
       key: 'createdBy', label: 'Created By', width: '130px',
-      render: (row: Record<string, unknown>) => (row.createdBy as string) ? <span className="font-normal text-neutral-950 dark:text-foreground">{row.createdBy as string}</span> : <span className="text-gray-300">—</span>,
+      render: (row: Record<string, unknown>) => (row.createdBy as string)
+        ? <span title={row.createdBy as string} className="block max-w-full truncate font-normal text-neutral-950 dark:text-foreground">{row.createdBy as string}</span>
+        : <span className="text-gray-300">—</span>,
     },
   ], []);
 
@@ -1243,6 +1256,13 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
   const selectedKodeGroup = selectedKodeNote
     ? kanbanGroups.find(g => g.productNote === selectedKodeNote) ?? null
     : null;
+  // Target saat satu Kode Produksi dipilih = total Qty Cutting kode tersebut.
+  const selectedKodeCutting = useMemo(
+    () => (selectedKodeGroup
+      ? selectedKodeGroup.workOrders.reduce((sum, wo) => sum + (Number(wo.cuttingTotal) || 0), 0)
+      : null),
+    [selectedKodeGroup],
+  );
   const selectKode = (note: string | null) => {
     if (!activeLogTab) return;
     setSelectedKode(prev => ({ ...prev, [activeLogTab]: note }));
@@ -1303,11 +1323,12 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
     if (sr.data) setSewingRecords(sr.data);
     if (fr.data) setFinishingRecords(fr.data);
     if (kr.data) setKancingRecords(kr.data);
+    void reloadLifecycleStages();
     if (error) showToast(`Data dihapus, tetapi gagal memuat ulang: ${error.message}`);
     setSelectedRows(new Set());
     setMetricsLoading(true);
     setMetricsNonce(n=>n+1);
-  }, []);
+  }, [reloadLifecycleStages]);
 
   // Jenis log yang sedang ditampilkan — dipakai dialog ubah & hapus agar tahu
   // service mana yang dipanggil.
@@ -1356,9 +1377,10 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
   const handleLogSaved = useCallback(async () => {
     if (!activeLogKind) return;
     await refreshLogRecords(activeLogKind);
+    if (activeLogKind === 'finishing') void reloadLifecycleStages();
     setEditTarget(null);
     showToast('✅ Catatan berhasil diubah!');
-  }, [activeLogKind, refreshLogRecords]);
+  }, [activeLogKind, refreshLogRecords, reloadLifecycleStages]);
 
   // Akar halaman: tab log dua-panel butuh tinggi PASTI (bukan tinggi konten),
   // jadi `overflow-auto` hanya dipasang pada tab satu-panel. Scroll-nya pindah
@@ -1374,6 +1396,7 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
           <div>
             <h1 className="text-[17px] font-semibold tracking-tight text-slate-900">Production Order</h1>
           </div>
+          <ActivityLogButton />
         </div>
         {toast && <div className="mb-3 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-[12px] text-blue-700">{toast}</div>}
         <div className="flex items-center gap-3 flex-wrap">
@@ -1539,6 +1562,7 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
                 `PO/001-LVU/09/2026/002` terpotong. */}
             <ResizablePanel defaultSize="32%" minSize="20%" maxSize="50%" className="min-w-0">
               <KodeProduksiList
+                key={`${activeLogTab}:${searchQuery}`}
                 entries={kodeEntries}
                 selected={selectedKodeNote}
                 onSelect={selectKode}
@@ -1554,10 +1578,6 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
                   clientCode: selectedKodeGroup?.clientProductionCode ?? null,
                   product: selectedKodeGroup?.product,
                 }} /></Suspense>}
-                {import.meta.env.DEV && !qrDemo && <Card data-qr-admin-light aria-label="Scan OUTPUT" className="shrink-0 space-y-1 p-3">
-                  <h2 className="text-sm font-semibold">Scan OUTPUT</h2>
-                  <p role="status" className="text-xs text-muted-foreground">Output QR belum tersedia di tabel ini. Catatan manual tetap tampil di bawah.</p>
-                </Card>}
                 <LogDashboardPanel
                   // Filter kini milik halaman (lihat selectKode yang
                   // mengosongkannya saat kode berganti), jadi `key` di sini
@@ -1568,6 +1588,7 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
                   kind={LAPORAN_KIND_BY_TAB[activeLogTab]}
                   scopedRows={panelScopedRows}
                   targets={logTargets} holidays={logHolidays} metricsLoading={metricsLoading}
+                  cuttingTarget={selectedKodeCutting}
                   targetError={targetError} calendarError={calendarError} onRetryMetrics={reloadLogMetrics}
                   filters={panelFilters}
                   onFiltersChange={(next) =>
@@ -1579,23 +1600,6 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
                   // yang punya halamannya sendiri — jadi halaman tabel ikut
                   // direset agar tidak mendarat di halaman yang sudah kosong.
                   onSearchChange={(value) => { setSearchQuery(value); setLogPage(1); }}
-                  actions={
-                    !readOnly && <button
-                      onClick={
-                        activeLogTab === 'sewing' ? () => onOpenSewingEntry?.()
-                          : activeLogTab === 'kancing' ? () => onOpenKancingEntry?.()
-                            : () => onOpenFinishingEntry?.()
-                      }
-                      className={cn(
-                        'h-7 px-3 text-[11px] font-semibold text-white rounded-lg transition-colors',
-                        activeLogTab === 'sewing' ? 'bg-primary hover:bg-primary/90'
-                          : activeLogTab === 'kancing' ? 'bg-violet-500 hover:bg-violet-600'
-                            : 'bg-emerald-500 hover:bg-emerald-600',
-                      )}
-                    >
-                      ➕ Create
-                    </button>
-                  }
                 />
 
                 <LogTable
@@ -1664,7 +1668,7 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
               <span className="ml-auto shrink-0 text-[11px] text-muted-foreground" title="Request → Costing → Receive → Prepare → Cutting">7 tahap</span>
             </div>
             <div className="min-h-0 flex-1 overflow-x-auto pb-4" aria-label="Production Kanban board">
-              <div className="grid h-full min-w-[1960px] grid-cols-7 grid-rows-1 items-stretch gap-3">
+              <div className="grid h-full min-w-[2240px] grid-cols-8 grid-rows-1 items-stretch gap-3">
                 {productionLifecycleSteps.map(col => {
                   const status = col.status;
                   const groups = kanbanGroups.filter(g => productionBoardStageForGroup(g, preparations, lifecycleStages) === status);
@@ -1741,7 +1745,7 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
                     >
                       {stageBusy ? 'Memproses…' : 'Ajukan ke Costing'}
                     </Button>}
-                    {!readOnly && canApproveProductionCosting(currentLifecycleStage, EDIT_ANY_STAGE ? 'owner' : profile.role) && <Button
+                    {!readOnly && canViewFinance && canApproveProductionCosting(currentLifecycleStage, EDIT_ANY_STAGE ? 'owner' : profile.role) && <Button
                       variant="secondary"
                       size="sm"
                       className="h-8 shrink-0 whitespace-nowrap text-[11px]"
@@ -1860,7 +1864,17 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenSewi
                     /></Suspense>}
                   </section>;
                 })()}
+                canViewFinance={canViewFinance}
+                deliveryContent={(() => {
+                  if (!canViewFinance || deliveryAccess === 'none') return <p className="text-sm">Tidak ada akses Delivery.</p>;
+                  if (!requestOrderId || !selectedGroup.workOrders.every(wo => wo.sourceOrderId === requestOrderId)) {
+                    return <p className="text-sm">Order sumber Delivery tidak tersedia.</p>;
+                  }
+                  return <DeliveryPage key={requestOrderId} orderId={requestOrderId}
+                    access={currentLifecycleStage === 'DELIVERY' && !readOnly ? deliveryAccess : 'view'} />;
+                })()}
                 costingContent={(() => {
+                  if (!canViewFinance) return <p className="text-sm">Tidak ada akses Costing.</p>;
                   const orderId = selectedGroup.sourceOrderId ?? selectedGroup.workOrders[0]?.sourceOrderId;
                   return orderId ? <CostingPanel orderId={orderId} readOnly={readOnly} /> : <p className="text-sm">Harga tidak tersedia: tautan order sumber legacy tidak ada.</p>;
                 })()}

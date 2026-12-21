@@ -16,6 +16,7 @@ export function effectiveRules(system: Rules, custom: Rules): Rules {
 export function routeView(path: string, fallback: string) {
   if (/^\/laporan(?:\/|$)/.test(path)) return 'laporan-target-jahit';
   if (/^\/terima\/?$/.test(path)) return 'receive-barang';
+  if (path === '/approval-center') return path.slice(1);
   if (path === '/sampling' || path === '/qr-operator' || path === '/atur-akses') return path.slice(1);
   return fallback;
 }
@@ -23,6 +24,16 @@ export function routeView(path: string, fallback: string) {
 // An additional ceiling, never a grant: existing role and row checks still apply.
 export function moduleLimit(access: Access, view: string): AccessLevel {
   if (access.role === 'owner') return 'full';
+  if (view === 'delivery') {
+    if (!['inventory','finance'].includes(access.role)) return 'none';
+    const ceiling = effectiveRules({ delivery: access.rules['production-monitoring'] ?? 'full' }, access.rules).delivery;
+    return access.role === 'finance' && ceiling !== 'none' ? 'view' : ceiling;
+  }
+  if (view === 'material-inventory') {
+    if (!['inventory','finance'].includes(access.role)) return 'none';
+    const ceiling = effectiveRules({ 'material-inventory': access.rules['register-material'] ?? 'full' }, access.rules)['material-inventory'];
+    return access.role === 'finance' && ceiling !== 'none' ? 'view' : ceiling;
+  }
   if (view === 'atur-akses') return 'none';
   const key = ['order-entry','sewing-entry','kancing-entry','finishing-entry'].includes(view)
     ? 'production-monitoring' : view === 'qr-prototype' ? 'qr-operator' : view;

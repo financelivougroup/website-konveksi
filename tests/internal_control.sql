@@ -1,0 +1,30 @@
+BEGIN;
+DO $qa$
+DECLARE f uuid:=(SELECT id FROM public.profiles WHERE role='finance' LIMIT 1); o uuid:=(SELECT id FROM public.profiles WHERE role='owner' LIMIT 1); s uuid:=(SELECT id FROM public.profiles WHERE role='staff' LIMIT 1); i uuid; mo date:='2022-02-01';
+BEGIN
+ PERFORM set_config('request.jwt.claim.sub',s::text,true); PERFORM set_config('request.jwt.claims',json_build_object('role','authenticated','sub',s)::text,true); SET LOCAL ROLE authenticated;
+ BEGIN PERFORM public.control_audit('{}'); RAISE EXCEPTION 'staff audit leaked'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ i:=public.control_request('CORRECTION','QA-06','Periksa harga','Ubah nominal');
+ IF NOT public.control_approvals() @> jsonb_build_array(jsonb_build_object('id',i,'canDecide',false)) THEN RAISE EXCEPTION 'missing personal request'; END IF;
+ PERFORM set_config('request.jwt.claim.sub',f::text,true); PERFORM set_config('request.jwt.claims',json_build_object('role','authenticated','sub',f)::text,true);
+ BEGIN PERFORM public.kpi_set_month(mo,true,'QA finance'); RAISE EXCEPTION 'finance unlocked'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN PERFORM public.control_decide(i,true,'finance'); RAISE EXCEPTION 'finance approved'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ IF (public.control_audit('{"query":"QA-06"}')->>'total')::int<>1 THEN RAISE EXCEPTION 'audit missing'; END IF;
+ PERFORM set_config('request.jwt.claim.sub',o::text,true); PERFORM set_config('request.jwt.claims',json_build_object('role','authenticated','sub',o)::text,true);
+ IF NOT public.control_approvals() @> jsonb_build_array(jsonb_build_object('id',i,'canDecide',true)) THEN RAISE EXCEPTION 'owner queue'; END IF;
+ PERFORM public.control_decide(i,true,'Sesuai dokumen');
+ IF NOT (public.control_audit('{"query":"QA-06"}')->'rows' @> '[{"before":{"status":"PENDING"},"after":{"status":"APPROVED"},"action":"APPROVE"}]') THEN RAISE EXCEPTION 'diff'; END IF;
+ PERFORM public.kpi_set_month(mo,true,'QA owner');
+ IF NOT public.control_periods() @> '[{"closed":true,"month":"2022-02","reason":"QA owner"}]' THEN RAISE EXCEPTION 'month'; END IF;
+ RESET ROLE;
+ BEGIN UPDATE public.invoice_payments SET payment_date=mo WHERE id=(SELECT id FROM public.invoice_payments LIMIT 1); RAISE EXCEPTION 'closed write'; EXCEPTION WHEN raise_exception THEN IF SQLERRM NOT LIKE 'Periode %' THEN RAISE; END IF; END;
+ BEGIN DELETE FROM public.invoices WHERE id=(SELECT invoice_id FROM public.invoice_payments LIMIT 1); RAISE EXCEPTION 'paid delete'; EXCEPTION WHEN raise_exception THEN IF SQLERRM NOT LIKE 'Invoice dengan%' THEN RAISE; END IF; END;
+ SET LOCAL ROLE authenticated; PERFORM public.kpi_set_month(mo,false,'Buka koreksi');
+ IF NOT public.control_periods() @> '[{"closed":false,"reason":"Buka koreksi"}]' THEN RAISE EXCEPTION 'reopen'; END IF;
+ RESET ROLE;
+ BEGIN UPDATE public.production_orders SET sampling_bom_snapshot=null WHERE id=(SELECT id FROM public.production_orders WHERE status='PULLED' AND sampling_bom_snapshot IS NOT NULL LIMIT 1); RAISE EXCEPTION 'bom edit'; EXCEPTION WHEN raise_exception THEN IF SQLERRM NOT LIKE 'BOM sudah%' THEN RAISE; END IF; END;
+ BEGIN DELETE FROM public.control_events; RAISE EXCEPTION 'mutable'; EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'AUDIT_IMMUTABLE' THEN RAISE; END IF; END;
+ IF has_function_privilege('anon','public.control_audit(jsonb)','EXECUTE') OR has_table_privilege('authenticated','public.control_events','INSERT') OR has_table_privilege('authenticated','public.bulan_status','UPDATE') THEN RAISE EXCEPTION 'bad grants';END IF;
+END $qa$;
+SELECT 'PASS' result;
+ROLLBACK;

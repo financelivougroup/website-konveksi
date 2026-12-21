@@ -3,6 +3,7 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import {
   markerOutputRows,
+  markerOutputRowsByColor,
   markerOutputTotals,
   remnantColors,
   roundTo2,
@@ -36,6 +37,21 @@ test('output rows use pcs × metres/piece and metres × 1.0936, rounded to 2 dec
   // Yard diturunkan dari meter yang tampil, bukan dari nilai mentah.
   for (const row of rows) assert.equal(row.yards, roundTo2(row.metres * METRES_PER_YARD));
   assert.equal(METRES_PER_YARD, 1.0936);
+});
+
+test('output rows by color use each color marker m/pcs, not one blended rate', () => {
+  const rows = markerOutputRowsByColor(plans, { black: 1.2, IVORY: 2 });
+  assert.deepEqual(rows.map(row => [row.color, row.size, row.pcs, row.metresPerPiece, row.metres]), [
+    ['Black', 'M', 20, 1.2, 24],
+    ['Black', 'L', 38, 1.2, 45.6],
+    ['Ivory', 'M', 40, 2, 80],
+  ]);
+  // Warna rencana tanpa marker (atau rate kosong) tidak ditampilkan.
+  assert.deepEqual(markerOutputRowsByColor(plans, { Black: 1.2 }), markerOutputRows(plans.filter(p => p.color === 'Black'), 1.2));
+  assert.deepEqual(markerOutputRowsByColor(plans, { Black: 1.2, Ivory: 0 }), markerOutputRows(plans.filter(p => p.color === 'Black'), 1.2));
+  assert.deepEqual(markerOutputRowsByColor(plans, {}), []);
+  assert.deepEqual(markerOutputRowsByColor([{ ...plans[0], color: null }], { black: 1.2 }), []);
+  assert.deepEqual(markerOutputRowsByColor([{ ...plans[0], plannedQuantity: null }], { black: 1.2 }), []);
 });
 
 test('footer totals sum pcs, the displayed metres, and yards', () => {
@@ -81,25 +97,20 @@ test('sisa kain lists each trimmed color once, in plan order', () => {
   ]), ['Black', 'Ivory']);
 });
 
-test('output table waits for a saved gelar while sisa kain stays available', () => {
+test('output table uses marker rows per color and waits for them instead of a blended rate', () => {
   const body = component.split('export function MarkerOutput')[1];
-  assert.match(body, /const hasGelar = typeof metresPerPiece === 'number' && Number\.isFinite\(metresPerPiece\) && metresPerPiece > 0/);
-  // Guard hanya menahan render bila belum ada gelar DAN tidak ada warna rencana.
-  assert.match(body, /if \(!hasGelar && colors\.length === 0\) return null;/);
-  // Tanpa gelar tabel dibiarkan kosong: tidak ada angka palsu dan tidak ada
-  // kartu/placeholder "belum ada gelar" (permintaan user).
+  assert.match(component, /markerRows: readonly orders\.MarkerGelarRow\[\];/);
+  assert.match(component, /const rows = useMemo\(\(\) => markerOutputRowsByColor\(plans, mppByColor\), \[plans, mppByColor\]\);/);
+  assert.doesNotMatch(body, /metresPerPiece=\{metresPerPiece\}/);
   assert.doesNotMatch(body, /Belum ada gelar|Simpan gelar kain/);
-  assert.doesNotMatch(body, />Gelar</, 'kartu GELAR dihapus dari Output per design');
-  assert.match(body, /\{rows\.map\(row => <TableRow key=\{row\.variationId\}>/);
-  assert.ok(body.indexOf('Output per design') < body.indexOf('Foto | Sisa kain'));
-  // Kolom TTD dihapus dari output per design.
   assert.doesNotMatch(body, /<TableHead>TTD<\/TableHead>/);
   assert.doesNotMatch(body, /finalizedAt/);
+  assert.match(body, /\{rows\.map\(row => \{/);
+  assert.ok(body.indexOf('Output per design') < body.indexOf('aria-label="Sisa kain"'));
 });
 
 test('output table shows per-piece consumption between Pcs and the totals, plus footer yards', () => {
   const body = component.split('export function MarkerOutput')[1];
-  // Header per-pcs wajib ada, dan urutannya: Pcs -> per-pcs meter -> per-pcs yard -> total meter.
   assert.match(body, /<TableHead className="!text-right">Konsumsi kain \/ pcs \(meter\)<\/TableHead>/);
   assert.match(body, /<TableHead className="!text-right">Konsumsi kain \/ pcs \(yard\)<\/TableHead>/);
   const pcsHead = body.indexOf('>Pcs</TableHead>');
@@ -107,63 +118,91 @@ test('output table shows per-piece consumption between Pcs and the totals, plus 
   const perPcsYard = body.indexOf('Konsumsi kain / pcs (yard)</TableHead>');
   const totalMeter = body.indexOf('Konsumsi kain (meter)</TableHead>');
   assert.ok(pcsHead > 0 && pcsHead < perPcsMeter && perPcsMeter < perPcsYard && perPcsYard < totalMeter);
-  // Baris membaca field per-pcs dari markerOutputRows, bukan hitung ulang di JSX.
   assert.match(body, /\{decimal\(row\.metresPerPiece\)\}/);
   assert.match(body, /\{decimal\(row\.yardsPerPiece\)\}/);
-  // Footer menampilkan total yard di kolomnya sendiri (span kosong colSpan=2
-  // hanya tersisa untuk dua kolom per-pcs yang tidak dijumlahkan).
   assert.match(body, /\{decimal\(totals\.yards\)\}/);
   const footerYardCell = body.indexOf('{decimal(totals.yards)}');
   const emptySpan = body.indexOf('<TableCell colSpan={2} />', body.indexOf('<tfoot>'));
-  assert.ok(emptySpan > 0 && emptySpan < footerYardCell, 'span kosong footer hanya untuk kolom per-pcs');
+  assert.ok(emptySpan > 0 && emptySpan < footerYardCell);
 });
 
-test('remnant block is read only while the Prepare panel is locked', () => {
-  assert.match(component, /disabled=\{locked \|\| busy \|\| loading\}/);
-  assert.match(component, /disabled=\{locked \|\| busy \|\| loading \|\| uploadingColor !== null\}/);
-  assert.match(component, /\{!locked && colors\.length > 0 && <div className="flex items-center gap-3">/);
-  assert.match(component, /saveMarkerRemnants\(\{ orderId, rows: payload \}\)/);
+test('shared marker output rows show a Bersama badge when total pcs/gelar exceeds own pcs/gelar', () => {
+  assert.match(component, /const shared = !!marker && \(marker\.totalPcsPerGelar \?\? 0\) > marker\.pcsPerGelar;/);
+  assert.match(component, /\{shared && <Badge[^>]*>Bersama<\/Badge>\}/);
+});
+
+test('sisa kain block is one row per marker with quantity, status, PIC, date, notes and photo', () => {
+  assert.match(component, /aria-label=\{`Sisa kain \$\{marker\.color\} \(meter\)`\}/);
+  assert.match(component, /<SelectValue placeholder="Pilih status" \/>/);
+  assert.match(component, /<SelectItem value="RETURNED">Dikembalikan ke client<\/SelectItem>/);
+  assert.match(component, /<SelectItem value="KEPT">Disimpan di konveksi<\/SelectItem>/);
+  assert.match(component, /<SelectValue placeholder="Pilih PIC" \/>/);
+  assert.match(component, /\{people\.map\(person => <SelectItem/);
+  assert.match(component, /aria-label=\{`Tanggal sisa kain \$\{marker\.color\}`\}/);
+  assert.match(component, /aria-label=\{`Notes sisa kain \$\{marker\.color\}`\}/);
   assert.match(component, /uploadMarkerRemnantPhoto\(orderId, color, file\)/);
+  assert.match(component, /aria-label=\{`Status sisa kain \$\{marker\.color\}`\}/);
+  assert.match(component, /\{marker\.workCode && <span/);
 });
 
-test('Prepare mounts the marker output below the photos and above the BOM', () => {
+test('sisa kain saves only own markers, requires RETURNED/KEPT, and validates quantityM >= 0', () => {
+  assert.match(component, /if \(!marker\.isOwner\) continue;/);
+  assert.match(component, /if \(!Number\.isFinite\(quantityM\) \|\| quantityM < 0\)/);
+  assert.match(component, /Sisa kain \$\{marker\.color\} harus angka 0 atau lebih/);
+  assert.match(component, /if \(entry\.status !== 'RETURNED' && entry\.status !== 'KEPT'\)/);
+  assert.match(component, /Pilih status sisa kain \$\{marker\.color\}/);
+  assert.match(component, /markerId: marker\.markerId,/);
+  assert.match(component, /orders\.saveMarkerRemnants\(\{ orderId, rows: payload \}\)/);
+  assert.match(component, /statusPending\.current = list\.some\(row => row\.isOwner && row\.status !== 'RETURNED' && row\.status !== 'KEPT'\);/);
+});
+
+test('sisa kain rows are read-only while locked or when the marker belongs to another order', () => {
+  assert.match(component, /const formDisabled = locked \|\| busy \|\| loading;/);
+  assert.match(component, /const rowDisabled = formDisabled \|\| uploadingId !== null \|\| !marker\.isOwner;/);
+  assert.match(component, /Ikut marker \{ownerLabel\(marker, markerRows\)\}/);
+  assert.match(component, /\{!locked && ownerRows\.length > 0 && <div className="flex items-center gap-3">/);
+  assert.match(component, /disabled=\{busy \|\| loading \|\| uploadingId !== null\}/);
+});
+
+test('Prepare mounts the marker output with marker rows, then Material Client summary, then BOM', () => {
   const gelar = panel.indexOf('<GelarKainCard');
   const output = panel.indexOf('<MarkerOutput');
-  // BOM pada Prepare kini AccessoryBomCard (BOM aksesoris), bukan tabel kain.
+  const summary = panel.indexOf('<MaterialClientSummaryCard');
   const bom = panel.indexOf('<AccessoryBomCard');
-  assert.ok(gelar > 0 && output > gelar && bom > output);
-  assert.match(panel, /metresPerPiece=\{metresPerPiece\} totalPanjang=\{savedTotals\.meter\} totalLembar=\{savedTotals\.lembar\}/);
-  assert.match(panel, /locked=\{locked\} onSaved=\{onRemnantsSaved\}/);
-  assert.doesNotMatch(panel, /MarkerEditor|marker=\{value\.marker\}/);
+  assert.ok(gelar > 0 && output > gelar && summary > output && bom > summary);
+  assert.match(panel, /markerRows=\{savedGelar\?\.rows \?\? \[\]\} people=\{people\}/);
+  assert.match(panel, /onPendingChange=\{setRemnantsPending\}/);
+  assert.match(panel, /<MaterialClientSummaryCard orderId=\{orderId\} refreshKey=\{summaryVersion\} \/>/);
+  assert.doesNotMatch(panel, /metresPerPiece=\{metresPerPiece\}/);
 });
 
 test('marker photo card shows the whole photo at natural size: max-w-full, no w-full, tall allowance', () => {
   const img = photoCard.match(/<img src=\{url\} alt=\{alt\} className="([^"]+)"/)?.[1] ?? '';
   assert.ok(img, 'MarkerPhotoCard harus me-render satu <img> foto');
-  assert.doesNotMatch(img, /max-h-\[280px\]/, 'clamp 280px membuat foto potrait terlihat terpotong');
-  assert.doesNotMatch(img, /max-h-\[520px\]/, 'pagu 520px diganti allowance viewport agar tidak mengecilkan foto portrait');
-  assert.doesNotMatch(img, /(^|\s)w-full(\s|$)/, 'w-full memaksa lebar 100% lalu max-h mengecilkan foto portrait');
-  assert.doesNotMatch(img, /object-cover/, 'object-cover meng-crop foto marker');
-  assert.match(img, /object-contain/, 'object-contain wajib agar foto tidak di-crop');
-  assert.match(img, /max-w-full/, 'max-w-full membatasi lebar kartu tanpa memaksa foto selebar kartu');
-  assert.match(img, /h-auto/, 'tinggi mengikuti rasio alami foto');
-  assert.match(img, /max-h-\[80vh\]/, 'allowance tinggi memakai viewport, bukan pagu piksel kecil');
-  assert.doesNotMatch(photoCard, /overflow-hidden/, 'container tidak boleh meng-crop dengan overflow');
-  assert.match(photoCard, /Belum ada foto/, 'empty state tetap ada');
-  assert.match(photoCard, /<SamplingMediaField/, 'tombol upload tetap ada');
-  assert.doesNotMatch(photoCard, /Tambah \/ ganti foto/, 'caption "Tambah / ganti foto" dihapus atas permintaan user');
+  assert.doesNotMatch(img, /max-h-\[280px\]/);
+  assert.doesNotMatch(img, /max-h-\[520px\]/);
+  assert.doesNotMatch(img, /(^|\s)w-full(\s|$)/);
+  assert.doesNotMatch(img, /object-cover/);
+  assert.match(img, /object-contain/);
+  assert.match(img, /max-w-full/);
+  assert.match(img, /h-auto/);
+  assert.match(img, /max-h-\[80vh\]/);
+  assert.doesNotMatch(photoCard, /overflow-hidden/);
+  assert.match(photoCard, /Belum ada foto/);
+  assert.match(photoCard, /<SamplingMediaField/);
+  assert.doesNotMatch(photoCard, /Tambah \/ ganti foto/);
 });
 
-test('remnant photo shows the whole photo at natural size: max-w-full, no w-full, no fixed aspect crop', () => {
+test('remnant photo shows the whole photo at natural size: max-w-full, no fixed aspect crop', () => {
   const img = component.match(/<img src=\{preview\} alt=\{`Sisa kain \$\{color\}`\} className="([^"]+)"/)?.[1] ?? '';
   assert.ok(img, 'MarkerOutput harus me-render <img> foto sisa kain');
-  assert.doesNotMatch(component, /object-cover/, 'object-cover meng-crop foto sisa kain');
-  assert.doesNotMatch(component, /aspect-\[4\/3\]/, 'kotak aspect-[4/3] tetap meng-crop foto sisa kain');
-  assert.doesNotMatch(component, /overflow-hidden/, 'container sisa kain tidak boleh meng-crop dengan overflow');
-  assert.doesNotMatch(img, /(^|\s)w-full(\s|$)/, 'w-full memaksa lebar kartu pada foto sisa kain');
-  assert.doesNotMatch(img, /max-h-\[(280|320|520)px\]/, 'pagu piksel kecil pada foto sisa kain diganti allowance viewport');
-  assert.match(img, /object-contain/, 'foto sisa kain harus object-contain agar tampil utuh');
-  assert.match(img, /max-w-full/, 'foto sisa kain alami dibatasi max-w-full');
-  assert.match(img, /h-auto/, 'foto sisa kain mengikuti rasio alami');
-  assert.match(img, /max-h-\[80vh\]/, 'foto sisa kain memakai allowance viewport');
+  assert.doesNotMatch(component, /object-cover/);
+  assert.doesNotMatch(component, /aspect-\[4\/3\]/);
+  assert.doesNotMatch(component, /overflow-hidden/);
+  assert.doesNotMatch(img, /(^|\s)w-full(\s|$)/);
+  assert.doesNotMatch(img, /max-h-\[(280|320|520)px\]/);
+  assert.match(img, /object-contain/);
+  assert.match(img, /max-w-full/);
+  assert.match(img, /h-auto/);
+  assert.match(img, /max-h-\[80vh\]/);
 });

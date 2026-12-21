@@ -15,7 +15,7 @@ import type { KanbanGroup } from '@/lib/kanban';
 import type { InvoiceRow } from '@/types/pipeline';
 
 /** Read-only stage entry: invoice creation remains exclusively in the production service. */
-export function OrderLifecycleResult({ group, invoiced }: { group: KanbanGroup; invoiced: boolean }) {
+export function OrderLifecycleResult({ group, invoiced, canViewFinance }: { group: KanbanGroup; invoiced: boolean; canViewFinance: boolean }) {
   const orderId = group.sourceOrderId ?? group.workOrders[0]?.sourceOrderId;
   const [result, setResult] = useState<{ invoice: InvoiceRow | null; priceReady: boolean; error: string | null } | null>(null);
   const [paymentOpen, setPaymentOpen] = useState(false);
@@ -23,37 +23,39 @@ export function OrderLifecycleResult({ group, invoiced }: { group: KanbanGroup; 
   const [feedback, setFeedback] = useState('');
   useEffect(() => {
     let cancelled = false;
-    if (!orderId) return;
+    if (!canViewFinance || !orderId) return;
     Promise.all([fetchInvoiceByProductionOrderId(orderId), fetchById(orderId)]).then(([invoice, order]) => {
       if (!cancelled) setResult({ invoice: invoice.data, priceReady: Boolean(order.data?.pricing.complete && order.data.pricing.totalPerPiece > 0), error: invoice.error?.message ?? order.error?.message ?? null });
     }).catch(error => { if (!cancelled) setResult({ invoice: null, priceReady: false, error: String(error) }); });
     return () => { cancelled = true; };
-  }, [orderId, revision]);
+  }, [canViewFinance, orderId, revision]);
   const readiness = checkGroupInvoiceReadiness(group.workOrders.map(wo => ({ status: wo.derivedStatus, quantity: wo.quantity })));
   return <section className="space-y-4 p-5 text-[13px]">
-    <h2 className="font-semibold">{invoiced ? 'Invoice & pembayaran' : 'Hasil akhir produksi'}</h2>
+    <h2 className="font-semibold">{canViewFinance && invoiced ? 'Invoice & pembayaran' : 'Hasil akhir produksi'}</h2>
     <p>{readiness.totalPcs.toLocaleString('id-ID')} pcs · {readiness.variationCount} variasi</p>
     <Card className={BOM_TABLE_CARD}><CardContent className={BOM_TABLE_CONTENT}>
       <Table className={BOM_TABLE}><TableHeader><TableRow>{['Warna / Size', 'Qty', 'Cutting', 'Sewing', 'Kancing', 'Finishing'].map((label, index) => <TableHead key={label} className={index > 0 ? '!text-right' : undefined}>{label}</TableHead>)}</TableRow></TableHeader>
         <TableBody>{group.workOrders.map(wo => <TableRow key={wo.id}><TableCell>{wo.warna} / {wo.size}</TableCell>{[wo.quantity, wo.cuttingTotal ?? 0, wo.sewingTotal ?? 0, wo.kancingTotal ?? 0, wo.finishingTotal ?? 0].map((qty, i) => <TableCell className="text-right tabular-nums" key={i}>{qty.toLocaleString('id-ID')}</TableCell>)}</TableRow>)}</TableBody>
       </Table>
     </CardContent></Card>
-    {!orderId ? <p>Order sumber tidak tersedia; invoice tidak dapat dimuat.</p> : !result ? <p>Memuat kesiapan invoice…</p> : result.error ? <Alert variant="destructive"><AlertDescription>{result.error}</AlertDescription></Alert> : <>
-      {result.invoice ? <div className="space-y-3 rounded-md border p-4">
-        <h3 className="font-semibold">{result.invoice.invoiceCode}</h3>
-        <p>Status invoice: {result.invoice.financeValidation}</p>
-        <p>Total tagihan: {formatCurrency(result.invoice.totalAmount)}</p>
-        <p>{result.invoice.pcsLinked.toLocaleString('id-ID')} pcs · seluruh kode produksi</p>
-        {invoiced && <>
-          <Button variant="outline" onClick={() => setPaymentOpen(true)}>Lihat pembayaran</Button>
-          <Collapsible>
-            <CollapsibleTrigger asChild><Button variant="outline">Dokumen invoice</Button></CollapsibleTrigger>
-            <CollapsibleContent><div className="mt-3 overflow-auto rounded-md border"><InvoiceImage inline invoice={result.invoice} workOrder={group.workOrders[0] ?? null} /></div></CollapsibleContent>
-          </Collapsible>
-        </>}
-      </div> : null}
+    {canViewFinance && <>
+      {!orderId ? <p>Order sumber tidak tersedia; invoice tidak dapat dimuat.</p> : !result ? <p>Memuat kesiapan invoice…</p> : result.error ? <Alert variant="destructive"><AlertDescription>{result.error}</AlertDescription></Alert> : <>
+        {result.invoice ? <div className="space-y-3 rounded-md border p-4">
+          <h3 className="font-semibold">{result.invoice.invoiceCode}</h3>
+          <p>Status invoice: {result.invoice.financeValidation}</p>
+          <p>Total tagihan: {formatCurrency(result.invoice.totalAmount)}</p>
+          <p>{result.invoice.pcsLinked.toLocaleString('id-ID')} pcs · seluruh kode produksi</p>
+          {invoiced && <>
+            <Button variant="outline" onClick={() => setPaymentOpen(true)}>Lihat pembayaran</Button>
+            <Collapsible>
+              <CollapsibleTrigger asChild><Button variant="outline">Dokumen invoice</Button></CollapsibleTrigger>
+              <CollapsibleContent><div className="mt-3 overflow-auto rounded-md border"><InvoiceImage inline invoice={result.invoice} workOrder={group.workOrders[0] ?? null} /></div></CollapsibleContent>
+            </Collapsible>
+          </>}
+        </div> : null}
+      </>}
+      {feedback && <p role="status">{feedback}</p>}
+      {result?.invoice && <PaymentModal open={paymentOpen} invoice={result.invoice} onClose={() => setPaymentOpen(false)} onSaved={() => { setPaymentOpen(false); setRevision(value => value + 1); }} onError={setFeedback} onSuccess={setFeedback} />}
     </>}
-    {feedback && <p role="status">{feedback}</p>}
-    {result?.invoice && <PaymentModal open={paymentOpen} invoice={result.invoice} onClose={() => setPaymentOpen(false)} onSaved={() => { setPaymentOpen(false); setRevision(value => value + 1); }} onError={setFeedback} onSuccess={setFeedback} />}
   </section>;
 }

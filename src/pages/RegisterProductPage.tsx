@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
 import { ArrowUpDown, LayoutGrid, List, Plus, Search } from 'lucide-react';
 import { AppSelect } from '@/components/AppSelect';
 import { Button } from '@/components/ui/button';
@@ -71,12 +72,15 @@ export function RegisterProductPage() {
     <div className="flex min-h-0 flex-1 flex-col gap-4 px-3 py-4 min-w-0">
       <div className="flex items-center justify-between gap-2">
         <h1 className="text-xl font-bold">Register Produk</h1>
-        {canWrite && (
-          <Button className="rounded-full" onClick={() => setCreating(true)}>
-            <Plus />
-            Create
-          </Button>
-        )}
+        <div className="flex items-center gap-2">
+          {canWrite && (
+            <Button className="rounded-full" onClick={() => setCreating(true)}>
+              <Plus />
+              Create
+            </Button>
+          )}
+          <ActivityLogButton />
+        </div>
       </div>
       {creating && canWrite && (
         <CreateDesign

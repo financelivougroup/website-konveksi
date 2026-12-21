@@ -65,7 +65,9 @@ test('Produksi owns Production Order, Sampling, Planning, Target, Stasiun QR and
       ['planning-produksi', 'Planning Produksi'],
       ['target-jahit', 'Target Jahit'],
       ['qr-operator', 'Stasiun QR'],
-      ['receive-barang', 'Receive Material'],
+      ['receive-barang', 'Inbound · Receive Material'],
+      ['material-inventory', 'Material Inventory'],
+      ['delivery', 'Outbound · Delivery'],
     ],
   );
   // Id teknis tetap 'receive-barang' supaya deep-link lama tidak patah.
@@ -114,14 +116,16 @@ test('QR station only appears when enabled and demo label lands right after it',
     'planning-produksi',
     'target-jahit',
     'receive-barang',
+    'material-inventory',
+    'delivery',
   ]);
   assert.deepEqual(
     plain(nav.moduleEntries(produksi, { qrOperatorEnabled: true }).map((item) => item.id)),
-    ['production-monitoring', 'sampling', 'planning-produksi', 'target-jahit', 'qr-operator', 'receive-barang'],
+    ['production-monitoring', 'sampling', 'planning-produksi', 'target-jahit', 'qr-operator', 'receive-barang', 'material-inventory', 'delivery'],
   );
   assert.deepEqual(
     plain(nav.moduleEntries(produksi, { qrOperatorEnabled: true, qrPrototypeLabel: 'Stasiun QR (Demo)' }).map((item) => item.label)),
-    ['Production Order', 'Sampling', 'Planning Produksi', 'Target Jahit', 'Stasiun QR', 'Stasiun QR (Demo)', 'Receive Material'],
+    ['Production Order', 'Sampling', 'Planning Produksi', 'Target Jahit', 'Stasiun QR', 'Stasiun QR (Demo)', 'Inbound · Receive Material', 'Material Inventory', 'Outbound · Delivery'],
   );
 });
 
@@ -529,6 +533,8 @@ test('qrOperatorEnabled flows AppSidebar -> NavRail -> ModulePopover -> NavMain 
     'target-jahit',
     'qr-operator',
     'receive-barang',
+    'material-inventory',
+    'delivery',
   ]);
 
   // Same path with the flag off: Stasiun QR is absent.

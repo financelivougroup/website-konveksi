@@ -9,7 +9,7 @@ import type { ModuleId } from '@/types';
 
 interface AppSidebarProps {
   canOpen?: (view: string) => boolean;
-  currentView: ModuleId | 'atur-akses' | 'qr-prototype' | 'qr-operator';
+  currentView: ModuleId | 'approval-center' | 'atur-akses' | 'qr-prototype' | 'qr-operator';
   onSwitchView: (view: string) => void;
   renames?: Record<string, string>;
   samplingActive?: boolean;

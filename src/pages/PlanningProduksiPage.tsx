@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
-import { Plus, RefreshCw, Search, Sparkles, Trash2, Upload } from 'lucide-react';
+import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
+import { Plus, Search, Sparkles, Trash2, Upload } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatMonthYearFromYm } from '@/lib/monthYear';
 import { T_TOOLBAR_BTN, T_TOOLBAR_BTN_IDLE, T_SOFT_BADGE_TONE, T_CODE, TABLE_TEMPLATE_WRAPPER, TABLE_TEMPLATE_EDGE_PAD } from '@/lib/tableStyles';
@@ -558,9 +559,6 @@ export function PlanningProduksiPage() {
             <h1 className="text-[17px] font-semibold tracking-tight text-slate-900">Planning Produksi</h1>
           </div>
           <div className="flex flex-wrap items-center justify-end gap-2.5">
-            <Button onClick={refresh} variant="outline" size="sm" className="h-8 px-3.5">
-              <RefreshCw className="w-3.5 h-3.5 mr-2" /> Refresh
-            </Button>
             <Button
               onClick={handleGenerate}
               disabled={generating || selectedRows.size === 0}
@@ -578,6 +576,7 @@ export function PlanningProduksiPage() {
             <Button onClick={openCreate} size="sm" className="h-8 px-3.5 bg-primary hover:bg-primary/90">
               <Plus className="w-3.5 h-3.5 mr-2" /> Tambah Planning
             </Button>
+            <ActivityLogButton />
           </div>
         </div>
         {message && <div className="shrink-0 mb-3 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm text-blue-700">{message}</div>}

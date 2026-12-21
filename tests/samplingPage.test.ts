@@ -146,12 +146,12 @@ test('Sampling search matches compact Production input and submits full server q
   assert.ok(text(h.render()).includes('TEST shirt'));
   assert.equal(inputs.at(-1)?.afterRequestId, request.id); assert.equal(inputs.at(-1)?.search, 'Client MIX');
   typeSearch(h, 'new'); submitSearch(h); await tick(); assert.equal(inputs.at(-1)?.afterRequestId, null); assert.equal(inputs.at(-1)?.search, 'new');
-  h.click('Muat ulang'); await tick(); assert.equal(inputs.at(-1)?.search, 'new');
+  submitSearch(h); await tick(); assert.equal(inputs.at(-1)?.search, 'new');
   h.click('Hapus pencarian Sampling'); await tick();
   assert.equal(searchInput(h).props.value, ''); assert.equal('search' in inputs.at(-1)!, false); assert.equal(inputs.at(-1)?.afterRequestId, null);
 });
 
-test('board follows all cursors atomically, deduplicates by revision and keeps prior cards on failure', async () => {
+test('board follows all cursors atomically, deduplicates by revision and reports continuation failure', async () => {
   const second = { ...request, id: 'second', sampleCode: 'SMP-92' };
   const third = { ...request, id: 'third', sampleCode: 'SMP-93' };
   const cursors: unknown[] = [];
@@ -167,10 +167,9 @@ test('board follows all cursors atomically, deduplicates by revision and keeps p
   assert.deepEqual(cursors, [null, request.id, second.id]);
   assert.equal(nodes(h.render()).filter(node => node.props['aria-label'] === 'Buka SMP-91').length, 1);
   assert.doesNotMatch(text(h.render()), /Stale|Muat lebih banyak/);
-  fail = true; h.click('Muat ulang'); await tick();
+  fail = true; submitSearch(h); await tick();
   assert.match(text(h.render()), /Continuation unavailable/);
-  assert.match(text(h.render()), /3 request dimuat/);
-  h.find('Button', 'Buka SMP-93');
+  assert.equal(nodes(h.render()).some(node => node.props['aria-label'] === 'Buka SMP-93'), false);
 });
 
 test('continuation is serialized and recovery-locked; search and delete replace accumulated results', async () => {
@@ -186,9 +185,9 @@ test('continuation is serialized and recovery-locked; search and delete replace 
     deleteRequest: async () => ({ data: { deleted: true }, error: null }),
   });
   h.render(); await tick();
-  h.click('Muat ulang'); await tick();
-  assert.equal(h.find('Button', 'Muat ulang')!.props.disabled, true);
-  h.click('Muat ulang'); assert.equal(inputs.length, 3);
+  submitSearch(h); await tick();
+  assert.equal(searchInput(h).props.disabled, true);
+  submitSearch(h); assert.equal(inputs.length, 3);
   finish(); await tick(); assert.ok(text(h.render()).includes('Second shirt'));
   typeSearch(h, 'server query'); submitSearch(h); await tick();
   assert.equal(inputs.at(-1)?.afterRequestId, null); assert.equal(text(h.render()).includes('Second shirt'), false);
@@ -201,8 +200,8 @@ test('continuation is serialized and recovery-locked; search and delete replace 
   assert.equal(text(h.render()).includes('Second shirt'), false); assert.equal(inputs.at(-1)?.afterRequestId, null);
   h.click('Buka SMP-91'); await tick(); await (h.panel().props.onStartAttempt as () => Promise<void>)();
   const before = inputs.length;
-  assert.equal(h.find('Button', 'Muat ulang')!.props.disabled, true);
-  h.click('Muat ulang'); await tick(); assert.equal(inputs.length, before);
+  assert.equal(searchInput(h).props.disabled, true);
+  submitSearch(h); await tick(); assert.equal(inputs.length, before);
 });
 
 test('Sampling lanes page independently by date then numeric SMP, reset on search and clamp after movement', async () => {
@@ -394,7 +393,7 @@ test('creating a request inserts the verified request into the list without bill
   assert.equal((h.panel().props.request as typeof request).id, created.id);
 });
 
-test('creation lives under the Request lane header and refresh is icon-only without noisy guidance', async () => {
+test('creation lives under the Request lane header without refresh button or noisy guidance', async () => {
   const h = harness(); h.render(); await tick();
   const tree = h.render();
   const lane = nodes(tree).find(node => node.props['data-sampling-stage'] === 'REQUEST'); assert.ok(lane);
@@ -405,20 +404,14 @@ test('creation lives under the Request lane header and refresh is icon-only with
   assert.match(String(create.props.className), /w-full/);
   assert.match(String(create.props.className), /justify-start/);
   assert.ok(nodes(create).some(node => node.type === 'Plus'));
-  const refresh = h.find('Button', 'Muat ulang');
-  assert.equal(text(refresh), '');
-  assert.equal(refresh.props['aria-label'], 'Muat ulang');
-  assert.equal(refresh.props.title, 'Muat ulang');
-  assert.equal(refresh.props.size, 'icon');
-  assert.equal(refresh.props.variant, 'outline');
-  assert.ok(nodes(refresh).some(node => node.type === 'RefreshCw'));
+  assert.equal(nodes(tree).some(node => node.type === 'Button' && node.props['aria-label'] === 'Muat ulang'), false);
+  assert.equal(nodes(tree).some(node => node.type === 'RefreshCw'), false);
   assert.ok(!text(tree).includes('Request baru'));
   assert.ok(!text(tree).includes('Request, attempt dan BOM per pcs.'));
   assert.ok(!text(tree).includes('Hanya Owner/Inventory'));
   const scope = nodes(tree).find(node => node.type === 'p' && text(node).includes('request dimuat')); assert.ok(scope);
   assert.match(String(scope.props.className), /sr-only/);
-  h.click('Muat ulang'); await tick();
-  assert.equal(h.calls.filter(call => call.method === 'list').length, 2);
+  assert.equal(h.calls.filter(call => call.method === 'list').length, 1);
 });
 
 test('empty Sampling board keeps all four lanes and honest loaded-page counts', async () => {

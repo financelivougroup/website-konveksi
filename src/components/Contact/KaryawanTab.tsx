@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState, useEffect, useMemo, useCallback, type ReactNode } from 'react';
-import { Loader2, Plus, RefreshCw, Search, Trash2 } from 'lucide-react';
+import { Loader2, Plus, Search, Trash2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { PermanentDeleteDialog } from '@/components/Modals/PermanentDeleteDialog';
 import { useAuth } from '@/contexts/AuthContext';
@@ -298,9 +298,6 @@ export function KaryawanTab({ tabs }: { tabs?: ReactNode } = {}) {
         <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
           {tabs}
           <div className="ml-auto flex items-center gap-2.5">
-            <button onClick={refresh} className="h-8 px-3.5 text-[12px] font-medium text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 hover:shadow-md hover:shadow-slate-200 transition-all flex items-center gap-2">
-              <RefreshCw className="w-3.5 h-3.5" /> Refresh
-            </button>
             <button onClick={openCreate} className="h-8 px-3.5 text-[12px] font-medium bg-primary text-white rounded-lg hover:bg-primary/90 hover:shadow-md hover:shadow-slate-300 transition-all flex items-center gap-2">
               <Plus className="w-3.5 h-3.5" /> Tambah Karyawan
             </button>

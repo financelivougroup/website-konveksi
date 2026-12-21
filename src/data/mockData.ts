@@ -1,6 +1,8 @@
 import type { ViewConfig, ModuleId } from '@/types';
 
 export const viewConfig: Record<ModuleId, ViewConfig> = {
+  'delivery': { title: 'Outbound · Delivery', editable: false, sync: false, columns: [] },
+  'material-inventory': { title: 'Material Inventory', editable: false, sync: false, columns: [] },
   'register-material': { title: 'Register Material', editable: false, sync: false, columns: [] },
   'production-monitoring': { title: 'Production Order', editable: false, sync: false, columns: [] },
   'sewing-entry': { title: 'Sewing Entry', editable: false, sync: false, columns: [] },
@@ -10,7 +12,7 @@ export const viewConfig: Record<ModuleId, ViewConfig> = {
   // tabel generik: kolom dikosongkan dan modulnya dikecualikan di App.tsx.
   'stock-monitoring': { title: 'Stock Monitoring', editable: false, sync: false, columns: [] },
   // Halaman input gudang: form + antrean sendiri, bukan tabel generik.
-  'receive-barang': { title: 'Receive Barang', editable: false, sync: false, columns: [] },
+  'receive-barang': { title: 'Inbound · Receive Material', editable: false, sync: false, columns: [] },
   'invoicing': {
     title: 'Invoicing',
     editable: true,
@@ -292,6 +294,8 @@ export const viewConfig: Record<ModuleId, ViewConfig> = {
 };
 
 export const mockData: Record<ModuleId, Record<string, unknown>[]> = {
+  'delivery': [],
+  'material-inventory': [],
   'register-material': [],
   'selesai-jahit': [
     { id: 1, workCode: 'CSC-001-Black-M', product: 'Kaos Polos', warna: 'Black', size: 'M', brand: 'Cassca', totalSelesaiJahit: 25, picPenjahit: 'Budi Santoso', tanggalLaporan: '2026-06-05', bulanTahun: 'Juni 2026', tanggal: '05 Jun', buktiBarang: 'img1.jpg' },

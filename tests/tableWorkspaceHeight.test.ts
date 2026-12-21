@@ -8,7 +8,7 @@ test('dashboard supplies a bounded dynamic viewport without changing sidebar pri
   const app = source('src/App.tsx');
   assert.match(app, /<SidebarProvider\b[^>]*\bclassName=(?:"h-dvh min-h-0 overflow-hidden"|\{cn\('h-dvh min-h-0 overflow-hidden'[^>]*\})[^>]*>/);
   assert.match(app, /<SidebarInset data-workspace="" className="min-h-0 overflow-hidden">/);
-  assert.match(app, /flex min-h-0 flex-1 flex-col overflow-auto/);
+  assert.match(app, /flex min-h-0(?: min-w-0)? flex-1 flex-col overflow-auto/);
 });
 
 test('fill height is opt-in, and workspace token has no viewport subtraction', () => {
@@ -52,7 +52,7 @@ test('production fills list and logs but not inline lifecycle details', () => {
   assert.match(production, /<div className="flex flex-1 min-h-0 flex-col overflow-hidden">\s*<DataTable\s+variant="plain"\s+fillHeight/);
   assert.doesNotMatch(production, /<div className=\{T_FILL\}>\s*<DataTable\s+variant="plain"\s+fillHeight\s+rowHeight="relaxed"/);
   assert.match(production, /<DataTable variant="plain" fillTemplate columns=\{CUTTING_COLUMNS\}/);
-  assert.match(source('src/components/Production/LogTable.tsx'), /fillHeight \? T_FILL : T_WRAP/);
+  assert.match(source('src/components/Production/LogTable.tsx'), /fillTemplate\s+fillHeight[\s\S]*rowHeight="relaxed"/);
 });
 
 test('material catalog fills while multi-section reports retain outer scrolling', () => {

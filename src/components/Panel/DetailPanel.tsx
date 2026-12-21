@@ -1,4 +1,4 @@
-import { X, RefreshCw } from 'lucide-react';
+import { X } from 'lucide-react';
 import { AppDatePicker } from '@/components/AppDatePicker';
 import { formatCurrency } from '@/lib/utils';
 import { formatMonthYearFromYm } from '@/lib/monthYear';
@@ -23,7 +23,7 @@ interface DetailPanelProps {
   onRefresh: () => void;
 }
 
-export function DetailPanel({ open, moduleId, row, isAddingNew, onClose, onSave, onDelete, canDelete = false, onRefresh }: DetailPanelProps) {
+export function DetailPanel({ open, moduleId, row, isAddingNew, onClose, onSave, onDelete, canDelete = false }: DetailPanelProps) {
   const config = getModuleConfig(moduleId);
   const editable = config.editable;
   const title = isAddingNew
@@ -104,13 +104,6 @@ export function DetailPanel({ open, moduleId, row, isAddingNew, onClose, onSave,
                 className="flex-1 flex items-center justify-center gap-1.5 px-4 py-2 text-[13px] font-medium text-slate-500 hover:text-slate-700 hover:bg-slate-50 rounded-lg transition-colors border border-gray-200"
               >
                 Close
-              </button>
-              <button
-                onClick={onRefresh}
-                className="flex-1 flex items-center justify-center gap-1.5 px-4 py-2 text-[13px] font-medium text-white bg-primary hover:bg-primary/90 rounded-lg transition-colors shadow-sm shadow-slate-300"
-              >
-                <RefreshCw className="w-4 h-4" />
-                Refresh Sync
               </button>
             </>
           )}

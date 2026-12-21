@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
 import { ListFilter, RefreshCw, Search } from 'lucide-react';
 import { AppSelect } from '@/components/AppSelect';
 import { toOptions } from '@/components/selectOptions';
@@ -115,6 +116,7 @@ export default function StockMonitoringPage() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-lg font-semibold">Low Stock Monitoring <Badge variant="secondary">Stok jual &lt; {LOW_STOCK_LIMIT} pcs</Badge></h1>
         <Button variant="outline" size="sm" disabled={loading} onClick={load}><RefreshCw className={loading ? 'animate-spin' : ''} />Muat ulang</Button>
+        <ActivityLogButton />
       </div>
       {error && <Alert variant="destructive"><AlertDescription>{result && 'Menampilkan data sebelumnya. '}{error}</AlertDescription></Alert>}
       {loading && !result && <Skeleton className="h-72 w-full" />}

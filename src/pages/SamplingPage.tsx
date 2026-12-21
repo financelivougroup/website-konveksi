@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, History, ImageOff, LockKeyhole, Plus, RefreshCw, Search, X } from 'lucide-react';
+import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
+import { Check, History, ImageOff, LockKeyhole, Plus, Search, X } from 'lucide-react';
 import { samplingAttemptNumber, samplingProductCode } from '@/lib/sampling';
 import { formatCardDate, formatDate } from '@/lib/dateFormat';
 import {
@@ -499,7 +500,7 @@ export function SamplingPage({ onUnresolvedChange, readOnly = false, allowDelete
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="min-w-0 text-xl font-semibold">Sampling</h1>
-        <Button variant="outline" size="icon" aria-label="Muat ulang" title="Muat ulang" className="shrink-0 rounded-lg border-blue-500 text-blue-600 hover:bg-blue-50 hover:text-blue-700" disabled={locked || loading} onClick={() => { void load(); }}><RefreshCw className="h-4 w-4" aria-hidden="true" /></Button>
+        <ActivityLogButton />
       </div>
     </div>
     {!selected && !createOpen && recoveryNotice}

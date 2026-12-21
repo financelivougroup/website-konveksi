@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
 import {
   Columns3,
   List,
@@ -193,12 +194,12 @@ function activeStaffs(rows: readonly RegisterPenjahitRow[]): Array<{ id: number;
     .sort((a, b) => a.nama.localeCompare(b.nama));
 }
 
-export function ExpensePage({ access }: { access: AccessLevel }) {
+export function ExpensePage({ access, initialApproval }: { access: AccessLevel; initialApproval?: string }) {
   const canEdit = access === 'edit' || access === 'full';
   const { profile } = useAuth();
   const [view, setView] = useState('kanban');
   const [mine, setMine] = useState(false);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(initialApproval ?? null);
   const [requests, setRequests] = useState<ExpenseApproval[]>([]);
   const [revision, setRevision] = useState(0);
   const canManage = profile.role === 'owner' || profile.role === 'finance';
@@ -571,6 +572,7 @@ export function ExpensePage({ access }: { access: AccessLevel }) {
             <TabsTrigger value="table" className="gap-1 text-xs"><List className="size-4" />Table List</TabsTrigger>
           </TabsList></Tabs>
           {canEdit && <Button size="sm" disabled={loading} onClick={() => { setEditTarget(null); setDialogOpen(true); }}><Plus />Create</Button>}
+          <ActivityLogButton />
         </div>
         {loading ? <p role="status" className="text-sm">Memuat Expense…</p>
           : errorMessage && <p role="alert" className="text-sm text-destructive">{errorMessage}</p>}

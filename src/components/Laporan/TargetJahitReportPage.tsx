@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/contexts/AuthContext';
 import { buildPersonAccumTotals, enrichTargetRows, sewingRateTotal, type EnrichedTargetRow } from '@/lib/targetCompute';
@@ -164,7 +165,7 @@ export function TargetJahitReportPage() {
       {loading ? <Skeleton className="h-64 rounded-xl" /> : rows.some(row => row.posisi?.trim().toLowerCase() === 'penjahit') ? (
         <TargetDashboard canSeeCost={canSeeCost} sources={sources} rows={rows} refresh={load} recap={canSeeCost ? recap : undefined} />
       ) : <div className="flex items-center gap-3 py-4 text-sm">
-        {!error && 'Belum ada target jahit.'}<Button variant="outline" onClick={load}>Muat ulang</Button>
+        {!error && 'Belum ada target jahit.'}<Button variant="outline" onClick={load}>Muat ulang</Button><ActivityLogButton className="ml-auto" />
       </div>}
     </main>
   );

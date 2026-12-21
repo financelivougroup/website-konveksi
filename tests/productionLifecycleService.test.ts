@@ -28,8 +28,8 @@ function harness(responses: { data: unknown; error: unknown }[]) {
 const plain = (value: unknown) => JSON.parse(JSON.stringify(value));
 
 test('stage map reads the deployed states RPC and returns the plain object verbatim', async () => {
-  const h = harness([{ data: { 'order-1': 'PREPARE', 'order-2': 'REQUEST' }, error: null }]);
-  assert.deepEqual(plain(await h.service.fetchLifecycleStages()), { data: { 'order-1': 'PREPARE', 'order-2': 'REQUEST' }, error: null });
+  const h = harness([{ data: { 'order-1': 'PREPARE', 'order-2': 'REQUEST', 'order-3': 'DELIVERY', 'order-4': 'COMPLETED' }, error: null }]);
+  assert.deepEqual(plain(await h.service.fetchLifecycleStages()), { data: { 'order-1': 'PREPARE', 'order-2': 'REQUEST', 'order-3': 'DELIVERY', 'order-4': 'COMPLETED' }, error: null });
   assert.deepEqual(plain(h.calls), [{ name: 'production_lifecycle_states' }]);
 });
 
@@ -70,8 +70,10 @@ test('malformed input stops before any RPC', async () => {
   for (const input of [
     { orderId: '', target: 'PREPARE' as const },
     { orderId: '   ', target: 'PREPARE' as const },
+    { orderId: 'order-1', target: 'DELIVERY' as unknown as 'PREPARE' },
     { orderId: 'order-1', target: 'PROGRESS' as unknown as 'PREPARE' },
     { orderId: 'order-1', target: 'PREPARE' as const, expectedStage: 'SHIPPED' },
+    { orderId: 'order-1', target: 'PREPARE' as const, expectedStage: 'DELIVERY' },
   ]) {
     const result = await h.service.advanceLifecycle(input);
     assert.equal(result.data, null, JSON.stringify(input));
@@ -86,7 +88,7 @@ test('server refusal reaches the caller; a stage-less success is not treated as 
   assert.equal(refused.error, refusal);
   assert.equal(refused.data, null);
 
-  for (const data of [null, {}, { stage: 'SHIPPED' }, { stage: null }, 'PREPARE']) {
+  for (const data of [null, {}, { stage: 'SHIPPED' }, { stage: 'DELIVERY' }, { stage: null }, 'PREPARE']) {
     const result = await harness([{ data, error: null }]).service.advanceLifecycle({ orderId: 'order-1', target: 'PREPARE' });
     assert.equal(result.data, null, JSON.stringify(data));
     assert.match(result.error?.message ?? '', /outcome unverified/);

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { LineChart, Line, LabelList, CartesianGrid, YAxis, XAxis, Tooltip, PieChart, Pie, Cell } from 'recharts';
@@ -365,6 +366,7 @@ export function TargetDashboard({
           >
             <RefreshCw />
           </Button>
+          <ActivityLogButton />
         </div>
       </div>
       <div className="flex flex-wrap gap-2 items-center">

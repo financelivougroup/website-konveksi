@@ -6,9 +6,9 @@ BEGIN;
 
 INSERT INTO public.production_orders (id, product_note, product, brand, lifecycle_stage, status, production_date)
 VALUES
-  ('rpc_rehearsal_gelar',  'PO/REH/2612/P001/B00/G9001', 'Rehearsal gelar',  'REH', 'PREPARE', 'PULLED', current_date),
-  ('rpc_rehearsal_receipt','PO/REH/2612/P001/B00/G9002', 'Rehearsal receipt','REH', 'RECEIVE', 'PULLED', current_date),
-  ('rpc_rehearsal_locked', 'PO/REH/2612/P001/B00/G9003', 'Rehearsal locked', 'REH', 'CUTTING', 'PULLED', current_date);
+  ('rpc_rehearsal_gelar',  'PO/REH/2612/P001/B00/G9001', 'Rehearsal gelar',  'Cassca', 'PREPARE', 'PULLED', current_date),
+  ('rpc_rehearsal_receipt','PO/REH/2612/P001/B00/G9002', 'Rehearsal receipt','Cassca', 'RECEIVE', 'PULLED', current_date),
+  ('rpc_rehearsal_locked', 'PO/REH/2612/P001/B00/G9003', 'Rehearsal locked', 'Cassca', 'CUTTING', 'PULLED', current_date);
 
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claims',
@@ -16,31 +16,49 @@ SELECT set_config('request.jwt.claims',
 
 -- ---------------------------------------------------------------- marker gelar
 DO $$
-DECLARE v jsonb; saved jsonb;
+DECLARE v jsonb; saved jsonb; blk jsonb; cme jsonb; marker_black uuid; marker_cme uuid;
 BEGIN
   saved := public.production_marker_gelar_save(jsonb_build_object(
     'orderId', 'rpc_rehearsal_gelar',
     'picId', '12',
     'date', '2026-11-12',
     'rows', jsonb_build_array(
-      jsonb_build_object('color','Black','workCode','FP00013_BLK','panjangPerGelar',2.78,'jumlahGelar',20,'sisaKain',0,'notes',NULL),
-      jsonb_build_object('color',' Champagne ','workCode',NULL,'panjangPerGelar',2.78,'jumlahGelar',38,'sisaKain',1.07,'notes','gelar pagi')
+      jsonb_build_object('color','Black','workCode','FP00013_BLK','panjangPerGelar',2.78,'jumlahGelar',20,'notes',NULL),
+      jsonb_build_object('color',' Champagne ','workCode',NULL,'panjangPerGelar',2.78,'jumlahGelar',38,'notes','gelar pagi')
     ),
     'photos', jsonb_build_object('marker','marker/PO-1/marker-1-m.jpg','onFabric',NULL,'cutResult',NULL)
   ));
-  IF saved IS DISTINCT FROM jsonb_build_object(
-    'orderId','rpc_rehearsal_gelar','picId','12','date','2026-11-12',
-    'rows', jsonb_build_array(
-      jsonb_build_object('color','Black','workCode','FP00013_BLK','panjangPerGelar',2.78,'jumlahGelar',20,'sisaKain',0,'notes',NULL),
-      jsonb_build_object('color','Champagne','workCode',NULL,'panjangPerGelar',2.78,'jumlahGelar',38,'sisaKain',1.07,'notes','gelar pagi')
-    ),
-    'photos', jsonb_build_object('marker','marker/PO-1/marker-1-m.jpg','onFabric',NULL,'cutResult',NULL)
-  ) THEN RAISE EXCEPTION 'gelar save mismatch: %', saved; END IF;
+  IF saved->>'orderId' <> 'rpc_rehearsal_gelar' OR saved->>'picId' <> '12' OR saved->>'date' <> '2026-11-12'
+     OR saved->'photos'->>'marker' <> 'marker/PO-1/marker-1-m.jpg' THEN
+    RAISE EXCEPTION 'gelar header mismatch: %', saved;
+  END IF;
+  IF jsonb_array_length(saved->'rows') <> 2 THEN RAISE EXCEPTION 'gelar rows count wrong: %', saved; END IF;
+
+  blk := saved->'rows'->0;
+  cme := saved->'rows'->1;
+  IF blk->>'color' <> 'Black' OR blk->>'workCode' <> 'FP00013_BLK'
+     OR (blk->>'panjangPerGelar')::numeric <> 2.78 OR (blk->>'jumlahGelar')::numeric <> 20
+     OR (blk->>'isOwner')::boolean IS NOT TRUE
+     OR (blk->>'pcsPerGelar')::numeric <> 1
+     OR (blk->>'totalPcsPerGelar')::numeric <> 1
+     OR abs((blk->>'metresPerPiece')::numeric - 2.78) > 0.000001
+     OR jsonb_array_length(blk->'members') <> 1 THEN
+    RAISE EXCEPTION 'gelar black row mismatch: %', blk;
+  END IF;
+  IF cme->>'color' <> 'Champagne' OR cme->>'notes' <> 'gelar pagi'
+     OR (cme->>'panjangPerGelar')::numeric <> 2.78 OR (cme->>'jumlahGelar')::numeric <> 38 THEN
+    RAISE EXCEPTION 'gelar champagne row mismatch: %', cme;
+  END IF;
+  marker_black := (blk->>'markerId')::uuid;
+  marker_cme := (cme->>'markerId')::uuid;
 
   v := public.production_marker_gelar_get('rpc_rehearsal_gelar');
   IF v IS DISTINCT FROM saved THEN RAISE EXCEPTION 'gelar round-trip mismatch: %', v; END IF;
   IF (SELECT count(*) FROM public.production_marker_gelar_rows WHERE order_id='rpc_rehearsal_gelar') <> 2 THEN
     RAISE EXCEPTION 'gelar projection rows wrong';
+  END IF;
+  IF (SELECT count(*) FROM public.production_markers WHERE owner_order_id='rpc_rehearsal_gelar') <> 2 THEN
+    RAISE EXCEPTION 'markers not created';
   END IF;
 
   -- duplicate color (case-insensitive) ditolak
@@ -48,8 +66,8 @@ BEGIN
     PERFORM public.production_marker_gelar_save(jsonb_build_object(
       'orderId','rpc_rehearsal_gelar','picId',NULL,'date',NULL,
       'rows', jsonb_build_array(
-        jsonb_build_object('color','Black','workCode',NULL,'panjangPerGelar',1,'jumlahGelar',1,'sisaKain',NULL,'notes',NULL),
-        jsonb_build_object('color',' black ','workCode',NULL,'panjangPerGelar',1,'jumlahGelar',1,'sisaKain',NULL,'notes',NULL)),
+        jsonb_build_object('color','Black','workCode',NULL,'panjangPerGelar',1,'jumlahGelar',1,'notes',NULL),
+        jsonb_build_object('color',' black ','workCode',NULL,'panjangPerGelar',1,'jumlahGelar',1,'notes',NULL)),
       'photos', jsonb_build_object('marker',NULL,'onFabric',NULL,'cutResult',NULL)));
     RAISE EXCEPTION 'duplicate colour accepted';
   EXCEPTION WHEN OTHERS THEN
@@ -85,24 +103,61 @@ BEGIN
   EXCEPTION WHEN OTHERS THEN
     IF SQLERRM NOT LIKE 'INVALID_INPUT%' THEN RAISE; END IF;
   END;
-END$$;
 
--- ------------------------------------------------------------------ remnants
-DO $$
-DECLARE v jsonb; saved jsonb;
-BEGIN
+  -- sharedWith ke diri sendiri / order tidak dikenal ditolak
+  BEGIN
+    PERFORM public.production_marker_gelar_save(jsonb_build_object(
+      'orderId','rpc_rehearsal_gelar','picId','12','date','2026-11-12',
+      'rows', jsonb_build_array(jsonb_build_object('color','Black','workCode',NULL,'panjangPerGelar',2.78,'jumlahGelar',20,'notes',NULL,
+        'markerId', marker_black, 'pcsPerGelar', 2,
+        'sharedWith', jsonb_build_array(jsonb_build_object('orderId','rpc_rehearsal_gelar','pcsPerGelar',1)))),
+      'photos', jsonb_build_object('marker',NULL,'onFabric',NULL,'cutResult',NULL)));
+    RAISE EXCEPTION 'self share accepted';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM NOT LIKE 'INVALID_INPUT%' THEN RAISE; END IF;
+  END;
+  BEGIN
+    PERFORM public.production_marker_gelar_save(jsonb_build_object(
+      'orderId','rpc_rehearsal_gelar','picId','12','date','2026-11-12',
+      'rows', jsonb_build_array(jsonb_build_object('color','Black','workCode',NULL,'panjangPerGelar',2.78,'jumlahGelar',20,'notes',NULL,
+        'markerId', marker_black, 'pcsPerGelar', 2,
+        'sharedWith', jsonb_build_array(jsonb_build_object('orderId','order_tidak_ada','pcsPerGelar',1)))),
+      'photos', jsonb_build_object('marker',NULL,'onFabric',NULL,'cutResult',NULL)));
+    RAISE EXCEPTION 'unknown share accepted';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM NOT LIKE 'INVALID_INPUT%' THEN RAISE; END IF;
+  END;
+
+  -- sharedWith tanpa pcsPerGelar order ini ditolak
+  BEGIN
+    PERFORM public.production_marker_gelar_save(jsonb_build_object(
+      'orderId','rpc_rehearsal_gelar','picId','12','date','2026-11-12',
+      'rows', jsonb_build_array(jsonb_build_object('color','Black','workCode',NULL,'panjangPerGelar',2.78,'jumlahGelar',20,'notes',NULL,
+        'markerId', marker_black,
+        'sharedWith', jsonb_build_array(jsonb_build_object('orderId','rpc_rehearsal_receipt','pcsPerGelar',1)))),
+      'photos', jsonb_build_object('marker',NULL,'onFabric',NULL,'cutResult',NULL)));
+    RAISE EXCEPTION 'missing owner pcs accepted';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM NOT LIKE 'INVALID_INPUT%' THEN RAISE; END IF;
+  END;
+
+  -- ---------------------------------------------------------------- remnants
+  v := public.production_marker_remnants_get('rpc_rehearsal_gelar');
+  IF jsonb_array_length(v->'rows') <> 2 THEN RAISE EXCEPTION 'remnants initial rows wrong: %', v; END IF;
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(v->'rows') e WHERE e->>'status' IS NOT NULL) THEN
+    RAISE EXCEPTION 'remnant should start empty: %', v;
+  END IF;
+
   saved := public.production_marker_remnants_save(jsonb_build_object(
     'orderId','rpc_rehearsal_gelar',
     'rows', jsonb_build_array(
-      jsonb_build_object('color','Black','yards',0,'photoPath',NULL),
-      jsonb_build_object('color',' Champagne ','yards',1.17,'photoPath','marker-remnants/PO-1/Champagne-1-kain.jpg')
+      jsonb_build_object('markerId',marker_black,'quantityM',0,'status','KEPT','photoPath',NULL,'picId','12','date','2026-11-13','notes',NULL),
+      jsonb_build_object('markerId',marker_cme,'quantityM',1.17,'status','RETURNED','photoPath','marker-remnants/PO-1/Champagne-1-kain.jpg','picId','12','date','2026-11-13','notes','dikembalikan')
     )));
-  IF saved IS DISTINCT FROM jsonb_build_object(
-    'orderId','rpc_rehearsal_gelar',
-    'rows', jsonb_build_array(
-      jsonb_build_object('color','Black','yards',0,'photoPath',NULL),
-      jsonb_build_object('color','Champagne','yards',1.17,'photoPath','marker-remnants/PO-1/Champagne-1-kain.jpg')
-    )) THEN RAISE EXCEPTION 'remnants save mismatch: %', saved; END IF;
+  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(saved->'rows') e WHERE e->>'color'='Champagne'
+      AND (e->>'quantityM')::numeric=1.17 AND e->>'status'='RETURNED' AND e->>'photoPath'='marker-remnants/PO-1/Champagne-1-kain.jpg' AND (e->>'isOwner')::boolean) THEN
+    RAISE EXCEPTION 'remnants save mismatch: %', saved;
+  END IF;
 
   v := public.production_marker_remnants_get('rpc_rehearsal_gelar');
   IF v IS DISTINCT FROM saved THEN RAISE EXCEPTION 'remnants round-trip mismatch: %', v; END IF;
@@ -110,11 +165,26 @@ BEGIN
   BEGIN
     PERFORM public.production_marker_remnants_save(jsonb_build_object(
       'orderId','rpc_rehearsal_gelar',
-      'rows', jsonb_build_array(jsonb_build_object('color','Black','yards',-1,'photoPath',NULL))));
-    RAISE EXCEPTION 'negative yards accepted';
+      'rows', jsonb_build_array(jsonb_build_object('markerId',marker_black,'quantityM',-1,'status','KEPT'))));
+    RAISE EXCEPTION 'negative remnant accepted';
   EXCEPTION WHEN OTHERS THEN
     IF SQLERRM NOT LIKE 'INVALID_INPUT%' THEN RAISE; END IF;
   END;
+  BEGIN
+    PERFORM public.production_marker_remnants_save(jsonb_build_object(
+      'orderId','rpc_rehearsal_gelar',
+      'rows', jsonb_build_array(jsonb_build_object('markerId',marker_black,'quantityM',1,'status','PENDING'))));
+    RAISE EXCEPTION 'pending status accepted';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM NOT LIKE 'INVALID_INPUT%' THEN RAISE; END IF;
+  END;
+
+  -- ------------------------------------------------ material client summary
+  v := public.production_material_client_summary('rpc_rehearsal_gelar');
+  IF (v->>'hasReceipt')::boolean IS NOT FALSE OR (v->>'receivedM') IS NOT NULL
+     OR (v->>'balanceM') IS NOT NULL OR jsonb_typeof(v->'markers') <> 'array' THEN
+    RAISE EXCEPTION 'summary without receipt wrong: %', v;
+  END IF;
 END$$;
 
 -- ----------------------------------------------------------- material receipt
@@ -216,7 +286,7 @@ BEGIN
     RAISE EXCEPTION 'states missing fixture stages: %', v;
   END IF;
   IF EXISTS (SELECT 1 FROM jsonb_each_text(v) e
-              WHERE e.value NOT IN ('REQUEST','COSTING','RECEIVE','PREPARE','CUTTING','PROGRESS','COMPLETED')) THEN
+              WHERE e.value NOT IN ('REQUEST','COSTING','RECEIVE','PREPARE','CUTTING','PROGRESS','DELIVERY','COMPLETED')) THEN
     RAISE EXCEPTION 'states contains unknown stage: %', v;
   END IF;
 END$$;
@@ -236,6 +306,14 @@ DO $$BEGIN
   BEGIN
     PERFORM 1 FROM public.production_marker_gelar_rows;
     RAISE EXCEPTION 'anon table read passed';
+  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  BEGIN
+    PERFORM 1 FROM public.production_markers;
+    RAISE EXCEPTION 'anon marker table read passed';
+  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  BEGIN
+    PERFORM 1 FROM public.production_marker_remnants;
+    RAISE EXCEPTION 'anon remnant table read passed';
   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 END$$;
 

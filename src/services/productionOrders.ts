@@ -93,7 +93,7 @@ export function newSampleOrderActionKey(): string {
 }
 
 /** Physical stages the server lifecycle RPCs may report; anything else is not evidence. */
-const LIFECYCLE_STAGES = ['REQUEST', 'COSTING', 'RECEIVE', 'PREPARE', 'CUTTING', 'PROGRESS', 'COMPLETED'] as const;
+const LIFECYCLE_STAGES = ['REQUEST', 'COSTING', 'RECEIVE', 'PREPARE', 'CUTTING', 'PROGRESS', 'DELIVERY', 'COMPLETED'] as const;
 
 function isLifecycleStage(value: unknown): value is (typeof LIFECYCLE_STAGES)[number] {
   return typeof value === 'string' && (LIFECYCLE_STAGES as readonly string[]).includes(value);
@@ -102,8 +102,8 @@ function isLifecycleStage(value: unknown): value is (typeof LIFECYCLE_STAGES)[nu
 /**
  * Explicit lifecycle stages per order id.
  *
- * Legacy rows are absent from the map on purpose: absence means "derive the
- * board stage like before", not "REQUEST". A malformed payload is an error
+ * Delivery is a read projection, never a raw transition target. Missing keys
+ * fall back to local production evidence. A malformed payload is an error
  * rather than an empty map, because an empty map would silently move every
  * card back to its derived lane.
  */
@@ -152,7 +152,7 @@ export async function advanceLifecycle(
   if (!(ADVANCE_TARGETS as readonly string[]).includes(input.target)) {
     return { data: null, error: new Error('Tahap tujuan lifecycle tidak dikenal') };
   }
-  if (input.expectedStage !== undefined && !isLifecycleStage(input.expectedStage)) {
+  if (input.expectedStage !== undefined && (input.expectedStage === 'DELIVERY' || !isLifecycleStage(input.expectedStage))) {
     return { data: null, error: new Error('Tahap asal lifecycle tidak dikenal') };
   }
   const { data, error } = await supabase.rpc('production_lifecycle_advance', {
@@ -165,7 +165,7 @@ export async function advanceLifecycle(
   });
   if (error) return { data: null, error };
   const stage = (data as { stage?: unknown } | null)?.stage;
-  if (!isLifecycleStage(stage)) {
+  if (stage === 'DELIVERY' || !isLifecycleStage(stage)) {
     return { data: null, error: new Error('Invalid production lifecycle advance response; outcome unverified') };
   }
   return { data: { stage }, error: null };
@@ -493,11 +493,22 @@ export async function saveMaterialSourcing(
   return { data: null, error: new Error('Invalid production material sourcing response; outcome unverified') };
 }
 
-/** Satu baris sisa kain per warna, seperti blok "SISA KAIN" di sheet marker. */
+/** Status sisa kain per marker; PENDING legacy wajib dipilih sebelum submit. */
+export type MarkerRemnantStatus = 'PENDING' | 'RETURNED' | 'KEPT';
+
+/** Satu baris sisa kain per marker yang diikuti order (milik sendiri + bersama). */
 export interface MarkerRemnantRow {
+  markerId: string;
   color: string;
-  yards: number;
+  workCode: string | null;
+  ownerOrderId: string;
+  isOwner: boolean;
+  quantityM: number;
+  status: MarkerRemnantStatus | null;
   photoPath: string | null;
+  picId: string | null;
+  date: string | null;
+  notes: string | null;
 }
 
 export interface MarkerRemnants {
@@ -505,9 +516,21 @@ export interface MarkerRemnants {
   rows: MarkerRemnantRow[];
 }
 
+export type MarkerRemnantSaveStatus = 'RETURNED' | 'KEPT';
+
+export interface MarkerRemnantSaveRowInput {
+  markerId: string;
+  quantityM: number;
+  status: MarkerRemnantSaveStatus;
+  photoPath?: string | null;
+  picId?: string | null;
+  date?: string | null;
+  notes?: string | null;
+}
+
 export interface MarkerRemnantsSaveInput {
   orderId: string;
-  rows: MarkerRemnantRow[];
+  rows: readonly MarkerRemnantSaveRowInput[];
 }
 
 /** Path media harus relatif dan tidak boleh keluar dari prefix order. */
@@ -521,31 +544,66 @@ function remnantPhotoPathError(value: string | null): string | null {
   return null;
 }
 
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const remnantRowSchema = z.strictObject({
+  markerId: z.string().trim().min(1, 'Marker sisa kain wajib diisi'),
   color: z.string().trim().min(1, 'Warna sisa kain wajib diisi'),
-  yards: z.number().finite('Sisa kain harus angka').nonnegative('Sisa kain tidak boleh negatif').max(Number.MAX_SAFE_INTEGER),
-  photoPath: z.string().nullable(),
+  workCode: z.string().trim().nullable().default(null).transform(value => (value ? value : null)),
+  ownerOrderId: z.string().min(1),
+  isOwner: z.boolean(),
+  quantityM: z.number().finite('Sisa kain harus angka').nonnegative('Sisa kain tidak boleh negatif').max(Number.MAX_SAFE_INTEGER),
+  status: z.enum(['PENDING', 'RETURNED', 'KEPT']).nullable().default(null),
+  photoPath: z.string().trim().nullable().default(null).transform(value => (value ? value : null)),
+  picId: z.union([z.string(), z.number()]).nullable().default(null).transform(value => (value == null ? null : String(value).trim() || null)),
+  date: z.string().trim().nullable().default(null).transform(value => (value ? value : null)),
+  notes: z.string().nullable().default(null).transform(value => (value && value.trim() ? value.trim() : null)),
 });
 
-/** Warna unik: dua baris untuk warna yang sama akan saling menimpa. */
-const remnantRowsSchema = z.array(remnantRowSchema).superRefine((rows, context) => {
+/** Marker unik: satu marker hanya punya satu baris sisa kain. */
+const remnantRowsResponseSchema = z.array(remnantRowSchema).superRefine((rows, context) => {
   const seen = new Set<string>();
   rows.forEach((row, index) => {
     const photoIssue = remnantPhotoPathError(row.photoPath);
     if (photoIssue) context.addIssue({ code: 'custom', path: [index, 'photoPath'], message: photoIssue });
-    const key = row.color.toLowerCase();
-    if (seen.has(key)) {
-      context.addIssue({ code: 'custom', path: [index, 'color'], message: `Warna sisa kain duplikat: ${row.color}` });
+    if (seen.has(row.markerId)) {
+      context.addIssue({ code: 'custom', path: [index, 'markerId'], message: `Marker sisa kain duplikat: ${row.markerId}` });
     }
-    seen.add(key);
+    seen.add(row.markerId);
   });
 });
 
-const remnantsResponse = z.strictObject({ orderId: z.string().min(1), rows: remnantRowsSchema });
-const remnantsInput = z.strictObject({ orderId: z.string().trim().min(1, 'Order id wajib diisi'), rows: remnantRowsSchema });
+const remnantInputRowSchema = z.strictObject({
+  markerId: z.string().trim().min(1, 'Marker sisa kain wajib diisi')
+    .regex(uuidPattern, 'Marker sisa kain tidak valid'),
+  quantityM: z.number().finite('Sisa kain harus angka').nonnegative('Sisa kain tidak boleh negatif').max(Number.MAX_SAFE_INTEGER),
+  status: z.enum(['RETURNED', 'KEPT'], { message: 'Status sisa kain wajib dipilih' }),
+  photoPath: z.string().trim().nullable().optional().default(null).transform(value => (value ? value : null)),
+  picId: z.union([z.string(), z.number()]).nullable().optional().default(null).transform(value => (value == null ? null : String(value).trim() || null)),
+  date: z.string().trim().nullable().optional().default(null).transform(value => (value ? value : null)),
+  notes: z.string().nullable().optional().default(null).transform(value => (value && value.trim() ? value.trim() : null)),
+});
+
+const remnantRowsInputSchema = z.array(remnantInputRowSchema).superRefine((rows, context) => {
+  const seen = new Set<string>();
+  rows.forEach((row, index) => {
+    const photoIssue = remnantPhotoPathError(row.photoPath);
+    if (photoIssue) context.addIssue({ code: 'custom', path: [index, 'photoPath'], message: photoIssue });
+    if (seen.has(row.markerId)) {
+      context.addIssue({ code: 'custom', path: [index, 'markerId'], message: `Marker sisa kain duplikat: ${row.markerId}` });
+    }
+    seen.add(row.markerId);
+  });
+});
+
+const remnantsResponse = z.strictObject({ orderId: z.string().min(1), rows: remnantRowsResponseSchema });
+const remnantsInput = z.strictObject({
+  orderId: z.string().trim().min(1, 'Order id wajib diisi'),
+  rows: remnantRowsInputSchema,
+});
 
 /**
- * Read the fabric remnants recorded at the end of Prepare.
+ * Read the fabric remnants for every marker this order follows (own + shared).
  * `null` means "belum ada sisa kain" and becomes empty rows; any other shape
  * must match the deployed contract, otherwise a wrong payload could be shown
  * as this order's leftovers.
@@ -569,9 +627,10 @@ export async function fetchMarkerRemnants(
 /**
  * Persist `{orderId, rows}` for `production_marker_remnants_save`.
  *
- * Keys are exactly the two the RPC documents. The server owns the stage gate
- * ("INVALID_STATE: marker locked") and its refusal is returned unchanged, so
- * the panel can show the server message verbatim.
+ * Rows are only the order's own markers (isOwner); the server rejects markers
+ * owned by another order. Status PENDING is never sent — the caller must
+ * choose RETURNED or KEPT. The server owns the stage gate and its refusal is
+ * returned unchanged so the panel can show the server message verbatim.
  */
 export async function saveMarkerRemnants(
   input: MarkerRemnantsSaveInput,
@@ -594,12 +653,97 @@ export async function saveMarkerRemnants(
   if (data && typeof data === 'object' && !Array.isArray(data)
     && (data as Record<string, unknown>).orderId === payload.orderId
     && !('rows' in (data as Record<string, unknown>))) {
-    return { data: { orderId: payload.orderId, rows: payload.rows }, error: null };
+    return { data: { orderId: payload.orderId, rows: [] }, error: null };
   }
   return { data: null, error: new Error('Invalid production marker remnants response; outcome unverified') };
 }
 
+export interface MaterialClientReceipt {
+  material: string;
+  qty: number;
+  unit: string;
+  qtyM: number | null;
+}
+
+export interface MaterialClientMarkerSummary {
+  markerId: string;
+  color: string;
+  workCode: string | null;
+  consumedM: number;
+  remnantM: number;
+  status: MarkerRemnantStatus | null;
+}
+
+export interface MaterialClientSummary {
+  orderId: string;
+  hasReceipt: boolean;
+  unknownUnits: boolean;
+  receivedM: number | null;
+  consumedM: number;
+  remnantM: number;
+  returnedM: number;
+  keptM: number;
+  pendingM: number;
+  balanceM: number | null;
+  receipts: MaterialClientReceipt[];
+  markers: MaterialClientMarkerSummary[];
+}
+
+const materialClientReceiptSchema = z.strictObject({
+  material: z.string().trim().min(1),
+  qty: z.number().finite(),
+  unit: z.string(),
+  qtyM: z.number().finite().nullable(),
+});
+
+const materialClientMarkerSchema = z.strictObject({
+  markerId: z.string().min(1),
+  color: z.string().trim().min(1),
+  workCode: z.string().trim().nullable().default(null).transform(value => (value ? value : null)),
+  consumedM: z.number().finite(),
+  remnantM: z.number().finite(),
+  status: z.enum(['PENDING', 'RETURNED', 'KEPT']).nullable().default(null),
+});
+
+const materialClientSummarySchema = z.strictObject({
+  orderId: z.string().min(1),
+  hasReceipt: z.boolean(),
+  unknownUnits: z.boolean(),
+  receivedM: z.number().finite().nullable(),
+  consumedM: z.number().finite(),
+  remnantM: z.number().finite(),
+  returnedM: z.number().finite(),
+  keptM: z.number().finite(),
+  pendingM: z.number().finite(),
+  balanceM: z.number().finite().nullable(),
+  receipts: z.array(materialClientReceiptSchema),
+  markers: z.array(materialClientMarkerSchema),
+});
+
+/** Ringkasan Material Client per order: penerimaan − terpakai − sisa kain. */
+export async function fetchMaterialClientSummary(
+  orderId: string,
+): Promise<{ data: MaterialClientSummary | null; error: Error | null }> {
+  const id = orderId?.trim();
+  if (!id) return { data: null, error: new Error('Order id wajib diisi untuk memuat ringkasan material client') };
+  const { data, error } = await supabase.rpc('production_material_client_summary', { p_order_id: id });
+  if (error) return { data: null, error };
+  const parsed = materialClientSummarySchema.safeParse(data);
+  if (!parsed.success) return { data: null, error: new Error('Invalid production material client summary response') };
+  if (parsed.data.orderId !== id) {
+    return { data: null, error: new Error('Invalid production material client summary response: orderId') };
+  }
+  return { data: parsed.data, error: null };
+}
+
 /** Satu baris tabel "GELAR KAIN" di sheet Prepare. */
+export interface MarkerGelarMember {
+  orderId: string;
+  product: string | null;
+  clientProductionCode: string | null;
+  pcsPerGelar: number;
+}
+
 export interface MarkerGelarRow {
   color: string;
   workCode: string | null;
@@ -607,9 +751,20 @@ export interface MarkerGelarRow {
   panjangPerGelar: number;
   /** Jumlah gelar dalam lembar (> 0). */
   jumlahGelar: number;
-  /** Sisa kain setelah digelar, meter (>= 0). */
+  /** Sisa kain legacy; sisa kain aktif dicatat per marker lewat RPC remnant. */
   sisaKain: number | null;
   notes: string | null;
+  markerId: string;
+  ownerOrderId: string;
+  /** true = marker milik order ini; false = ikut marker order lain (read-only). */
+  isOwner: boolean;
+  /** Pcs per gelar order ini pada marker tersebut. */
+  pcsPerGelar: number;
+  /** Pcs per gelar seluruh order yang ikut marker. */
+  totalPcsPerGelar: number | null;
+  /** panjangPerGelar ÷ totalPcsPerGelar (null bila total 0). */
+  metresPerPiece: number | null;
+  members: MarkerGelarMember[];
 }
 
 /** Tiga foto Prepare: marker, marker di atas kain, dan selesai potong. */
@@ -630,13 +785,23 @@ export interface MarkerGelar {
   photos: MarkerGelarPhotos;
 }
 
+export interface MarkerGelarSharedInput {
+  orderId: string;
+  pcsPerGelar: number;
+}
+
 export interface MarkerGelarRowInput {
   color: string;
   workCode?: string | null;
   panjangPerGelar: number;
   jumlahGelar: number;
-  sisaKain?: number | null;
   notes?: string | null;
+  /** Marker milik order ini (null/omit untuk baris baru). */
+  markerId?: string | null;
+  /** Pcs/gelar order ini; wajib saat sharedWith berisi. */
+  pcsPerGelar?: number | null;
+  /** Order lain yang ikut marker ini; kosong = marker sendiri. */
+  sharedWith?: readonly MarkerGelarSharedInput[];
 }
 
 export interface MarkerGelarSaveInput {
@@ -651,7 +816,14 @@ const mediaPath = (label: string) => z.string().trim().min(1, `Path ${label} tid
   .refine(path => !path.startsWith('/') && !path.includes('\\')
     && !path.split('/').some(segment => segment === '..' || !segment), `Path ${label} tidak valid`);
 
-const gelarRowSchema = z.strictObject({
+const gelarMemberSchema = z.strictObject({
+  orderId: z.string().min(1),
+  product: z.string().nullable().default(null),
+  clientProductionCode: z.string().nullable().default(null),
+  pcsPerGelar: z.number().finite().nonnegative(),
+});
+
+const gelarResponseRowSchema = z.strictObject({
   color: z.string().trim().min(1, 'Warna kain wajib diisi'),
   workCode: z.string().trim().nullable().default(null).transform(value => (value ? value : null)),
   panjangPerGelar: z.number().finite('Panjang 1 gelar harus angka')
@@ -661,10 +833,17 @@ const gelarRowSchema = z.strictObject({
   sisaKain: z.number().finite('Sisa kain harus angka')
     .nonnegative('Sisa kain tidak boleh negatif').max(Number.MAX_SAFE_INTEGER).nullable().default(null),
   notes: z.string().nullable().default(null).transform(value => (value && value.trim() ? value : null)),
+  markerId: z.string().min(1),
+  ownerOrderId: z.string().min(1),
+  isOwner: z.boolean(),
+  pcsPerGelar: z.number().finite().nonnegative(),
+  totalPcsPerGelar: z.number().finite().nonnegative().nullable().default(null),
+  metresPerPiece: z.number().finite().nonnegative().nullable().default(null),
+  members: z.array(gelarMemberSchema),
 });
 
 /** Satu warna = satu baris; baris kembar akan saling menimpa saat dibaca. */
-const gelarRowsSchema = z.array(gelarRowSchema).superRefine((rows, context) => {
+const gelarRowsSchema = z.array(gelarResponseRowSchema).superRefine((rows, context) => {
   const seen = new Set<string>();
   rows.forEach((row, index) => {
     const key = row.color.toLowerCase();
@@ -692,6 +871,49 @@ const gelarPhotoInput = z.strictObject({
   cutResult: photos.cutResult ?? null,
 }));
 
+const gelarSharedInputSchema = z.strictObject({
+  orderId: z.string().trim().min(1, 'Order bersama wajib dipilih'),
+  pcsPerGelar: z.number().finite('Pcs per gelar bersama harus angka')
+    .positive('Pcs per gelar bersama harus lebih dari 0').max(Number.MAX_SAFE_INTEGER),
+});
+
+const gelarRowInputSchema = z.strictObject({
+  color: z.string().trim().min(1, 'Warna kain wajib diisi'),
+  workCode: z.string().trim().nullable().default(null).transform(value => (value ? value : null)),
+  panjangPerGelar: z.number().finite('Panjang 1 gelar harus angka')
+    .positive('Panjang 1 gelar harus lebih dari 0').max(Number.MAX_SAFE_INTEGER),
+  jumlahGelar: z.number().finite('Jumlah gelar harus angka')
+    .positive('Jumlah gelar harus lebih dari 0').max(Number.MAX_SAFE_INTEGER),
+  notes: z.string().nullable().default(null).transform(value => (value && value.trim() ? value : null)),
+  markerId: z.string().trim().nullable().default(null).transform(value => (value ? value : null))
+    .refine(value => value === null || uuidPattern.test(value), 'Marker tidak valid'),
+  pcsPerGelar: z.number().finite('Pcs per gelar harus angka')
+    .positive('Pcs per gelar harus lebih dari 0').max(Number.MAX_SAFE_INTEGER).nullable().default(null),
+  sharedWith: z.array(gelarSharedInputSchema).nullable().default([]).transform(value => value ?? []),
+});
+
+/** Input baris gelar: warna unik + aturan marker bersama. */
+const gelarRowsInputSchema = z.array(gelarRowInputSchema).superRefine((rows, context) => {
+  const seen = new Set<string>();
+  rows.forEach((row, index) => {
+    const key = row.color.toLowerCase();
+    if (seen.has(key)) {
+      context.addIssue({ code: 'custom', path: [index, 'color'], message: `Warna kain duplikat: ${row.color}` });
+    }
+    seen.add(key);
+    if (row.sharedWith.length > 0 && row.pcsPerGelar == null) {
+      context.addIssue({ code: 'custom', path: [index, 'pcsPerGelar'], message: `Pcs per gelar ${row.color} wajib diisi bila marker bersama` });
+    }
+    const sharedIds = new Set<string>();
+    row.sharedWith.forEach((share, shareIndex) => {
+      if (sharedIds.has(share.orderId)) {
+        context.addIssue({ code: 'custom', path: [index, 'sharedWith', shareIndex, 'orderId'], message: `Order bersama duplikat: ${share.orderId}` });
+      }
+      sharedIds.add(share.orderId);
+    });
+  });
+});
+
 const gelarResponse = z.strictObject({
   orderId: z.string().min(1),
   picId: z.union([z.string(), z.number()]).nullable().default(null).transform(value => (value == null ? null : String(value))),
@@ -709,8 +931,20 @@ const gelarInput = z.strictObject({
   orderId: z.string().trim().min(1, 'Order id wajib diisi'),
   picId: z.string().trim().nullable().default(null),
   date: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, 'Tanggal gelar tidak valid').nullable().default(null),
-  rows: gelarRowsSchema,
+  rows: gelarRowsInputSchema,
   photos: gelarPhotoInput,
+}).superRefine((value, context) => {
+  value.rows.forEach((row, index) => {
+    row.sharedWith.forEach((share, shareIndex) => {
+      if (share.orderId === value.orderId) {
+        context.addIssue({
+          code: 'custom',
+          path: ['rows', index, 'sharedWith', shareIndex, 'orderId'],
+          message: 'Order sendiri tidak bisa dijadikan order bersama',
+        });
+      }
+    });
+  });
 });
 
 function emptyGelar(orderId: string): MarkerGelar {
@@ -743,20 +977,35 @@ export async function fetchMarkerGelar(
 /**
  * Persist `{orderId, picId, date, rows, photos}` for `production_marker_gelar_save`.
  *
- * Keys are exactly the five the RPC documents. The server owns the stage gate
- * (only up to PREPARE) and its refusal is returned unchanged so the panel can
- * print it verbatim.
+ * Keys are exactly the five the RPC documents. Rows must be the order's own
+ * markers only; shared rows are read-only. For a shared marker the payload
+ * carries pcsPerGelar + sharedWith; for a single-order marker both are omitted
+ * so the server computes pcsPerGelar from the plan. The server owns the stage
+ * gate (only up to PREPARE) and its refusal is returned unchanged so the panel
+ * can print it verbatim.
  */
 export async function saveMarkerGelar(
   input: MarkerGelarSaveInput,
 ): Promise<{ data: MarkerGelar | null; error: Error | null }> {
   const parsed = gelarInput.safeParse(input);
   if (!parsed.success) return { data: null, error: new Error(firstIssue(parsed.error)) };
+  const payloadRows = parsed.data.rows.map(row => {
+    const base = {
+      color: row.color,
+      workCode: row.workCode,
+      panjangPerGelar: row.panjangPerGelar,
+      jumlahGelar: row.jumlahGelar,
+      notes: row.notes,
+      markerId: row.markerId,
+    };
+    if (row.sharedWith.length === 0) return base;
+    return { ...base, pcsPerGelar: row.pcsPerGelar ?? 0, sharedWith: row.sharedWith };
+  });
   const payload = {
     orderId: parsed.data.orderId,
     picId: parsed.data.picId,
     date: parsed.data.date,
-    rows: parsed.data.rows,
+    rows: payloadRows,
     photos: parsed.data.photos,
   };
 
@@ -774,9 +1023,56 @@ export async function saveMarkerGelar(
   if (data && typeof data === 'object' && !Array.isArray(data)
     && (data as Record<string, unknown>).orderId === payload.orderId
     && !('rows' in (data as Record<string, unknown>))) {
-    return { data: { ...payload, rows: payload.rows as MarkerGelar['rows'] }, error: null };
+    return {
+      data: {
+        orderId: payload.orderId,
+        picId: payload.picId,
+        date: payload.date,
+        rows: [],
+        photos: payload.photos,
+      },
+      error: null,
+    };
   }
   return { data: null, error: new Error('Invalid production marker gelar response; outcome unverified') };
+}
+
+export interface ShareableOrder {
+  id: string;
+  product: string | null;
+  clientProductionCode: string | null;
+  status: string | null;
+  lifecycleStage: string | null;
+}
+
+const shareableOrderRowSchema = z.strictObject({
+  id: z.string().trim().min(1),
+  product: z.string().nullable().default(null),
+  client_production_code: z.string().nullable().default(null),
+  status: z.string().nullable().default(null),
+  lifecycle_stage: z.string().nullable().default(null),
+});
+
+/** Order lain yang bisa dipilih untuk berbagi marker (ringan, terbaru dulu). */
+export async function fetchShareableOrders(): Promise<{ data: ShareableOrder[] | null; error: Error | null }> {
+  const { data, error } = await supabase
+    .from('production_orders')
+    .select('id, product, client_production_code, status, lifecycle_stage')
+    .order('created_at', { ascending: false });
+  if (error) return { data: null, error };
+  const rows = Array.isArray(data) ? data : [];
+  const parsed = z.array(shareableOrderRowSchema).safeParse(rows);
+  if (!parsed.success) return { data: null, error: new Error('Invalid shareable production orders response') };
+  return {
+    data: parsed.data.map(row => ({
+      id: row.id,
+      product: row.product?.trim() || null,
+      clientProductionCode: row.client_production_code?.trim() || null,
+      status: row.status?.trim() || null,
+      lifecycleStage: row.lifecycle_stage?.trim() || null,
+    })),
+    error: null,
+  };
 }
 
 /** Peta foto aksesoris per `materialId` untuk tabel BOM Prepare. */

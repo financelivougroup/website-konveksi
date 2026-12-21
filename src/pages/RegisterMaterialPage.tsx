@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
 import { Pencil, Plus, RefreshCw, Search } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
@@ -83,6 +84,7 @@ export function RegisterMaterialPage() {
       <div className="flex items-center gap-2">
         <Button variant="outline" size="icon" aria-label="Muat ulang material" disabled={loading || saving} onClick={() => void refresh()}><RefreshCw className="size-4" /></Button>
         {canManage && <Button size="sm" disabled={loading || saving || needsReload} onClick={() => edit(null)}><Plus className="mr-1 size-4" />Tambah Material</Button>}
+        <ActivityLogButton />
       </div>
     </div>
     <div className="flex flex-wrap items-center gap-4">

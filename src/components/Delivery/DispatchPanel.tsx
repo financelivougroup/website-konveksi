@@ -1,0 +1,130 @@
+import { useRef, useState } from 'react';
+import { parseISO } from 'date-fns';
+import { AppDatePicker } from '@/components/AppDatePicker';
+import { AppSelect } from '@/components/AppSelect';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { formatDisplayDate } from '@/lib/typedDate';
+import { formatCurrency } from '@/lib/utils';
+import { dispatchDelivery } from '@/services/delivery';
+import type { ShipmentView } from './model';
+
+type BookedBy = 'KONVEKSI' | 'CLIENT';
+
+const bookingOptions = [
+  { value: 'KONVEKSI', label: 'Konveksi (invoice pengiriman)' },
+  { value: 'CLIENT', label: 'Client (tanpa biaya)' },
+];
+const invoiceTypes = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'];
+const invoiceErrorText = 'Gunakan PDF, JPG, PNG, atau WebP maksimal 3 MB.';
+
+function validInvoice(file: File | null): file is File {
+  return !!file && file.size > 0 && file.size <= 3 * 1024 * 1024 && invoiceTypes.includes(file.type);
+}
+
+function bookingLabel(value: BookedBy) {
+  return value === 'KONVEKSI' ? 'Konveksi' : 'Client';
+}
+
+export function DispatchPanel({ shipment, write, saved }: {
+  shipment: ShipmentView;
+  write: boolean;
+  saved: (message: string, number?: string) => void;
+}) {
+  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta' }).format(new Date());
+  const [booking, setBooking] = useState<BookedBy | ''>(shipment.bookedBy ?? '');
+  const [date, setDate] = useState(today);
+  const [carrier, setCarrier] = useState('');
+  const [tracking, setTracking] = useState('');
+  const [reference, setReference] = useState('');
+  const [amount, setAmount] = useState('');
+  const [invoice, setInvoice] = useState<File | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const locked = useRef(false);
+
+  const dispatched = !!shipment.dispatchedDate;
+  const validDate = !!date && date <= today && date >= shipment.date;
+  const wholeAmount = /^[1-9]\d{0,14}$/.test(amount.trim()) && Number.isSafeInteger(Number(amount)) ? Number(amount) : null;
+  const wantsInvoice = booking === 'KONVEKSI' && (!!reference.trim() || !!amount.trim() || !!invoice);
+  let invoiceError = '';
+  if (wantsInvoice) {
+    if (invoice && !validInvoice(invoice)) invoiceError = invoiceErrorText;
+    else if (!reference.trim() || !amount.trim()) invoiceError = 'Lengkapi nomor referensi dan nominal invoice.';
+    else if (wholeAmount === null) invoiceError = 'Nominal invoice harus bilangan bulat lebih dari 0.';
+    else if (!invoice) invoiceError = 'Pilih file invoice.';
+  }
+  const ready = write && !!booking && validDate && !!carrier.trim() && !invoiceError;
+
+  async function submit() {
+    if (!ready || locked.current || !booking) return;
+    locked.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      await dispatchDelivery({
+        id: shipment.id,
+        bookedBy: booking,
+        date,
+        carrier: carrier.trim(),
+        tracking: tracking.trim(),
+        ...(wantsInvoice && invoice && wholeAmount !== null
+          ? { invoice: { reference: reference.trim(), amount: wholeAmount, file: invoice } }
+          : {}),
+      });
+      saved(`Pengiriman ${shipment.number} dikonfirmasi.`, shipment.number);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Konfirmasi pengiriman gagal.');
+      locked.current = false;
+      setBusy(false);
+    }
+  }
+
+  if (dispatched) {
+    return <div className="grid gap-1 rounded-lg border p-3 text-xs">
+      <p><span className="text-muted-foreground">Dipesan oleh:</span> {shipment.bookedBy ? bookingLabel(shipment.bookedBy) : '—'}</p>
+      <p><span className="text-muted-foreground">Tanggal kirim:</span> {formatDisplayDate(shipment.dispatchedDate!)}</p>
+      {shipment.carrier && <p><span className="text-muted-foreground">Kurir / pengambil:</span> {shipment.carrier}</p>}
+      {shipment.tracking && <p><span className="text-muted-foreground">Resi:</span> {shipment.tracking}</p>}
+      {shipment.logistics && <p><span className="text-muted-foreground">Invoice pengiriman:</span> {shipment.logistics.number} · {formatCurrency(shipment.logistics.amount)}</p>}
+    </div>;
+  }
+
+  if (!write) return <p className="text-xs">Pengiriman fisik belum dikonfirmasi.</p>;
+
+  return <div className="grid gap-3 rounded-lg border p-3">
+    <p className="text-xs font-medium">Konfirmasi pengiriman fisik</p>
+    <div className="grid items-end gap-3 sm:grid-cols-2">
+      {shipment.bookedBy
+        ? <div className="grid gap-2"><span className="text-xs text-muted-foreground">Dipesan oleh</span>
+          <p className="flex h-9 items-center text-sm font-medium">{bookingLabel(shipment.bookedBy)}</p></div>
+        : <AppSelect id="dispatch-booked-by" label="Dipesan oleh" placeholder="Pilih pemesan pengiriman" value={booking} required disabled={busy}
+          options={bookingOptions} onValueChange={next => setBooking(next === 'KONVEKSI' || next === 'CLIENT' ? next : '')} />}
+      <div className="grid gap-2"><Label htmlFor="dispatch-date">Tanggal Kirim</Label>
+        <AppDatePicker id="dispatch-date" value={date} onChange={setDate} required disabled={busy} maxDate={parseISO(today)} minDate={parseISO(shipment.date)} /></div>
+      <div className="grid gap-2"><Label htmlFor="dispatch-carrier">Kurir / Ekspedisi atau Nama Pengambil</Label>
+        <Input id="dispatch-carrier" maxLength={160} value={carrier} required disabled={busy} onChange={e => setCarrier(e.target.value)} /></div>
+      <div className="grid gap-2"><Label htmlFor="dispatch-tracking">Resi (opsional)</Label>
+        <Input id="dispatch-tracking" maxLength={160} value={tracking} disabled={busy} onChange={e => setTracking(e.target.value)} /></div>
+    </div>
+    {booking === 'CLIENT' && <p className="text-xs text-muted-foreground">Client memesan pengiriman sendiri; tanpa biaya pengiriman.</p>}
+    {booking === 'KONVEKSI' && <>
+      <p className="text-xs text-muted-foreground">Invoice pengiriman dapat ditambahkan sekarang atau nanti.</p>
+      <div className="grid items-end gap-3 sm:grid-cols-3">
+        <div className="grid gap-2"><Label htmlFor="dispatch-invoice-reference">Referensi Invoice</Label>
+          <Input id="dispatch-invoice-reference" maxLength={150} value={reference} disabled={busy} onChange={e => setReference(e.target.value)} /></div>
+        <div className="grid gap-2"><Label htmlFor="dispatch-invoice-amount">Nominal (Rp)</Label>
+          <Input id="dispatch-invoice-amount" type="number" inputMode="numeric" min={1} step={1} value={amount} disabled={busy} onChange={e => setAmount(e.target.value)} /></div>
+        <div className="grid gap-2"><Label htmlFor="dispatch-invoice-file">File Invoice</Label>
+          <Input id="dispatch-invoice-file" type="file" accept={invoiceTypes.join(',')} disabled={busy}
+            onChange={e => setInvoice(e.target.files?.[0] ?? null)} /></div>
+      </div>
+      {invoiceError && <p role="alert" className="text-xs text-destructive">{invoiceError}</p>}
+    </>}
+    {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
+    <div className="flex justify-end">
+      <Button type="button" size="sm" disabled={busy || !ready} onClick={() => void submit()}>{busy ? 'Menyimpan…' : 'Konfirmasi Pengiriman'}</Button>
+    </div>
+  </div>;
+}
