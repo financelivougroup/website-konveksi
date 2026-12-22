@@ -991,7 +991,8 @@ export function OrderEntryDialog({
                                         ? ''
                                         : 'Pilih client terlebih dahulu'
                                   }
-                                  className={`h-8 bg-background text-[13px] text-foreground ${T_CODE}`}
+                                  data-compact-input
+                                  className={`h-8 bg-background text-[13px] font-normal text-foreground ${T_CODE}`}
                                 />
                               </FormControl>
                               <FormMessage className="text-[11px]" />
@@ -1008,7 +1009,8 @@ export function OrderEntryDialog({
                                     disabled={readOnly}
                                     readOnly={identityLocked}
                                     placeholder="Pilih PDFF atau isi kode manual"
-                                    className={`h-8 flex-1 text-[13px] ${T_CODE}`}
+                                    data-compact-input
+                                    className={`h-8 flex-1 text-[13px] font-normal ${T_CODE}`}
                                   />
                                   {isNewOrder && <Button
                                     type="button"
@@ -1052,7 +1054,8 @@ export function OrderEntryDialog({
                                   disabled={readOnly}
                                   readOnly={identityLocked}
                                   placeholder="Product ID"
-                                  className="h-8 text-[13px]"
+                                  data-compact-input
+                                  className="h-8 text-[13px] font-normal"
                                   onBlur={() => {
                                     field.onBlur();
                                     if (!identityLocked && watchedBrand) void refreshProductionCode(watchedBrand);
@@ -1066,7 +1069,7 @@ export function OrderEntryDialog({
                         <Field label="Product" required>
                           <FormField control={form.control} name="product" render={({ field }) => (
                             <FormItem className="gap-1">
-                              <FormControl><Input {...field} disabled={readOnly} readOnly={identityLocked || sampleBacked} placeholder="Product" className="h-8 text-[13px]" /></FormControl>
+                              <FormControl><Input {...field} disabled={readOnly} readOnly={identityLocked || sampleBacked} placeholder="Product" data-compact-input className="h-8 text-[13px] font-normal" /></FormControl>
                               <FormMessage className="text-[11px]" />
                             </FormItem>
                           )} />
@@ -1128,7 +1131,7 @@ export function OrderEntryDialog({
                       <Card className={BOM_TABLE_CARD}><CardContent className={BOM_TABLE_CONTENT}>
                         <Table className={BOM_TABLE}>
                           <TableHeader><TableRow>
-                            <TableHead className={cn( 'w-10 px-2 text-center')}>#</TableHead>
+                            <TableHead className={cn( 'w-10 px-2 text-center')}>No</TableHead>
                             <TableHead className={cn( 'w-16 px-2 text-center')}>Foto</TableHead>
                             <TableHead className={cn( 'text-left')}>Warna</TableHead>
                             <TableHead className={cn( 'text-left')}>Size</TableHead>

@@ -332,9 +332,6 @@ export function KanbanCardDetail({
 
       <section aria-label="Konten lifecycle" className="production-order-tables flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border bg-background">
         <div data-order-toolbar className="relative shrink-0 border-b px-24 py-3">
-          <div className="kanban-phone-only min-w-0 truncate text-xs font-medium">
-            {group.product} · {group.productNote}{group.clientProductionCode && ` · ${group.clientProductionCode}`}
-          </div>
           {lifecycleNavigation}
           <div data-order-actions className="absolute right-12 top-3">{lifecycleActions}</div>
         </div>

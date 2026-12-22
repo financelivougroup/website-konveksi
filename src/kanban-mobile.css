@@ -21,6 +21,7 @@
   [data-production-workspace] > :has(> .production-kanban),
   [data-sampling-board] > section { min-height: 20rem; }
   [data-sampling-board] input, .production-kanban input { height: 2.25rem; font-size: 1rem; }
+  .production-kanban input[data-search-input] { height: 1.75rem; font-size: 0.6875rem; }
 
   [data-slot="dialog-content"]:has(> :is([data-kanban-layout], [data-sampling-detail-layout], [data-sampling-create-layout])) {
     width: 100%;
@@ -70,7 +71,8 @@
   [data-order-toolbar] nav [aria-current] + span.truncate { display: block; padding-inline: .375rem; font-size: .75rem; }
   [data-kanban-layout] form > .overflow-y-auto { padding: .625rem; }
   [data-kanban-layout] form section > div { padding-inline: .625rem; }
-  :is([data-kanban-layout], [data-sampling-detail-layout], [data-sampling-create-layout]) :is(input, textarea):not([type=file], [type=hidden], table *) { font-size: 1rem; }
+  :is([data-kanban-layout], [data-sampling-detail-layout], [data-sampling-create-layout]) :is(input, textarea):not([type=file], [type=hidden], table *, [data-compact-input]) { font-size: 1rem; }
+  :is([data-kanban-layout], [data-sampling-detail-layout], [data-sampling-create-layout]) [data-compact-input] { font-size: .8125rem; font-weight: 400; }
   [data-kanban-layout] footer > div > div { flex-wrap: wrap; }
   [data-kanban-layout] footer button { height: auto; min-height: 2rem; white-space: normal; }
   /* Replace the workspace visually without unmounting the draft. */
