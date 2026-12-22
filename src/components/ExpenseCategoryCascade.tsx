@@ -25,6 +25,8 @@ interface ExpenseCategoryCascadeProps {
    * kategori baru, jadi tingkat yang sedang dibuat tidak boleh ikut dipilih.
    */
   hiddenLevels?: CategoryLevel[];
+  /** Label per tingkat; default mengikuti `levelLabel` (mis. `type` → Division). */
+  labels?: Partial<Record<CategoryLevel, string>>;
   className?: string;
 }
 
@@ -51,9 +53,11 @@ export function ExpenseCategoryCascade({
   disabled = false,
   idPrefix = 'kategori',
   hiddenLevels = [],
+  labels,
   className,
 }: ExpenseCategoryCascadeProps) {
   const hide = (level: CategoryLevel) => hiddenLevels.includes(level);
+  const labelFor = (level: CategoryLevel) => labels?.[level] ?? levelLabel(level);
 
   // Opsi tiap tingkat diturunkan dari induk yang sedang terpilih. Semuanya
   // lewat `childrenOf`, jadi aturan ketergantungan hanya ditulis SEKALI — di
@@ -105,7 +109,7 @@ export function ExpenseCategoryCascade({
       {!hide('type') && (
         <AppSelect
           id={`${idPrefix}-type`}
-          label={levelLabel('type')}
+          label={labelFor('type')}
           value={value.typeId === null ? '' : String(value.typeId)}
           onValueChange={handleType}
           options={typeOptions}
@@ -118,7 +122,7 @@ export function ExpenseCategoryCascade({
       {!hide('main') && (
         <AppSelect
           id={`${idPrefix}-main`}
-          label={levelLabel('main')}
+          label={labelFor('main')}
           value={value.mainId === null ? '' : String(value.mainId)}
           onValueChange={handleMain}
           options={mainOptions}
@@ -132,7 +136,7 @@ export function ExpenseCategoryCascade({
       {!hide('sub') && (
         <AppSelect
           id={`${idPrefix}-sub`}
-          label={levelLabel('sub')}
+          label={labelFor('sub')}
           value={value.subId === null ? '' : String(value.subId)}
           onValueChange={handleSub}
           options={subOptions}
@@ -146,7 +150,7 @@ export function ExpenseCategoryCascade({
       {!hide('item') && (
         <AppSelect
           id={`${idPrefix}-item`}
-          label={levelLabel('item')}
+          label={labelFor('item')}
           value={value.itemId === null ? '' : String(value.itemId)}
           onValueChange={handleItem}
           options={itemOptions}

@@ -21,12 +21,12 @@ test('fill height is opt-in, and workspace token has no viewport subtraction', (
   assert.doesNotMatch(styles, /100vh-250px/);
 });
 
-for (const name of ['PlanningProduksi', 'RegisterHarga', 'KategoriBiaya', 'Expense', 'Invoicing', 'ComplainPenalti', 'TargetJahit']) {
+for (const name of ['PlanningProduksi', 'RegisterHarga', 'Expense', 'Invoicing', 'ComplainPenalti', 'TargetJahit']) {
   test(`${name} workspace opts into remaining height`, () => {
     const page = source(`src/pages/${name}Page.tsx`);
     assert.match(page, /min-h-0 min-w-0 overflow-hidden/);
     // Template FINAL: wrapper template tanpa border + DataTable fillHeight/fillTemplate (urutan prop fleksibel).
-    if (['RegisterHarga', 'KategoriBiaya'].includes(name)) {
+    if (['RegisterHarga'].includes(name)) {
       assert.match(page, /className=\{TABLE_TEMPLATE_WRAPPER\}/);
     }
     assert.match(page, /variant="plain"[^>]*fillHeight/);

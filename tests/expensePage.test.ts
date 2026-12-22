@@ -331,6 +331,11 @@ test('revision form keeps saved IDs and evidence; only Finance can replace proof
       if (name === '@/lib/expenseApproval') return approval;
       if (name === '@/lib/expenseTotals') return totals;
       if (name === '@/lib/expenseEntries') return expenseLib;
+      if (name === '@/lib/expenseCategorySelection') return {
+        EMPTY_SELECTION: { typeId: null, mainId: null, subId: null, itemId: null },
+        selectionFromEntry: () => ({ typeId: null, mainId: null, subId: null, itemId: null }),
+        selectionNames: () => ({ typeName: '', mainCategoryName: '', subCategoryName: '', itemName: '' }),
+      };
       if (name === '@/lib/utils') return { formatCurrency };
       if (name === '@/services/expenseApprovals') return { reviseApproval: (...args: unknown[]) => calls.push(args) };
       if (name === '@/components/selectOptions') return { toOptions: (values: string[]) => values };

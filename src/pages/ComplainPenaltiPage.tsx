@@ -1065,7 +1065,7 @@ export function ComplainPenaltiPage({ access = 'full' }: { access?: AccessLevel 
         {/* Tabs — segmented control, pola Target Jahit & Production Monitoring.
             Dua section yang diminta user: tabel complain (yang sudah ada) dan
             summary per orang per bulan. */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-3 mb-1">
+        <div className="flex items-center justify-between gap-2 pt-3 mb-1">
           <div className="flex items-center gap-2">
             <button
               onClick={() => setTab('complain')}
@@ -1088,8 +1088,8 @@ export function ComplainPenaltiPage({ access = 'full' }: { access?: AccessLevel 
           </div>
           <div className="flex items-center gap-2.5">
             {canManage && (
-              <Button onClick={openCreate} size="sm" className="h-8 px-3.5 bg-primary hover:bg-primary/90">
-                <Plus className="w-3.5 h-3.5 mr-2" /> Tambah Complain
+              <Button onClick={openCreate} size="sm" className="h-8 shrink-0 px-3.5 bg-primary hover:bg-primary/90">
+                <Plus className="w-3.5 h-3.5 mr-2" /> Add
               </Button>
             )}
           </div>
