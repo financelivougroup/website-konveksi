@@ -258,7 +258,9 @@ test('receipt tasks allow financial review and downloads independently of edit p
     } });
   }
   const row = { id: 'r', stage: 'RECEIVE', creatorId: 'other', receiptOnly: true, invoiceName: 'invoice.pdf',
-    paymentName: 'proof.pdf', paymentType: 'Transfer', payload: { nama_barang: 'Kain', quantity: 2, unit_price: 50,
+    paymentName: 'proof.pdf', paymentType: 'Transfer', requestNo: 'EXP-2026-0001', createdBy: 'Jan Chun Siong',
+    createdAt: '2026-09-26T00:00:00Z', payload: { nama_barang: 'Kain', vendor_name: 'Toko Kain Makmur',
+      main_category_name: 'MOBILITY', sub_category_name: 'DELIVERY', entry_date: '2026-09-26', quantity: 2, unit_price: 50,
       shipping_admin: 5, discount_cashback: 1, flow_transaction: 'REIMBURSEMENT' } };
   const profile = { role: 'inventory', id: 'self' };
   const actions = (stage: string, role: string, creatorId = 'other', canEdit = true) => text(components.ApprovalDetail({
@@ -277,7 +279,8 @@ test('receipt tasks allow financial review and downloads independently of edit p
     const rendered = children.map(node => (node.type as typeof components.ApprovalDetail)(node.props));
     const body = text(rendered);
     assert.match(body, /Kain.*Kain/);
-    assert.match(body, /Invoice terlampirRp 104/);
+    assert.match(body, /EXP-2026-0001Toko Kain MakmurMain CategoryMOBILITYSub CategoryDELIVERYTotalRp 104Invoice terlampir/);
+    assert.match(body, /26 Sep 2026JSJan Chun Siong/);
     assert.match(body, /Payment TypeTransfer.*Flow TransactionREIMBURSEMENT/);
     assert.match(body, /Nama BarangKainQuantity2Harga per ItemRp 50SubtotalRp 100Ongkir \+ AdminRp 5Discount\/CashbackRp 1Grand TotalRp 104/);
     assert.match(body, /Attachment Invoice.*Invoice · invoice.pdf.*Bukti Pembayaran.*Bukti pembayaran · proof.pdf/);
