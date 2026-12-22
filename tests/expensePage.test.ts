@@ -248,8 +248,9 @@ test('receipt tasks allow financial review and downloads independently of edit p
       if (path === './ApprovalDetail') return components;
       if (path === '@/lib/expenseList') return expenseList;
       if (path === '@/lib/expenseApproval') return approval;
-      if (path === '@/lib/utils') return { formatCurrency };
+      if (path === '@/lib/utils') return { formatCurrency, cn: (...values: unknown[]) => values.filter(Boolean).join(' ') };
       if (path === '@/lib/expenseTotals') return { computeTotal: (q: number, price: number) => q * price };
+      if (path === '@/lib/dateFormat') return { formatDate: (v: string) => v };
       if (path === '@/services/expenseApprovals') return {
         downloadEvidence: (request: { id: string }, kind: string) => downloads.push(`${request.id}:${kind}`),
       };
@@ -277,8 +278,10 @@ test('receipt tasks allow financial review and downloads independently of edit p
     const body = text(rendered);
     assert.match(body, /Kain.*Kain/);
     assert.match(body, /Invoice terlampirRp 104/);
-    assert.match(body, /Payment typeTransferFlow TransactionREIMBURSEMENT/);
-    assert.match(body, /2 × Rp 50TotalRp 100Ongkir \+ AdminRp 5Discount\/CashbackRp 1Total PaymentRp 104/);
+    assert.match(body, /Payment TypeTransfer.*Flow TransactionREIMBURSEMENT/);
+    assert.match(body, /Nama BarangKainQuantity2Harga per ItemRp 50SubtotalRp 100Ongkir \+ AdminRp 5Discount\/CashbackRp 1Grand TotalRp 104/);
+    assert.match(body, /Attachment Invoice.*Invoice · invoice.pdf.*Bukti Pembayaran.*Bukti pembayaran · proof.pdf/);
+    assert.doesNotMatch(body, /\bNotes\b|\bTahap\b/);
     downloads.length = 0;
     for (const name of ['Invoice · invoice.pdf', 'Bukti pembayaran · proof.pdf']) {
       const button = nodes(rendered).find(node => node.type === 'Button' && text(node) === name);

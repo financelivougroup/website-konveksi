@@ -3,7 +3,6 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
 import { AppSelect } from '@/components/AppSelect';
 import { toOptions } from '@/components/selectOptions';
 import { acceptedFiles, flowOptions } from '@/lib/expenseApproval';
@@ -55,7 +54,7 @@ export function ExpenseRequestDialog({categories, vendors, staffNames, staffs, a
   const finance = request?.stage === 'FINANCE';
   const [id] = useState(() => request?.id ?? randomUuid());
   const [type, setType] = useState<ExpenseApproval['transactionType']>(request?.transactionType ?? 'Procurement');
-  const [payment, setPayment] = useState(request?.paymentType ?? 'Transfer');
+  const [payment, setPayment] = useState(request?.paymentType ?? 'Fully Paid');
   const [flow, setFlow] = useState(initial?.flowTransaction || flowOptions[0]);
   const [selection, setSelection] = useState<CategorySelection>(() =>
     initial ? selectionFromEntry(categories, initial) : EMPTY_SELECTION);
@@ -116,7 +115,7 @@ export function ExpenseRequestDialog({categories, vendors, staffNames, staffs, a
         vendor_name: recipient?.nama ?? vendor.trim(), staff_id: recipient?.id ?? null,
         vendor_id: recipient ? null : saved && !saved.staff_id && saved.vendor_name === vendor.trim()
           ? saved.vendor_id : vendors.find(v => v.nama === vendor.trim())?.id ?? null,
-        nama_barang: goods, pic: pic.trim(), note: String(data.get('notes') ?? '').trim(),
+        nama_barang: goods, pic: pic.trim(), note: request?.payload?.note ?? '',
         quantity: amounts.quantity, unit_price: amounts.unitPrice, shipping_admin: amounts.shippingAdmin,
         discount_cashback: amounts.discountCashback, flow_transaction: flow.trim(),
       } };
@@ -158,23 +157,21 @@ export function ExpenseRequestDialog({categories, vendors, staffNames, staffs, a
             {!!staffs.length && <Button type="button" variant="link" className="h-auto p-0 text-xs" onClick={() => setEmployee(employee ? '' : 'select')}>
               {employee ? 'Pilih vendor' : 'Pilih karyawan'}</Button>}
           </div>
-          <div className="space-y-1"><Label htmlFor="request-price">{quantity === '1' ? 'Amount (IDR)' : 'Harga/Item (IDR)'}</Label>
+          <div className="space-y-1"><Label htmlFor="request-price">Harga per Item (IDR)</Label>
             <Input id="request-price" type="number" inputMode="numeric" min={1} required placeholder="0" value={price} onChange={e => setPrice(e.target.value)} /></div>
-          <div className="space-y-1"><Label htmlFor="request-payment-trigger">Payment type</Label>
-            <AppSelect id="request-payment" value={payment} onValueChange={setPayment} options={toOptions([...new Set(['Transfer', 'Cash', 'Reimbursement', payment])])} /></div>
+          <div className="space-y-1"><Label htmlFor="request-payment-trigger">Payment Type</Label>
+            <AppSelect id="request-payment" value={payment} onValueChange={setPayment} options={toOptions([...new Set(['Fully Paid', 'Down Payment', payment])])} /></div>
           <div className="space-y-1"><Label htmlFor="request-flow-trigger">Flow Transaction</Label>
             <AppSelect id="request-flow" value={flow} onValueChange={setFlow} options={toOptions([...new Set([...flowOptions,flow])])} /></div>
           <div className="space-y-1"><Label htmlFor="request-goods">Nama Barang</Label>
             <Input id="request-goods" name="goods" defaultValue={initial?.namaBarang} required={!names[3].trim()} placeholder={names[3] || 'Nama barang atau jasa'} /></div>
           <SuggestedInput label="PIC" suggestions={[...staffNames]} value={pic} onChange={setPic} />
           <div className="grid grid-cols-2 gap-2 sm:col-span-2 sm:grid-cols-4">
-            <div className="space-y-1"><Label htmlFor="request-qty">Jumlah</Label><Input id="request-qty" type="number" required min={1} value={quantity} onChange={e => setQuantity(e.target.value)} /></div>
+            <div className="space-y-1"><Label htmlFor="request-qty">Quantity</Label><Input id="request-qty" type="number" required min={1} value={quantity} onChange={e => setQuantity(e.target.value)} /></div>
             <div className="space-y-1"><Label htmlFor="request-shipping">Ongkir + Admin</Label><Input id="request-shipping" type="number" min={0} placeholder="0" value={shipping} onChange={e => setShipping(e.target.value)} /></div>
             <div className="space-y-1"><Label htmlFor="request-discount">Discount/Cashback</Label><Input id="request-discount" type="number" min={0} placeholder="0" value={discount} onChange={e => setDiscount(e.target.value)} /></div>
-            <div className="space-y-1 text-[13px]"><span>Total</span><p className="flex h-9 items-center tabular-nums">{formatCurrency(computeTotal(amounts.quantity,amounts.unitPrice))}</p></div>
+            <div className="space-y-1 text-[13px]"><span>Subtotal</span><p className="flex h-9 items-center tabular-nums">{formatCurrency(computeTotal(amounts.quantity,amounts.unitPrice))}</p></div>
           </div>
-          <div className="space-y-1 sm:col-span-2"><Label htmlFor="request-notes">Notes</Label>
-            <Textarea id="request-notes" name="notes" defaultValue={initial?.note} className="min-h-12" placeholder="Optional context" /></div>
           {request && <div className="min-w-0 space-y-1 sm:col-span-2"><Label htmlFor="request-invoice-number">No. Invoice</Label>
             <Input id="request-invoice-number" name="invoiceNumber" defaultValue={initial?.invoiceNumber ?? ''} /></div>}
           <div className="min-w-0 space-y-1 sm:col-span-2"><Label htmlFor="request-invoice">Invoice</Label>
@@ -186,7 +183,7 @@ export function ExpenseRequestDialog({categories, vendors, staffNames, staffs, a
         </fieldset>
         {(warning || error) && <p role="alert" className="text-sm text-destructive">{warning || error}</p>}
         <DialogFooter className="gap-2 sm:flex-wrap sm:items-center">
-          <span className="mr-auto text-[13px] tabular-nums">Total Payment <strong>{formatCurrency(total)}</strong></span>
+          <span className="mr-auto text-[13px] tabular-nums">Grand Total <strong>{formatCurrency(total)}</strong></span>
           <Button type="button" variant="outline" disabled={saving} onClick={onClose}>Batal</Button>
           <Button type="submit" disabled={saving || !!warning}>{saving ? 'Mengirim…' : finance ? 'Simpan' : request ? 'Ajukan ulang' : 'Submit Approval Request'}</Button>
           {finance && <Button type="submit" value="post" disabled={saving || !!warning}>Simpan & validasi</Button>}

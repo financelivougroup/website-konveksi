@@ -12,6 +12,7 @@ interface RequestData {
   id: string; payload: ApprovalPayload; transactionType: 'Expense' | 'Procurement'; paymentType: string;
 }
 export interface ExpenseApproval extends RequestData {
+  requestNo: string | null;
   revision: number;
   history?: Array<{ at: string; from: string; to: string; actor: string; reason?: string; changed?: string[] }>;
   receiptOnly?: boolean;
