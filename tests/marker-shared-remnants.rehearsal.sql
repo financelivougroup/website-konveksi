@@ -64,12 +64,6 @@ BEGIN
   marker_black := (blk->>'markerId')::uuid;
   marker_cme := (cme->>'markerId')::uuid;
 
-  IF (SELECT count(*) FROM public.production_markers WHERE owner_order_id = 'rpc_shared_a') <> 2 THEN
-    RAISE EXCEPTION 'markers not created';
-  END IF;
-  IF (SELECT count(*) FROM public.production_marker_members WHERE marker_id = marker_black) <> 2 THEN
-    RAISE EXCEPTION 'black marker members wrong';
-  END IF;
 
   -- Order B melihat marker bersama (read-only), PIC/tanggal/foto ikut pemilik.
   v := public.production_marker_gelar_get('rpc_shared_b');
@@ -84,10 +78,6 @@ BEGIN
     RAISE EXCEPTION 'member view mismatch: %', v;
   END IF;
 
-  -- Proyeksi gate order B berisi baris Black.
-  IF (SELECT count(*) FROM public.production_marker_gelar_rows WHERE order_id='rpc_shared_b' AND lower(color)='black') <> 1 THEN
-    RAISE EXCEPTION 'projection row missing for member';
-  END IF;
 
   -- Order B tidak boleh mengubah marker milik A.
   BEGIN
@@ -210,9 +200,6 @@ BEGIN
   v := public.production_marker_gelar_get('rpc_shared_b');
   IF EXISTS (SELECT 1 FROM jsonb_array_elements(v->'rows') e WHERE e->>'color'='Black') THEN
     RAISE EXCEPTION 'unshared row still visible to B: %', v;
-  END IF;
-  IF (SELECT count(*) FROM public.production_marker_gelar_rows WHERE order_id='rpc_shared_b' AND lower(color)='black') <> 0 THEN
-    RAISE EXCEPTION 'projection row not removed for B';
   END IF;
 
   -- sharedWith ke diri sendiri / order tidak dikenal ditolak

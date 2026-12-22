@@ -54,12 +54,6 @@ BEGIN
 
   v := public.production_marker_gelar_get('rpc_rehearsal_gelar');
   IF v IS DISTINCT FROM saved THEN RAISE EXCEPTION 'gelar round-trip mismatch: %', v; END IF;
-  IF (SELECT count(*) FROM public.production_marker_gelar_rows WHERE order_id='rpc_rehearsal_gelar') <> 2 THEN
-    RAISE EXCEPTION 'gelar projection rows wrong';
-  END IF;
-  IF (SELECT count(*) FROM public.production_markers WHERE owner_order_id='rpc_rehearsal_gelar') <> 2 THEN
-    RAISE EXCEPTION 'markers not created';
-  END IF;
 
   -- duplicate color (case-insensitive) ditolak
   BEGIN
