@@ -21,6 +21,7 @@ import {
   type ExpenseCategory,
 } from '@/lib/expenseCategories';
 import { useAuth } from '@/contexts/AuthContext';
+import type { AccessLevel } from '@/lib/dashboardAccess';
 import {
   fetchAll,
   setActive,
@@ -47,11 +48,11 @@ interface CategoryTableRow extends ExpenseCategory {
 
 const EMPTY_CELL = <span className="text-gray-300">—</span>;
 
-export function KategoriBiayaPage() {
+export function KategoriBiayaPage({ access = 'full' }: { access?: AccessLevel } = {}) {
   const { profile } = useAuth();
   // Hanya owner dan finance yang boleh mengubah taksonomi; role lain tetap
   // bisa memakai kategorinya. Mengikuti pola yang sudah dipakai InvoicingPage.
-  const canManage = profile.role === 'owner' || profile.role === 'finance';
+  const canManage = (profile.role === 'owner' || profile.role === 'finance') && access !== 'view' && access !== 'none';
 
   const [rows, setRows] = useState<ExpenseCategory[]>([]);
   const [loading, setLoading] = useState(true);
@@ -66,7 +67,7 @@ export function KategoriBiayaPage() {
   const [dialogLevel, setDialogLevel] = useState<CategoryLevel | null>(null);
   const [editTarget, setEditTarget] = useState<ExpenseCategory | null>(null);
 
-  const canDelete = canPermanentlyDelete(profile.role);
+  const canDelete = canPermanentlyDelete(profile.role) && access === 'full';
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deleteIds, setDeleteIds] = useState<readonly string[]>([]);
 
@@ -143,6 +144,7 @@ export function KategoriBiayaPage() {
   const pagination = useClientPagination(filteredRows);
 
   const handleToggleActive = useCallback(async (row: ExpenseCategory) => {
+    if (!canManage) return;
     setBusyId(row.id);
     setMessage(null);
     setErrorMessage(null);
@@ -158,7 +160,7 @@ export function KategoriBiayaPage() {
         : `"${row.name}" diaktifkan kembali.`,
     );
     await refresh();
-  }, [refresh]);
+  }, [canManage, refresh]);
 
   // Bentuk kolom untuk DataTable (variant "plain"). Sel yang bukan teks polos
   // — nilai kosong dan badge status — memakai `render` supaya tabel bersama
@@ -365,7 +367,7 @@ export function KategoriBiayaPage() {
 
       <AddCategoryDialog
         key={`${dialogLevel ?? 'none'}-${editTarget?.id ?? 'new'}`}
-        open={dialogLevel !== null}
+        open={canManage && dialogLevel !== null}
         rows={rows}
         level={dialogLevel ?? 'type'}
         initial={editTarget}

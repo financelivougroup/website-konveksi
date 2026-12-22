@@ -74,8 +74,7 @@ function RoleEditor({ initial }: {initial: AccessConfig}) {
   const dirty = !owner && (!draft.id || JSON.stringify(draft) !== JSON.stringify(draftFor(data,selected)));
   const title = owner ? 'Owner' : draft.name || 'Peran baru';
   // Before the levels rollout, only Sampling supports View Only and full is implicit.
-  const available: AccessLevel[] = data.levels ? data.levels[current] ?? [] :
-    current === 'sampling' ? ['full', 'view', 'none'] : ['full', 'none'];
+  const available: AccessLevel[] = data.levels?.[current] ?? [...choices];
   const ceiling = inherited[current] ?? 'full';
   const selectedLevel = effective[current] ?? 'full';
   const canSet = (level: AccessLevel) => !owner && !busy && available.includes(level) &&
@@ -105,25 +104,25 @@ function RoleEditor({ initial }: {initial: AccessConfig}) {
   }
   const tabStyle = 'h-11 rounded-none border-b-2 border-transparent px-0 py-0 text-[13px] font-normal text-slate-600 data-[state=active]:border-blue-600 data-[state=active]:bg-transparent data-[state=active]:text-blue-600 data-[state=active]:shadow-none';
   const roleButton = (id:string,label:string) => <Button key={id} variant={selected === id ? 'secondary' : 'ghost'}
-    aria-pressed={selected === id} className="h-10 justify-start gap-2.5 rounded-md px-3 text-[13px] font-normal aria-pressed:bg-blue-50 aria-pressed:text-blue-700 md:w-full" onClick={() => select(id)}>
+    aria-pressed={selected === id} className="h-9 shrink-0 justify-start gap-2 overflow-hidden rounded-md px-3 text-[13px] font-normal aria-pressed:bg-blue-50 aria-pressed:text-blue-700 md:h-10 md:w-full" onClick={() => select(id)}>
     {id === 'owner' ? <ShieldCheck /> : <Users />}<span className="truncate">{label}</span>
   </Button>;
   return <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-background text-[13px]">
-    <div className="flex items-center justify-between gap-2 border-b px-5 py-4">
+    <div className="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-3 md:px-5 md:py-4">
       <h1 className="flex items-center gap-2 text-base font-semibold"><ShieldCheck className="size-5" />Atur Akses</h1>
       <ActivityLogButton />
     </div>
-    <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[auto_1fr] overflow-auto md:grid-rows-1 md:grid-cols-[224px_minmax(0,1fr)] xl:grid-cols-[260px_minmax(0,1fr)]">
-      <aside className="flex min-w-0 items-center gap-1 overflow-x-auto border-b p-3 md:block md:overflow-y-auto md:px-4 md:border-b-0 md:border-r">
-        <h2 className="whitespace-nowrap px-3 py-2 text-xs font-medium text-muted-foreground">Peran sistem</h2>
+    <div className="flex min-h-0 flex-1 flex-col md:grid md:grid-cols-[224px_minmax(0,1fr)] md:grid-rows-1 xl:grid-cols-[260px_minmax(0,1fr)]">
+      <aside className="flex shrink-0 min-w-0 items-center gap-1 overflow-x-auto border-b p-2.5 md:block md:overflow-y-auto md:border-b-0 md:border-r md:px-4 md:py-3">
+        <h2 className="hidden whitespace-nowrap px-3 py-2 text-xs font-medium text-muted-foreground md:block">Peran sistem</h2>
         {roleButton('owner','Owner')}{bases.map(r => roleButton(r.id,r.name))}
         {data.roles.filter(r => r.builtin && !r.system).map(r => roleButton(r.id,r.name))}
-        <h2 className="whitespace-nowrap px-3 py-2 text-xs font-medium text-muted-foreground md:mt-4 md:border-t">Peran khusus</h2>
+        <h2 className="hidden whitespace-nowrap px-3 py-2 text-xs font-medium text-muted-foreground md:mt-4 md:block md:border-t">Peran khusus</h2>
         {data.roles.filter(r => !r.system && !r.builtin).map(r => roleButton(r.id,r.name))}
-        <Button variant="ghost" className="h-10 justify-start gap-2.5 rounded-md px-3 text-[13px] font-normal aria-pressed:bg-blue-50 aria-pressed:text-blue-700 md:w-full" onClick={() => select('new')}><Plus />Tambah peran</Button>
+        <Button variant="ghost" className="h-9 shrink-0 justify-start gap-2 overflow-hidden rounded-md px-3 text-[13px] font-normal aria-pressed:bg-blue-50 aria-pressed:text-blue-700 md:h-10 md:w-full" onClick={() => select('new')}><Plus /><span className="truncate">Tambah peran</span></Button>
       </aside>
-      <div className="flex min-w-0 flex-col md:min-h-0">
-        <div className="border-b px-4 md:px-6">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="shrink-0 border-b px-4 md:px-6">
           {system || builtin ? null : <div className="flex flex-wrap gap-2 pt-3">
             <Input className="min-w-36 flex-1 text-xs md:text-[13px]" aria-label="Nama peran" maxLength={50} placeholder="Nama peran" value={draft.name} disabled={busy} onChange={e => update({ name:e.target.value })} />
             <Select value={draft.base} disabled={busy || !!draft.id} onValueChange={value => update({ base:value as RoleDraft['base'],members:[],rules:{} })}>
@@ -138,8 +137,8 @@ function RoleEditor({ initial }: {initial: AccessConfig}) {
             </TabsList>
           </Tabs>
         </div>
-        {tab === 'modules' ? <div className="grid flex-1 grid-rows-[auto_1fr] md:min-h-0 lg:grid-rows-1 lg:grid-cols-[minmax(270px,40%)_1fr]">
-          <div className="max-h-60 space-y-2 overflow-y-auto border-b p-3 lg:max-h-none lg:border-b-0 lg:border-r">
+        {tab === 'modules' ? <div className="flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[minmax(270px,40%)_1fr] lg:grid-rows-1">
+          <div className="max-h-56 shrink-0 space-y-2 overflow-y-auto border-b p-3 lg:max-h-none lg:border-b-0 lg:border-r">
             <Input className="h-8 text-xs md:text-[13px]" aria-label="Cari modul" placeholder="Cari modul" value={query} onChange={e => setQuery(e.target.value)} />
             {modules.map(group => {
               const items = group.items.filter(e => e.label.toLowerCase().includes(query.toLowerCase()));
@@ -150,7 +149,7 @@ function RoleEditor({ initial }: {initial: AccessConfig}) {
               </div>;
             })}
           </div>
-          <div className="overflow-y-auto p-4">
+          <div className="min-h-0 flex-1 overflow-y-auto p-3 md:p-4">
             <div className="rounded-xl border">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
                 <h3 className="font-semibold">{item.label}</h3>

@@ -32,6 +32,7 @@ import { Button } from '@/components/ui/button';
 import { PermanentDeleteDialog } from '@/components/Modals/PermanentDeleteDialog';
 import { useAuth } from '@/contexts/AuthContext';
 import { canPermanentlyDelete } from '@/lib/permissions';
+import type { AccessLevel } from '@/lib/dashboardAccess';
 import type { PermanentDeleteResult } from '@/types/permanentDeletion';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
@@ -82,9 +83,10 @@ const EMPTY_FORM: PlanningForm = {
   bulanTarget: currentMonth(),
 };
 
-export function PlanningProduksiPage() {
+export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel } = {}) {
   const { profile } = useAuth();
-  const canDelete = canPermanentlyDelete(profile.role);
+  const canManage = access !== 'view' && access !== 'none';
+  const canDelete = canPermanentlyDelete(profile.role) && access === 'full';
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deleteIds, setDeleteIds] = useState<readonly string[]>([]);
   const [items, setItems] = useState<PlanningProduksiRow[]>([]);
@@ -153,14 +155,16 @@ export function PlanningProduksiPage() {
   }, []);
 
   const openCreate = useCallback(() => {
+    if (!canManage) return;
     setEditTarget(null);
     setForm(EMPTY_FORM);
     loadPenjahit();
     loadCodeOptions();
     setModalOpen(true);
-  }, [loadPenjahit, loadCodeOptions]);
+  }, [canManage, loadPenjahit, loadCodeOptions]);
 
   const openEdit = useCallback((item: PlanningProduksiRow) => {
+    if (!canManage) return;
     setEditTarget(item);
     setForm({
       namaPenjahit: item.namaPenjahit,
@@ -175,7 +179,7 @@ export function PlanningProduksiPage() {
     loadPenjahit();
     loadCodeOptions();
     setModalOpen(true);
-  }, [loadPenjahit, loadCodeOptions]);
+  }, [canManage, loadPenjahit, loadCodeOptions]);
 
   // `productionCode` ikut wajib: baris planning tanpa kode konveksi akan
   // ditagih 0 rupiah oleh `generateTargetsFromPlanning` tanpa error apa pun
@@ -185,6 +189,7 @@ export function PlanningProduksiPage() {
   );
 
   async function handleSave() {
+    if (!canManage) return;
     if (!isValid) {
       setMessage('❌ Lengkapi Nama Penjahit, Kode Produksi Client, Produk, Qty, dan Bulan Target.');
       setTimeout(() => setMessage(null), 3000);
@@ -235,6 +240,7 @@ export function PlanningProduksiPage() {
   // bawah tidak dibuat ulang setiap render. Rollback-nya juga jadi presisi:
   // hanya baris itu yang dikembalikan, bukan snapshot seluruh tabel.
   const handleStatusChange = useCallback(async (id: number, status: string, previousStatus: string) => {
+    if (!canManage) return;
     // Optimistic: badge berubah di layar saat itu juga.
     setItems(p => p.map(r => (r.id === id ? { ...r, status } : r)));
     const { error } = await updatePlanning(id, { status });
@@ -243,10 +249,11 @@ export function PlanningProduksiPage() {
       setMessage(`❌ Error: ${error.message}`);
       setTimeout(() => setMessage(null), 3000);
     }
-  }, []);
+  }, [canManage]);
 
   // Bulk status: apply ke semua baris terpilih sekaligus, lalu sinkron state lokal.
   const handleBulkStatus = useCallback(async (status: string) => {
+    if (!canManage) return;
     const ids = [...selectedRows];
     for (const id of ids) {
       const { error } = await updatePlanning(Number(id), { status });
@@ -260,7 +267,7 @@ export function PlanningProduksiPage() {
     setSelectedRows(new Set());
     setMessage(`✅ ${ids.length} planning di-update ke "${status}"`);
     setTimeout(() => setMessage(null), 3000);
-  }, [selectedRows]);
+  }, [canManage, selectedRows]);
 
   // Generate Target handler — hanya baris yang DICENTANG yang diproses.
   //
@@ -269,6 +276,7 @@ export function PlanningProduksiPage() {
   // Kalau penjahit sudah punya target di bulan itu, JUMLAHNYA yang ditambah —
   // baris target baru tidak dibuat (lihat `generateTargetsFromPlanning`).
   const handleGenerate = useCallback(async () => {
+    if (!canManage) return;
     const ids = [...selectedRows];
     if (ids.length === 0) return;
     setGenerating(true);
@@ -324,7 +332,7 @@ export function PlanningProduksiPage() {
       setGenerating(false);
       setTimeout(() => setMessage(null), holdMs);
     }
-  }, [selectedRows]);
+  }, [canManage, selectedRows]);
 
   const PLAN_FIELDS: FieldOption[] = [
     { key: 'namaPenjahit', label: 'Nama Penjahit' },
@@ -398,9 +406,10 @@ export function PlanningProduksiPage() {
         const current = (row.status as string) || 'draft';
         return (
           <div onClick={(e) => e.stopPropagation()}>
-            <Select value={current} onValueChange={(v) => void handleStatusChange(row.id as number, v, current)}>
+            <Select value={current} onValueChange={(v) => void handleStatusChange(row.id as number, v, current)} disabled={!canManage}>
               <SelectTrigger
                 aria-label={`Status planning ${String(row.namaPenjahit)}`}
+                disabled={!canManage}
                 className={cn(
                   // `h-[19px]`, bukan `h-7`: tinggi baris tabel ditentukan isi sel
                   // tertinggi, dan dropdown 28px mendorong barisnya ke 40px —
@@ -422,7 +431,7 @@ export function PlanningProduksiPage() {
         );
       },
     },
-  ], [handleStatusChange]);
+  ], [canManage, handleStatusChange]);
 
   // Hide/show kolom + freeze (persist per tabel). Dipanggil setelah
   // `planningColumns` ada: urutan kolom itu yang dipakai hook untuk merapikan
@@ -437,7 +446,7 @@ export function PlanningProduksiPage() {
   // "Select all" is owned by the grid now — it toggles every visible row and
   // replays the difference through `handleToggleRow`.
   const handleToggleRow = (id: number) => setSelectedRows(prev => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  const handleImport = () => { if (selectedRows.size === 0) { alert('Pilih minimal 1!'); return; } alert(`✅ ${selectedRows.size} planning di-import`); setSelectedRows(new Set()); };
+  const handleImport = () => { if (!canManage) return; if (selectedRows.size === 0) { alert('Pilih minimal 1!'); return; } alert(`✅ ${selectedRows.size} planning di-import`); setSelectedRows(new Set()); };
   const handleExport = () => {
     const esc = (v: string | number | null | undefined) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const header = ['Nama Penjahit', 'Kode Produksi Konveksi', 'Kode Produksi Client', 'Product', 'Warna', 'Size', 'Qty', 'Bulan Target', 'Status'];
@@ -559,23 +568,27 @@ export function PlanningProduksiPage() {
             <h1 className="text-[17px] font-semibold tracking-tight text-slate-900">Planning Produksi</h1>
           </div>
           <div className="flex flex-wrap items-center justify-end gap-2.5">
-            <Button
-              onClick={handleGenerate}
-              disabled={generating || selectedRows.size === 0}
-              size="sm"
-              className="h-8 px-3.5 bg-violet-500 hover:bg-violet-600"
-              title={
-                selectedRows.size === 0
-                  ? 'Centang planning yang mau digenerate dulu'
-                  : `Generate ${selectedRows.size} planning terpilih`
-              }
-            >
-              <Sparkles className="w-3.5 h-3.5 mr-2" />{' '}
-              {generating ? 'Generating…' : `Generate Target${selectedRows.size > 0 ? ` (${selectedRows.size})` : ''}`}
-            </Button>
-            <Button onClick={openCreate} size="sm" className="h-8 px-3.5 bg-primary hover:bg-primary/90">
-              <Plus className="w-3.5 h-3.5 mr-2" /> Tambah Planning
-            </Button>
+            {canManage && (
+              <>
+                <Button
+                  onClick={handleGenerate}
+                  disabled={generating || selectedRows.size === 0}
+                  size="sm"
+                  className="h-8 px-3.5 bg-violet-500 hover:bg-violet-600"
+                  title={
+                    selectedRows.size === 0
+                      ? 'Centang planning yang mau digenerate dulu'
+                      : `Generate ${selectedRows.size} planning terpilih`
+                  }
+                >
+                  <Sparkles className="w-3.5 h-3.5 mr-2" />{' '}
+                  {generating ? 'Generating…' : `Generate Target${selectedRows.size > 0 ? ` (${selectedRows.size})` : ''}`}
+                </Button>
+                <Button onClick={openCreate} size="sm" className="h-8 px-3.5 bg-primary hover:bg-primary/90">
+                  <Plus className="w-3.5 h-3.5 mr-2" /> Tambah Planning
+                </Button>
+              </>
+            )}
             <ActivityLogButton />
           </div>
         </div>
@@ -589,10 +602,12 @@ export function PlanningProduksiPage() {
           <SortButton fields={PLAN_FIELDS} value={sorts} onChange={setSorts} />
           <ColumnSettingsButton fields={PLAN_FIELDS} hidden={hiddenCols} onToggle={toggleCol} frozen={frozenCols} onToggleFreeze={toggleFreezeCol} onToggleFreezeAll={toggleFreezeAllCols} headerFrozen={headerFrozen} onToggleHeaderFrozen={setHeaderFrozen} />
           <ExportButton onClick={handleExport} />
-          <Button onClick={handleImport} size="sm" variant="outline" className={cn(T_TOOLBAR_BTN, T_TOOLBAR_BTN_IDLE)} disabled={selectedRows.size === 0}>
-            <Upload className="w-3 h-3" /> Import
-          </Button>
-          {selectedRows.size > 0 && (
+          {canManage && (
+            <Button onClick={handleImport} size="sm" variant="outline" className={cn(T_TOOLBAR_BTN, T_TOOLBAR_BTN_IDLE)} disabled={selectedRows.size === 0}>
+              <Upload className="w-3 h-3" /> Import
+            </Button>
+          )}
+          {canManage && selectedRows.size > 0 && (
             <>
               <Select onValueChange={(v) => void handleBulkStatus(v)}>
                 <SelectTrigger className="h-8 w-[170px] text-[11px] rounded-lg">
@@ -629,7 +644,7 @@ export function PlanningProduksiPage() {
             data={pagination.pageRows as unknown as Record<string, unknown>[]}
             selectedRows={selectedRows}
             onToggleRow={handleToggleRow}
-            onRowClick={(row) => openEdit(row as unknown as PlanningProduksiRow)}
+            onRowClick={canManage ? (row) => openEdit(row as unknown as PlanningProduksiRow) : undefined}
             hiddenColumns={hiddenCols}
             frozenColumns={frozenCols}
             headerFrozen={headerFrozen}
@@ -647,7 +662,7 @@ export function PlanningProduksiPage() {
         </div>
       </div>
 
-      <Dialog open={modalOpen} onOpenChange={setModalOpen}>
+      <Dialog open={canManage && modalOpen} onOpenChange={setModalOpen}>
         <DialogContent className="sm:max-w-xl">
           <DialogHeader>
             <DialogTitle>{editTarget ? '✏️ Edit Planning Produksi' : '➕ Tambah Planning Produksi'}</DialogTitle>

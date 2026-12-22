@@ -69,6 +69,7 @@ import { formatMonthYearFromYm } from '@/lib/monthYear';
 import { useAuth } from '@/contexts/AuthContext';
 import { PermanentDeleteDialog } from '@/components/Modals/PermanentDeleteDialog';
 import { canPermanentlyDelete } from '@/lib/permissions';
+import type { AccessLevel } from '@/lib/dashboardAccess';
 import type { PermanentDeleteResult } from '@/types/permanentDeletion';
 
 const MAX_PHOTOS = 3;
@@ -291,9 +292,10 @@ function SearchSelect({
   );
 }
 
-export function ComplainPenaltiPage() {
+export function ComplainPenaltiPage({ access = 'full' }: { access?: AccessLevel } = {}) {
   const { profile } = useAuth();
-  const canDelete = canPermanentlyDelete(profile.role);
+  const canManage = access !== 'view' && access !== 'none';
+  const canDelete = canPermanentlyDelete(profile.role) && access === 'full';
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deleteIds, setDeleteIds] = useState<readonly string[]>([]);
 
@@ -493,6 +495,7 @@ export function ComplainPenaltiPage() {
 
   // ===== Modal buka/tutup =====
   const openCreate = useCallback(() => {
+    if (!canManage) return;
     setEditTarget(null);
     // M-3: tanggal dihitung saat modal dibuka (bukan saat module load) — aman untuk sesi lintas tengah malam.
     setForm({ ...EMPTY_FORM, tanggal: today() });
@@ -500,9 +503,10 @@ export function ComplainPenaltiPage() {
     setExistingFiles([]);
     setPendingFiles([]);
     setModalOpen(true);
-  }, []);
+  }, [canManage]);
 
   const openEdit = useCallback(async (item: ComplainPenaltiRow) => {
+    if (!canManage) return;
     setEditTarget(item);
     // Nilai potongan existing dianggap input user — jangan ditimpa saran.
     lastSuggestionRef.current = null;
@@ -535,7 +539,7 @@ export function ComplainPenaltiPage() {
     setModalOpen(true);
     const { data } = await fetchFilesByComplainId(item.id);
     setExistingFiles(data ?? []);
-  }, [complainOptions]);
+  }, [canManage, complainOptions]);
 
   const closeModal = useCallback(() => {
     setPendingFiles((prev) => {
@@ -570,6 +574,7 @@ export function ComplainPenaltiPage() {
   }
 
   async function handleRemoveExisting(file: ComplainFileRow) {
+    if (access !== 'full') return;
     const { error } = await removeComplainFile(file.id);
     if (error) {
       flash(`❌ Gagal hapus foto: ${error.message}`);
@@ -614,6 +619,7 @@ export function ComplainPenaltiPage() {
   const selectedPoin = TINGKAT_OPTIONS.find((t) => t.key === form.tingkat)?.poin ?? 0;
 
   async function handleSave() {
+    if (!canManage) return;
     if (!isValid) {
       flash('❌ Lengkapi semua field wajib (*).');
       return;
@@ -698,7 +704,7 @@ export function ComplainPenaltiPage() {
    * dikembalikan ke status semula supaya layar tidak berbohong.
    */
   const handleStatusChange = useCallback(async (item: ComplainPenaltiRow, status: string) => {
-    if (status === item.status) return;
+    if (!canManage || status === item.status) return;
 
     const previous = item.status;
     setItems((prev) => prev.map((r) => (r.id === item.id ? { ...r, status } : r)));
@@ -713,7 +719,7 @@ export function ComplainPenaltiPage() {
       return;
     }
     flash(`✅ Status "${item.product}" diubah ke ${status}.`);
-  }, [flash]);
+  }, [canManage, flash]);
 
   const filtered = useMemo(() => {
     if (!search.trim()) return items;
@@ -846,10 +852,11 @@ export function ComplainPenaltiPage() {
             <Select
               value={status}
               onValueChange={(value) => void handleStatusChange(item, value)}
-              disabled={savingStatusId === item.id}
+              disabled={!canManage || savingStatusId === item.id}
             >
               <SelectTrigger
                 aria-label={`Status ${item.product}`}
+                disabled={!canManage || savingStatusId === item.id}
                 className={cn(
                   softBadgeClass(STATUS_BADGE[status]),
                   'inline-flex h-auto w-auto items-center gap-1 align-middle shadow-none focus:ring-1 focus:ring-slate-300 [&>svg]:h-3 [&>svg]:w-3 [&>svg]:opacity-70',
@@ -887,7 +894,7 @@ export function ComplainPenaltiPage() {
   // Status memakainya: tanpa itu sel akan memegang versi lama dan dropdown bisa
   // memakai state basi setelah refresh, atau tidak ikut menonaktifkan diri saat
   // penyimpanan sedang berjalan.
-  ], [fileCounts, handleStatusChange, savingStatusId]);
+  ], [canManage, fileCounts, handleStatusChange, savingStatusId]);
 
   // Pengaturan kolom (tampil/sembunyi + freeze) dipanggil di sini, bukan di blok
   // state di atas, karena butuh urutan kolom yang baru lengkap setelah
@@ -910,7 +917,7 @@ export function ComplainPenaltiPage() {
   // "Select all" is owned by the grid now — it toggles every visible row and
   // replays the difference through `handleToggleRow`.
   const handleToggleRow = (id: number) => setSelectedRows(prev => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  const handleImport = () => { if (selectedRows.size === 0) { alert('Pilih minimal 1!'); return; } alert(`✅ ${selectedRows.size} complain di-import`); setSelectedRows(new Set()); };
+  const handleImport = () => { if (!canManage) return; if (selectedRows.size === 0) { alert('Pilih minimal 1!'); return; } alert(`✅ ${selectedRows.size} complain di-import`); setSelectedRows(new Set()); };
   const handleExport = () => {
     const esc = (v: string | number | null | undefined) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const header = ['Tanggal', 'Kode Produksi Konveksi', 'Kode Produksi Client', 'Produk', 'Warna', 'Posisi', 'PIC', 'Poin', 'Potongan/PCS', 'Tingkat', 'Status'];
@@ -1080,9 +1087,11 @@ export function ComplainPenaltiPage() {
             </button>
           </div>
           <div className="flex items-center gap-2.5">
-            <Button onClick={openCreate} size="sm" className="h-8 px-3.5 bg-primary hover:bg-primary/90">
-              <Plus className="w-3.5 h-3.5 mr-2" /> Tambah Complain
-            </Button>
+            {canManage && (
+              <Button onClick={openCreate} size="sm" className="h-8 px-3.5 bg-primary hover:bg-primary/90">
+                <Plus className="w-3.5 h-3.5 mr-2" /> Tambah Complain
+              </Button>
+            )}
           </div>
         </div>
       </div>
@@ -1107,7 +1116,7 @@ export function ComplainPenaltiPage() {
               <SortButton fields={COMPLAIN_FIELDS} value={sorts} onChange={setSorts} />
               <ColumnSettingsButton fields={columnFields} hidden={hiddenCols} onToggle={toggleCol} frozen={frozenCols} onToggleFreeze={toggleFreezeCol} onToggleFreezeAll={toggleFreezeAllCols} headerFrozen={headerFrozen} onToggleHeaderFrozen={setHeaderFrozen} />
               <ExportButton onClick={handleExport} />
-              <button onClick={handleImport} className={cn('h-8 px-2.5 text-[11px] rounded-lg flex items-center gap-1.5 font-medium transition-colors', selectedRows.size > 0 ? 'bg-primary text-white hover:bg-primary/90' : 'border border-gray-200 text-slate-400')}>📥 Import ({selectedRows.size})</button>
+              {canManage && <button onClick={handleImport} className={cn('h-8 px-2.5 text-[11px] rounded-lg flex items-center gap-1.5 font-medium transition-colors', selectedRows.size > 0 ? 'bg-primary text-white hover:bg-primary/90' : 'border border-gray-200 text-slate-400')}>📥 Import ({selectedRows.size})</button>}
               {canDelete && selectedRows.size > 0 && (
                 <Button onClick={handleBulkDelete} variant="destructive" size="sm">
                   <Trash2 className="w-3 h-3" /> Delete ({selectedRows.size})
@@ -1127,7 +1136,7 @@ export function ComplainPenaltiPage() {
                 data={pagination.pageRows as unknown as Record<string, unknown>[]}
                 selectedRows={selectedRows}
                 onToggleRow={handleToggleRow}
-                onRowClick={(row) => void openEdit(row as unknown as ComplainPenaltiRow)}
+                onRowClick={canManage ? (row) => void openEdit(row as unknown as ComplainPenaltiRow) : undefined}
                 hiddenColumns={hiddenCols}
                 frozenColumns={frozenCols}
                 headerFrozen={headerFrozen}
@@ -1192,7 +1201,7 @@ export function ComplainPenaltiPage() {
       </div>
 
       {/* ===== Modal form complain ===== */}
-      {modalOpen && (
+      {canManage && modalOpen && (
         <Dialog open={modalOpen} onOpenChange={closeModal}>
           <DialogContent className="sm:max-w-[560px] max-h-[90vh] overflow-y-auto">
             <DialogHeader>
@@ -1373,14 +1382,16 @@ export function ComplainPenaltiPage() {
                           />
                         </a>
                       </Button>
-                      <button
-                        type="button"
-                        onClick={() => void handleRemoveExisting(f)}
-                        title="Hapus foto"
-                        className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center hover:bg-rose-700 shadow-sm transition-colors"
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
+                      {access === 'full' && (
+                        <button
+                          type="button"
+                          onClick={() => void handleRemoveExisting(f)}
+                          title="Hapus foto"
+                          className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center hover:bg-rose-700 shadow-sm transition-colors"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      )}
                     </div>
                   ))}
                   {pendingFiles.map((p) => (

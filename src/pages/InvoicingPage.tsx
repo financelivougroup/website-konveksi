@@ -10,6 +10,7 @@ import { computeFinanceValidation, computeOutstanding } from '@/lib/invoiceCompu
 import { useAuth } from '@/contexts/AuthContext'
 import { PermanentDeleteDialog } from '@/components/Modals/PermanentDeleteDialog'
 import { canPermanentlyDelete } from '@/lib/permissions'
+import type { AccessLevel } from '@/lib/dashboardAccess'
 import type { PermanentDeleteResult } from '@/types/permanentDeletion'
 import { FilterButton, SortButton, ExportButton } from '@/components/Table/TableTools'
 import { ColumnSettingsButton } from '@/components/Table/ColumnSettings'
@@ -64,7 +65,8 @@ const STATUS_LABEL: Record<PaymentStatus, string> = {
   Unavailable: 'Tidak tersedia',
 }
 
-export function InvoicingPage({ poJump, onClearPoJump }: { poJump?: PoJump | null; onClearPoJump?: () => void } = {}) {
+export function InvoicingPage({ poJump, onClearPoJump, access = 'full' }: { poJump?: PoJump | null; onClearPoJump?: () => void; access?: AccessLevel } = {}) {
+  const canManage = access !== 'view' && access !== 'none';
   const [invoices, setInvoices] = useState<InvoiceRow[]>([])
   const [paymentsByInvoice, setPaymentsByInvoice] = useState<Record<string, PaymentBundle>>({})
   const [workOrdersById, setWorkOrdersById] = useState<Record<string, WorkOrder>>({})
@@ -96,7 +98,7 @@ export function InvoicingPage({ poJump, onClearPoJump }: { poJump?: PoJump | nul
 
   // Hanya owner dan finance yang boleh membatalkan tagihan; role lain tidak
   // melihat tombolnya sama sekali.
-  const canDeleteInvoice = canPermanentlyDelete(profile.role)
+  const canDeleteInvoice = canPermanentlyDelete(profile.role) && access === 'full'
 
   const filterFields: FieldOption[] = [
     { key: 'monthYear', label: 'Bulan' },
@@ -402,7 +404,8 @@ export function InvoicingPage({ poJump, onClearPoJump }: { poJump?: PoJump | nul
   }
 
   const handleBackfill = useCallback(async () => {
-    setBackfilling(true)
+    if (!canManage) return;
+    setBackfilling(true);
     try {
       const createdCount = await backfillMissingInvoices()
       if (createdCount > 0) {
@@ -416,7 +419,7 @@ export function InvoicingPage({ poJump, onClearPoJump }: { poJump?: PoJump | nul
     } finally {
       setBackfilling(false)
     }
-  }, [showFeedback, refresh])
+  }, [canManage, showFeedback, refresh])
 
   const formatCurrency = (amount: number) => new Intl.NumberFormat('id-ID', {
     style: 'currency',
@@ -430,13 +433,15 @@ export function InvoicingPage({ poJump, onClearPoJump }: { poJump?: PoJump | nul
         <div className="flex flex-col gap-3 mb-1">
           <h1 className="text-[17px] font-semibold tracking-tight text-slate-900">Invoicing</h1>
           <div className="flex flex-wrap items-center justify-end gap-2.5">
-            <button
-              onClick={() => void handleBackfill()}
-              disabled={backfilling}
-              className="h-8 px-3.5 text-[12px] font-medium bg-violet-500 text-white rounded-lg hover:bg-violet-600 hover:shadow-md hover:shadow-violet-200 transition-all flex items-center gap-2 disabled:opacity-50"
-            >
-              <Sparkles className="w-3.5 h-3.5" /> {backfilling ? 'Generating…' : 'Generate Missing Invoices'}
-            </button>
+            {canManage && (
+              <button
+                onClick={() => void handleBackfill()}
+                disabled={backfilling}
+                className="h-8 px-3.5 text-[12px] font-medium bg-violet-500 text-white rounded-lg hover:bg-violet-600 hover:shadow-md hover:shadow-violet-200 transition-all flex items-center gap-2 disabled:opacity-50"
+              >
+                <Sparkles className="w-3.5 h-3.5" /> {backfilling ? 'Generating…' : 'Generate Missing Invoices'}
+              </button>
+            )}
             <ActivityLogButton />
           </div>
         </div>
@@ -541,7 +546,7 @@ export function InvoicingPage({ poJump, onClearPoJump }: { poJump?: PoJump | nul
             data={paginatedInvoices as unknown as Record<string, unknown>[]}
             selectedRows={selectedRows}
             onToggleRow={handleSelectRow}
-            onRowClick={(row) => setPaymentTarget(row as unknown as InvoiceTableRow)}
+            onRowClick={canManage ? (row) => setPaymentTarget(row as unknown as InvoiceTableRow) : undefined}
             hiddenColumns={hiddenCols}
             frozenColumns={frozenCols}
             headerFrozen={headerFrozen}
@@ -574,8 +579,9 @@ export function InvoicingPage({ poJump, onClearPoJump }: { poJump?: PoJump | nul
       ))}
 
       <PaymentModal
-        open={paymentTarget !== null}
+        open={canManage && paymentTarget !== null}
         invoice={paymentTarget}
+        access={access}
         onClose={() => setPaymentTarget(null)}
         onSaved={() => {
           setPaymentTarget(null)

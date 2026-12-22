@@ -36,6 +36,7 @@ import type { SewingRecord, WorkOrder } from '@/types/pipeline';
 import { useAuth } from '@/contexts/AuthContext';
 import { PermanentDeleteDialog } from '@/components/Modals/PermanentDeleteDialog';
 import { canPermanentlyDelete, canViewAllStaffMoney } from '@/lib/permissions';
+import type { AccessLevel } from '@/lib/dashboardAccess';
 import type { PermanentDeleteResult } from '@/types/permanentDeletion';
 import { formatDateForFilename } from '@/lib/dateFormat';
 
@@ -168,8 +169,9 @@ function renderCell(col: ColDef, row: Record<string, unknown>) {
   return v == null || v === '' ? <span className="text-gray-300">—</span> : String(v);
 }
 
-export function TargetJahitPage() {
+export function TargetJahitPage({ access = 'full' }: { access?: AccessLevel } = {}) {
   const { profile } = useAuth();
+  const canManage = access !== 'view' && access !== 'none';
   // Owner & finance melihat seluruh staf; akun lain hanya barisnya sendiri.
   // Aturan yang sama ditegakkan `staff_settlement_read` di database — UI ini
   // cerminnya, bukan penggantinya.
@@ -179,7 +181,7 @@ export function TargetJahitPage() {
   // diganti `true`: yang dibuka untuk semua akun hanyalah tab Utang Staff &
   // Benefit (beserta barisnya sendiri), bukan kolom gaji/biaya orang lain.
   const canSeeDebt = canSeeAllStaff;
-  const canDelete = canPermanentlyDelete(profile.role);
+  const canDelete = canPermanentlyDelete(profile.role) && access === 'full';
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deleteIds, setDeleteIds] = useState<readonly string[]>([]);
   const [deleteModule, setDeleteModule] = useState<'target_jahit' | 'target_jahit_detail'>('target_jahit');
@@ -224,7 +226,6 @@ export function TargetJahitPage() {
   const [moneyError, setMoneyError] = useState<string | null>(null);
   const [moneyLoading, setMoneyLoading] = useState(true);
   const [staffDetailId, setStaffDetailId] = useState<number | null>(null);
-  useEffect(() => { setDetailPage(1); }, [overlayId]);
   const refreshMoney = useCallback(async () => {
     setMoneyLoading(true);
     setMoneyError(null);
@@ -656,7 +657,7 @@ export function TargetJahitPage() {
   // "Pilih semua" kini milik grid: ia men-toggle seluruh baris yang tampil dan
   // memutar selisihnya lewat `handleToggleRow`, jadi tidak ada checkbox header
   // manual di sini lagi.
-  const handleImport = () => { if (selectedRows.size === 0) { alert('Pilih minimal 1!'); return; } alert(`✅ ${selectedRows.size} target di-import`); setSelectedRows(new Set()); };
+  const handleImport = () => { if (!canManage) return; if (selectedRows.size === 0) { alert('Pilih minimal 1!'); return; } alert(`✅ ${selectedRows.size} target di-import`); setSelectedRows(new Set()); };
   const handleExport = () => {
     const esc = (v: string | number | null | undefined) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const header = visibleColumns.map((c) => c.label);
@@ -781,7 +782,7 @@ export function TargetJahitPage() {
               <SortButton fields={visibleColumns.map((c) => ({ key: c.key, label: c.label })) as FieldOption[]} value={sorts} onChange={setSorts} />
               <ColumnSettingsButton fields={roleColumns.map((c) => ({ key: c.key, label: c.label }))} hidden={hiddenCols} onToggle={toggleCol} frozen={frozenCols} onToggleFreeze={toggleFreezeCol} onToggleFreezeAll={toggleFreezeAllCols} headerFrozen={headerFrozen} onToggleHeaderFrozen={setHeaderFrozen} />
               <ExportButton onClick={handleExport} />
-              <button onClick={handleImport} className={cn('h-8 px-2.5 text-[11px] rounded-lg flex items-center gap-1.5 font-medium transition-colors', selectedRows.size > 0 ? 'bg-primary text-white hover:bg-primary/90' : 'border border-gray-200 text-slate-400')}>📥 Import ({selectedRows.size})</button>
+              {canManage && <button onClick={handleImport} className={cn('h-8 px-2.5 text-[11px] rounded-lg flex items-center gap-1.5 font-medium transition-colors', selectedRows.size > 0 ? 'bg-primary text-white hover:bg-primary/90' : 'border border-gray-200 text-slate-400')}>📥 Import ({selectedRows.size})</button>}
               {canDelete && selectedRows.size > 0 && (
                 <Button onClick={handleBulkDelete} variant="destructive" size="sm">
                   <Trash2 className="w-3 h-3" /> Delete ({selectedRows.size})
@@ -802,7 +803,7 @@ export function TargetJahitPage() {
                 onRowClick={(row) => {
                   const person = canSeeDebt ? settlements.find(p => p.nama === row.nama) : undefined;
                   if (person) setStaffDetailId(person.staffId);
-                  else setOverlayId(Number(row.id));
+                  else { setDetailPage(1); setOverlayId(Number(row.id)); }
                 }}
                 hiddenColumns={hiddenCols}
                 frozenColumns={frozenCols}
@@ -960,7 +961,7 @@ export function TargetJahitPage() {
         )}
       </div>
 
-      <StaffSettlementDialog person={(() => { const person=settlements.find(p=>p.staffId===staffDetailId);return person?{...person,enabled:person.enabled&&!moneyLoading&&!moneyError}:null; })()} onClose={()=>setStaffDetailId(null)} onChanged={refreshMoney} />
+      <StaffSettlementDialog person={(() => { const person=settlements.find(p=>p.staffId===staffDetailId);return person?{...person,enabled:person.enabled&&!moneyLoading&&!moneyError}:null; })()} access={access} onClose={()=>setStaffDetailId(null)} onChanged={refreshMoney} />
       {/* ===== Full-screen detail overlay (pola Kanban card detail) ===== */}
       <Dialog
         open={overlayRow !== null}

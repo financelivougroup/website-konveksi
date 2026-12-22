@@ -12,6 +12,7 @@ import { listDesigns } from '@/services/designRegister';
 import { CreateDesign } from '@/components/RegisterProduct/CreateDesign';
 import { DesignCover } from '@/components/RegisterProduct/DesignPhoto';
 import { ProductViewer } from '@/components/RegisterProduct/ProductViewer';
+import type { AccessLevel } from '@/lib/dashboardAccess';
 
 const columns = [
   ['brand', 'Brand'],
@@ -29,9 +30,9 @@ function options(values: (string | null)[]) {
     .map((value) => ({ value, label: value }));
 }
 
-export function RegisterProductPage() {
+export function RegisterProductPage({ access = 'full' }: { access?: AccessLevel } = {}) {
   const { profile } = useAuth();
-  const canWrite = canManageRegisterProduct(profile.role);
+  const canWrite = canManageRegisterProduct(profile.role) && access !== 'view' && access !== 'none';
   const [creating, setCreating] = useState(false);
   const [createdId, setCreatedId] = useState<number>();
   const [rows, setRows] = useState<Design[]>();
@@ -256,6 +257,7 @@ export function RegisterProductPage() {
           key={target.id}
           row={target}
           canWrite={canWrite}
+          canDelete={access === 'full'}
           close={() => {
             setTarget(undefined);
             setCreatedId(undefined);

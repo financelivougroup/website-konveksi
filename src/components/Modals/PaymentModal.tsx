@@ -42,6 +42,7 @@ import { computeFinanceValidation, computeOutstanding } from '@/lib/invoiceCompu
 import type { InvoicePaymentFileRow, InvoiceRow } from '@/types/pipeline';
 import { useAuth } from '@/contexts/AuthContext';
 import { canPermanentlyDelete } from '@/lib/permissions';
+import type { AccessLevel } from '@/lib/dashboardAccess';
 import { PermanentDeleteDialog } from '@/components/Modals/PermanentDeleteDialog';
 import type { PermanentDeleteResult } from '@/types/permanentDeletion';
 
@@ -52,6 +53,7 @@ interface PaymentModalProps {
   onSaved: () => void;
   onError: (message: string) => void;
   onSuccess: (message: string) => void;
+  access?: AccessLevel;
 }
 
 type PaymentType = 'cash' | 'termin';
@@ -98,7 +100,7 @@ function parseAmount(raw: string): number | null {
   return n;
 }
 
-export function PaymentModal({ open, invoice, onClose, onSaved, onError, onSuccess }: PaymentModalProps) {
+export function PaymentModal({ open, invoice, onClose, onSaved, onError, onSuccess, access = 'full' }: PaymentModalProps) {
   const [paymentType, setPaymentType] = useState<PaymentType>('cash');
   const [rows, setRows] = useState<DraftRow[]>([newDraftRow()]);
   // Baris termin yang disembunyikan saat mode cash — dipulihkan bila user kembali ke termin.
@@ -109,7 +111,8 @@ export function PaymentModal({ open, invoice, onClose, onSaved, onError, onSucce
   const [confirmCash, setConfirmCash] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<{ paymentId: string; invoice: InvoiceRow } | null>(null);
   const { profile } = useAuth();
-  const canDelete = canPermanentlyDelete(profile.role);
+  const canEdit = access === 'edit' || access === 'full';
+  const canDelete = canPermanentlyDelete(profile.role) && access === 'full';
   const loadRequestRef = useRef(0);
 
   const reload = useCallback(async (target: InvoiceRow) => {
@@ -214,7 +217,7 @@ export function PaymentModal({ open, invoice, onClose, onSaved, onError, onSucce
 
   const outstanding = computeOutstanding(invoice.totalAmount, paymentTotal);
   const isOverpayment = paymentTotal > invoice.totalAmount;
-  const canSave = !loading && !submitting && !deleteTarget && !loadError && validation.blockers.length === 0;
+  const canSave = canEdit && !loading && !submitting && !deleteTarget && !loadError && validation.blockers.length === 0;
 
   function updateRow(localId: string, patch: Partial<DraftRow>) {
     setRows((prev) => prev.map((r) => (r.localId === localId ? { ...r, ...patch } : r)));
@@ -225,7 +228,7 @@ export function PaymentModal({ open, invoice, onClose, onSaved, onError, onSucce
   }
 
   function removeRow(row: DraftRow) {
-    if (submitting || loading || deleteTarget) return;
+    if (!canEdit || submitting || loading || deleteTarget) return;
     if (row.paymentId) {
       if (!canDelete || !invoice) return;
       setDeleteTarget({ paymentId: row.paymentId, invoice });
@@ -277,7 +280,7 @@ export function PaymentModal({ open, invoice, onClose, onSaved, onError, onSucce
   }
 
   async function handleSave() {
-    if (submitting || loading || deleteTarget) return;
+    if (!canEdit || submitting || loading || deleteTarget) return;
     if (!invoice) {
       onError('Invoice tidak ditemukan.');
       return;
@@ -494,7 +497,7 @@ export function PaymentModal({ open, invoice, onClose, onSaved, onError, onSucce
                   value={paymentType}
                   onValueChange={(v) => requestTypeChange(v as PaymentType)}
                   className="flex items-center gap-6"
-                  disabled={submitting || deleteTarget !== null}
+                  disabled={!canEdit || submitting || deleteTarget !== null}
                 >
                   <div className="flex items-center gap-2">
                     <RadioGroupItem value="cash" id="pay-type-cash" />
@@ -517,7 +520,7 @@ export function PaymentModal({ open, invoice, onClose, onSaved, onError, onSucce
                         <span className="text-[12px] font-semibold text-slate-700">
                           {paymentType === 'cash' ? 'Cash' : `Termin ${idx + 1}`}
                         </span>
-                        {(row.paymentId ? canDelete : paymentType === 'termin' && rows.length > 1) && (
+                        {(row.paymentId ? canDelete : (canEdit && paymentType === 'termin' && rows.length > 1)) && (
                           <Button
                             type="button"
                             variant="ghost"
@@ -539,7 +542,7 @@ export function PaymentModal({ open, invoice, onClose, onSaved, onError, onSucce
                             value={row.paymentDate}
                             onChange={(value) => updateRow(row.localId, { paymentDate: value })}
                             className="h-8 text-[12px]"
-                            disabled={submitting || deleteTarget !== null}
+                            disabled={!canEdit || submitting || deleteTarget !== null}
                           />
                         </div>
                         <div>
@@ -551,7 +554,7 @@ export function PaymentModal({ open, invoice, onClose, onSaved, onError, onSucce
                             value={row.amount}
                             onChange={(e) => updateRow(row.localId, { amount: e.target.value })}
                             className="h-8 text-[12px] text-right"
-                            disabled={submitting || deleteTarget !== null}
+                            disabled={!canEdit || submitting || deleteTarget !== null}
                           />
                         </div>
                       </div>
@@ -573,7 +576,7 @@ export function PaymentModal({ open, invoice, onClose, onSaved, onError, onSucce
                             }
                           }}
                           className="h-8 text-[11px] py-1"
-                          disabled={submitting || deleteTarget !== null}
+                          disabled={!canEdit || submitting || deleteTarget !== null}
                         />
 
                         {(kept.length > 0 || row.newProofs.length > 0) && (
@@ -589,20 +592,22 @@ export function PaymentModal({ open, invoice, onClose, onSaved, onError, onSucce
                                 >
                                   {f.fileName}
                                 </a>
-                                <Button
-                                  type="button"
-                                  variant="link"
-                                  size="sm"
-                                  onClick={() =>
-                                    updateRow(row.localId, {
-                                      removedProofIds: [...row.removedProofIds, f.id],
-                                    })
-                                  }
-                                  className="h-auto p-0 text-[11px] text-red-500 shrink-0"
-                                  disabled={submitting || deleteTarget !== null}
-                                >
-                                  Hapus
-                                </Button>
+                                {canDelete && (
+                                  <Button
+                                    type="button"
+                                    variant="link"
+                                    size="sm"
+                                    onClick={() =>
+                                      updateRow(row.localId, {
+                                        removedProofIds: [...row.removedProofIds, f.id],
+                                      })
+                                    }
+                                    className="h-auto p-0 text-[11px] text-red-500 shrink-0"
+                                    disabled={submitting || deleteTarget !== null}
+                                  >
+                                    Hapus
+                                  </Button>
+                                )}
                               </li>
                             ))}
                             {row.removedProofIds.length > 0 && (
@@ -658,7 +663,7 @@ export function PaymentModal({ open, invoice, onClose, onSaved, onError, onSucce
                   size="sm"
                   className="h-8"
                   onClick={addTerminRow}
-                  disabled={submitting || deleteTarget !== null}
+                  disabled={!canEdit || submitting || deleteTarget !== null}
                 >
                   <Plus className="w-3.5 h-3.5 mr-1" /> Tambah Termin
                 </Button>

@@ -800,20 +800,20 @@ function AuthenticatedApp({ access, qrUnresolved, setQrUnresolved }: {
                   />
                 )}
                 {currentView === 'invoicing' && (
-                  <InvoicingPage poJump={poJump} onClearPoJump={clearPoJump} />
+                  <InvoicingPage poJump={poJump} onClearPoJump={clearPoJump} access={moduleLimit(access, 'invoicing')} />
                 )}
-                {currentView === 'planning-produksi' && <PlanningProduksiPage />}
-                {currentView === 'complain-penalti' && <ComplainPenaltiPage />}
-                {currentView === 'target-jahit' && <TargetJahitPage />}
-                {currentView === 'register-harga' && <RegisterHargaPage onOpenPo={openPoIn} />}
+                {currentView === 'planning-produksi' && <PlanningProduksiPage access={moduleLimit(access, 'planning-produksi')} />}
+                {currentView === 'complain-penalti' && <ComplainPenaltiPage access={moduleLimit(access, 'complain-penalti')} />}
+                {currentView === 'target-jahit' && <TargetJahitPage access={moduleLimit(access, 'target-jahit')} />}
+                {currentView === 'register-harga' && <RegisterHargaPage onOpenPo={openPoIn} access={moduleLimit(access, 'register-harga')} />}
                 {currentView === 'delivery' && <DeliveryPage access={moduleLimit(access, 'delivery')} />}
                 {currentView === 'material-inventory' && <MaterialInventoryPage initialCount={approvalJump?.kind === 'STOCK' ? approvalJump.id : undefined} access={moduleLimit(access, 'material-inventory')} />}
-                {currentView === 'register-material' && <RegisterMaterialPage />}
-                {currentView === 'master-product' && <RegisterProductPage />}
-                {currentView === 'pancake' && <PancakeStockPage />}
-                {currentView === 'kategori-biaya' && <KategoriBiayaPage />}
+                {currentView === 'register-material' && <RegisterMaterialPage access={moduleLimit(access, 'register-material')} />}
+                {currentView === 'master-product' && <RegisterProductPage access={moduleLimit(access, 'master-product')} />}
+                {currentView === 'pancake' && <PancakeStockPage access={moduleLimit(access, 'pancake')} />}
+                {currentView === 'kategori-biaya' && <KategoriBiayaPage access={moduleLimit(access, 'kategori-biaya')} />}
                 {currentView === 'expense' && <ExpensePage initialApproval={approvalJump && ['EXPENSE','PROCUREMENT'].includes(approvalJump.kind) ? approvalJump.id : undefined} key={`${profile.role}:${expenseLimit}`} access={expenseLimit} />}
-                {currentView === 'contact' && <ContactPage qrDemo={qrContact} />}
+                {currentView === 'contact' && <ContactPage qrDemo={qrContact} access={moduleLimit(access, 'contact')} />}
                 {currentView === 'laporan-target-jahit' && <LaporanTargetJahitPage />}
                 {currentView === 'stock-monitoring' && <StockMonitoringPage />}
                 {currentView === 'receive-barang' && <ReceiveBarangPage key={receiveLimit} readOnly={receiveLimit === 'view'} initialOrderId={receiveTarget} />}

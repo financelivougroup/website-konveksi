@@ -11,8 +11,9 @@ import { useAuth } from '@/contexts/AuthContext';
 import { payBenefit, voidBenefit } from '@/services/staffSettlement';
 import type { StaffSettlement } from '@/services/staffSettlement';
 import { randomUuid } from '@/lib/utils';
+import type { AccessLevel } from '@/lib/dashboardAccess';
 
-type Props = { person: StaffSettlement | null; onClose: () => void; onChanged: () => Promise<void> };
+type Props = { person: StaffSettlement | null; onClose: () => void; onChanged: () => Promise<void>; access?: AccessLevel };
 type Columns = ComponentProps<typeof DataTable>['columns'];
 const money = (value: unknown) => value == null ? '—' : new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(Number(value));
 const column = (key: string, label: string, currency = false): Columns[number] => ({
@@ -37,15 +38,16 @@ function localToday() {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
-export function StaffSettlementDialog({ person, onClose, onChanged }: Props) {
+export function StaffSettlementDialog({ person, onClose, onChanged, access = 'full' }: Props) {
   return <Dialog open={person !== null} onOpenChange={open => { if (!open) onClose(); }}>
-    {person && <SettlementContent key={person.staffId} person={person} onClose={onClose} onChanged={onChanged} />}
+    {person && <SettlementContent key={person.staffId} person={person} onClose={onClose} onChanged={onChanged} access={access} />}
   </Dialog>;
 }
 
-function SettlementContent({ person, onClose, onChanged }: Omit<Props, 'person'> & { person: StaffSettlement }) {
+function SettlementContent({ person, onClose, onChanged, access }: Omit<Props, 'person'> & { person: StaffSettlement }) {
   const { profile } = useAuth();
-  const canPay = profile.role === 'owner' || profile.role === 'finance';
+  const canPay = (profile.role === 'owner' || profile.role === 'finance') && access !== 'view' && access !== 'none';
+  const canVoid = canPay && access === 'full';
   const [month, setMonth] = useState(person.months.at(-1)?.month ?? '');
   const [amount, setAmount] = useState('');
   const [paidDate, setPaidDate] = useState(localToday);
@@ -128,8 +130,8 @@ function SettlementContent({ person, onClose, onChanged }: Omit<Props, 'person'>
     <section className="min-w-0 space-y-3" aria-label="Riwayat pembayaran">
       <h3 className="text-sm font-semibold">Riwayat pembayaran benefit</h3>
       <DataTable variant="plain" fillTemplate columns={paymentColumns} data={paymentPagination.pageRows} totalCount={paymentRows.length} page={paymentPagination.page} pageSize={paymentPagination.pageSize} onPageChange={paymentPagination.setPage} onPageSizeChange={paymentPagination.onPageSizeChange}
-        rowActions={canPay ? row => !row.voided_at && <Button size="sm" variant="outline" disabled={locked} onClick={() => { setVoidId(String(row.id)); setVoidReason(''); }}>Batalkan</Button> : undefined} />
-      {canPay && voidId && <form className="flex flex-wrap items-end gap-2" onSubmit={event => {
+        rowActions={canVoid ? row => !row.voided_at && <Button size="sm" variant="outline" disabled={locked} onClick={() => { setVoidId(String(row.id)); setVoidReason(''); }}>Batalkan</Button> : undefined} />
+      {canVoid && voidId && <form className="flex flex-wrap items-end gap-2" onSubmit={event => {
         event.preventDefault();
         if (!locked && voidReason.trim().length >= 3) void run(() => voidBenefit(voidId, voidReason.trim()));
       }}>

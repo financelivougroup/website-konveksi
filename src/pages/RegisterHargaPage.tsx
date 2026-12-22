@@ -33,6 +33,7 @@ import { ORDER_PRICE_COMPONENTS } from '@/types/pipeline';
 import type { ModuleId, PoJump } from '@/types';
 import { formatDate, formatDateTime } from '@/lib/dateFormat';
 import { formatDateForFilename } from '@/lib/dateFormat';
+import type { AccessLevel } from '@/lib/dashboardAccess';
 
 /**
  * Kolom untuk Filter/Sort/Atur kolom, dalam urutan tampilan.
@@ -150,8 +151,10 @@ function PoCodeCell({
  */
 export function RegisterHargaPage({
   onOpenPo,
+  access = 'full',
 }: {
   onOpenPo?: (target: ModuleId, jump: PoJump) => void;
+  access?: AccessLevel;
 } = {}) {
   const [items, setItems] = useState<RegisterHargaAliased[]>([]);
   const [loading, setLoading] = useState(true);
@@ -160,7 +163,7 @@ export function RegisterHargaPage({
   const [sorts, setSorts] = useState<SortRule[]>([]);
   const [selectedRows, setSelectedRows] = useState<Set<number>>(new Set());
   const { profile } = useAuth();
-  const canDelete = canPermanentlyDelete(profile.role);
+  const canDelete = canPermanentlyDelete(profile.role) && access === 'full';
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deleteIds, setDeleteIds] = useState<readonly string[]>([]);
   const [message, setMessage] = useState<string | null>(null);

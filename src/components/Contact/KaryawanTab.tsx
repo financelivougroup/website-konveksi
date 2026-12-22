@@ -41,6 +41,7 @@ import {
   type RegisterPenjahitRow,
 } from '@/services/registerPenjahit';
 import { formatDateForFilename } from '@/lib/dateFormat';
+import type { AccessLevel } from '@/lib/dashboardAccess';
 import { isQrLabelAdmin, showQrLabelAdmin } from '@/services/qrLabelAdmin';
 import '@/components/Production/qrAdminLight.css';
 
@@ -88,11 +89,12 @@ const EMPTY_CELL = <span className="text-gray-300">—</span>;
  * Kunci `useColumnSettings` sengaja TIDAK diubah: menggantinya akan membuat
  * pengaturan kolom yang sudah dibuat user kembali ke awal.
  */
-export function KaryawanTab({ tabs }: { tabs?: ReactNode } = {}) {
+export function KaryawanTab({ tabs, access = 'full' }: { tabs?: ReactNode; access?: AccessLevel } = {}) {
   const { profile } = useAuth();
   const qrAdmin = isQrLabelAdmin(profile.role);
   const qrVisible = showQrLabelAdmin(profile.role);
-  const canDelete = canPermanentlyDelete(profile.role);
+  const canManage = access !== 'view' && access !== 'none';
+  const canDelete = canPermanentlyDelete(profile.role) && access === 'full';
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deleteIds, setDeleteIds] = useState<readonly string[]>([]);
   const [items, setItems] = useState<RegisterPenjahitRow[]>([]);
@@ -128,12 +130,14 @@ export function KaryawanTab({ tabs }: { tabs?: ReactNode } = {}) {
   }, []);
 
   function openCreate() {
+    if (!canManage) return;
     setEditTarget(null);
     setForm(EMPTY_FORM);
     setModalOpen(true);
   }
 
   function openEdit(item: RegisterPenjahitRow) {
+    if (!canManage) return;
     setEditTarget(item);
     setForm({
       picPenjahit: item.picPenjahit,
@@ -149,7 +153,7 @@ export function KaryawanTab({ tabs }: { tabs?: ReactNode } = {}) {
   const isValid = form.picPenjahit.trim() && form.posisi && form.tanggalMulaiBekerja;
 
   async function handleSave() {
-    if (saving) return;
+    if (!canManage || saving) return;
     if (!isValid) {
       setMessage('❌ Lengkapi Nama Karyawan, Posisi, dan Tanggal Mulai Bekerja.');
       setTimeout(() => setMessage(null), 3000);
@@ -250,7 +254,7 @@ export function KaryawanTab({ tabs }: { tabs?: ReactNode } = {}) {
   // "Select all" is owned by the grid now — it toggles every visible row and
   // replays the difference through `handleToggleRow`.
   const handleToggleRow = (id: number) => setSelectedRows(prev => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  const handleImport = () => { if (selectedRows.size === 0) { alert('Pilih minimal 1!'); return; } alert(`✅ ${selectedRows.size} karyawan di-import`); setSelectedRows(new Set()); };
+  const handleImport = () => { if (!canManage) return; if (selectedRows.size === 0) { alert('Pilih minimal 1!'); return; } alert(`✅ ${selectedRows.size} karyawan di-import`); setSelectedRows(new Set()); };
   const handleExport = () => {
     const esc = (v: string | number | null | undefined) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const header = ['Nama Karyawan', 'Posisi', 'Tanggal Mulai Bekerja', 'Status'];
@@ -298,9 +302,11 @@ export function KaryawanTab({ tabs }: { tabs?: ReactNode } = {}) {
         <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
           {tabs}
           <div className="ml-auto flex items-center gap-2.5">
-            <button onClick={openCreate} className="h-8 px-3.5 text-[12px] font-medium bg-primary text-white rounded-lg hover:bg-primary/90 hover:shadow-md hover:shadow-slate-300 transition-all flex items-center gap-2">
-              <Plus className="w-3.5 h-3.5" /> Tambah Karyawan
-            </button>
+            {canManage && (
+              <button onClick={openCreate} className="h-8 px-3.5 text-[12px] font-medium bg-primary text-white rounded-lg hover:bg-primary/90 hover:shadow-md hover:shadow-slate-300 transition-all flex items-center gap-2">
+                <Plus className="w-3.5 h-3.5" /> Tambah Karyawan
+              </button>
+            )}
           </div>
         </div>
         {message && <div className="mb-3 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-[12px] text-blue-700">{message}</div>}
@@ -316,7 +322,7 @@ export function KaryawanTab({ tabs }: { tabs?: ReactNode } = {}) {
           <SortButton fields={KARYAWAN_FIELDS} value={sorts} onChange={setSorts} />
           <ColumnSettingsButton fields={KARYAWAN_FIELDS} hidden={hiddenCols} onToggle={toggleCol} frozen={frozenCols} onToggleFreeze={toggleFreezeCol} onToggleFreezeAll={toggleFreezeAllCols} headerFrozen={headerFrozen} onToggleHeaderFrozen={setHeaderFrozen} />
           <ExportButton onClick={handleExport} />
-          <button onClick={handleImport} className={cn('h-8 px-2.5 text-[11px] rounded-lg flex items-center gap-1.5 font-medium transition-colors', selectedRows.size > 0 ? 'bg-primary text-white hover:bg-primary/90' : 'border border-gray-200 text-slate-400')}>📥 Import ({selectedRows.size})</button>
+          {canManage && <button onClick={handleImport} className={cn('h-8 px-2.5 text-[11px] rounded-lg flex items-center gap-1.5 font-medium transition-colors', selectedRows.size > 0 ? 'bg-primary text-white hover:bg-primary/90' : 'border border-gray-200 text-slate-400')}>📥 Import ({selectedRows.size})</button>}
           {canDelete && selectedRows.size > 0 && (
             <Button onClick={handleBulkDelete} variant="destructive" size="sm">
               <Trash2 className="w-3 h-3" /> Delete ({selectedRows.size})
@@ -334,7 +340,7 @@ export function KaryawanTab({ tabs }: { tabs?: ReactNode } = {}) {
             data={pagination.pageRows as unknown as Record<string, unknown>[]}
             selectedRows={selectedRows}
             onToggleRow={handleToggleRow}
-            onRowClick={(row) => openEdit(row as unknown as RegisterPenjahitRow)}
+            onRowClick={canManage ? (row) => openEdit(row as unknown as RegisterPenjahitRow) : undefined}
             hiddenColumns={hiddenCols}
             frozenColumns={frozenCols}
             headerFrozen={headerFrozen}
@@ -362,7 +368,7 @@ export function KaryawanTab({ tabs }: { tabs?: ReactNode } = {}) {
           diedit) tanpa perlu efek. */}
       <Dialog
         key={String(modalOpen)}
-        open={modalOpen}
+        open={canManage && modalOpen}
         onOpenChange={(open) => {
           if (saving) return;
           setModalOpen(open);
