@@ -1406,19 +1406,6 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenRece
             aria-label="Tampilan Production Order"
             onChange={(id) => { setActiveTab(id); setLogPage(1); }}
           />
-          {/* Toggle Kanban/List hanya muncul di tab ALL. */}
-          {activeTab === 'all' && (
-            <PillTabs
-              items={[
-                { id: 'board', label: 'Kanban', icon: Kanban },
-                { id: 'list', label: 'List', icon: Table2 },
-              ]}
-              active={allView}
-              aria-label="Pilih tampilan ALL"
-              className="ml-auto"
-              onChange={setAllView}
-            />
-          )}
         </div>
       </div>
 
@@ -1440,7 +1427,18 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenRece
         {activeTab === 'all' && allView === 'list' && (
           <div className="flex flex-1 min-h-0 flex-col">
             <div className="flex items-center gap-2 mb-3">
-              <div className="relative flex-1 max-w-xs"><Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" /><input type="text" placeholder="Cari work order..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)} className="w-full h-8 pl-8 pr-3 text-[12px] border border-gray-200 rounded-lg outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-200" /></div>
+              <div className="relative min-w-0 flex-1 max-w-xs"><Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" /><input type="text" data-search-input placeholder="Cari Order" value={searchQuery} onChange={e => setSearchQuery(e.target.value)} className="w-full h-7 pl-7 pr-3 text-[11px] border border-gray-200 rounded-lg outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-200 sm:h-8 sm:pl-8 sm:text-[12px]" /></div>
+              <PillTabs
+                size="sm"
+                items={[
+                  { id: 'board', label: 'Kanban', icon: Kanban },
+                  { id: 'list', label: 'List', icon: Table2 },
+                ]}
+                active={allView}
+                aria-label="Pilih tampilan ALL"
+                className="shrink-0"
+                onChange={setAllView}
+              />
               <FilterButton fields={RAW_FIELDS} value={rawFilters} onChange={setRawFilters} />
               <SortButton fields={RAW_FIELDS} value={rawSorts} onChange={setRawSorts} />
               <ColumnSettingsButton fields={RAW_COLUMNS} hidden={hiddenCols} onToggle={toggleCol} frozen={frozenCols} onToggleFreeze={toggleFreezeCol} onToggleFreezeAll={toggleFreezeAllCols} headerFrozen={headerFrozen} onToggleHeaderFrozen={setHeaderFrozen} />
@@ -1660,12 +1658,23 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenRece
         {activeTab === 'all' && allView === 'board' && (
           <>
             <div className="production-kanban contents">
-            <div className="mb-3 flex shrink-0 items-center gap-3">
-              <div className="relative w-full max-w-sm">
+            <div className="mb-3 flex shrink-0 items-center gap-2">
+              <div className="relative min-w-0 flex-1 sm:max-w-sm">
                 <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-                <Input aria-label="Cari produksi" placeholder="Cari produk, kode produksi, atau client..." value={searchQuery} onChange={event => setSearchQuery(event.target.value)} className="h-8 rounded-lg pl-8 text-xs shadow-none" />
+                <Input aria-label="Cari produksi" data-search-input placeholder="Cari Order" value={searchQuery} onChange={event => setSearchQuery(event.target.value)} className="h-7 rounded-lg pl-7 text-[11px] shadow-none sm:h-8 sm:pl-8 sm:text-xs" />
               </div>
-              <span className="ml-auto shrink-0 text-[11px] text-muted-foreground" title="Request → Costing → Receive → Prepare → Cutting">7 tahap</span>
+              <span className="ml-auto hidden shrink-0 text-[11px] text-muted-foreground sm:inline" title="Request → Costing → Receive → Prepare → Cutting">7 tahap</span>
+              <PillTabs
+                size="sm"
+                items={[
+                  { id: 'board', label: 'Kanban', icon: Kanban },
+                  { id: 'list', label: 'List', icon: Table2 },
+                ]}
+                active={allView}
+                aria-label="Pilih tampilan ALL"
+                className="ml-auto shrink-0 sm:ml-0"
+                onChange={setAllView}
+              />
             </div>
             <div className="min-h-0 flex-1 overflow-x-auto pb-4" aria-label="Production Kanban board">
               <div className="grid h-full min-w-[2240px] grid-cols-8 grid-rows-1 items-stretch gap-3">

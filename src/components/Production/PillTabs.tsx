@@ -21,6 +21,8 @@ interface Props<T extends string> {
   onChange: (id: T) => void;
   /** Kelas tambahan pada kontainer — mis. `ml-auto` saat tab dipasangkan toggle. */
   className?: string;
+  /** `sm` = pill lebih kecil (h-7, teks 11px) untuk toolbar mobile. */
+  size?: 'sm';
   'aria-label'?: string;
 }
 
@@ -29,13 +31,14 @@ export function PillTabs<T extends string>({
   active,
   onChange,
   className,
+  size,
   'aria-label': ariaLabel,
 }: Props<T>) {
   return (
     <div
       role="tablist"
       aria-label={ariaLabel}
-      className={cn('flex items-center gap-2 flex-wrap', className)}
+      className={cn('flex items-center flex-wrap', size === 'sm' ? 'gap-1.5' : 'gap-2', className)}
     >
       {items.map((item) => {
         const isActive = item.id === active;
@@ -48,13 +51,14 @@ export function PillTabs<T extends string>({
             aria-selected={isActive}
             onClick={() => onChange(item.id)}
             className={cn(
-              'h-8 px-4 text-[12px] font-medium rounded-lg transition-colors inline-flex items-center gap-1.5',
+              'font-medium rounded-lg transition-colors inline-flex items-center',
+              size === 'sm' ? 'h-7 px-2.5 text-[11px] gap-1' : 'h-8 px-4 text-[12px] gap-1.5',
               isActive
                 ? 'bg-primary text-white shadow-md shadow-slate-300'
                 : 'bg-card text-muted-foreground border border-border hover:bg-primary/10 hover:text-primary',
             )}
           >
-            {Icon && <Icon className="w-3.5 h-3.5 shrink-0" />}
+            {Icon && <Icon className={cn('shrink-0', size === 'sm' ? 'w-3 h-3' : 'w-3.5 h-3.5')} />}
             {item.label}
           </button>
         );
