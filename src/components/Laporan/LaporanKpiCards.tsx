@@ -65,7 +65,7 @@ export function LaporanKpiCards({ kind, summary, logMetrics, targetState }: Prop
   const gapLabel = extra !== null && extra > 0 ? `lebih ${n(extra)} pcs` : `sisa ${n(remaining ?? 0)} pcs`;
 
   return (
-    <Card className="w-fit shrink-0 max-w-full shadow-xs">
+    <Card className="w-full sm:w-fit shrink-0 max-w-full shadow-xs">
       <CardContent className="flex items-center gap-3 px-3 py-2">
         <ProgressRing percent={percent ?? 0} kind={kind} />
         <div className="flex min-w-0 flex-col gap-1">

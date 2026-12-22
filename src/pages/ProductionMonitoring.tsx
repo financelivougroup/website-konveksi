@@ -82,6 +82,8 @@ import { StatusBadge } from '@/components/Production/StatusBadge';
 import { KodeProduksiList } from '@/components/Production/KodeProduksiList';
 import { LogTable } from '@/components/Production/LogTable';
 import { LogDashboardPanel } from '@/components/Production/LogDashboardPanel';
+import { LogMobileKodePicker } from '@/components/Production/LogMobileKodePicker';
+import { useIsMobile } from '@/hooks/use-mobile';
 import { DeliveryPage } from '@/pages/DeliveryPage';
 import type { AccessLevel } from '@/lib/dashboardAccess';
 import { LifecycleStepper } from '@/components/Production/LifecycleStepper';
@@ -343,6 +345,7 @@ const RAW_COLUMNS: ColumnOption[] = (() => {
 
 // ===== Main Page =====
 export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenReceiveBarang, qrDemo = false, readOnly = false, allowDelete = true, deliveryAccess }: { deliveryAccess: AccessLevel; readOnly?: boolean; allowDelete?: boolean; poJump?: PoJump | null; onClearPoJump?: () => void; onOpenSewingEntry?: () => void; onOpenFinishingEntry?: () => void; onOpenKancingEntry?: () => void; onOpenReceiveBarang?: (orderId: string) => void; qrDemo?: boolean }) {
+  const isMobile = useIsMobile(true);
   const [activeTab, setActiveTab] = useState<TabType>('all');
   // Tampilan tab ALL: Kanban (default) atau List. Diingat selama sesi.
   const [allView, setAllView] = useState<AllView>('board');
@@ -358,6 +361,7 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenRece
   // menampilkan semua baris.
   const [logFilters, setLogFilters] = useState<Record<string, LaporanFilters>>({});
   const [searchQuery, setSearchQuery] = useState('');
+  const [kodeSheetOpen, setKodeSheetOpen] = useState(false);
   // Halaman aktif untuk tabel log (Sewing / Kancing / Finishing). Satu state
   // dipakai bertiga karena cuma satu log yang tampil pada satu waktu; ia
   // direset setiap kali tab atau kata kunci pencarian berubah, supaya user
@@ -1229,6 +1233,7 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenRece
 
   // ===== Data panel log (tab Sewing / Kancing / Finishing) =====
   const activeLogTab: LogTab | null = isLogTab(activeTab) ? activeTab : null;
+  useEffect(() => { setKodeSheetOpen(false); }, [activeLogTab]);
 
   // Catatan mentah milik tab log yang sedang aktif — satu tempat, supaya
   // pemetaan tab → array tidak diulang di tiga tempat.
@@ -1389,6 +1394,85 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenRece
 
   if (loading) return <div className="flex-1 flex items-center justify-center"><div className="text-slate-400 text-sm">Loading production data...</div></div>;
 
+  const logDashboardNode = activeLogTab ? (
+                <LogDashboardPanel
+                  // Filter kini milik halaman (lihat selectKode yang
+                  // mengosongkannya saat kode berganti), jadi `key` di sini
+                  // bukan lagi yang mengatur reset — dipertahankan supaya
+                  // state internal panel (jika kelak ditambah) tetap bersih
+                  // antar kode.
+                  key={`${activeLogTab}:${selectedKodeNote ?? 'semua'}`}
+                  kind={LAPORAN_KIND_BY_TAB[activeLogTab]}
+                  scopedRows={panelScopedRows}
+                  targets={logTargets} holidays={logHolidays} metricsLoading={metricsLoading}
+                  cuttingTarget={selectedKodeCutting}
+                  targetError={targetError} calendarError={calendarError} onRetryMetrics={reloadLogMetrics}
+                  filters={panelFilters}
+                  onFiltersChange={(next) =>
+                    setLogFilters((prev) => ({ ...prev, [activeLogTab]: next }))
+                  }
+                  group={selectedKodeGroup}
+                  searchQuery={searchQuery}
+                  // Pencarian menyaring daftar Kode Produksi di panel kiri,
+                  // yang punya halamannya sendiri — jadi halaman tabel ikut
+                  // direset agar tidak mendarat di halaman yang sudah kosong.
+                  onSearchChange={(value) => { setSearchQuery(value); setLogPage(1); }}
+                />
+  ) : null;
+
+  const renderLogTable = (fillHeight: boolean) => activeLogTab ? (
+                <LogTable
+                  fillHeight={fillHeight}
+                  maxHeightClass={fillHeight ? undefined : 'max-h-none'}
+                  rows={panelTableRows}
+                  picLabel={PIC_LABEL[LAPORAN_KIND_BY_TAB[activeLogTab]]}
+                  photoTone={activeLogTab === 'sewing' ? 'blue' : activeLogTab === 'kancing' ? 'violet' : 'emerald'}
+                  emptyText={
+                    activeLogTab === 'sewing' ? 'Belum ada data jahitan'
+                      : activeLogTab === 'kancing' ? 'Belum ada data pasang kancing'
+                        : 'Belum ada data finishing'
+                  }
+                  page={logPage}
+                  onPageChange={setLogPage}
+                  pageSize={logPageSize}
+                  onPageSizeChange={(size) => { setLogPageSize(size); setLogPage(1); }}
+                  // Selected-row tools retain the existing editor role guard.
+                  rowActions={canEditLog ? (row) => (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <button
+                          className={cn(T_ROW_BTN, 'text-slate-400 hover:bg-slate-100 hover:text-slate-700')}
+                          title={PRODUCTION_LOG_EDIT_HINT}
+                          aria-label={`Aksi untuk catatan ${row.produk || row.id}`}
+                        >
+                          <MoreHorizontal className="w-3.5 h-3.5" />
+                        </button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="w-44">
+                        <DropdownMenuItem
+                          onClick={() => setEditTarget(row)}
+                          className="text-[12px] gap-2"
+                        >
+                          <Pencil className="w-3.5 h-3.5" /> Ubah
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem disabled={!mayDelete}
+                          onClick={() => {
+                            if (mayDelete) setDeleteSelection({
+                              module: activeLogKind === 'jahit' ? 'sewing_records' : activeLogKind === 'kancing' ? 'kancing_records' : 'finishing_records',
+                              ids: [row.id],
+                            });
+                          }}
+                          className="text-[12px] gap-2 text-rose-600 focus:text-rose-700"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" /> Hapus
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  ) : undefined}
+                />
+  ) : null;
+
   return (
     <div data-production-workspace className={cn('flex-1 flex flex-col min-w-0', isTwoPanel ? 'min-h-0' : 'overflow-auto')}>
       <div className="px-6 pt-3 pb-0">
@@ -1548,7 +1632,33 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenRece
         {/* TAB LOG DUA PANEL — Sewing / Kancing / Finishing.
             Kiri: daftar Kode Produksi Konveksi. Kanan: dashboard + tabel log
             yang ikut terfilter saat satu kode dipilih. */}
-        {isTwoPanel && activeLogTab && (
+        {isTwoPanel && activeLogTab && isMobile && (
+          <div data-log-mobile className="flex flex-1 min-h-0 flex-col overflow-hidden">
+            <div className="flex flex-1 min-h-0 flex-col gap-3 overflow-y-auto p-3 pb-6">
+              <LogMobileKodePicker
+                entries={kodeEntries}
+                selected={selectedKodeNote}
+                onSelect={selectKode}
+                searchQuery={searchQuery}
+                onSearchChange={(value) => { setSearchQuery(value); setLogPage(1); }}
+                open={kodeSheetOpen}
+                onOpenChange={setKodeSheetOpen}
+              />
+              {qrDemo && QrScanOutput && <Suspense fallback={null}><QrScanOutput stage={activeLogTab} selection={selectedKodeNote === null ? null : {
+                orderCode: selectedKodeNote,
+                clientCode: selectedKodeGroup?.clientProductionCode ?? null,
+                product: selectedKodeGroup?.product,
+              }} /></Suspense>}
+              {logDashboardNode}
+              <div data-log-table-hint className="flex items-center justify-between gap-2 text-[10.5px] text-muted-foreground">
+                <span>Geser tabel ke samping untuk melihat kolom lainnya</span>
+                <span aria-hidden="true">→</span>
+              </div>
+              {renderLogTable(false)}
+            </div>
+          </div>
+        )}
+        {isTwoPanel && activeLogTab && !isMobile && (
           <ResizablePanelGroup orientation="horizontal" className="flex-1 min-h-0 rounded-lg border bg-card overflow-hidden">
             {/* Ukuran panel WAJIB berupa string persen ("26%"), bukan angka.
                 Di react-resizable-panels v4, nilai NUMBER diartikan PIXEL —
@@ -1576,79 +1686,9 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenRece
                   clientCode: selectedKodeGroup?.clientProductionCode ?? null,
                   product: selectedKodeGroup?.product,
                 }} /></Suspense>}
-                <LogDashboardPanel
-                  // Filter kini milik halaman (lihat selectKode yang
-                  // mengosongkannya saat kode berganti), jadi `key` di sini
-                  // bukan lagi yang mengatur reset — dipertahankan supaya
-                  // state internal panel (jika kelak ditambah) tetap bersih
-                  // antar kode.
-                  key={`${activeLogTab}:${selectedKodeNote ?? 'semua'}`}
-                  kind={LAPORAN_KIND_BY_TAB[activeLogTab]}
-                  scopedRows={panelScopedRows}
-                  targets={logTargets} holidays={logHolidays} metricsLoading={metricsLoading}
-                  cuttingTarget={selectedKodeCutting}
-                  targetError={targetError} calendarError={calendarError} onRetryMetrics={reloadLogMetrics}
-                  filters={panelFilters}
-                  onFiltersChange={(next) =>
-                    setLogFilters((prev) => ({ ...prev, [activeLogTab]: next }))
-                  }
-                  group={selectedKodeGroup}
-                  searchQuery={searchQuery}
-                  // Pencarian menyaring daftar Kode Produksi di panel kiri,
-                  // yang punya halamannya sendiri — jadi halaman tabel ikut
-                  // direset agar tidak mendarat di halaman yang sudah kosong.
-                  onSearchChange={(value) => { setSearchQuery(value); setLogPage(1); }}
-                />
+                {logDashboardNode}
 
-                <LogTable
-                  fillHeight
-                  rows={panelTableRows}
-                  picLabel={PIC_LABEL[LAPORAN_KIND_BY_TAB[activeLogTab]]}
-                  photoTone={activeLogTab === 'sewing' ? 'blue' : activeLogTab === 'kancing' ? 'violet' : 'emerald'}
-                  emptyText={
-                    activeLogTab === 'sewing' ? 'Belum ada data jahitan'
-                      : activeLogTab === 'kancing' ? 'Belum ada data pasang kancing'
-                        : 'Belum ada data finishing'
-                  }
-                  page={logPage}
-                  onPageChange={setLogPage}
-                  pageSize={logPageSize}
-                  onPageSizeChange={(size) => { setLogPageSize(size); setLogPage(1); }}
-                  // Selected-row tools retain the existing editor role guard.
-                  rowActions={canEditLog ? (row) => (
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <button
-                          className={cn(T_ROW_BTN, 'text-slate-400 hover:bg-slate-100 hover:text-slate-700')}
-                          title={PRODUCTION_LOG_EDIT_HINT}
-                          aria-label={`Aksi untuk catatan ${row.produk || row.id}`}
-                        >
-                          <MoreHorizontal className="w-3.5 h-3.5" />
-                        </button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" className="w-44">
-                        <DropdownMenuItem
-                          onClick={() => setEditTarget(row)}
-                          className="text-[12px] gap-2"
-                        >
-                          <Pencil className="w-3.5 h-3.5" /> Ubah
-                        </DropdownMenuItem>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem disabled={!mayDelete}
-                          onClick={() => {
-                            if (mayDelete) setDeleteSelection({
-                              module: activeLogKind === 'jahit' ? 'sewing_records' : activeLogKind === 'kancing' ? 'kancing_records' : 'finishing_records',
-                              ids: [row.id],
-                            });
-                          }}
-                          className="text-[12px] gap-2 text-rose-600 focus:text-rose-700"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" /> Hapus
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  ) : undefined}
-                />
+                {renderLogTable(true)}
               </div>
             </ResizablePanel>
           </ResizablePanelGroup>

@@ -118,7 +118,7 @@ export function LogDashboardPanel({
             milik tabel padahal yang disaringnya adalah daftar kode di
             panel KIRI. Tingginya `h-7` mengikuti trigger AppSelect `bare`
             di sebelahnya supaya satu baris rata. */}
-        <div className="relative w-[190px]">
+        <div className="relative w-full sm:w-[190px]">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
           <input
             type="text"
@@ -130,7 +130,7 @@ export function LogDashboardPanel({
         </div>
         {hasScoped && (
           <>
-            <div className="w-[160px]">
+            <div className="min-w-0 flex-1 basis-[calc(50%-0.25rem)] sm:w-[160px] sm:flex-none sm:basis-auto">
               <AppSelect
                 bare
                 value={filters.bulan}
@@ -144,7 +144,7 @@ export function LogDashboardPanel({
                 slicer ini hanya berisi satu opsi — tampilannya menyiratkan
                 ada pilihan padahal tidak ada. */}
             {group === null && (
-              <div className="w-[170px]">
+              <div className="min-w-0 flex-1 basis-[calc(50%-0.25rem)] sm:w-[170px] sm:flex-none sm:basis-auto">
                 <AppSelect
                   bare
                   value={filters.produk}
@@ -154,7 +154,7 @@ export function LogDashboardPanel({
                 />
               </div>
             )}
-            <div className="w-[170px]">
+            <div className="min-w-0 flex-1 basis-[calc(50%-0.25rem)] sm:w-[170px] sm:flex-none sm:basis-auto">
               <AppSelect
                 bare
                 value={filters.pic}
