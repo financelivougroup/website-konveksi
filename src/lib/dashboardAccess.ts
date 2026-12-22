@@ -24,6 +24,7 @@ export function routeView(path: string, fallback: string) {
 // An additional ceiling, never a grant: existing role and row checks still apply.
 export function moduleLimit(access: Access, view: string): AccessLevel {
   if (access.role === 'owner') return 'full';
+  if (view === 'target-jahit' && access.role === 'inventory') return 'none';
   if (view === 'delivery') {
     if (!['inventory','finance'].includes(access.role)) return 'none';
     const ceiling = effectiveRules({ delivery: access.rules['production-monitoring'] ?? 'full' }, access.rules).delivery;

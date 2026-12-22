@@ -29,6 +29,18 @@ export async function fetchByWorkOrder(workOrderId: string): Promise<{ data: Sew
   return { data: (data as Record<string, unknown>[])?.map(mapRow) || null, error }
 }
 
+/**
+ * Catatan jahit milik satu PIC saja. Dipakai halaman Target Jahit untuk
+ * akun staf non-tim: nama PIC disaring di server (`.eq('pic_penjahit', …)`)
+ * supaya nama karyawan lain tidak ikut terbaca ke halaman.
+ */
+export async function fetchByPicPenjahit(picPenjahit: string): Promise<{ data: SewingRecord[] | null; error: Error | null }> {
+  const name = picPenjahit.trim()
+  if (!name) return { data: [], error: null }
+  const { data, error } = await supabase.from(TABLE).select('*').eq('pic_penjahit', name).order('input_at', { ascending: false })
+  return { data: (data as Record<string, unknown>[])?.map(mapRow) || null, error }
+}
+
 export async function create(input: Omit<SewingRecord, 'id'>): Promise<{ data: SewingRecord | null; error: Error | null }> {
   const id = await generateId('SR', TABLE)
   const { data, error } = await supabase.from(TABLE).insert({

@@ -563,18 +563,18 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
           module="planning_produksi" ids={deleteIds} onDeleted={handleDeleted} />
       )}
       <div className="shrink-0 px-6 pt-3 pb-0">
-        <div className="flex flex-col gap-3 mb-1">
+        <div className="flex flex-col gap-2 mb-1">
           <div>
             <h1 className="text-[17px] font-semibold tracking-tight text-slate-900">Planning Produksi</h1>
           </div>
-          <div className="flex flex-wrap items-center justify-end gap-2.5">
+          <div className="flex flex-wrap items-center justify-end gap-2">
             {canManage && (
               <>
                 <Button
                   onClick={handleGenerate}
                   disabled={generating || selectedRows.size === 0}
                   size="sm"
-                  className="h-8 px-3.5 bg-violet-500 hover:bg-violet-600"
+                  className="h-8 px-3.5 bg-primary hover:bg-primary/90 disabled:opacity-100"
                   title={
                     selectedRows.size === 0
                       ? 'Centang planning yang mau digenerate dulu'
@@ -585,18 +585,18 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
                   {generating ? 'Generating…' : `Generate Target${selectedRows.size > 0 ? ` (${selectedRows.size})` : ''}`}
                 </Button>
                 <Button onClick={openCreate} size="sm" className="h-8 px-3.5 bg-primary hover:bg-primary/90">
-                  <Plus className="w-3.5 h-3.5 mr-2" /> Tambah Planning
+                  <Plus className="w-3.5 h-3.5 mr-2" /> Add
                 </Button>
               </>
             )}
             <ActivityLogButton />
           </div>
         </div>
-        {message && <div className="shrink-0 mb-3 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm text-blue-700">{message}</div>}
+        {message && <div className="shrink-0 mb-2 px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-sm text-blue-700">{message}</div>}
       </div>
 
-      <div className={cn('flex flex-col flex-1 min-h-0 pt-4 pb-5 overflow-hidden', TABLE_TEMPLATE_EDGE_PAD)}>
-        <div className="shrink-0 flex items-center gap-2 mb-3">
+      <div className={cn('flex flex-col flex-1 min-h-0 pt-2 pb-3 overflow-hidden', TABLE_TEMPLATE_EDGE_PAD)}>
+        <div className="shrink-0 flex items-center gap-2 mb-2">
           <div className="relative flex-1 max-w-xs"><Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" /><input type="text" placeholder="Cari planning..." value={search} onChange={e => setSearch(e.target.value)} className="w-full h-8 pl-8 pr-3 text-sm border border-gray-200 rounded-lg outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-200" /></div>
           <FilterButton fields={PLAN_FIELDS} value={filters} onChange={setFilters} />
           <SortButton fields={PLAN_FIELDS} value={sorts} onChange={setSorts} />
@@ -626,7 +626,7 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
               )}
             </>
           )}
-          <div className="flex items-center ml-auto">
+          <div className="hidden sm:flex items-center ml-auto">
             <span className="text-[11px] text-slate-400">
               {selectedRows.size > 0
                 ? `${selectedRows.size} planning dipilih`
@@ -663,12 +663,12 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
       </div>
 
       <Dialog open={canManage && modalOpen} onOpenChange={setModalOpen}>
-        <DialogContent className="sm:max-w-xl">
+        <DialogContent className="sm:max-w-xl p-4 sm:p-6">
           <DialogHeader>
             <DialogTitle>{editTarget ? '✏️ Edit Planning Produksi' : '➕ Tambah Planning Produksi'}</DialogTitle>
           </DialogHeader>
 
-          <div className="space-y-4 py-4">
+          <div className="space-y-3 py-2 sm:py-3">
             <div className="space-y-1.5">
               <Label htmlFor="namaPenjahit">Nama Penjahit</Label>
               <Select value={form.namaPenjahit} onValueChange={(v) => setField('namaPenjahit', v)}>
@@ -692,7 +692,7 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
               {penjahitList.length === 0 && <p className="text-xs text-slate-400">Belum ada karyawan aktif dengan posisi Penjahit — daftarkan di menu Contact → tab Karyawan.</p>}
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-3">
               <div>
                 {/* `-trigger` mengikuti id yang dipasang AppSelect pada tombolnya;
                     elemen ber-id `clientCode` sendiri adalah input tersembunyi. */}

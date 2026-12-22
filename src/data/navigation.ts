@@ -55,7 +55,7 @@ export const sidebarModules: SidebarModule[] = [
     icon: 'Boxes',
     items: [
       { id: 'master-product', label: 'Register Product', icon: 'Shirt' },
-      { id: 'pancake', label: 'Pancake', icon: 'CloudDownload' },
+      { id: 'pancake', label: 'Data Pancake', icon: 'CloudDownload' },
       { id: 'register-material', label: 'Register Material', icon: 'Boxes' },
       { id: 'register-harga', label: 'Register Harga', icon: 'DollarSign' },
       { id: 'kategori-biaya', label: 'Kategori Biaya', icon: 'Tags' },

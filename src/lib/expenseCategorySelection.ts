@@ -52,49 +52,164 @@ export interface CategoryNameFields {
   itemName: string;
 }
 
+function byId(rows: readonly ExpenseCategory[], id: number | null): ExpenseCategory | undefined {
+  return id === null ? undefined : rows.find((row) => row.id === id);
+}
+
+function sameName(left: string | undefined, right: string | undefined): boolean {
+  return (left ?? '').trim().toLowerCase() === (right ?? '').trim().toLowerCase();
+}
+
+/**
+ * Susun pilihan dari satu baris kategori dengan menelusuri induknya sampai
+ * Type. Inilah "trail lengkap": id tiap tingkat diturunkan dari rantai induk,
+ * bukan ditebak dari nama yang bisa kembar.
+ */
+function selectionFromRow(
+  rows: readonly ExpenseCategory[],
+  row: ExpenseCategory,
+): CategorySelection {
+  const chain: ExpenseCategory[] = [];
+  const seen = new Set<number>();
+  let current: ExpenseCategory | undefined = row;
+  while (current && !seen.has(current.id)) {
+    seen.add(current.id);
+    chain.push(current);
+    current = current.parentId === null
+      ? undefined
+      : rows.find((candidate) => candidate.id === current!.parentId);
+  }
+  const idAt = (level: ExpenseCategory['level']) => chain.find((item) => item.level === level)?.id ?? null;
+  return {
+    typeId: idAt('type'),
+    mainId: idAt('main'),
+    subId: idAt('sub'),
+    itemId: idAt('item'),
+  };
+}
+
+/**
+ * Type dari sebuah pilihan. Bila `typeId` belum terisi (mis. pilihan disusun
+ * dari Main/Sub/Item saja), induk terdalam dicari sampai tingkat Type.
+ */
+export function inferTypeId(
+  rows: readonly ExpenseCategory[],
+  selection: CategorySelection,
+): number | null {
+  if (selection.typeId !== null) return selection.typeId;
+  const deepest = byId(rows, selection.itemId)
+    ?? byId(rows, selection.subId)
+    ?? byId(rows, selection.mainId);
+  if (!deepest) return null;
+  const seen = new Set<number>();
+  let current: ExpenseCategory | undefined = deepest;
+  while (current && !seen.has(current.id)) {
+    seen.add(current.id);
+    if (current.level === 'type') return current.id;
+    current = current.parentId === null
+      ? undefined
+      : rows.find((candidate) => candidate.id === current!.parentId);
+  }
+  return null;
+}
+
 /** Nama-nama dari pilihan bertingkat; kosong bila tingkatnya belum dipilih. */
 export function selectionNames(
   rows: readonly ExpenseCategory[],
   selection: CategorySelection,
 ): CategoryNameFields {
-  const byId = (id: number | null) => (id === null ? undefined : rows.find((row) => row.id === id));
+  const typeId = inferTypeId(rows, selection);
+  const idAt = (level: ExpenseCategory['level']) => {
+    if (level === 'type') return typeId;
+    if (level === 'main') return selection.mainId;
+    if (level === 'sub') return selection.subId;
+    return selection.itemId;
+  };
   return {
-    typeName: byId(selection.typeId)?.name ?? '',
-    mainCategoryName: byId(selection.mainId)?.name ?? '',
-    subCategoryName: byId(selection.subId)?.name ?? '',
-    itemName: byId(selection.itemId)?.name ?? '',
+    typeName: byId(rows, idAt('type'))?.name ?? '',
+    mainCategoryName: byId(rows, idAt('main'))?.name ?? '',
+    subCategoryName: byId(rows, idAt('sub'))?.name ?? '',
+    itemName: byId(rows, idAt('item'))?.name ?? '',
   };
 }
 
-/**
- * Cari pilihan berdasarkan nama tiap tingkat (data lama yang hanya menyimpan
- * nama). Setiap tingkat hanya dicari di bawah induk yang sudah ditemukan,
- * mengikuti aturan cascade yang sama dengan dropdown.
- */
-export function selectionFromNames(
+/** Cocokkan nama tiap tingkat di bawah satu Type yang sudah pasti. */
+function matchUnderType(
   rows: readonly ExpenseCategory[],
-  names: readonly string[],
-): CategorySelection {
-  const match = (parentId: number | null, name: string) => {
-    const target = name.trim().toLowerCase();
-    if (!target) return null;
-    return childrenOf(rows, parentId).find((row) => row.name.trim().toLowerCase() === target) ?? null;
+  typeId: number,
+  mainName: string,
+  subName: string,
+  itemName: string,
+): CategorySelection | null {
+  const match = (parentId: number, name: string) => {
+    if (!name) return null;
+    return childrenOf(rows, parentId).find((row) => sameName(row.name, name)) ?? null;
   };
-  const type = match(null, names[0] ?? '');
-  const main = type ? match(type.id, names[1] ?? '') : null;
-  const sub = main ? match(main.id, names[2] ?? '') : null;
-  const item = sub ? match(sub.id, names[3] ?? '') : null;
+  const main = match(typeId, mainName);
+  const sub = main ? match(main.id, subName) : null;
+  const item = sub ? match(sub.id, itemName) : null;
+  if (!main) return null;
   return {
-    typeId: type?.id ?? null,
-    mainId: main?.id ?? null,
+    typeId,
+    mainId: main.id,
     subId: sub?.id ?? null,
     itemId: item?.id ?? null,
   };
 }
 
 /**
+ * Cari pilihan berdasarkan nama tiap tingkat (data lama yang hanya menyimpan
+ * nama). Bila nama Type masih dikenal, pencarian dibatasi ke bawah Type itu.
+ *
+ * Data lama bisa menyimpan Type `NO DIVISION` (atau kosong). Dalam kasus itu
+ * Type TIDAK ditebak dari nama Main yang mungkin kembar: seluruh trail
+ * Main → Sub → Item dicocokkan sekaligus, dan hasilnya hanya dipakai bila
+ * tepat SATU cabang yang cocok. Dua cabang dengan nama sama dianggap ambigu
+ * dan dibiarkan kosong — lebih baik user memilih ulang daripada ID salah.
+ */
+export function selectionFromNames(
+  rows: readonly ExpenseCategory[],
+  names: readonly string[],
+): CategorySelection {
+  const typeName = (names[0] ?? '').trim();
+  const mainName = (names[1] ?? '').trim();
+  const subName = (names[2] ?? '').trim();
+  const itemName = (names[3] ?? '').trim();
+
+  const knownType = typeName
+    ? childrenOf(rows, null).find((row) => sameName(row.name, typeName))
+    : undefined;
+  if (knownType) {
+    return matchUnderType(rows, knownType.id, mainName, subName, itemName) ?? EMPTY_SELECTION;
+  }
+
+  // Tanpa Type yang dikenal: cocokkan trail lengkap dan wajib unik.
+  if (!mainName && !subName && !itemName) return EMPTY_SELECTION;
+  const deepestLevel: ExpenseCategory['level'] = itemName ? 'item' : subName ? 'sub' : 'main';
+  const deepestName = itemName || subName || mainName;
+  const candidates = rows.filter((row) => row.level === deepestLevel && sameName(row.name, deepestName));
+  const matches = candidates.filter((candidate) => {
+    const selection = selectionFromRow(rows, candidate);
+    const chain = {
+      type: byId(rows, selection.typeId),
+      main: byId(rows, selection.mainId),
+      sub: byId(rows, selection.subId),
+      item: byId(rows, selection.itemId),
+    };
+    if (mainName && !sameName(chain.main?.name, mainName)) return false;
+    if (subName && !sameName(chain.sub?.name, subName)) return false;
+    if (itemName && !sameName(chain.item?.name, itemName)) return false;
+    return true;
+  });
+  return matches.length === 1 ? selectionFromRow(rows, matches[0]) : EMPTY_SELECTION;
+}
+
+/**
  * Pilihan awal untuk baris/approval yang sudah tersimpan: pakai ID bila ada,
  * lalu jatuh ke pencarian nama untuk data lama tanpa ID.
+ *
+ * Bila `categoryId` kosong tetapi `itemId` ada, rantai Item → Sub → Main →
+ * Type ditelusuri supaya pilihan tetap lengkap tanpa menebak nama.
  */
 export function selectionFromEntry(
   rows: readonly ExpenseCategory[],
@@ -107,23 +222,23 @@ export function selectionFromEntry(
     itemName?: string;
   },
 ): CategorySelection {
-  const sub = entry.categoryId == null ? undefined : rows.find((row) => row.id === entry.categoryId);
-  if (sub) {
-    const main = sub.parentId === null ? undefined : rows.find((row) => row.id === sub.parentId);
-    const type = main && main.parentId !== null ? rows.find((row) => row.id === main.parentId) : undefined;
+  const category = entry.categoryId == null ? undefined : rows.find((row) => row.id === entry.categoryId);
+  if (category) {
+    const selection = selectionFromRow(rows, category);
     const item = entry.itemId == null ? undefined : rows.find((row) => row.id === entry.itemId);
-    return {
-      typeId: type?.id ?? null,
-      mainId: main?.id ?? null,
-      subId: sub.id,
-      itemId: item?.id ?? null,
-    };
+    if (item && selection.subId !== null && item.parentId === selection.subId) {
+      selection.itemId = item.id;
+    }
+    return selection;
   }
-  const byName = selectionFromNames(rows, [
+
+  const item = entry.itemId == null ? undefined : rows.find((row) => row.id === entry.itemId);
+  if (item) return selectionFromRow(rows, item);
+
+  return selectionFromNames(rows, [
     entry.typeName ?? '',
     entry.mainCategoryName ?? '',
     entry.subCategoryName ?? '',
     entry.itemName ?? '',
   ]);
-  return byName;
 }

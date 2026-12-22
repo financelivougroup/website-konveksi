@@ -203,7 +203,8 @@ test('Pancake: kedua tabel native template FINAL manual, PageFooter server pagin
   assert.equal((pancake.match(/<TableBody className="[^"]*\[&_td\]:font-normal \[&_td\]:text-neutral-950/g) ?? []).length, 2, 'body kedua tabel font-normal neutral-950 via TableBody');
   assert.doesNotMatch(pancake, /tabular-nums/, 'angka Pancake tetap TANPA tabular-nums (pin pancakeVariants melarang; lihat deviations)');
   // Wrapper: border terlihat dihapus, rounded-t-md + border-b-0 hilang.
-  assert.equal((pancake.match(/overflow-auto rounded-lg border-0 overflow-hidden/g) ?? []).length, 2, 'kedua wrapper rounded-lg border-0 overflow-hidden');
+  assert.equal((pancake.match(/overflow-auto rounded-lg border-0 \[&>div\]:overflow-visible/g) ?? []).length, 2, 'kedua wrapper rounded-lg border-0 dan benar-benar overflow-auto');
+  assert.doesNotMatch(pancake, /overflow-auto rounded-lg border-0 overflow-hidden/, 'overflow-hidden tidak boleh menimpa overflow-auto (mematiikan scroll vertikal)');
   assert.doesNotMatch(pancake, /rounded-t-md border border-b-0/, 'wrapper lama rounded-t-md border-b-0 hilang');
   assert.doesNotMatch(pancake, /border-b-0/, 'tidak ada lagi border-b-0');
   // Padding konten halaman ke tabel 12px; kartu ringkasan di atas tetap utuh.

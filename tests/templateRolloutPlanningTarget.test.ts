@@ -46,7 +46,7 @@ test('Planning: 1 tabel utama fillTemplate dalam TABLE_TEMPLATE_WRAPPER, edge px
   assert.equal(count(planning, /fillTemplate/g), 1, 'tabel Planning mengeset fillTemplate');
   assert.match(planning, /<div className=\{TABLE_TEMPLATE_WRAPPER\}>[\s\S]{0,200}?<DataTable\s+variant="plain"\s+fillHeight\s+fillTemplate/, 'wrapper template membungkus tabel utama fillHeight');
   // Cabang konten rapat px-3; wrapper header halaman (judul/tombol) tetap px-6.
-  assert.match(planning, /cn\('flex flex-col flex-1 min-h-0 pt-4 pb-5 overflow-hidden', TABLE_TEMPLATE_EDGE_PAD\)/, 'wrapper konten Planning px-3 via TABLE_TEMPLATE_EDGE_PAD');
+  assert.match(planning, /cn\('flex flex-col flex-1 min-h-0 pt-2 pb-3 overflow-hidden', TABLE_TEMPLATE_EDGE_PAD\)/, 'wrapper konten Planning px-3 via TABLE_TEMPLATE_EDGE_PAD, padding vertikal rapat');
   assert.doesNotMatch(planning, /flex flex-col flex-1 min-h-0 px-6 pt-4 pb-5/, 'tidak ada lagi px-6 pada cabang konten tabel Planning');
   assert.match(planning, /<div className="shrink-0 px-6 pt-3 pb-0">/, 'wrapper header halaman Planning tetap px-6 (judul/tombol, bukan cabang tabel)');
   assert.doesNotMatch(planning, /T_FILL/, 'Planning tidak memakai T_FILL berborder');
@@ -56,10 +56,10 @@ test('Planning: 1 tabel utama fillTemplate dalam TABLE_TEMPLATE_WRAPPER, edge px
   assert.match(planning, /frozenColumns=\{frozenCols\}/, 'frozen columns Planning dipertahankan');
 });
 
-test('TargetJahit: semua tabel fillTemplate; Monthly standalone fillHeight, Total Akumulasi menyatu ke Utang Staff', () => {
-  assert.equal(count(target, /<DataTable\b/g), 6);
-  assert.equal(count(target, /fillTemplate/g), 6);
-  assert.equal(count(target, /<div className=\{TABLE_TEMPLATE_WRAPPER\}>/g), 3);
+test('TargetJahit: Monthly standalone fillHeight dan panel Bonus Target', () => {
+  assert.equal(count(target, /<DataTable\b/g), 5);
+  assert.equal(count(target, /fillTemplate/g), 5);
+  assert.equal(count(target, /<div className=\{TABLE_TEMPLATE_WRAPPER\}>/g), 2);
   assert.doesNotMatch(target, /<div className=\{T_FILL\}>/, 'wrapper T_FILL berborder pembungkus tabel standalone hilang');
   // Wrapper konten TIDAK overflow sendiri dan rapat px-3: tiap tab memakai
   // pola template final (TABLE_TEMPLATE_WRAPPER + DataTable fillHeight),
@@ -74,7 +74,8 @@ test('TargetJahit: semua tabel fillTemplate; Monthly standalone fillHeight, Tota
   // Tabel Monthly standalone mengikuti template final: di dalam
   // TABLE_TEMPLATE_WRAPPER dengan fillHeight + fillTemplate.
   assert.match(target, /<div className=\{TABLE_TEMPLATE_WRAPPER\}>\s*<DataTable\s+variant="plain"\s+fillHeight\s+fillTemplate\s+columns=\{targetColumns\}/, 'tabel Monthly dalam TABLE_TEMPLATE_WRAPPER dengan fillHeight fillTemplate');
-  assert.match(target, /<StaffDebtCard .*onDetail=\{setStaffDetailId\}/);
+  assert.match(target, /<BonusTargetPanel\b/);
+  assert.doesNotMatch(target, /<StaffDebtCard\b/);
   assert.doesNotMatch(target, /columns=\{debtColumns\}/);
   // Tabel dialog/embedded tidak diubah strukturnya — hanya prop fillTemplate.
   assert.match(target, /columns=\{backlogDetailColumns\}/, 'backlog detail (expanded row) tetap');
@@ -144,8 +145,8 @@ test('lebar kolom utama dari teks nyata DB lokal (padding 24 + safety), bukan te
   assert.doesNotMatch(targetColumnsBlock, /key: 'statusFinalAkumulasi'/, 'statusFinalAkumulasi tidak ada di TARGET_COLUMNS tabel Monthly utama');
   assert.doesNotMatch(widthsBlock, /statusFinalAkumulasi:/, 'statusFinalAkumulasi tidak ada di TARGET_COLUMN_WIDTHS tabel utama');
   assert.doesNotMatch(target, /statusFinalAkumulasi: '166px'/, 'lebar Status Final | Akumulasi 166px lama sudah hilang dari tabel utama');
-  assert.match(target, /canSeeDebt \? buildPersonAccumTotals\(allEnriched\) : \[\]/);
-  assert.match(target, /if \(canSeeDebt\) \{\s+for \(const row of allEnriched\)/);
+  assert.match(target, /const bonusEntries = useMemo/);
+  assert.doesNotMatch(target, /buildPersonAccumTotals/);
   for (const key of ['posisi', 'totalTarget', 'totalRealisasi', 'selisih', 'progress', 'statusFinalAkumulasi']) {
     assert.ok(card.includes(`accum.${key}`));
   }
@@ -163,7 +164,8 @@ test('perilaku dipertahankan: pagination, frozen, sort/filter, expand, dialog, b
   assert.match(planning, /useClientPagination\(rows\)/, 'Planning tetap useClientPagination');
   assert.match(target, /useClientPagination\(normalized\)/, 'Target tetap useClientPagination');
   assert.match(planning, /onPageSizeChange=\{pagination\.onPageSizeChange\}/, 'Planning onPageSizeChange tetap');
-  assert.match(target, /onPageSizeChange=\{debtPagination\.onPageSizeChange\}/, 'utang onPageSizeChange tetap');
+  assert.doesNotMatch(target, /setTab\('utang-staf'\)/);
+  assert.match(target, /Bonus Target/);
   // Sort/filter/column settings/frozen tetap di kedua halaman.
   assert.match(planning, /<FilterButton fields=\{PLAN_FIELDS\}/, 'Planning filter tetap');
   assert.match(target, /<ColumnSettingsButton fields=\{roleColumns\.map/, 'Target column settings tetap');
@@ -172,7 +174,7 @@ test('perilaku dipertahankan: pagination, frozen, sort/filter, expand, dialog, b
   // Expand/detail backlog + overlay dialog tetap.
   assert.match(target, /isRowExpanded=\{\(row\) => expandedNotes\.has/, 'expand backlog tetap');
   assert.match(target, /expandedRow=\{\(row\) => \{/, 'expandedRow backlog tetap');
-  assert.match(target, /<StaffSettlementDialog person=\{/, 'dialog settlement tetap terpasang');
+  assert.match(target, /<BonusTargetPanel entries=\{bonusEntries\} payments=\{bonusPayments\}/);
   // Warna semantik uang/badge dipertahankan (tidak digelapkan template).
   assert.match(target, /text-rose-600/, 'utang/sisa belum jahit tetap rose');
   assert.match(target, /text-emerald-600/, 'extra/benefit tetap emerald');

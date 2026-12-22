@@ -358,7 +358,7 @@ try {
   assert.equal(popover.count, '6 item');
   assert.deepEqual(popover.items, [
     'Register Product',
-    'Pancake',
+    'Data Pancake',
     'Register Material',
     'Register Harga',
     'Kategori Biaya',

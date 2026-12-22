@@ -16,24 +16,24 @@ import { applyFilters, applySorts, type FieldOption, type FilterRule, type SortR
 import { fetchAll as fetchAllTarget, type TargetJahitRow } from '@/services/targetJahit';
 import { buildPriceMap } from '@/services/staffDebt';
 import { applySettlementMonths, fetchStaffSettlements, type StaffSettlement } from '@/services/staffSettlement';
-import { PageFooter } from '@/components/Table/PageFooter';
-import { visibleDebtCards } from '@/components/TargetJahit/debtHistory';
-import { StaffDebtCard, type StaffDebtRow } from '@/components/TargetJahit/StaffDebtCard';
-import { StaffSettlementDialog } from '@/components/TargetJahit/StaffSettlementDialog';
+import { BonusTargetPanel } from '@/components/TargetJahit/BonusTargetPanel';
+import type { BonusEntry, BonusPayment } from '@/components/TargetJahit/bonusTarget';
+import { fetchTargetBonusScope, type TargetBonusScope } from '@/services/targetBonusScope';
 import * as daftarLiburSvc from '@/services/daftarLibur';
 import * as sewingRecordSvc from '@/services/sewingRecords';
 import * as workOrderSvc from '@/services/workOrders';
 import * as targetJahitDetailSvc from '@/services/targetJahitDetail';
 import * as registerPenjahitSvc from '@/services/registerPenjahit';
-import { enrichTargetRows, enrichDetails, sewingRateTotal, sortTargetRowsDescendingByMonth, buildPersonAccumTotals, POSISI_TONE } from '@/lib/targetCompute';
+import { enrichTargetRows, enrichDetails, sewingRateTotal, sortTargetRowsDescendingByMonth, POSISI_TONE } from '@/lib/targetCompute';
 import { buildSalaryLookup, emptySalaryLookup, type SalaryLookup } from '@/lib/staffSalary';
-import { isPenjahitPosisi, penjahitOnly } from '@/lib/staffSettlement';
+import { penjahitOnly } from '@/lib/staffSettlement';
 import * as expenseSvc from '@/services/expenseEntries';
 import { buildSewingBacklog, calculateMonthlyRemainingMoney, type SummaryRate } from '@/lib/sewingBacklog';
 import { fetchSewingRatesByProductionOrder, type SewingRateByProductionOrder } from '@/services/productionOrderPrices';
 import type { WorkOrderDesignIdentity } from '@/lib/targetDetailIdentity';
 import type { SewingRecord, WorkOrder } from '@/types/pipeline';
 import { useAuth } from '@/contexts/AuthContext';
+import type { Profile } from '@/lib/auth';
 import { PermanentDeleteDialog } from '@/components/Modals/PermanentDeleteDialog';
 import { canPermanentlyDelete, canViewAllStaffMoney } from '@/lib/permissions';
 import type { AccessLevel } from '@/lib/dashboardAccess';
@@ -95,7 +95,7 @@ const TARGET_COLUMNS: ColDef[] = [
   { key: 'benefitAmount', label: 'Benefit Amount', align: 'right', format: 'currency' },
 ];
 
-type TabKey = 'target' | 'belum-jahit' | 'utang-staf' | 'benefit';
+type TabKey = 'target' | 'belum-jahit' | 'bonus';
 
 // Ringkasan tarif per Product Note: nominal seragam, 'Bervariasi' bila
 // tarif Work Order-nya berbeda atau sebagian tidak tersedia.
@@ -171,15 +171,21 @@ function renderCell(col: ColDef, row: Record<string, unknown>) {
 
 export function TargetJahitPage({ access = 'full' }: { access?: AccessLevel } = {}) {
   const { profile } = useAuth();
+  // Kunci per akun: pergantian pengguna me-remount seluruh state halaman,
+  // jadi cakupan Bonus Target / baris target lama tidak pernah terbawa.
+  return <TargetJahitPageContent key={profile.id} profile={profile} access={access} />;
+}
+
+function TargetJahitPageContent({ profile, access }: { profile: Profile; access: AccessLevel }) {
   const canManage = access !== 'view' && access !== 'none';
   // Owner & finance melihat seluruh staf; akun lain hanya barisnya sendiri.
   // Aturan yang sama ditegakkan `staff_settlement_read` di database — UI ini
   // cerminnya, bukan penggantinya.
   const canSeeAllStaff = canViewAllStaffMoney(profile.role);
   // `canSeeDebt` tetap berarti "boleh melihat penghasilan SELURUH staf" —
-  // dipakai kolom biaya di tab Target, enrich saldo, dan overlay. Jangan
-  // diganti `true`: yang dibuka untuk semua akun hanyalah tab Utang Staff &
-  // Benefit (beserta barisnya sendiri), bukan kolom gaji/biaya orang lain.
+  // dipakai kolom biaya di tab Target, enrich saldo, dan overlay. Bonus
+  // Target punya cakupannya sendiri (`target_bonus_scope`), bukan warisan
+  // hak gaji.
   const canSeeDebt = canSeeAllStaff;
   const canDelete = canPermanentlyDelete(profile.role) && access === 'full';
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
@@ -221,44 +227,76 @@ export function TargetJahitPage({ access = 'full' }: { access?: AccessLevel } = 
   const [backlogSearch, setBacklogSearch] = useState('');
   const [expandedNotes, setExpandedNotes] = useState<Set<string>>(new Set());
 
-  const [register, setRegister] = useState<registerPenjahitSvc.RegisterPenjahitRow[]>([]);
   const [settlements, setSettlements] = useState<StaffSettlement[]>([]);
-  const [moneyError, setMoneyError] = useState<string | null>(null);
-  const [moneyLoading, setMoneyLoading] = useState(true);
-  const [staffDetailId, setStaffDetailId] = useState<number | null>(null);
-  const refreshMoney = useCallback(async () => {
-    setMoneyLoading(true);
-    setMoneyError(null);
-    const result = await fetchStaffSettlements();
-    if (result.error) { setMoneyError(result.error.message); }
-    // Akun tanpa hak lihat-seluruh hanya menerima barisnya sendiri dari server
-    // (dan `[]` bila belum terhubung ke data karyawan). Penyaringan di bawah
-    // adalah sabuk pengaman kedua, bukan pembatas utamanya.
-    //
-    // Spec user: tab Utang Staff HANYA untuk posisi Penjahit. Saringan klien
-    // diterapkan di SINI (titik konsumsi settlements) supaya tetap berlaku
-    // walau RPC masih versi lama yang mengembalikan Leader/Finishing lewat
-    // cabang target/benefit. `posisi` ikut dari RPC (staff_settlement_person).
-    else setSettlements(penjahitOnly(canSeeAllStaff ? result.data : result.data.filter(person => person.staffId === profile.orangId)));
-    setMoneyLoading(false);
-    if (result.error) throw result.error;
-  }, [canSeeAllStaff, profile.orangId]);
-  useEffect(() => { void Promise.resolve().then(refreshMoney).catch(() => {}); }, [refreshMoney]);
+
+  // Cakupan Bonus Target berasal dari RPC (identitas dikoreksi server, bukan
+  // `profiles.orang_id` yang bisa basi). Gagal = gagal tertutup: tidak ada
+  // target, detail, pencarian, filter, atau export yang dirender/difetch.
+  const [scopeState, setScopeState] = useState<{
+    profileId: string;
+    data: TargetBonusScope | null;
+    loading: boolean;
+    error: string | null;
+  }>({ profileId: profile.id, data: null, loading: true, error: null });
+  const scope = scopeState.profileId === profile.id ? scopeState.data : null;
+  const scopeLoading = scopeState.profileId !== profile.id || scopeState.loading;
+  const scopeError = scopeState.profileId === profile.id ? scopeState.error : null;
+  const inventoryDenied = profile.role === 'inventory';
+  const teamScope = scope?.team === true;
+  const scopeName = scope?.name?.trim() ?? '';
+  const canViewTargets = !inventoryDenied
+    && access !== 'none'
+    && !scopeLoading
+    && !scopeError
+    && scope !== null
+    && (teamScope || scopeName.length > 0);
+
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.resolve().then(async () => {
+      const result = await fetchTargetBonusScope();
+      if (cancelled) return;
+      if (result.error || !result.data) {
+        setScopeState({
+          profileId: profile.id,
+          data: null,
+          loading: false,
+          error: result.error?.message ?? 'Cakupan Bonus Target tidak tersedia.',
+        });
+        return;
+      }
+      setScopeState({ profileId: profile.id, data: result.data, loading: false, error: null });
+    });
+    return () => { cancelled = true; };
+  }, [profile.id]);
 
   const refresh = useCallback(async () => {
+    if (!canViewTargets || !scope) return;
+    const team = scope.team === true;
+    const ownName = scope.name?.trim() ?? '';
+    const includeMoney = canSeeAllStaff;
     setLoading(true);
-    const [t, l, s, d, wo, pm, rates, sal, reg] = await Promise.all([
-      fetchAllTarget(), daftarLiburSvc.fetchAll(), sewingRecordSvc.fetchAll(),
+    const [t, l, s, d, wo, pm, rates, sal, reg, settle] = await Promise.all([
+      fetchAllTarget(), daftarLiburSvc.fetchAll(),
+      team ? sewingRecordSvc.fetchAll() : sewingRecordSvc.fetchByPicPenjahit(ownName),
       targetJahitDetailSvc.fetchAll(), workOrderSvc.fetchAll(), buildPriceMap(),
-      fetchSewingRatesByProductionOrder(), expenseSvc.fetchSalaries(),
-      registerPenjahitSvc.fetchAll(),
+      fetchSewingRatesByProductionOrder(),
+      includeMoney ? expenseSvc.fetchSalaries() : Promise.resolve({ data: [], error: null }),
+      includeMoney ? registerPenjahitSvc.fetchAll() : Promise.resolve({ data: [], error: null }),
+      includeMoney ? fetchStaffSettlements() : Promise.resolve({ data: [], error: null }),
     ]);
-    setItems(t.data ?? []);
+    const rawTargets = t.data ?? [];
+    // Staf non-tim hanya boleh membawa barisnya sendiri ke state halaman.
+    // Tim (owner/finance/leader/supervisor) menerima seluruh baris dari RLS.
+    const scopedTargets = team ? rawTargets : rawTargets.filter((row) => row.nama.trim() === ownName);
+    const allowedTargetIds = new Set(scopedTargets.map((row) => row.id));
+    setItems(scopedTargets);
     setLibur((l.data ?? []).map((r) => r.tanggal));
     setSewing(s.data ?? []);
-    setDetails(d.data ?? []);
+    setDetails((d.data ?? []).filter((row) => allowedTargetIds.has(row.targetJahitId)));
     // Gaji yang boleh dibaca pengguna ini (RLS yang menyaring) — dipakai sebagai
     // nilai `Target Cost / Posisi`. Kegagalannya tidak boleh menjatuhkan tab.
+    // Tim leader/supervisor tidak mendapat hak gaji tambahan: hanya owner/finance.
     //
     // Resolusi nama kanonik berbasis `staff_id`: `vendor_name` expense kini
     // berisi nama penerima dari Excel ("Arif Budiman", "Selvi Oktapiani")
@@ -269,8 +307,8 @@ export function TargetJahitPage({ access = 'full' }: { access?: AccessLevel } = 
     const canonicalByStaffId = new Map<number, string>(
       (reg.data ?? []).filter((r) => r.picPenjahit?.trim()).map((r) => [Number(r.id), r.picPenjahit] as const),
     );
-    setRegister(reg.data ?? []);
-    setSalaries(buildSalaryLookup(sal.data ?? [], canonicalByStaffId));
+    setSalaries(includeMoney ? buildSalaryLookup(sal.data ?? [], canonicalByStaffId) : emptySalaryLookup());
+    setSettlements(includeMoney ? penjahitOnly(settle.data ?? []) : []);
     setWorkOrderDesign(new Map(
       (wo.data ?? []).map((w) => [
         w.id,
@@ -291,9 +329,11 @@ export function TargetJahitPage({ access = 'full' }: { access?: AccessLevel } = 
     setRateError(rates.error ? rates.error.message : null);
 
     setLoading(false);
-  }, []);
+  }, [canViewTargets, scope, canSeeAllStaff]);
 
-  useEffect(() => { void Promise.resolve().then(refresh); }, [refresh]);
+  useEffect(() => {
+    if (canViewTargets) void Promise.resolve().then(refresh);
+  }, [canViewTargets, refresh]);
 
   // Tarif sewing per work_order_id untuk Realisasi Cost langsung (tanpa
   // rincian desain): `sewingRateMap` di-key production_order_id, jadi
@@ -308,12 +348,27 @@ export function TargetJahitPage({ access = 'full' }: { access?: AccessLevel } = 
     return map;
   }, [workOrders, sewingRateMap]);
 
+  // Sabuk pengaman kedua: baris target yang dirender tetap disaring menurut
+  // cakupan. Untuk staf non-tim, hanya nama dari RPC yang boleh lewat.
+  const scopedItems = useMemo(() => {
+    if (!canViewTargets || !scope) return [];
+    if (scope.team === true) return items;
+    return scopeName ? items.filter((row) => row.nama.trim() === scopeName) : [];
+  }, [items, scope, canViewTargets, scopeName]);
+
+  const scopedDetails = useMemo(() => {
+    if (!canViewTargets || !scope) return [];
+    if (scope.team === true) return details;
+    const ids = new Set(scopedItems.map((row) => row.id));
+    return details.filter((row) => ids.has(row.targetJahitId));
+  }, [details, scopedItems, scope, canViewTargets]);
+
   // Live enrichment: all 22 columns computed from source data at render time
   // (workdays, realization from sewing_records, accumulation, status).
   const allEnriched = useMemo(
     () => {
-      const rows = enrichTargetRows(items, sewing, workOrderDesign, prices, details, libur, new Date(), salaries, rateByWorkOrder);
-      const overlaidRaw = canSeeDebt ? applySettlementMonths(rows, moneyLoading || moneyError ? [] : settlements) : rows;
+      const rows = enrichTargetRows(scopedItems, sewing, workOrderDesign, prices, scopedDetails, libur, new Date(), salaries, rateByWorkOrder);
+      const overlaidRaw = canSeeDebt ? applySettlementMonths(rows, settlements) : rows;
       // Overlay settlement bisa mengoreksi `realisasiCostPosisi` — Selisih
       // harus dihitung ulang dari nilai hasil overlay itu, bukan nilai
       // enrichment murni (definisi kolom tetap Target − Realisasi).
@@ -328,15 +383,16 @@ export function TargetJahitPage({ access = 'full' }: { access?: AccessLevel } = 
       // mengubah urutan ini.
       return sortTargetRowsDescendingByMonth(overlaid);
     },
-    [items, sewing, workOrderDesign, prices, details, libur, salaries, settlements, canSeeDebt, moneyLoading, moneyError, rateByWorkOrder],
+    [scopedItems, sewing, workOrderDesign, prices, scopedDetails, libur, salaries, settlements, canSeeDebt, rateByWorkOrder],
   );
 
 
   // Backlog jahit global (baca-saja): seluruh Work Order yang masih punya sisa
-  // jahit, dikelompokkan per Product Note. Dihitung murni di helper.
+  // jahit, dikelompokkan per Product Note. Dihitung murni di helper. Hanya
+  // untuk cakupan tim; staf non-tim tidak memuat data jahit karyawan lain.
   const backlogGroups = useMemo(
-    () => buildSewingBacklog(workOrders, sewing, sewingRateMap),
-    [workOrders, sewing, sewingRateMap],
+    () => (teamScope ? buildSewingBacklog(workOrders, sewing, sewingRateMap) : []),
+    [teamScope, workOrders, sewing, sewingRateMap],
   );
 
   const visibleBacklogGroups = useMemo(() => {
@@ -373,17 +429,45 @@ export function TargetJahitPage({ access = 'full' }: { access?: AccessLevel } = 
     );
   }, [allEnriched, search]);
 
-  const moneyCell = (value: unknown) => value == null ? 'Belum tersedia' : formatCurrency(Number(value));
+  // Bonus Target: roster dari RPC hanya identitas; nominal diambil dari
+  // `benefitAmount` yang sudah dihitung halaman untuk baris Target yang sama
+  // (nama persis + monthKey). Baris bernilai 0 tetap disertakan, dan tidak
+  // ada field gaji yang ikut keluar ke panel.
+  const bonusEntries = useMemo<BonusEntry[]>(() => {
+    if (!canViewTargets || !scope) return [];
+    const byName = new Map<string, Map<string, number>>();
+    for (const row of allEnriched) {
+      const name = row.nama.trim();
+      const month = monthKey(row.bulan_tahun);
+      if (!name || !month) continue;
+      const rawAmount = Number(row.benefitAmount);
+      const amount = Number.isFinite(rawAmount) ? rawAmount : 0;
+      const months = byName.get(name) ?? new Map<string, number>();
+      months.set(month, (months.get(month) ?? 0) + amount);
+      byName.set(name, months);
+    }
+    const seen = new Set<string>();
+    const out: BonusEntry[] = [];
+    for (const person of scope.entries) {
+      const name = person.name.trim();
+      const months = byName.get(name);
+      if (!months) continue;
+      for (const [month, amount] of [...months.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+        const key = `${person.staffId}:${month}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({ staffId: person.staffId, name, month, amount });
+      }
+    }
+    return out;
+  }, [allEnriched, scope, canViewTargets]);
 
-  const benefitColumns = [
-    {key:'nama',label:'Nama',width:'180px'},
-    ...[
-      ['benefit','Benefit bruto | Akumulasi'],['debtBeforeBenefit','Utang sebelum benefit'],
-      ['benefitOffset','Benefit untuk potong utang'],['paid','Sudah dibayar tunai'],
-      ['payable','Sisa setelah utang | Sementara'],['finalPayable','Dapat dibayar | Final'],
-      ['debt','Utang | Akumulasi'],
-    ].map(([key,label]) => ({key,label,width:'180px',align:'right' as const,render:(row:Record<string,unknown>)=>moneyCell(row[key])})),
-  ];
+  const bonusPayments = useMemo<BonusPayment[]>(() => {
+    if (!canViewTargets || !scope) return [];
+    if (scope.team === true) return scope.payments;
+    const allowed = new Set(scope.entries.map((entry) => entry.staffId));
+    return scope.payments.filter((payment) => allowed.has(payment.staffId));
+  }, [scope, canViewTargets]);
 
   const normalized = useMemo(
     () => applySorts(applyFilters(enriched.map((r) => normalizeTargetRow(r)), filters), sorts),
@@ -447,50 +531,6 @@ export function TargetJahitPage({ access = 'full' }: { access?: AccessLevel } = 
     })),
     [visibleColumns],
   );
-
-  // Total akumulasi per penjahit: SATU baris per orang (bukan per bulan),
-  // dihitung dari SEMUA baris hasil enrich + overlay settlement + urutan
-  // tampil (`allEnriched`) — sumber kebenaran yang sama dengan tabel utama,
-  // tapi SEBELUM filter pencarian/filter/sort tampilan, supaya "sebanyak
-  // total penjahit yang ada" tidak berubah hanya karena kotak pencarian
-  // terisi. Hanya untuk peran yang boleh melihat kolom biaya/akumulasi
-  // (`canSeeDebt`) — akun inventory tidak melihat angka akumulasi.
-  const personAccumTotals = useMemo(
-    () => (canSeeDebt ? buildPersonAccumTotals(allEnriched) : []),
-    [allEnriched, canSeeDebt],
-  );
-  const debtGridRows = useMemo(() => {
-    const people = moneyError || moneyLoading ? [] : settlements;
-    const totals = new Map(personAccumTotals.map(total => [total.nama, total]));
-    const targets = new Map<string, typeof allEnriched>();
-    if (canSeeDebt) {
-      for (const row of allEnriched) {
-        const group = targets.get(row.nama) ?? [];
-        group.push(row);
-        targets.set(row.nama, group);
-      }
-    }
-    function card(nama: string, person?: StaffSettlement): StaffDebtRow {
-      const contact = person ? register.find(r => Number(r.id) === person.staffId)
-        : register.find(r => r.picPenjahit === nama);
-      return {
-        nama: contact?.picPenjahit.trim() || nama, start: contact?.tanggalMulaiBekerja,
-        person, accum: totals.get(nama), targets: targets.get(nama) ?? [],
-      };
-    }
-    // Pertahankan cakupan tab: utang aktif/belum pasti, lalu akumulasi Penjahit
-    // khusus pemilik/finance, termasuk yang sudah lunas dan yang belum punya RPC.
-    const visible = people.filter(person => person.debt === null || person.debt > 0);
-    const rows = visible.map(person => card(person.nama, person));
-    const seen = new Set(visible.map(person => person.nama));
-    for (const total of personAccumTotals) {
-      if (seen.has(total.nama) || !isPenjahitPosisi(total.posisi)) continue;
-      const matches = people.filter(person => person.nama === total.nama);
-      rows.push(card(total.nama, matches.length === 1 ? matches[0] : undefined));
-    }
-    return visibleDebtCards(rows);
-  }, [allEnriched, canSeeDebt, moneyError, moneyLoading, personAccumTotals, register, settlements]);
-  const debtPagination = useClientPagination(debtGridRows);
 
   // Kolom tab "Belum Jahit" — tabel pohon: satu baris per Product Note, dan
   // rincian Work Order-nya dirender lewat `expandedRow` (bukan tabel bersarang),
@@ -644,14 +684,6 @@ export function TargetJahitPage({ access = 'full' }: { access?: AccessLevel } = 
     [],
   );
 
-  // Financial summaries deliberately ignore Target table search/month filters.
-  const benefitRows = moneyError || moneyLoading ? [] : settlements.filter(person => person.benefit === null || person.benefit > 0 || person.paid > 0).map(person => ({...person,id:person.staffId}));
-  const benefitPagination = useClientPagination(benefitRows);
-
-  // Edit benefit rate inline dihapus: tarif benefit adalah milik DESAIN (dari
-  // Register Harga), bukan satu angka per penjahit+bulan. Rinciannya ada di
-  // popup detail.
-
   // Multi-select + toolbar (same pattern as Production Monitoring RAW DATA).
   const handleToggleRow = (id: number) => setSelectedRows(prev => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   // "Pilih semua" kini milik grid: ia men-toggle seluruh baris yang tampil dan
@@ -659,6 +691,9 @@ export function TargetJahitPage({ access = 'full' }: { access?: AccessLevel } = 
   // manual di sini lagi.
   const handleImport = () => { if (!canManage) return; if (selectedRows.size === 0) { alert('Pilih minimal 1!'); return; } alert(`✅ ${selectedRows.size} target di-import`); setSelectedRows(new Set()); };
   const handleExport = () => {
+    // Guard sebelum export: jangan pernah mengekspor baris di luar cakupan.
+    if (!canViewTargets || !scope) return;
+    if (scope.team !== true && !scopeName) return;
     const esc = (v: string | number | null | undefined) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const header = visibleColumns.map((c) => c.label);
     const lines = normalized.map((r) => visibleColumns.map((c) => {
@@ -687,6 +722,34 @@ export function TargetJahitPage({ access = 'full' }: { access?: AccessLevel } = 
     setMessage(`${result.deletedIds.length} ${deleteModule === 'target_jahit_detail' ? 'rincian target' : 'target'} dihapus permanen.${result.cleanupPending > 0 || result.cleanupError ? ' Pembersihan media masih tertunda; periksa status pembersihan.' : ''}`);
   };
 
+  if (inventoryDenied || access === 'none') {
+    return (
+      <main className="flex-1 flex items-center justify-center">
+        <p role="alert" className="text-sm text-destructive">Akses Target Jahit ditolak.</p>
+      </main>
+    );
+  }
+  if (scopeLoading) {
+    return (
+      <main className="flex-1 flex items-center justify-center">
+        <p className="text-slate-400 text-sm">Memeriksa akses Bonus Target...</p>
+      </main>
+    );
+  }
+  if (scopeError) {
+    return (
+      <main className="flex-1 flex items-center justify-center">
+        <p role="alert" className="text-sm text-destructive">Gagal memuat akses Bonus Target: {scopeError}</p>
+      </main>
+    );
+  }
+  if (!canViewTargets) {
+    return (
+      <main className="flex-1 flex items-center justify-center">
+        <p role="alert" className="text-sm text-destructive">Akses Target Jahit ditolak.</p>
+      </main>
+    );
+  }
   if (loading && tab !== 'belum-jahit') {
     return (
       <main className="flex-1 flex items-center justify-center">
@@ -728,32 +791,25 @@ export function TargetJahitPage({ access = 'full' }: { access?: AccessLevel } = 
           >
             Target
           </button>
+          {teamScope && (
+            <button
+              onClick={() => setTab('belum-jahit')}
+              className={cn(
+                'h-8 px-4 text-[12px] font-medium rounded-lg transition-colors',
+                tab === 'belum-jahit' ? 'bg-primary text-white shadow-md shadow-slate-300' : 'bg-white text-slate-600 border border-gray-200 hover:bg-slate-50 hover:text-blue-700',
+              )}
+            >
+              Belum Jahit
+            </button>
+          )}
           <button
-            onClick={() => setTab('belum-jahit')}
+            onClick={() => setTab('bonus')}
             className={cn(
               'h-8 px-4 text-[12px] font-medium rounded-lg transition-colors',
-              tab === 'belum-jahit' ? 'bg-primary text-white shadow-md shadow-slate-300' : 'bg-white text-slate-600 border border-gray-200 hover:bg-slate-50 hover:text-blue-700',
+              tab === 'bonus' ? 'bg-primary text-white shadow-md shadow-slate-300' : 'bg-white text-slate-600 border border-gray-200 hover:bg-slate-50 hover:text-blue-700',
             )}
           >
-            Belum Jahit
-          </button>
-          <button
-            onClick={() => setTab('utang-staf')}
-            className={cn(
-              'h-8 px-4 text-[12px] font-medium rounded-lg transition-colors',
-              tab === 'utang-staf' ? 'bg-primary text-white shadow-md shadow-slate-300' : 'bg-white text-slate-600 border border-gray-200 hover:bg-slate-50 hover:text-blue-700',
-            )}
-          >
-            Utang Staff
-          </button>
-          <button
-            onClick={() => setTab('benefit')}
-            className={cn(
-              'h-8 px-4 text-[12px] font-medium rounded-lg transition-colors',
-              tab === 'benefit' ? 'bg-primary text-white shadow-md shadow-slate-300' : 'bg-white text-slate-600 border border-gray-200 hover:bg-slate-50 hover:text-blue-700',
-            )}
-          >
-            Benefit
+            Bonus Target
           </button>
         </div>
       </div>
@@ -801,9 +857,8 @@ export function TargetJahitPage({ access = 'full' }: { access?: AccessLevel } = 
                 selectedRows={selectedRows}
                 onToggleRow={handleToggleRow}
                 onRowClick={(row) => {
-                  const person = canSeeDebt ? settlements.find(p => p.nama === row.nama) : undefined;
-                  if (person) setStaffDetailId(person.staffId);
-                  else { setDetailPage(1); setOverlayId(Number(row.id)); }
+                  setDetailPage(1);
+                  setOverlayId(Number(row.id));
                 }}
                 hiddenColumns={hiddenCols}
                 frozenColumns={frozenCols}
@@ -824,7 +879,7 @@ export function TargetJahitPage({ access = 'full' }: { access?: AccessLevel } = 
           </>
         )}
 
-        {tab === 'belum-jahit' && (
+        {teamScope && tab === 'belum-jahit' && (
           <>
             <div className="flex items-center gap-2 mb-3">
               <div className="relative flex-1 max-w-xs">
@@ -899,69 +954,13 @@ export function TargetJahitPage({ access = 'full' }: { access?: AccessLevel } = 
           </>
         )}
 
-        {moneyError && <div role="alert" className="text-sm text-destructive">{moneyError} <Button variant="outline" size="sm" onClick={()=>void refreshMoney().catch(()=>{})}>Muat ulang saldo</Button></div>}
-        {tab === 'utang-staf' && (
-          <>
-            {moneyLoading ? (
-              <p className="text-slate-400 text-sm">Menghitung utang staf...</p>
-            ) : debtGridRows.length === 0 ? (
-              <p className="text-slate-400 text-sm">
-                {moneyError ? 'Saldo belum tersedia.' : canSeeAllStaff
-                  ? 'Tidak ada utang staf pada seluruh riwayat yang dimuat.'
-                  : 'Belum ada utang atas namamu pada riwayat yang dimuat.'}
-              </p>
-            ) : (
-              <>
-                <div key={debtPagination.page} className="min-h-0 flex-1 space-y-4 overflow-y-auto pb-3" aria-label="Kartu Utang Staff">
-                  {debtPagination.pageRows.map(row => (
-                    <StaffDebtCard key={row.person?.staffId ?? row.nama} row={row} onDetail={setStaffDetailId} />
-                  ))}
-                </div>
-                <PageFooter
-                  total={debtGridRows.length}
-                  page={debtPagination.page}
-                  pageSize={debtPagination.pageSize}
-                  onPageChange={debtPagination.setPage}
-                  onPageSizeChange={debtPagination.onPageSizeChange}
-                />
-              </>
-            )}
-          </>
-        )}
-
-        {tab === 'benefit' && (
-          <>
-            {moneyLoading ? (
-              <p className="text-slate-400 text-sm">Menghitung benefit staf...</p>
-            ) : benefitRows.length === 0 ? (
-              <p className="text-slate-400 text-sm">{moneyError ? 'Saldo belum tersedia.' : 'Belum ada staf yang produksinya melebihi target.'}</p>
-            ) : (
-              <div className={TABLE_TEMPLATE_WRAPPER}>
-                <DataTable
-                  variant="plain"
-                fillHeight
-                fillTemplate
-                  columns={benefitColumns}
-                  data={benefitPagination.pageRows as unknown as Record<string, unknown>[]}
-                  totalCount={benefitRows.length}
-                  page={benefitPagination.page}
-                  pageSize={benefitPagination.pageSize}
-                  onPageChange={benefitPagination.setPage}
-                  onPageSizeChange={benefitPagination.onPageSizeChange}
-                  onRowClick={(row) => setStaffDetailId(Number(row.id))}
-                  emptyMessage={
-                    <div className="py-10 text-center text-[13px] text-gray-400">
-                      Belum ada staf yang produksinya melebihi target.
-                    </div>
-                  }
-                />
-              </div>
-            )}
-          </>
+        {tab === 'bonus' && (
+          <div className="min-h-0 flex-1 overflow-y-auto pb-3" aria-label="Bonus Target">
+            <BonusTargetPanel entries={bonusEntries} payments={bonusPayments} />
+          </div>
         )}
       </div>
 
-      <StaffSettlementDialog person={(() => { const person=settlements.find(p=>p.staffId===staffDetailId);return person?{...person,enabled:person.enabled&&!moneyLoading&&!moneyError}:null; })()} access={access} onClose={()=>setStaffDetailId(null)} onChanged={refreshMoney} />
       {/* ===== Full-screen detail overlay (pola Kanban card detail) ===== */}
       <Dialog
         open={overlayRow !== null}
@@ -975,7 +974,7 @@ export function TargetJahitPage({ access = 'full' }: { access?: AccessLevel } = 
         {(() => {
         const src = overlayRow;
         if (!src) return null;
-        const myDetails = details.filter((d) => d.targetJahitId === src.id);
+        const myDetails = scopedDetails.filter((d) => d.targetJahitId === src.id);
         // `bulan_tahun` DB = teks bulan Inggris ('November 2026'); lib sewing
         // (dan `monthlyMoney` settlement YYYY-MM di bawah) bekerja dengan kunci
         // 'YYYY-MM'. Normalisasi SEKALI di sini via `monthKey` — jangan bandingkan
@@ -1211,27 +1210,33 @@ export function TargetJahitPage({ access = 'full' }: { access?: AccessLevel } = 
                   )}
                 </div>
 
-                {/* Ringkasan backlog global — baca-saja, dibatasi 5 teratas */}
-                <h3 className="text-[12px] font-bold text-slate-700 mt-6 mb-2">Product Note Belum Jahit</h3>
-                {backlogGroups.length === 0 ? (
-                  <p className="text-[13px] text-slate-400 py-6 text-center border border-gray-200 rounded-lg">Semua Work Order sudah selesai dijahit.</p>
-                ) : (
+                {/* Ringkasan backlog global — baca-saja, dibatasi 5 teratas.
+                    Hanya untuk cakupan tim; staf non-tim tidak memuat backlog
+                    global karena data jahit karyawan lain tidak diambil. */}
+                {teamScope && (
                   <>
-                    <div className="bg-white border border-gray-200 rounded-lg overflow-hidden">
-                      <DataTable
-                        variant="plain"
-                        fillTemplate
-                        columns={backlogSummaryColumns}
-                        data={backlogGroups.slice(0, 5) as unknown as Record<string, unknown>[]}
-                      />
-                    </div>
-                    <Button
-                      variant="outline"
-                      onClick={() => { setOverlayId(null); setTab('belum-jahit'); }}
-                      className="mt-3 h-8 border-slate-200 bg-slate-50 px-3 text-[12px] font-medium text-blue-700 hover:bg-slate-100"
-                    >
-                      Lihat Semua Belum Jahit
-                    </Button>
+                    <h3 className="text-[12px] font-bold text-slate-700 mt-6 mb-2">Product Note Belum Jahit</h3>
+                    {backlogGroups.length === 0 ? (
+                      <p className="text-[13px] text-slate-400 py-6 text-center border border-gray-200 rounded-lg">Semua Work Order sudah selesai dijahit.</p>
+                    ) : (
+                      <>
+                        <div className="bg-white border border-gray-200 rounded-lg overflow-hidden">
+                          <DataTable
+                            variant="plain"
+                            fillTemplate
+                            columns={backlogSummaryColumns}
+                            data={backlogGroups.slice(0, 5) as unknown as Record<string, unknown>[]}
+                          />
+                        </div>
+                        <Button
+                          variant="outline"
+                          onClick={() => { setOverlayId(null); setTab('belum-jahit'); }}
+                          className="mt-3 h-8 border-slate-200 bg-slate-50 px-3 text-[12px] font-medium text-blue-700 hover:bg-slate-100"
+                        >
+                          Lihat Semua Belum Jahit
+                        </Button>
+                      </>
+                    )}
                   </>
                 )}
               </div>

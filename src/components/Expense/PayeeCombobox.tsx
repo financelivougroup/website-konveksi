@@ -27,6 +27,8 @@ import type { VendorRow } from '@/services/vendors';
 export interface Payee {
   kind: 'vendor' | 'staff';
   id: number;
+  /** Nama saat dipilih; membantu pemanggil yang daftar vendornya belum segar. */
+  nama?: string;
 }
 
 interface PayeeComboboxProps {
@@ -37,6 +39,12 @@ interface PayeeComboboxProps {
   vendors: readonly VendorRow[];
   /** Karyawan aktif dari Register Karyawan (sudah termasuk id). */
   staffs: readonly { id: number; nama: string }[];
+  /**
+   * Nama pihak tersimpan yang tidak lagi ada di daftar aktif (vendor lama /
+   * non-aktif). Ditampilkan saat belum ada pilihan baru supaya edit tidak
+   * diam-diam kehilangan nama vendor yang sudah tersimpan.
+   */
+  fallbackLabel?: string;
   disabled?: boolean;
   id?: string;
 }
@@ -66,6 +74,7 @@ export function PayeeCombobox({
   onChange,
   vendors,
   staffs,
+  fallbackLabel,
   disabled,
   id,
 }: PayeeComboboxProps) {
@@ -110,12 +119,18 @@ export function PayeeCombobox({
   );
 
   const selectedName = useMemo(() => {
-    if (!value) return '';
-    if (value.kind === 'vendor') {
-      return rows.find((vendor) => vendor.id === value.id)?.nama ?? '';
+    if (value) {
+      if (value.kind === 'vendor') {
+        const vendor = rows.find((row) => row.id === value.id);
+        if (vendor) return vendor.nama;
+      } else {
+        const staff = staffs.find((row) => row.id === value.id);
+        if (staff) return staff.nama;
+      }
+      if (value.nama) return value.nama;
     }
-    return staffs.find((staff) => staff.id === value.id)?.nama ?? '';
-  }, [value, rows, staffs]);
+    return fallbackLabel ?? '';
+  }, [value, rows, staffs, fallbackLabel]);
 
   /** Setelah vendor dibuat, langsung dipilih — itu hampir selalu maksudnya. */
   function handleCreated(vendor: VendorRow) {
@@ -126,7 +141,7 @@ export function PayeeCombobox({
     setAddOpen(false);
     setOpen(false);
     setQuery('');
-    onChange({ kind: 'vendor', id: vendor.id });
+    onChange({ kind: 'vendor', id: vendor.id, nama: vendor.nama });
   }
 
   function select(next: Payee) {
@@ -189,7 +204,7 @@ export function PayeeCombobox({
                       // Nilai pencarian diberi awalan supaya id vendor dan id
                       // karyawan yang angkanya sama tidak dianggap satu item.
                       value={`vendor ${vendor.nama}`}
-                      onSelect={() => select({ kind: 'vendor', id: vendor.id })}
+                      onSelect={() => select({ kind: 'vendor', id: vendor.id, nama: vendor.nama })}
                     >
                       <Check
                         className={cn(
@@ -211,7 +226,7 @@ export function PayeeCombobox({
                       <CommandItem
                         key={`staff-${staff.id}`}
                         value={`karyawan ${staff.nama}`}
-                        onSelect={() => select({ kind: 'staff', id: staff.id })}
+                        onSelect={() => select({ kind: 'staff', id: staff.id, nama: staff.nama })}
                       >
                         <Check
                           className={cn(

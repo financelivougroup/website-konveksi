@@ -11,9 +11,9 @@ const settlementSvc = readFileSync(new URL('../src/services/staffSettlement.ts',
 const migration = readFileSync(new URL('../supabase/migrations/2026-12-18-staff-settlement-penjahit-only.sql', import.meta.url), 'utf8');
 
 describe('wiring Target Jahit spec 2026-12-12', () => {
-  test('halaman memakai saringan penjahitOnly pada settlements', () => {
-    assert.match(page, /import \{ isPenjahitPosisi, penjahitOnly \} from '@\/lib\/staffSettlement';/);
-    assert.match(page, /penjahitOnly\(canSeeAllStaff \? result\.data/);
+  test('halaman memakai saringan penjahitOnly pada settlements owner/finance', () => {
+    assert.match(page, /import \{ penjahitOnly \} from '@\/lib\/staffSettlement';/);
+    assert.match(page, /penjahitOnly\(settle\.data \?\? \[\]\)/);
   });
 
   test('laporan memakai saringan penjahitOnly pada settlements', () => {

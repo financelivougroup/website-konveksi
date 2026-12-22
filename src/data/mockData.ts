@@ -222,7 +222,7 @@ export const viewConfig: Record<ModuleId, ViewConfig> = {
   // Halaman custom: PancakeStockPage membaca pancake_purchases /
   // pancake_products langsung dari Supabase. Kolom DataTable tidak dipakai.
   'pancake': {
-    title: 'Pancake',
+    title: 'Data Pancake',
     editable: false,
     sync: true,
     columns: [],

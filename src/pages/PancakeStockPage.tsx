@@ -257,7 +257,7 @@ export function PancakeStockPage({ loader = loadPancakeOverview }: PancakeStockP
     <div className="flex h-full min-h-0 flex-1 flex-col gap-3 overflow-hidden px-3 py-4 pb-0">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-lg font-semibold">Pancake</h1>
+          <h1 className="text-lg font-semibold">Data Pancake</h1>
         </div>
         <div className="flex items-center gap-2">
           {updatedAt !== null && (
@@ -268,7 +268,7 @@ export function PancakeStockPage({ loader = loadPancakeOverview }: PancakeStockP
           <Button
             variant="outline"
             size="sm"
-            aria-label="Muat ulang data Pancake"
+            aria-label="Muat ulang Data Pancake"
             disabled={refreshing}
             onClick={() => void refresh(false)}
           >
@@ -279,7 +279,7 @@ export function PancakeStockPage({ loader = loadPancakeOverview }: PancakeStockP
       </div>
 
       {loadError !== null && (
-        <p role="alert" className="text-sm text-destructive">Gagal memuat data Pancake: {loadError}</p>
+        <p role="alert" className="text-sm text-destructive">Gagal memuat Data Pancake: {loadError}</p>
       )}
       {groupedErrors.map(group => (
         <p key={group.source} role="alert" className="text-sm text-destructive">
@@ -325,7 +325,7 @@ export function PancakeStockPage({ loader = loadPancakeOverview }: PancakeStockP
             </p>
           )}
           <div className="flex min-h-0 flex-1 flex-col">
-          <div data-testid="table-scroll" className="min-h-0 flex-1 overflow-auto rounded-lg border-0 overflow-hidden [&>div]:overflow-visible">
+          <div data-testid="table-scroll" className="min-h-0 flex-1 overflow-auto rounded-lg border-0 [&>div]:overflow-visible">
             <Table className="w-full min-w-[1120px] text-[12px]">
               <TableHeader className="bg-[#F2F4F7] dark:bg-card [&_tr]:border-b-[#F0F0F0] px-3 [&_th]:h-10 [&_th]:px-3 [&_th]:text-[12px] [&_th]:font-medium [&_th]:text-[#101828] dark:[&_th]:text-foreground">
                 <TableRow className="border-b-[#F0F0F0] hover:bg-transparent dark:hover:bg-transparent">
@@ -415,7 +415,7 @@ export function PancakeStockPage({ loader = loadPancakeOverview }: PancakeStockP
             </div>
           </div>
           <div className="flex min-h-0 flex-1 flex-col">
-          <div data-testid="table-scroll" className="min-h-0 flex-1 overflow-auto rounded-lg border-0 overflow-hidden [&>div]:overflow-visible">
+          <div data-testid="table-scroll" className="min-h-0 flex-1 overflow-auto rounded-lg border-0 [&>div]:overflow-visible">
             <Table className="w-full min-w-[1120px] text-[12px]">
               <TableHeader className="bg-[#F2F4F7] dark:bg-card [&_tr]:border-b-[#F0F0F0] px-3 [&_th]:h-10 [&_th]:px-3 [&_th]:text-[12px] [&_th]:font-medium [&_th]:text-[#101828] dark:[&_th]:text-foreground">
                 <TableRow className="border-b-[#F0F0F0] hover:bg-transparent dark:hover:bg-transparent">

@@ -58,15 +58,35 @@ export function ExpenseCategoryCascade({
 }: ExpenseCategoryCascadeProps) {
   const hide = (level: CategoryLevel) => hiddenLevels.includes(level);
   const labelFor = (level: CategoryLevel) => labels?.[level] ?? levelLabel(level);
+  const hideType = hide('type');
 
   // Opsi tiap tingkat diturunkan dari induk yang sedang terpilih. Semuanya
   // lewat `childrenOf`, jadi aturan ketergantungan hanya ditulis SEKALI — di
   // modul murni yang sudah diuji — bukan diulang empat kali di sini.
   const typeOptions = useMemo(() => toSelectOptions(childrenOf(rows, null)), [rows]);
-  const mainOptions = useMemo(
-    () => (value.typeId === null ? [] : toSelectOptions(childrenOf(rows, value.typeId))),
-    [rows, value.typeId],
-  );
+
+  // Saat Type (Division) disembunyikan, Main Category dipilih langsung dari
+  // seluruh Main yang aktif di bawah Type aktif. Type-nya kemudian diturunkan
+  // dari induk Main itu — bukan ditebak dari nama. Bila dua Type punya Main
+  // bernama sama, label diberi konteks Type supaya pilihannya tidak ambigu.
+  const flatMainOptions = useMemo(() => {
+    const types = childrenOf(rows, null);
+    const entries = types.flatMap((type) => childrenOf(rows, type.id).map((main) => ({ main, typeName: type.name })));
+    const counts = new Map<string, number>();
+    for (const entry of entries) {
+      const key = entry.main.name.trim().toLowerCase();
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return entries.map(({ main, typeName }) => ({
+      value: String(main.id),
+      label: (counts.get(main.name.trim().toLowerCase()) ?? 0) > 1 ? `${main.name} · ${typeName}` : main.name,
+    }));
+  }, [rows]);
+
+  const mainOptions = useMemo(() => {
+    if (hideType) return flatMainOptions;
+    return value.typeId === null ? [] : toSelectOptions(childrenOf(rows, value.typeId));
+  }, [flatMainOptions, hideType, rows, value.typeId]);
   const subOptions = useMemo(
     () => (value.mainId === null ? [] : toSelectOptions(childrenOf(rows, value.mainId))),
     [rows, value.mainId],
@@ -78,7 +98,8 @@ export function ExpenseCategoryCascade({
 
   // Tingkat yang induknya belum dipilih dinonaktifkan, bukan disembunyikan:
   // tata letaknya tetap sehingga tidak melompat-lompat saat user memilih.
-  const mainDisabled = disabled || value.typeId === null;
+  // Saat Type disembunyikan, Main Category selalu bisa dipilih langsung.
+  const mainDisabled = disabled || (!hideType && value.typeId === null);
   const subDisabled = disabled || value.mainId === null;
   const itemDisabled = disabled || value.subId === null;
 
@@ -91,6 +112,13 @@ export function ExpenseCategoryCascade({
   const handleMain = (raw: string) => {
     const mainId = toId(raw);
     if (mainId === value.mainId) return;
+    if (hideType) {
+      // Type diturunkan dari rantai induk Main yang dipilih (trail lengkap),
+      // sehingga tidak perlu dropdown Division dan tidak ada pemetaan nama.
+      const main = mainId === null ? undefined : rows.find((row) => row.id === mainId && row.level === 'main');
+      onChange({ typeId: main?.parentId ?? null, mainId, subId: null, itemId: null });
+      return;
+    }
     onChange({ ...value, mainId, subId: null, itemId: null });
   };
 

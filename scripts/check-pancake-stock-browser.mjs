@@ -321,8 +321,8 @@ try {
   const see = label => until(async () => (await text()).includes(label), label);
   const clickExact = label => js(`(() => { const b = [...document.querySelectorAll('button')].find(el => el.textContent.trim() === ${JSON.stringify(label)}); if (!b) throw new Error('Tombol tidak ada: ' + ${JSON.stringify(label)}); b.click(); return true; })()`, true);
   const openPancake = async () => {
-    await js(`(() => { const sidebar = document.querySelector('[data-sidebar="sidebar"]'); const b = [...sidebar.querySelectorAll('button')].find(el => el.textContent.trim() === 'Pancake'); if (!b) throw new Error('Nav Pancake tidak ada'); b.click(); return true; })()`, true);
-    await until(() => js(`document.querySelector('h1')?.textContent === 'Pancake'`), 'halaman Pancake');
+    await js(`(() => { const sidebar = document.querySelector('[data-sidebar="sidebar"]'); const b = [...sidebar.querySelectorAll('button')].find(el => el.textContent.trim() === 'Data Pancake'); if (!b) throw new Error('Nav Data Pancake tidak ada'); b.click(); return true; })()`, true);
+    await until(() => js(`document.querySelector('h1')?.textContent === 'Data Pancake'`), 'halaman Data Pancake');
   };
   const tabLabels = () => js(`[...document.querySelectorAll('[role="tab"]')].map(el => el.textContent.trim())`);
   const activeTab = () => js(`document.querySelector('[role="tab"][aria-selected="true"]')?.textContent.trim() || ''`);
@@ -347,7 +347,7 @@ try {
     const group = label?.closest('[data-sidebar="group"]');
     return { items, masterData: group ? [...group.querySelectorAll('button')].map(el => el.textContent.trim()) : [] };
   })()`);
-  assert.ok(nav.masterData.includes('Pancake'), 'Pancake harus ada di grup Master Data');
+  assert.ok(nav.masterData.includes('Data Pancake'), 'Data Pancake harus ada di grup Master Data');
   assert.ok(nav.masterData.includes('Register Product'), 'grup Master Data lain tidak boleh hilang');
   assert.ok(nav.masterData.includes('Register Material'));
   assert.ok(nav.masterData.includes('Contact'));
