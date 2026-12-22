@@ -1,261 +1,330 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
-import { Plus, Search, Trash2 } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { Pencil, Plus, Power, Search, Trash2, X } from 'lucide-react';
 import { PermanentDeleteDialog } from '@/components/Modals/PermanentDeleteDialog';
 import { canPermanentlyDelete } from '@/lib/permissions';
 import type { PermanentDeleteResult } from '@/types/permanentDeletion';
-import { cn } from '@/lib/utils';
 import { AddCategoryDialog } from '@/components/Modals/AddCategoryDialog';
-import { FilterButton, SortButton } from '@/components/Table/TableTools';
-import { ColumnSettingsButton } from '@/components/Table/ColumnSettings';
-import { DataTable } from '@/components/Table/DataTable';
-import { useClientPagination } from '@/hooks/useClientPagination';
-import { useColumnSettings } from '@/lib/columnSettings';
-import { applyFilters, applySorts, type FieldOption, type FilterRule, type SortRule } from '@/lib/tableQuery';
-import { softBadgeClass, TABLE_TEMPLATE_WRAPPER } from '@/lib/tableStyles';
+import { useAuth } from '@/contexts/AuthContext';
+import type { AccessLevel } from '@/lib/dashboardAccess';
+import { fetchAll, setActive } from '@/services/expenseCategories';
 import {
+  childrenOf,
   levelLabel,
-  pathOf,
   type CategoryLevel,
   type ExpenseCategory,
 } from '@/lib/expenseCategories';
-import { useAuth } from '@/contexts/AuthContext';
-import type { AccessLevel } from '@/lib/dashboardAccess';
+import { EMPTY_SELECTION, type CategorySelection } from '@/lib/expenseCategorySelection';
 import {
-  fetchAll,
-  setActive,
-} from '@/services/expenseCategories';
+  buildTrailLayout,
+  trailLevelLabel,
+  trailPath,
+  TRAIL_COLUMNS,
+  TRAIL_MIN_WIDTH,
+  type TrailLayout,
+} from '@/lib/expenseCategoryTrail';
+import '@/kategori-trail.css';
 
-/** Tingkat yang bisa ditambah dari halaman ini, berurutan. */
-const ADDABLE_LEVELS: CategoryLevel[] = ['type', 'main', 'sub', 'item'];
+// Kategori Biaya — tampilan Categories "Trail" seperti Finance app (Livou
+// Suite): satu Division (Type) per tab, empat kolom rata kiri (Division → Main
+// Category → Sub Category → Item). Tiap kategori adalah pill; hover menelusuri
+// jalur leluhurnya, klik mengunci pilihan untuk aksi (ganti nama, aktif/
+// nonaktif, hapus). Aturan hierarki tetap memakai lib/expenseCategories dan
+// service yang sudah ada.
 
-/** Badge status soft (lihat `softBadgeClass` di '@/lib/tableStyles'). */
-const STATUS_BADGE: Record<string, string> = {
-  Aktif: 'emerald',
-  'Non-Aktif': 'slate',
-};
-
-/** Satu baris tabel = satu kategori, dengan nama tiap tingkat di jalurnya. */
-interface CategoryTableRow extends ExpenseCategory {
-  type: string;
-  main: string;
-  sub: string;
-  item: string;
-  levelLabel: string;
-  status: string;
+interface WirePath {
+  id: string;
+  d: string;
+  dur: string;
+  delay: string;
 }
 
-const EMPTY_CELL = <span className="text-gray-300">—</span>;
+const EMPTY_LAYOUT: TrailLayout = {
+  nodes: [],
+  edges: [],
+  height: 0,
+  mainCount: 0,
+  subCount: 0,
+  itemCount: 0,
+};
+
+/** Pilihan cascade yang mengikuti satu kategori (untuk dialog tambah/ganti nama). */
+function selectionFor(rows: readonly ExpenseCategory[], category: ExpenseCategory): CategorySelection {
+  const parent = (id: number | null) => (id === null ? undefined : rows.find((row) => row.id === id));
+  if (category.level === 'type') {
+    return { ...EMPTY_SELECTION, typeId: category.id };
+  }
+  if (category.level === 'main') {
+    return { ...EMPTY_SELECTION, typeId: category.parentId, mainId: category.id };
+  }
+  if (category.level === 'sub') {
+    const main = parent(category.parentId);
+    return { ...EMPTY_SELECTION, typeId: main?.parentId ?? null, mainId: main?.id ?? null, subId: category.id };
+  }
+  const sub = parent(category.parentId);
+  const main = parent(sub?.parentId ?? null);
+  return {
+    typeId: main?.parentId ?? null,
+    mainId: main?.id ?? null,
+    subId: sub?.id ?? null,
+    itemId: category.id,
+  };
+}
 
 export function KategoriBiayaPage({ access = 'full' }: { access?: AccessLevel } = {}) {
   const { profile } = useAuth();
-  // Hanya owner dan finance yang boleh mengubah taksonomi; role lain tetap
-  // bisa memakai kategorinya. Mengikuti pola yang sudah dipakai InvoicingPage.
   const canManage = (profile.role === 'owner' || profile.role === 'finance') && access !== 'view' && access !== 'none';
+  const canDelete = canPermanentlyDelete(profile.role) && access === 'full';
 
   const [rows, setRows] = useState<ExpenseCategory[]>([]);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
-  const [selectedRows, setSelectedRows] = useState<Set<number>>(new Set());
-  const [filters, setFilters] = useState<FilterRule[]>([]);
-  const [sorts, setSorts] = useState<SortRule[]>([]);
   const [message, setMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [query, setQuery] = useState('');
+  const [motion, setMotion] = useState(true);
+  const [selectedTypeId, setSelectedTypeId] = useState<number | null>(null);
+  const [hoverId, setHoverId] = useState<string | null>(null);
+  const [lockedId, setLockedId] = useState<string | null>(null);
 
   const [dialogLevel, setDialogLevel] = useState<CategoryLevel | null>(null);
+  const [dialogSelection, setDialogSelection] = useState<CategorySelection>(EMPTY_SELECTION);
   const [editTarget, setEditTarget] = useState<ExpenseCategory | null>(null);
 
-  const canDelete = canPermanentlyDelete(profile.role) && access === 'full';
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deleteIds, setDeleteIds] = useState<readonly string[]>([]);
 
-  // Pemuatan awal memakai `.then()`, bukan `await` — mengikuti pola
-  // RegisterClientPage. Perbedaannya bukan gaya: `await` membuat `setState`
-  // berjalan sinkron di dalam badan effect, yang ditolak
-  // `react-hooks/set-state-in-effect` karena memicu render berantai.
   useEffect(() => {
     let cancelled = false;
-
     void fetchAll().then(({ data, error }) => {
       if (cancelled) return;
-      if (error) {
-        setErrorMessage(`Gagal memuat kategori: ${error.message}`);
-      } else {
-        setRows(data ?? []);
-      }
+      if (error) setErrorMessage(`Gagal memuat kategori: ${error.message}`);
+      else setRows(data ?? []);
       setLoading(false);
     });
-
     return () => { cancelled = true; };
   }, []);
 
-  /** Muat ulang setelah ada perubahan; dipanggil dari handler, bukan effect. */
   const refresh = useCallback(async () => {
     setLoading(true);
     const { data, error } = await fetchAll();
-    if (error) {
-      setErrorMessage(`Gagal memuat kategori: ${error.message}`);
-    } else {
-      setRows(data ?? []);
-    }
+    if (error) setErrorMessage(`Gagal memuat kategori: ${error.message}`);
+    else setRows(data ?? []);
     setLoading(false);
   }, []);
 
-  // ===== Baris tabel: nama tiap tingkat diambil dari jalurnya =====
-  const tableRows = useMemo<CategoryTableRow[]>(() => {
-    return rows.map((row) => {
-      const parts = pathOf(rows, row.id).split(' › ');
-      return {
-        ...row,
-        type: parts[0] ?? '',
-        main: parts[1] ?? '',
-        sub: parts[2] ?? '',
-        item: parts[3] ?? '',
-        levelLabel: levelLabel(row.level),
-        status: row.isActive ? 'Aktif' : 'Non-Aktif',
-      };
-    });
-  }, [rows]);
+  // ===== Hierarki untuk trail =====
+  const types = useMemo(
+    () => childrenOf(rows, null, { includeInactive: true }),
+    [rows],
+  );
+  const activeType = useMemo(
+    () => types.find((type) => type.id === selectedTypeId) ?? types[0] ?? null,
+    [types, selectedTypeId],
+  );
+  const layout = useMemo(
+    () => (activeType ? buildTrailLayout(rows, activeType.id) : null),
+    [rows, activeType],
+  );
+  const activeLayout = layout ?? EMPTY_LAYOUT;
+  const needle = query.trim().toLowerCase();
+  const queried = query.trim();
 
-  const filterFields: FieldOption[] = [
-    { key: 'type', label: 'Type' },
-    { key: 'main', label: 'Main Category' },
-    { key: 'sub', label: 'Sub Category' },
-    { key: 'item', label: 'Item' },
-    { key: 'levelLabel', label: 'Level' },
-    { key: 'status', label: 'Status' },
-  ];
-
-  const filteredRows = useMemo(() => {
-    let result = applyFilters(tableRows as unknown as Record<string, unknown>[], filters);
-    result = applySorts(result, sorts);
-    const query = search.trim().toLocaleLowerCase('id-ID');
-    if (query) {
-      result = result.filter((row) =>
-        [row.type, row.main, row.sub, row.item, row.status]
-          .some((value) => String(value).toLocaleLowerCase('id-ID').includes(query)),
-      );
+  // ===== Sorotan jalur (hover → klik terkunci → hasil pencarian) =====
+  const activeIds = useMemo(() => {
+    const active = new Set<string>();
+    const parents = new Map(activeLayout.nodes.map((node) => [node.id, node.parent]));
+    const addPath = (id: string | null) => {
+      let cursor = id;
+      while (cursor && !active.has(cursor)) {
+        active.add(cursor);
+        cursor = parents.get(cursor) ?? null;
+      }
+    };
+    if (hoverId && parents.has(hoverId)) addPath(hoverId);
+    else if (lockedId && parents.has(lockedId)) addPath(lockedId);
+    else if (needle) {
+      for (const node of activeLayout.nodes) {
+        if (node.label.toLowerCase().includes(needle)) addPath(node.id);
+      }
     }
-    return result as unknown as CategoryTableRow[];
-  }, [tableRows, filters, sorts, search]);
+    return active;
+  }, [activeLayout, hoverId, lockedId, needle]);
 
-  const pagination = useClientPagination(filteredRows);
+  const activeEdgeIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const edge of activeLayout.edges) {
+      if (activeIds.has(edge.from) && activeIds.has(edge.to)) ids.add(edge.id);
+    }
+    return ids;
+  }, [activeLayout, activeIds]);
 
-  const handleToggleActive = useCallback(async (row: ExpenseCategory) => {
+  const selectedId =
+    hoverId && activeIds.has(hoverId)
+      ? hoverId
+      : lockedId && activeIds.has(lockedId)
+        ? lockedId
+        : null;
+  const lockedNode = lockedId ? activeLayout.nodes.find((node) => node.id === lockedId) ?? null : null;
+  const lockedCategory = lockedNode ? rows.find((row) => row.id === lockedNode.categoryId) ?? null : null;
+  const hasFocus = activeIds.size > 0;
+
+  // ===== Kabel Bézier: diukur dari pill yang benar-benar dirender =====
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLDivElement | null>(null);
+  const [wires, setWires] = useState<{ w: number; h: number; paths: WirePath[] }>({
+    w: TRAIL_MIN_WIDTH,
+    h: 0,
+    paths: [],
+  });
+
+  const measureWires = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !layout) return;
+    const width = canvas.clientWidth || TRAIL_MIN_WIDTH;
+    const height = canvas.offsetHeight || layout.height;
+    const canvasRect = canvas.getBoundingClientRect();
+    const rects = new Map<string, { left: number; right: number; y: number }>();
+
+    canvas.querySelectorAll<HTMLElement>('[data-node-id]').forEach((element) => {
+      const id = element.dataset.nodeId;
+      if (!id) return;
+      const box = element.getBoundingClientRect();
+      rects.set(id, { left: box.left - canvasRect.left, right: box.right - canvasRect.left, y: box.top - canvasRect.top + box.height / 2 });
+    });
+
+    const paths: WirePath[] = [];
+    layout.edges.forEach((edge, index) => {
+      const from = rects.get(edge.from);
+      const to = rects.get(edge.to);
+      if (!from || !to) return;
+      const x1 = from.right - 1;
+      const y1 = from.y;
+      const x2 = to.left + 1;
+      const y2 = to.y;
+      const dx = Math.max(26, (x2 - x1) * 0.5);
+      const d = `M${x1.toFixed(1)} ${y1.toFixed(1)} C${(x1 + dx).toFixed(1)} ${y1.toFixed(1)} ${(x2 - dx).toFixed(1)} ${y2.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+      paths.push({
+        id: edge.id,
+        d,
+        dur: `${(2.4 + ((index * 37) % 18) / 10).toFixed(2)}s`,
+        delay: `${(-((index * 53) % 29) / 10).toFixed(2)}s`,
+      });
+    });
+
+    setWires((previous) => {
+      const same =
+        previous.w === width &&
+        previous.h === height &&
+        previous.paths.length === paths.length &&
+        previous.paths.every((path, index) => path.d === paths[index]?.d);
+      return same ? previous : { w: width, h: height, paths };
+    });
+  }, [layout]);
+
+  useLayoutEffect(() => {
+    const frame = requestAnimationFrame(() => measureWires());
+    return () => cancelAnimationFrame(frame);
+  }, [measureWires, activeType?.id]);
+
+  // Pusatkan viewport ke Division saat tab berganti.
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport || !layout) return;
+    const root = layout.nodes.find((node) => node.id === 'root');
+    if (root) viewport.scrollTop = Math.max(0, root.y - viewport.clientHeight / 2);
+  }, [layout]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(() => measureWires());
+      observer.observe(canvas);
+    }
+    window.addEventListener('resize', measureWires);
+    const timer = window.setTimeout(measureWires, 80);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', measureWires);
+      window.clearTimeout(timer);
+    };
+  }, [measureWires, activeType?.id]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setHoverId(null);
+        setLockedId(null);
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  function switchDivision(id: number) {
+    if (id === activeType?.id) return;
+    setSelectedTypeId(id);
+    setHoverId(null);
+    setLockedId(null);
+    setWires((previous) => ({ ...previous, paths: [] }));
+    if (viewportRef.current) viewportRef.current.scrollTop = 0;
+  }
+
+  // ===== Aksi =====
+  const openAdd = () => {
     if (!canManage) return;
-    setBusyId(row.id);
+    if (!lockedCategory) {
+      setEditTarget(null);
+      setDialogSelection(EMPTY_SELECTION);
+      setDialogLevel('type');
+      return;
+    }
+    const nextLevel: CategoryLevel = lockedCategory.level === 'type'
+      ? 'main'
+      : lockedCategory.level === 'main'
+        ? 'sub'
+        : 'item';
+    setEditTarget(null);
+    setDialogSelection(selectionFor(rows, lockedCategory));
+    setDialogLevel(nextLevel);
+  };
+
+  const openRename = () => {
+    if (!canManage || !lockedCategory) return;
+    setEditTarget(lockedCategory);
+    setDialogSelection(selectionFor(rows, lockedCategory));
+    setDialogLevel(lockedCategory.level);
+  };
+
+  const handleToggleActive = useCallback(async (category: ExpenseCategory) => {
+    if (!canManage) return;
+    setBusyId(category.id);
     setMessage(null);
     setErrorMessage(null);
-    const { error } = await setActive(row.id, !row.isActive);
+    const { error } = await setActive(category.id, !category.isActive);
     setBusyId(null);
     if (error) {
       setErrorMessage(`Gagal mengubah status: ${error.message}`);
       return;
     }
-    setMessage(
-      row.isActive
-        ? `"${row.name}" dinonaktifkan. Kategori ini tidak lagi muncul di pilihan baru, tetapi riwayat lama tetap utuh.`
-        : `"${row.name}" diaktifkan kembali.`,
-    );
+    setMessage(category.isActive
+      ? `"${category.name}" dinonaktifkan. Kategori ini tidak lagi muncul di pilihan baru, tetapi riwayat lama tetap utuh.`
+      : `"${category.name}" diaktifkan kembali.`);
     await refresh();
   }, [canManage, refresh]);
 
-  // Bentuk kolom untuk DataTable (variant "plain"). Sel yang bukan teks polos
-  // — nilai kosong dan badge status — memakai `render` supaya tabel bersama
-  // tidak perlu tahu soal gaya halaman ini.
-  //
-  // Kolom "#" sudah tidak ada: barisnya dipilih lewat checkbox paling kiri,
-  // sama seperti tabel lain. Kolom "Actions" juga sudah tidak ada — mengganti
-  // nama lewat klik baris (pola yang sama dengan Contact/Complain/Planning),
-  // dan menghapus lewat checkbox + tombol Delete.
-  const columns = useMemo(() => [
-    {
-      key: 'type', label: 'Type', width: '110px',
-      render: (row: Record<string, unknown>) => (
-        <span className="block truncate" title={row.type as string}>{(row.type as string) || EMPTY_CELL}</span>
-      ),
-    },
-    {
-      key: 'main', label: 'Main Category', width: '140px',
-      render: (row: Record<string, unknown>) => (row.main as string) ? <span className="block truncate" title={row.main as string}>{row.main as string}</span> : EMPTY_CELL,
-    },
-    {
-      key: 'sub', label: 'Sub Category', width: '150px',
-      render: (row: Record<string, unknown>) => (row.sub as string) ? <span className="block truncate" title={row.sub as string}>{row.sub as string}</span> : EMPTY_CELL,
-    },
-    {
-      key: 'item', label: 'Item', width: '180px',
-      render: (row: Record<string, unknown>) => (
-        <span className="block truncate uppercase" title={row.item as string}>{(row.item as string) || EMPTY_CELL}</span>
-      ),
-    },
-    {
-      key: 'status', label: 'Status', align: 'center' as const, width: '110px',
-      // Badge-nya sekaligus tombol aktif/non-aktif — pola yang sama dengan
-      // kolom Status di Planning Produksi, yang juga mengubah status langsung
-      // dari tabel. stopPropagation menjaga klik badge tidak ikut membuka
-      // dialog ganti nama lewat onRowClick.
-      render: (row: Record<string, unknown>) => {
-        const category = row as unknown as CategoryTableRow;
-        return (
-          <button
-            type="button"
-            onClick={(event) => { event.stopPropagation(); void handleToggleActive(category); }}
-            disabled={!canManage || busyId === category.id}
-            title={canManage
-              ? (category.isActive ? 'Klik untuk nonaktifkan' : 'Klik untuk aktifkan kembali')
-              : category.status}
-            className={cn(
-              softBadgeClass(STATUS_BADGE[category.status]),
-              canManage ? 'cursor-pointer hover:brightness-95' : 'cursor-default',
-              'disabled:opacity-60',
-            )}
-          >
-            {category.status}
-          </button>
-        );
-      },
-    },
-  ], [canManage, busyId, handleToggleActive]);
-
-  // Pengaturan kolom (tampil/sembunyi + freeze) dipanggil di sini, bukan di
-  // blok state di atas, karena butuh urutan kolom yang baru lengkap setelah
-  // `columns` selesai disusun. Tidak ada `return` lebih awal di antaranya, jadi
-  // urutan hook tetap stabil.
-  const columnKeys = useMemo(() => columns.map((c) => c.key), [columns]);
-  // Panel Kolom memakai daftar dari `columns`, bukan `filterFields`: filterFields
-  // masih memuat "Level" (dipakai Filter/Sort), padahal kolom itu tidak pernah
-  // dirender. Dulu barisnya cuma tidak berefek; sekarang tombol pin-nya juga
-  // akan terlihat bisa diklik padahal tidak ada kolom yang dibekukan.
-  const columnFields = useMemo(() => columns.map((c) => ({ key: c.key, label: c.label })), [columns]);
-  const {
-    hidden: hiddenCols, toggle: toggleCol,
-    frozen: frozenCols, toggleFreeze: toggleFreezeCol, toggleFreezeAll: toggleFreezeAllCols,
-    headerFrozen, setHeaderFrozen,
-  } = useColumnSettings('kategori-biaya', columnKeys);
-
-  // Multi-select: "pilih semua" milik grid, yang memutar selisihnya lewat
-  // `handleToggleRow` — pola yang sama dengan ClientTab/KaryawanTab.
-  const handleToggleRow = (id: number) => setSelectedRows(prev => {
-    const next = new Set(prev);
-    if (next.has(id)) next.delete(id); else next.add(id);
-    return next;
-  });
-
-  const prepareBulkDelete = () => {
-    if (!canDelete || selectedRows.size === 0) return;
-    setDeleteIds(tableRows.filter((row) => selectedRows.has(row.id)).map((row) => String(row.id)));
+  const prepareDelete = () => {
+    if (!canDelete || !lockedCategory || lockedCategory.level === 'type') return;
+    setDeleteIds([String(lockedCategory.id)]);
     setDeleteDialogOpen(true);
   };
+
   const handleDeleted = async (result: PermanentDeleteResult) => {
-    if (editTarget && result.deletedIds.includes(String(editTarget.id))) {
-      setEditTarget(null);
-      setDialogLevel(null);
-    }
-    setSelectedRows(new Set());
     setDeleteDialogOpen(false);
+    setLockedId(null);
+    setHoverId(null);
     setErrorMessage(null);
     await refresh();
     setMessage(`${result.deletedIds.length} kategori dihapus permanen.${result.cleanupPending > 0 || result.cleanupError ? ' Pembersihan media masih tertunda; periksa status pembersihan.' : ''}`);
@@ -269,108 +338,240 @@ export function KategoriBiayaPage({ access = 'full' }: { access?: AccessLevel } 
     );
   }
 
+  // ===== Ringkasan footer =====
+  let summary: ReactNode;
+  if (lockedNode) {
+    const chain = trailPath(layout, lockedNode.id);
+    summary = chain.map((node, index) => (
+      <span key={node.id}>
+        {index > 0 ? <i>/</i> : null}
+        {index === chain.length - 1 ? <b>{node.label}</b> : node.label}
+      </span>
+    ));
+  } else if (!selectedId && needle) {
+    const matches = activeLayout.nodes.filter((node) => node.label.toLowerCase().includes(needle));
+    summary = matches.length
+      ? <><b>{matches.length}</b> kategori cocok dengan “{queried}”</>
+      : <>Tidak ada kategori untuk “{queried}”</>;
+  } else if (activeType) {
+    summary = (
+      <>
+        <b>{activeType.name}</b>
+        <i>·</i>{activeLayout.mainCount} main
+        <i>·</i>{activeLayout.subCount} sub
+        <i>·</i>{activeLayout.itemCount} item
+      </>
+    );
+  } else {
+    summary = 'Belum ada kategori.';
+  }
+
+  const wireHeight = wires.h || activeLayout.height;
+  const deleteLevelLabel = lockedNode ? trailLevelLabel(lockedNode.level) : '';
+  const canDeleteNode = Boolean(canDelete && lockedNode && lockedNode.level !== 'division');
 
   return (
     <main className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden">
       <div className="px-6 pt-3 pb-0">
-        <div className="mb-3">
+        <div className="flex items-center justify-between mb-1">
           <h1 className="text-[17px] font-semibold tracking-tight text-slate-900">Kategori Biaya</h1>
-        </div>
-        <div className="flex flex-wrap items-center justify-end gap-2.5 mb-1">
-          {canManage && ADDABLE_LEVELS.map((level) => (
-            <button
-              key={level}
-              onClick={() => { setEditTarget(null); setDialogLevel(level); }}
-              className="h-8 px-3.5 text-[12px] font-medium bg-primary text-white rounded-lg hover:bg-primary/90 hover:shadow-md hover:shadow-slate-300 transition-all flex items-center gap-2"
-            >
-              <Plus className="w-3.5 h-3.5" /> {levelLabel(level)}
-            </button>
-          ))}
           <ActivityLogButton />
         </div>
       </div>
 
       <div className="flex flex-col flex-1 min-h-0 px-3 pt-4 pb-5 overflow-hidden">
-
-        <div className="flex items-center gap-2 mb-3">
-          <div className="relative flex-1 max-w-xs">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
-            <input
-              type="text"
-              placeholder="Cari kategori..."
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              className="w-full h-8 pl-8 pr-3 text-[12px] border border-gray-200 rounded-lg outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-200"
-            />
+        <div className="kt-wrap">
+          <div className="kt-toolbar">
+            <label className="kt-searchBox">
+              <Search aria-hidden="true" />
+              <input
+                type="search"
+                className="kt-searchInput"
+                aria-label="Cari kategori"
+                placeholder="Cari kategori…"
+                autoComplete="off"
+                value={query}
+                onChange={(event) => { setQuery(event.target.value); setHoverId(null); setLockedId(null); }}
+              />
+              {query ? (
+                <button
+                  type="button"
+                  className="kt-clearButton"
+                  aria-label="Hapus pencarian"
+                  title="Hapus pencarian"
+                  onClick={() => { setQuery(''); setHoverId(null); setLockedId(null); }}
+                >
+                  <X aria-hidden="true" />
+                </button>
+              ) : null}
+            </label>
+            <button
+              type="button"
+              className="kt-motion"
+              aria-pressed={motion}
+              title="Hidupkan atau matikan animasi garis"
+              onClick={() => setMotion((value) => !value)}
+            >
+              <span className="kt-switch" aria-hidden="true" />
+              Animasi
+            </button>
+            {canManage && (
+              <button
+                type="button"
+                className="kt-addButton"
+                title={lockedNode
+                  ? `Tambah ${levelLabel(lockedNode.level === 'division' ? 'main' : lockedNode.level === 'main' ? 'sub' : 'item')}`
+                  : 'Tambah Type'}
+                onClick={openAdd}
+              >
+                <Plus aria-hidden="true" />
+                <span>Tambah</span>
+              </button>
+            )}
           </div>
-          <FilterButton fields={filterFields} value={filters} onChange={setFilters} />
-          <SortButton fields={filterFields} value={sorts} onChange={setSorts} />
-          <ColumnSettingsButton fields={columnFields} hidden={hiddenCols} onToggle={toggleCol} frozen={frozenCols} onToggleFreeze={toggleFreezeCol} onToggleFreezeAll={toggleFreezeAllCols} headerFrozen={headerFrozen} onToggleHeaderFrozen={setHeaderFrozen} />
-          {canDelete && selectedRows.size > 0 && (
-            <Button onClick={prepareBulkDelete} variant="destructive" size="sm">
-              <Trash2 className="w-3 h-3" /> Delete ({selectedRows.size})
-            </Button>
-          )}
-          <span className="text-[11px] text-slate-400 ml-auto">
-            {filteredRows.length} dari {tableRows.length} kategori
-          </span>
-        </div>
 
-        {message && (
-          <div className="mb-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[12px] text-blue-700">
-            {message}
+          <div className="kt-divisions" role="tablist" aria-label="Division">
+            {types.map((type) => (
+              <button
+                key={type.id}
+                type="button"
+                role="tab"
+                className="kt-tab"
+                aria-selected={type.id === activeType?.id}
+                onClick={() => switchDivision(type.id)}
+              >
+                {type.name}
+              </button>
+            ))}
           </div>
-        )}
-        {errorMessage && (
-          <div className="mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[12px] text-red-700">
-            {errorMessage}
-          </div>
-        )}
 
-        <div className={TABLE_TEMPLATE_WRAPPER}>
-          <DataTable
-            variant="plain"
-            fillTemplate
-                fillHeight
-            columns={columns}
-            data={pagination.pageRows as unknown as Record<string, unknown>[]}
-            selectedRows={selectedRows}
-            onToggleRow={handleToggleRow}
-            onRowClick={canManage
-              ? (row) => {
-                const category = row as unknown as CategoryTableRow;
-                setEditTarget(category);
-                setDialogLevel(category.level);
-              }
-              : undefined}
-            hiddenColumns={hiddenCols}
-            frozenColumns={frozenCols}
-            headerFrozen={headerFrozen}
-            totalCount={filteredRows.length}
-            page={pagination.page}
-            pageSize={pagination.pageSize}
-            onPageChange={pagination.setPage}
-            onPageSizeChange={pagination.onPageSizeChange}
-            emptyMessage={
-              <div className="py-10 text-center text-[13px] text-gray-400">
-                {tableRows.length === 0 ? 'Belum ada kategori' : 'Tidak ada hasil yang cocok dengan filter'}
+          {message && <div role="status" className="kt-notice kt-notice-ok">{message}</div>}
+          {errorMessage && <div role="alert" className="kt-notice kt-notice-error">{errorMessage}</div>}
+
+          <div ref={viewportRef} className="kt-viewport">
+            {!activeType || !layout ? (
+              <p className="kt-empty">Belum ada kategori.</p>
+            ) : (
+              <div
+                ref={canvasRef}
+                data-category-trail="canvas"
+                className={['kt-canvas', hasFocus ? 'kt-hasFocus' : '', !motion ? 'kt-noMotion' : ''].filter(Boolean).join(' ')}
+                style={{ height: layout.height }}
+                onClick={() => { setLockedId(null); setHoverId(null); }}
+              >
+                <div className="kt-columns" aria-hidden="true">
+                  <span style={{ left: `${TRAIL_COLUMNS[0] * 100}%` }}>Division</span>
+                  <span style={{ left: `${TRAIL_COLUMNS[1] * 100}%` }}>Main Category</span>
+                  <span style={{ left: `${TRAIL_COLUMNS[2] * 100}%` }}>Sub Category</span>
+                  <span style={{ left: `${TRAIL_COLUMNS[3] * 100}%` }}>Item</span>
+                </div>
+
+                <svg className="kt-wires" width={wires.w} height={wireHeight} viewBox={`0 0 ${wires.w} ${wireHeight}`} aria-hidden="true">
+                  <g>
+                    {wires.paths.map((path) => (
+                      <path key={`base-${path.id}`} className={['kt-wire', 'kt-base', activeEdgeIds.has(path.id) ? 'kt-active' : ''].filter(Boolean).join(' ')} d={path.d} />
+                    ))}
+                  </g>
+                  <g>
+                    {wires.paths.map((path) => (
+                      <path
+                        key={`flow-${path.id}`}
+                        className={['kt-wire', 'kt-flow', activeEdgeIds.has(path.id) ? 'kt-active' : ''].filter(Boolean).join(' ')}
+                        d={path.d}
+                        style={{ '--dur': path.dur, '--delay': path.delay } as CSSProperties}
+                      />
+                    ))}
+                  </g>
+                </svg>
+
+                <div className="kt-nodes">
+                  {layout.nodes.map((node) => {
+                    const classes = [
+                      'kt-node',
+                      `kt-${node.level}`,
+                      activeIds.has(node.id) ? 'kt-isActive' : '',
+                      node.id === selectedId ? 'kt-isSelected' : '',
+                      !node.isActive ? 'kt-inactive' : '',
+                    ].filter(Boolean).join(' ');
+                    return (
+                      <button
+                        key={node.id}
+                        type="button"
+                        data-node-id={node.id}
+                        data-level={node.level}
+                        data-category-id={node.categoryId}
+                        title={node.isActive ? node.label : `${node.label} (non-aktif)`}
+                        aria-pressed={node.id === lockedId}
+                        className={classes}
+                        style={{ left: `${TRAIL_COLUMNS[node.col] * 100}%`, top: `${node.y.toFixed(1)}px` }}
+                        onPointerEnter={(event) => { if (event.pointerType !== 'touch') setHoverId(node.id); }}
+                        onPointerLeave={(event) => { if (event.pointerType !== 'touch') setHoverId((current) => (current === node.id ? null : current)); }}
+                        onFocus={() => setHoverId(node.id)}
+                        onBlur={() => setHoverId((current) => (current === node.id ? null : current))}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setLockedId((current) => (current === node.id ? null : node.id));
+                        }}
+                      >
+                        {node.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            }
-          />
+            )}
+          </div>
+
+          <footer className="kt-footer">
+            <div className="kt-path">{summary}</div>
+            {lockedNode && lockedCategory ? (
+              <div className="kt-footerActions">
+                {canManage && (
+                  <button type="button" className="kt-action" onClick={openRename} title="Ganti nama kategori">
+                    <Pencil aria-hidden="true" /> Ganti Nama
+                  </button>
+                )}
+                {canManage && (
+                  <button
+                    type="button"
+                    className="kt-action"
+                    disabled={busyId === lockedCategory.id}
+                    onClick={() => { void handleToggleActive(lockedCategory); }}
+                    title={lockedCategory.isActive ? 'Nonaktifkan kategori' : 'Aktifkan kembali kategori'}
+                  >
+                    <Power aria-hidden="true" /> {lockedCategory.isActive ? 'Nonaktifkan' : 'Aktifkan'}
+                  </button>
+                )}
+                {canDeleteNode && (
+                  <button type="button" className="kt-action kt-danger" onClick={prepareDelete} title={`Hapus ${deleteLevelLabel}`}>
+                    <Trash2 aria-hidden="true" /> Hapus {deleteLevelLabel}
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="kt-hint">Hover menjelajah · Klik kategori untuk aksi · Esc melepas</div>
+            )}
+          </footer>
         </div>
       </div>
 
       {canDelete && (
-        <PermanentDeleteDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}
-          module="expense_categories" ids={deleteIds} onDeleted={handleDeleted} />
+        <PermanentDeleteDialog
+          open={deleteDialogOpen}
+          onOpenChange={setDeleteDialogOpen}
+          module="expense_categories"
+          ids={deleteIds}
+          onDeleted={handleDeleted}
+        />
       )}
 
       <AddCategoryDialog
-        key={`${dialogLevel ?? 'none'}-${editTarget?.id ?? 'new'}`}
+        key={`${dialogLevel ?? 'none'}-${editTarget?.id ?? 'new'}-${dialogSelection.typeId ?? 'x'}-${dialogSelection.mainId ?? 'x'}-${dialogSelection.subId ?? 'x'}`}
         open={canManage && dialogLevel !== null}
         rows={rows}
         level={dialogLevel ?? 'type'}
         initial={editTarget}
+        initialSelection={dialogSelection}
         onOpenChange={(open) => { if (!open) { setDialogLevel(null); setEditTarget(null); } }}
         onSaved={(category) => {
           setDialogLevel(null);
@@ -382,5 +583,3 @@ export function KategoriBiayaPage({ access = 'full' }: { access?: AccessLevel } 
     </main>
   );
 }
-
-export default KategoriBiayaPage;

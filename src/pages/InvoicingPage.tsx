@@ -437,9 +437,9 @@ export function InvoicingPage({ poJump, onClearPoJump, access = 'full' }: { poJu
               <button
                 onClick={() => void handleBackfill()}
                 disabled={backfilling}
-                className="h-8 px-3.5 text-[12px] font-medium bg-violet-500 text-white rounded-lg hover:bg-violet-600 hover:shadow-md hover:shadow-violet-200 transition-all flex items-center gap-2 disabled:opacity-50"
+                className="h-8 px-3.5 text-[12px] font-medium bg-primary text-white rounded-lg hover:bg-primary/90 hover:shadow-md hover:shadow-slate-300 transition-all flex items-center gap-2 disabled:opacity-50"
               >
-                <Sparkles className="w-3.5 h-3.5" /> {backfilling ? 'Generating…' : 'Generate Missing Invoices'}
+                <Sparkles className="w-3.5 h-3.5" /> {backfilling ? 'Generating…' : 'Generate Invoice'}
               </button>
             )}
             <ActivityLogButton />

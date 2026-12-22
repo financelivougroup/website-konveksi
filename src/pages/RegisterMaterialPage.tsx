@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
-import { Pencil, Plus, RefreshCw, Search } from 'lucide-react';
+import { Pencil, RefreshCw, Search } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -54,19 +54,19 @@ export function RegisterMaterialPage({ access = 'full' }: { access?: AccessLevel
     else { setRows(result.data); setNeedsReload(false); }
     setLoading(false);
   }
-  function edit(row: MaterialCatalogRow | null) {
+  function edit(row: MaterialCatalogRow) {
     if (!canManage || busy.current || needsReload) return;
-    setTarget(row); setDraft(row ? { materialId: row.materialId, name: row.name, category: row.category, unit: row.unit, active: row.active } : { ...emptyDraft });
+    setTarget(row); setDraft({ materialId: row.materialId, name: row.name, category: row.category, unit: row.unit, active: row.active });
     setSaveError(null); setOpen(true);
   }
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (!canManage || busy.current || needsReload) return;
+    if (!canManage || !target || busy.current || needsReload) return;
     if (!draft.materialId || draft.materialId !== draft.materialId.trim() || !draft.name.trim() || !draft.category.trim() || !draft.unit.trim()) {
       setSaveError('Semua field wajib diisi. Material ID tidak boleh diawali/diakhiri spasi.'); return;
     }
     busy.current = true; setSaving(true); setSaveError(null);
-    const result = await catalog.save({ ...draft, id: target?.id ?? null, materialId: target?.materialId ?? draft.materialId, expectedRevision: target?.revision ?? null });
+    const result = await catalog.save({ ...draft, id: target.id, materialId: target.materialId, expectedRevision: target.revision });
     busy.current = false; setSaving(false);
     if (result.error) {
       setSaveError(`Simpan belum terverifikasi: ${result.error.message}. Tutup dan muat ulang katalog sebelum mencoba lagi; periksa apakah material sudah tersimpan.`);
@@ -84,7 +84,6 @@ export function RegisterMaterialPage({ access = 'full' }: { access?: AccessLevel
       <h1 className="text-lg font-semibold">Register Material</h1>
       <div className="flex items-center gap-2">
         <Button variant="outline" size="icon" aria-label="Muat ulang material" disabled={loading || saving} onClick={() => void refresh()}><RefreshCw className="size-4" /></Button>
-        {canManage && <Button size="sm" disabled={loading || saving || needsReload} onClick={() => edit(null)}><Plus className="mr-1 size-4" />Tambah Material</Button>}
         <ActivityLogButton />
       </div>
     </div>
@@ -102,9 +101,9 @@ export function RegisterMaterialPage({ access = 'full' }: { access?: AccessLevel
         {canManage && <TableCell><Button size="icon" variant="ghost" aria-label={`Edit ${row.materialId}`} disabled={saving || needsReload} onClick={() => edit(row)}><Pencil className="size-4" /></Button></TableCell>}
       </TableRow>)}</TableBody>
     </Table></div>
-    <Dialog open={open && canManage} onOpenChange={value => { if (!busy.current) setOpen(value); }}>
+    <Dialog open={open && canManage && target !== null} onOpenChange={value => { if (!busy.current) setOpen(value); }}>
       <DialogContent onEscapeKeyDown={event => { if (busy.current) event.preventDefault(); }} onPointerDownOutside={event => { if (busy.current) event.preventDefault(); }}>
-        <DialogHeader><DialogTitle>{target ? 'Edit Material' : 'Tambah Material'}</DialogTitle><DialogDescription>Identitas katalog material, tanpa pencatatan stok. Material ID tetap setelah disimpan.</DialogDescription></DialogHeader>
+        <DialogHeader><DialogTitle>Edit Material</DialogTitle><DialogDescription>Identitas katalog material, tanpa pencatatan stok. Material ID tetap setelah disimpan.</DialogDescription></DialogHeader>
         <form onSubmit={event => void submit(event)} className="space-y-4">
           {(['materialId', 'name', 'category', 'unit'] as const).map(key => <div key={key} className="space-y-2"><Label htmlFor={`material-${key}`}>{({ materialId: 'Material ID', name: 'Nama Material', category: 'Kategori', unit: 'Satuan' })[key]}</Label><Input id={`material-${key}`} required value={draft[key]} disabled={saving || needsReload || (key === 'materialId' && target !== null)} onChange={event => setDraft(previous => ({ ...previous, [key]: event.target.value }))} /></div>)}
           <div className="flex items-center gap-2"><Switch id="material-active" checked={draft.active} disabled={saving || needsReload} onCheckedChange={active => setDraft(previous => ({ ...previous, active }))} /><Label htmlFor="material-active">Aktif</Label></div>

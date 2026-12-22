@@ -7,7 +7,6 @@ const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.ur
 const FILES = {
   receive: 'src/pages/ReceiveBarangPage.tsx',
   registerHarga: 'src/pages/RegisterHargaPage.tsx',
-  kategoriBiaya: 'src/pages/KategoriBiayaPage.tsx',
   client: 'src/components/Contact/ClientTab.tsx',
   karyawan: 'src/components/Contact/KaryawanTab.tsx',
   vendor: 'src/components/Contact/VendorTab.tsx',
@@ -56,9 +55,9 @@ test('wrapper tabel memakai TABLE_TEMPLATE_WRAPPER tanpa T_FILL berborder', () =
 });
 
 test('jarak pinggir konten tabel px-3 (12px), header judul/tab tidak ikut dipotong', () => {
-  // RegisterHarga & KategoriBiaya: div konten `px-6 pt-4 pb-5` -> `px-3 pt-4 pb-5`;
+  // RegisterHarga: div konten `px-6 pt-4 pb-5` -> `px-3 pt-4 pb-5`;
   // div judul `px-6 pt-3 pb-0` di atasnya TIDAK berubah.
-  for (const name of ['registerHarga', 'kategoriBiaya'] as const) {
+  for (const name of ['registerHarga'] as const) {
     const code = src[name];
     assert.match(code, /flex flex-col flex-1 min-h-0 px-3 pt-4 pb-5 overflow-hidden/, `${name}: wrapper konten tabel px-3`);
     assert.doesNotMatch(code, /flex flex-col flex-1 min-h-0 px-6 pt-4 pb-5/, `${name}: wrapper konten tidak lagi px-6`);
@@ -147,7 +146,6 @@ test('lebar kolom rawan dari teks nyata terpanjang DB lokal tidak terpotong', ()
   assert.match(src.karyawan, /key: 'picPenjahit', label: 'Nama Karyawan', width: '215px'/, 'Karyawan picPenjahit 215px');
   // Pengaman truncate+title pada teks rawan kepotong (bukan pengganti lebar).
   assert.match(src.registerHarga, /block max-w-full truncate/, 'Register Harga clientProductionCode truncate pengaman');
-  assert.match(src.kategoriBiaya, /block truncate/, 'Kategori Biaya sel teks truncate pengaman');
   assert.match(src.vendor, /block truncate/, 'Vendor kontak truncate pengaman');
   assert.match(src.client, /block truncate/, 'Client noHp truncate pengaman');
 });

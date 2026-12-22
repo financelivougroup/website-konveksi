@@ -36,6 +36,8 @@ interface AddCategoryDialogProps {
    * simpan memanggil `rename()`.
    */
   initial?: ExpenseCategory | null;
+  /** Pilihan cascade awal (mis. dari node yang sedang dipilih di trail). */
+  initialSelection?: CategorySelection;
   onOpenChange: (open: boolean) => void;
   onSaved: (category: ExpenseCategory) => void;
 }
@@ -93,13 +95,14 @@ export function AddCategoryDialog({
   rows,
   level,
   initial = null,
+  initialSelection,
   onOpenChange,
   onSaved,
 }: AddCategoryDialogProps) {
   const isEdit = initial !== null;
   const parentLevel = parentLevelOf(level);
 
-  const [selection, setSelection] = useState<CategorySelection>(EMPTY_SELECTION);
+  const [selection, setSelection] = useState<CategorySelection>(initialSelection ?? EMPTY_SELECTION);
   const [name, setName] = useState(() => initial?.name ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);

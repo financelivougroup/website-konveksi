@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -6,7 +6,14 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { AppSelect } from '@/components/AppSelect';
 import { toOptions } from '@/components/selectOptions';
-import { acceptedFiles, categoryFields, flowOptions } from '@/lib/expenseApproval';
+import { acceptedFiles, flowOptions } from '@/lib/expenseApproval';
+import { ExpenseCategoryCascade } from '@/components/ExpenseCategoryCascade';
+import {
+  EMPTY_SELECTION,
+  selectionFromEntry,
+  selectionNames,
+  type CategorySelection,
+} from '@/lib/expenseCategorySelection';
 import type { ExpenseCategory } from '@/lib/expenseCategories';
 import { parseAmount, type ExpenseEntry } from '@/lib/expenseEntries';
 import { computeTotal, computeTotalPayment, parseOptionalAmount, validateAmounts } from '@/lib/expenseTotals';
@@ -31,8 +38,6 @@ interface Props extends RequestFormData {
   onSubmitted: (posted: boolean) => void;
 }
 
-const labels = ['Division', 'Main category', 'Sub category', 'Item'];
-
 function SuggestedInput({label, suggestions, value, onChange, placeholder, required = true}: {
   label: string; suggestions: string[]; value: string; onChange: (next: string) => void; placeholder?: string; required?: boolean;
 }) {
@@ -45,14 +50,21 @@ function SuggestedInput({label, suggestions, value, onChange, placeholder, requi
   </div>;
 }
 
-export function ExpenseRequestDialog({history, categories, vendors, staffNames, staffs, actor, initial: copy, request, onClose, onSubmitted}: Props) {
+export function ExpenseRequestDialog({categories, vendors, staffNames, staffs, actor, initial: copy, request, onClose, onSubmitted}: Props) {
   const initial = request ? requestFields(request) : copy;
   const finance = request?.stage === 'FINANCE';
   const [id] = useState(() => request?.id ?? randomUuid());
   const [type, setType] = useState<ExpenseApproval['transactionType']>(request?.transactionType ?? 'Procurement');
   const [payment, setPayment] = useState(request?.paymentType ?? 'Transfer');
   const [flow, setFlow] = useState(initial?.flowTransaction || flowOptions[0]);
-  const [names, setNames] = useState([initial?.typeName ?? '', initial?.mainCategoryName ?? '', initial?.subCategoryName ?? '', initial?.itemName ?? '']);
+  const [selection, setSelection] = useState<CategorySelection>(() =>
+    initial ? selectionFromEntry(categories, initial) : EMPTY_SELECTION);
+  const pickedNames = selectionNames(categories, selection);
+  const fallbackNames = [initial?.typeName ?? '', initial?.mainCategoryName ?? '', initial?.subCategoryName ?? '', initial?.itemName ?? ''];
+  const usingFallback = selection.typeId === null && selection.mainId === null && selection.subId === null && selection.itemId === null;
+  const names = usingFallback
+    ? fallbackNames
+    : [pickedNames.typeName, pickedNames.mainCategoryName, pickedNames.subCategoryName, pickedNames.itemName];
   const [employee, setEmployee] = useState(String(initial?.staffId ?? ''));
   const recipients = request?.payload.staff_id && !staffs.some(person => person.id === request.payload.staff_id)
     ? [...staffs, { id: request.payload.staff_id, nama: request.payload.vendor_name }] : staffs;
@@ -68,7 +80,6 @@ export function ExpenseRequestDialog({history, categories, vendors, staffNames, 
   const [error, setError] = useState('');
   const busy = useRef(false);
   const [saving, setSaving] = useState(false);
-  const fields = useMemo(() => categoryFields(categories, history, names), [categories, history, names]);
   const amounts = { quantity: parseAmount(quantity) ?? 0, unitPrice: parseAmount(price) ?? 0,
     shippingAdmin: parseOptionalAmount(shipping) ?? -1, discountCashback: parseOptionalAmount(discount) ?? -1 };
   const total = computeTotalPayment(amounts);
@@ -97,8 +108,8 @@ export function ExpenseRequestDialog({history, categories, vendors, staffNames, 
       const sameCategory = saved && division === saved.type_name && main === saved.main_category_name && sub === saved.sub_category_name;
       const sameItem = sameCategory && (item || goods) === saved.item_name;
       const input = { transactionType: type, paymentType: payment, payload: {
-        entry_date: String(data.get('date')), category_id: sameCategory ? saved.category_id : fields[2].id,
-        item_id: sameItem ? saved.item_id : fields[3].id,
+        entry_date: String(data.get('date')), category_id: sameCategory ? saved.category_id : selection.subId,
+        item_id: sameItem ? saved.item_id : selection.itemId,
         ...(request && { invoice_number: String(data.get('invoiceNumber') ?? '').trim() || null }),
         type_name: division, main_category_name: main, sub_category_name: sub, item_name: item || goods,
         category_path: sameItem ? saved.category_path : [division, main, sub, item || goods].filter(Boolean).join(' › '),
@@ -128,8 +139,17 @@ export function ExpenseRequestDialog({history, categories, vendors, staffNames, 
             <Input id="request-date" name="date" type="date" required defaultValue={initial?.entryDate ?? new Date().toLocaleDateString('sv-SE')} /></div>
           <div className="space-y-1"><Label htmlFor="request-type-trigger">Type</Label>
             <AppSelect id="request-type" value={type} onValueChange={v => setType(v === 'Expense' ? v : 'Procurement')} options={toOptions(['Procurement', 'Expense'])} /></div>
-          {fields.map(({options}, i) => <SuggestedInput key={labels[i]} label={labels[i]} suggestions={options} value={names[i]} required={i !== 3}
-            onChange={value => setNames(names.map((old, j) => j === i ? value : j < i ? old : ''))} />)}
+          <div className="min-w-0 sm:col-span-2">
+            <ExpenseCategoryCascade
+              rows={categories}
+              value={selection}
+              onChange={setSelection}
+              disabled={saving}
+              idPrefix="request-category"
+              labels={{ type: 'Division' }}
+              className="grid min-w-0 gap-x-4 gap-y-2 sm:grid-cols-2"
+            />
+          </div>
           <div className="min-w-0 space-y-1">
             {employee ? <div className="space-y-1"><Label htmlFor="request-staff-trigger">Karyawan</Label>
               <AppSelect id="request-staff" value={recipient ? employee : ''} placeholder="Pilih karyawan" showPlaceholderOption={false}

@@ -212,7 +212,7 @@ export function VendorTab({ tabs, access = 'full' }: { tabs?: ReactNode; access?
   return (
     <>
       <div className="px-6 pt-3 pb-0">
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <div className="flex items-center justify-between gap-2 mb-4">
           {tabs}
           <div className="ml-auto flex items-center gap-2.5">
             {canManage && (
@@ -220,7 +220,7 @@ export function VendorTab({ tabs, access = 'full' }: { tabs?: ReactNode; access?
                 onClick={() => { setEditTarget(null); setDialogOpen(true); }}
                 className="h-8 px-3.5 text-[12px] font-medium bg-primary text-white rounded-lg hover:bg-primary/90 hover:shadow-md hover:shadow-slate-300 transition-all flex items-center gap-2"
               >
-                <Plus className="w-3.5 h-3.5" /> Tambah Vendor
+                <Plus className="w-3.5 h-3.5" /> Add
               </button>
             )}
           </div>

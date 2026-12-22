@@ -66,16 +66,14 @@ test('inactive filter includes inactive catalog entries', async () => {
   (h.find('Switch', 'material-inactive').props.onCheckedChange as (v: boolean) => void)(true);
   assert.ok(text(h.render()).includes('Button'));
 });
-test('create validates required strings, preserves case and uses null identity', async () => {
-  const h = harness(); h.render(); await tick(); h.click('Tambah Material'); h.submit(); await tick();
+test('owner cannot add material directly from Register Material', async () => {
+  const h = harness(); h.render(); await tick();
+  assert.equal(nodes(h.render()).some(n => n.type === 'Button' && text(n).includes('Tambah Material')), false);
   assert.equal(h.calls.some(c => c.method === 'save'), false);
-  for (const [key, value] of Object.entries({ materialId: 'Mat-X', name: 'New', category: 'Fabric', unit: 'roll' })) h.change(`material-${key}`, value);
-  h.submit(); await tick(); const input = h.calls.at(-1)?.input as Record<string, unknown>;
-  assert.equal(input.materialId, 'Mat-X'); assert.equal(input.id, null); assert.equal(input.expectedRevision, null);
 });
 test('failed save stays visible and requires explicit refresh before another attempt', async () => {
   const h = harness('owner', true); h.render(); await tick(); h.click('Edit MAT-a1'); h.submit(); await tick();
   assert.ok(text(h.render()).includes('revision conflict')); assert.equal(h.find('Button', 'Simpan').props.disabled, true);
   h.submit(); await tick(); assert.equal(h.calls.filter(c => c.method === 'save').length, 1);
-  h.click('Tutup'); h.click('Muat ulang material'); await tick(); assert.equal(h.find('Button', 'Tambah Material').props.disabled, false);
+  h.click('Tutup'); h.click('Muat ulang material'); await tick(); assert.equal(h.find('Button', 'Edit MAT-a1').props.disabled, false);
 });
