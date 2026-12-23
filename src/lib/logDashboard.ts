@@ -1,6 +1,5 @@
 import type {
   FinishingRecord,
-  KancingRecord,
   SewingRecord,
   WorkOrder,
 } from '@/types/pipeline';
@@ -11,13 +10,13 @@ import { monthKey } from './monthYear.ts';
 import type { LaporanFilters } from './laporanCompute.ts';
 import type { LaporanKind, LaporanRow } from './laporanCompute.ts';
 
-// ===== Panel dashboard log (Sewing / Kancing / Finishing) =====
+// ===== Panel dashboard log (Sewing / Finishing) =====
 // Helper murni: tidak fetch, tidak mengimpor Supabase, tidak menulis data —
 // sama seperti src/lib/laporanCompute.ts dan src/lib/kanban.ts, supaya aturan
 // di sini bisa diuji tanpa merender halaman.
 
 /** Tab log yang punya panel dashboard dua-kolom. */
-export type LogTab = 'sewing' | 'kancing' | 'finishing';
+export type LogTab = 'sewing' | 'finishing';
 
 export interface LogTarget { id:number; nama:string; bulan_tahun:string; target_monthly:number }
 export interface LogCardMetrics {
@@ -71,7 +70,6 @@ export function logCardMetrics(scopedRows:LaporanRow[],filters:LaporanFilters,ta
  */
 export const LAPORAN_KIND_BY_TAB: Record<LogTab, LaporanKind> = {
   sewing: 'jahit',
-  kancing: 'kancing',
   finishing: 'finishing',
 };
 
@@ -121,7 +119,7 @@ export interface KodeListEntry {
  * Daftar kode produksi untuk panel kiri — hanya kode yang **punya baris di log
  * ini**, urut menurun berdasarkan qty.
  *
- * Kode yang punya work order tapi belum punya catatan jahit/kancing/finishing
+ * Kode yang punya work order tapi belum punya catatan jahit/finishing
  * sengaja tidak dimunculkan: di dashboard log ia tidak punya apa pun untuk
  * ditampilkan, jadi menampilkannya hanya menambah baris yang selalu kosong.
  * Urut menurun (bukan alfabet) karena pertanyaan yang dibaca di panel ini
@@ -189,12 +187,11 @@ export interface LogRow {
 /** Kunci field per jenis log — ikut aturan yang sudah dipakai laporan
  *  (`toDraft` di laporanCompute.ts), termasuk fallback-nya. */
 const SEWING_FIELDS = { tanggal: 'tanggalLaporan', qty: 'qtySelesai', pic: 'picPenjahit' } as const;
-const KANCING_FIELDS = { tanggal: 'tanggalLaporan', qty: 'qtyKancing', pic: 'picKancing' } as const;
 // finishing_records tidak punya `picFinishing` yang selalu terisi: PIC jatuh
 // ke `inputBy`, dan tanggal jatuh dari `tanggalImport` ke `syncedAt`.
 const FINISHING_FIELDS = { tanggal: 'tanggalImport', qty: 'qtyFinishing', pic: 'picFinishing' } as const;
 
-type AnyRecord = SewingRecord | KancingRecord | FinishingRecord;
+type AnyRecord = SewingRecord | FinishingRecord;
 
 function str(record: AnyRecord, key: string): string {
   const value = (record as unknown as Record<string, unknown>)[key];
@@ -215,8 +212,7 @@ export function buildLogRows(
   workOrders: WorkOrder[],
   searchQuery: string,
 ): LogRow[] {
-  const fields =
-    tab === 'finishing' ? FINISHING_FIELDS : tab === 'kancing' ? KANCING_FIELDS : SEWING_FIELDS;
+  const fields = tab === 'finishing' ? FINISHING_FIELDS : SEWING_FIELDS;
   const woById = new Map(workOrders.map((w) => [w.id, w]));
   const q = searchQuery.trim().toLowerCase();
 

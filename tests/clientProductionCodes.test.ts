@@ -1,7 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { availablePdff, requiresPdff, searchClientOrders } from '../src/lib/clientProductionCodes.ts';
+import { availablePdff, productIdFromClientCode, requiresPdff, searchClientOrders } from '../src/lib/clientProductionCodes.ts';
+
+test('Product ID comes only from the client production code, never the sample', () => {
+  for (const code of ['PDFF_CSC-PNT-02_B-01', 'PDFF_CSC-PNT-02_B-01_PRDN', 'CSC-PNT-02_B-01']) {
+    assert.equal(productIdFromClientCode(code), 'CSC-PNT-02');
+  }
+  assert.equal(productIdFromClientCode('JCR-DRS-02_B-00'), 'JCR-DRS-02');
+  for (const code of [null, '', ' ', 'P001', 'PDFF_', 'PO/03-JCR/2612/P001/B03/G0003']) {
+    assert.equal(productIdFromClientCode(code), '');
+  }
+});
 
 const noir = { code: 'PDFF_CSC-PNT-02_B-00_PRDN', brand: 'Cassca', clientId: '2', clientCode: '02-CSC',
   productId: 'CSC-PNT-02', product: 'Noir Pants', date: '2026-12-01', orderNumber: 'PO-22', quantity: 0 };

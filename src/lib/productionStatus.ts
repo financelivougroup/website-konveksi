@@ -34,18 +34,18 @@ export const STATUS_ORDER: ProductionStatus[] = [
  * daripada salah dianggap selesai dan terlanjur diinvoice 0 pcs).
  *
  * ---------------------------------------------------------------------------
- * FINISHED MENUNGGU KANCING & FINISHING (revisi user 2026-09-28)
+ * FINISHED MENUNGGU FINISHING
  * ---------------------------------------------------------------------------
  * Dulu FINISHED cukup dengan cutting & jahit mencapai qty. Akibatnya WO yang
- * jahitnya penuh tapi kancing/finishingnya belum jalan sudah FINISHED — dan
- * karena FINISHED yang memicu auto-invoice, invoice bisa terbit untuk pekerjaan
- * yang belum selesai. Data nyata memuat kasusnya: Odette Shirt Ivory S
- * (cutting 80, jahit 80, kancing 50, finishing 0, qty 80) sudah FINISHED.
+ * jahitnya penuh tapi finishingnya belum jalan sudah FINISHED — dan karena
+ * FINISHED yang memicu auto-invoice, invoice bisa terbit untuk pekerjaan yang
+ * belum selesai. Tahap Kancing sudah dihapus dari lini produksi: Sewing
+ * langsung ke Finishing.
  *
- * User memilih **"Ya, tunggu kancing & finishing"**: FINISHED baru saat
- * KEEMPAT tahap mencapai qty. **Konsekuensi yang disengaja: auto-invoice ikut
- * tertunda** sampai kancing & finishing penuh — itu memang yang diminta, tetapi
- * perlu diketahui karena ia mengubah kapan uang boleh ditagih.
+ * User memilih **"Ya, tunggu finishing"**: FINISHED baru saat KETIGA tahap
+ * mencapai qty. **Konsekuensi yang disengaja: auto-invoice ikut tertunda**
+ * sampai finishing penuh — itu memang yang diminta, tetapi perlu diketahui
+ * karena ia mengubah kapan uang boleh ditagih.
  *
  * Tahap yang belum dilaporkan tidak membuktikan selesai. Setiap tahap
  * juga dibatasi oleh jumlah pcs dari tahap sebelumnya.
@@ -54,14 +54,12 @@ export function deriveStatus(
   cuttingTotal: number,
   sewingTotal: number,
   orderQty: number,
-  kancingTotal?: number,
   finishingTotal?: number,
 ): ProductionStatus {
   if (cuttingTotal <= 0) return 'NEW';
-  if (![cuttingTotal, sewingTotal, orderQty, kancingTotal, finishingTotal].every(Number.isFinite)) return 'PROGRESS';
-  return orderQty > 0 && kancingTotal !== undefined && finishingTotal !== undefined &&
-    cuttingTotal >= sewingTotal && sewingTotal >= kancingTotal &&
-    kancingTotal >= finishingTotal && finishingTotal >= orderQty
+  if (![cuttingTotal, sewingTotal, orderQty, finishingTotal].every(Number.isFinite)) return 'PROGRESS';
+  return orderQty > 0 && finishingTotal !== undefined &&
+    cuttingTotal >= sewingTotal && sewingTotal >= finishingTotal && finishingTotal >= orderQty
     ? 'FINISHED' : 'PROGRESS';
 }
 
@@ -76,13 +74,12 @@ export function monitoringProductionStatus(
   cuttingTotal: number,
   sewingTotal: number,
   orderQty: number,
-  kancingTotal: number,
   finishingTotal: number,
 ): ProductionStatus {
   if (isProductionInvoiced(workOrder.productionStatus, workOrder.invoiceStatus)) {
     return 'INVOICED';
   }
-  return deriveStatus(cuttingTotal, sewingTotal, orderQty, kancingTotal, finishingTotal);
+  return deriveStatus(cuttingTotal, sewingTotal, orderQty, finishingTotal);
 }
 
 // ===== Status level-1 (per variasi) =====
@@ -91,8 +88,7 @@ export function monitoringProductionStatus(
 // level. level pertama untuk status variasinya. kalau belum isi cutting /
 // cutting udah keisi tapi belum ada laporan jahit berarti statusnya Cutting,
 // kalau udah ada laporan jahitnya berarti Sewing, kalau udah ada laporan
-// kancingnya Kancing (tapi misal sewingnya juga masih ada berarti multiple
-// status Sewing dan Kancing), berlaku juga untuk finishing."
+// finishingnya Finishing, berlaku juga untuk finishing."
 //
 // Perhatikan: level-1 TIDAK menggantikan level-2. Keduanya hidup berdampingan —
 // kolom "Status" lama tetap New/Progress/Finished, dan kolom "Status Variasi"
@@ -104,13 +100,16 @@ export function monitoringProductionStatus(
  * Angka-angka produksi satu Work Order. Nama fieldnya sengaja sama dengan
  * `decoratedWO` di ProductionMonitoring supaya bisa disebar langsung.
  */
+/**
+ * Angka-angka produksi satu Work Order. Nama fieldnya sengaja sama dengan
+ * `decoratedWO` di ProductionMonitoring supaya bisa disebar langsung.
+ */
 export interface VariasiStatusInput {
   cuttingTotal: number;
   sewingTotal: number;
   finishingTotal: number;
-  kancingTotal: number;
   /**
-   * Qty order (POS). Dipakai HANYA oleh aturan Completed di bawah; empat angka
+   * Qty order (POS). Dipakai HANYA oleh aturan Completed di bawah; tiga angka
    * sebelumnya tidak membutuhkannya. Boleh tidak diisi — dianggap 0, sehingga
    * Completed tidak akan pernah muncul.
    */
@@ -120,133 +119,98 @@ export interface VariasiStatusInput {
 /**
  * Status level-1 satu variasi — bisa berisi lebih dari satu nilai.
  *
- * Urutan hasilnya SELALU Cutting → Sewing → Kancing → Finishing (urutan lini
- * produksi), karena badge dirender mengikuti urutan array ini. Urutan kolom
- * tabel di Production Monitoring sudah disamakan dengan urutan ini (Kancing
- * sebelum Finishing) supaya mata tidak melompat.
+ * Urutan hasilnya SELALU Cutting → Sewing → Finishing (urutan lini produksi),
+ * karena badge dirender mengikuti urutan array ini. Tahap Kancing sudah dihapus
+ * dari lini produksi: Sewing langsung ke Finishing.
  *
  * ---------------------------------------------------------------------------
- * ATURAN (revisi user 2026-09-28, mengalahkan aturan lama)
+ * ATURAN
  * ---------------------------------------------------------------------------
- * Permintaan user (verbatim): *"kalau cutting dan jahit sudah sama angkanya,
- * tapi finishing, kancing masih 0 ya artinya masih progress. kalau kancing udah
- * mulai ada angkana, statusnya cukup Kancing. bleh Sewing Kancing kalau si
- * sewing ini angkanya blum sama kaya cutting."*
- *
- * Inti perubahannya: **status mengikuti TAHAP YANG SEDANG BERJALAN**, bukan
- * lagi menumpuk semua tahap yang pernah dilaporkan. Sebelumnya Sewing tetap
- * menempel sampai kapan pun begitu ada laporan jahit, sehingga baris yang
- * jahitnya sudah penuh masih berbunyi "Sewing".
+ * **Status mengikuti TAHAP YANG SEDANG BERJALAN**, bukan menumpuk semua tahap
+ * yang pernah dilaporkan.
  *
  * Urutan pemeriksaannya:
  *
  * 1. **CUTTING** — selama BELUM ada laporan jahit (`sewing <= 0`). Cutting
  *    adalah gerbang JAHIT, bukan angka cuttingnya sendiri: WO yang belum
  *    dipotong maupun yang sudah dipotong tapi belum dilaporkan jahit
- *    sama-sama berstatus Cutting. Kancing/Finishing yang sudah dilaporkan
- *    tetap menyertai di sini (kasus anomali — lihat komentar di badan fungsi).
- * 2. **SEWING** — jahit sudah ada tapi angkanya **BELUM sama dengan cutting**.
- *    Di sini Kancing/Finishing boleh menyertai bila laporannya sudah ada
- *    ("bleh Sewing Kancing kalau si sewing ini angkanya blum sama kaya
- *    cutting") — dua tahap berjalan bersamaan memang mungkin. Cabang yang sama
- *    juga menangani cutting=jahit TETAPI kancing masih 0: user memilih
- *    badge-nya **tetap Sewing** ("tidak ada perubahan dari aturan lama"),
- *    karena selama kancing belum dilaporkan jahit belum dianggap tuntas.
- * 3. **KANCING** — jahit sudah mencapai cutting, dan kancing sudah mulai tapi
- *    belum penuh ("kalau kancing udah mulai ada angkana, statusnya cukup
- *    Kancing"). Finishing menyertai bila sudah ada.
- * 4. **FINISHING** — jahit dan kancing sudah sama-sama mencapai cutting. Di
- *    titik ini kancing selesai dan finishing yang berjalan, baik finishingnya
- *    sudah ada angkanya maupun masih 0.
+ *    sama-sama berstatus Cutting. Finishing yang sudah dilaporkan tetap
+ *    menyertai di sini (kasus anomali — lihat komentar di badan fungsi).
+ * 2. **SEWING** — jahit sudah ada tapi angkanya **BELUM sama dengan cutting**
+ *    (atau cuttingnya kosong). Finishing boleh menyertai bila laporannya sudah
+ *    ada — dua tahap berjalan bersamaan memang mungkin.
+ * 3. **FINISHING** — jahit sudah mencapai cutting. Di titik ini sewing selesai
+ *    dan finishing yang berjalan, baik finishingnya sudah ada angkanya maupun
+ *    masih 0.
  *
  * **Completed MENGGANTIKAN seluruh badge lain**, bukan ditambahkan di ujungnya.
- * Permintaan user: "kalau kolom cutting, sewing, kancing, finishing dan QTY nya
- * udah sama, status variasnya berarti Completed". Kalau ditambahkan, barisnya
- * akan berbunyi "Kancing · Finishing · Completed" — jelas bukan yang dimaksud.
- * Karena itu aturan ini diperiksa LEBIH DULU dan langsung mengembalikan satu
- * nilai.
+ * Permintaan user: "kalau kolom cutting, sewing, finishing dan QTY nya udah
+ * sama, status variasnya berarti Completed". Karena itu aturan ini diperiksa
+ * LEBIH DULU dan langsung mengembalikan satu nilai.
  *
  * Syaratnya `>=` Qty, bukan `=`, mengikuti konvensi halaman ini yang sudah
  * memakai `>=` untuk "sudah tercapai" (lihat warna emerald pada sel Cutting/
- * Jahit/Finishing/Kancing dan `deriveStatus`). Jadi produksi yang melebihi Qty
- * tetap Completed, tidak jatuh kembali ke daftar tahap.
+ * Jahit/Finishing dan `deriveStatus`). Jadi produksi yang melebihi Qty tetap
+ * Completed, tidak jatuh kembali ke daftar tahap.
  *
- * `orderQty` yang 0 atau tidak diisi membuat Completed MUSTAHIL muncul —
- * tanpa itu, WO dengan cutting/jahit/kancing/finishing semuanya 0 akan
- * "Completed" hanya karena 0 = 0. Ini juga alasan mengapa order yang qty-nya
- * belum datang dari POS client berhenti di tahap, bukan selesai.
+ * `orderQty` yang 0 atau tidak diisi membuat Completed MUSTAHIL muncul — tanpa
+ * itu, WO dengan cutting/jahit/finishing semuanya 0 akan "Completed" hanya
+ * karena 0 = 0. Ini juga alasan mengapa order yang qty-nya belum datang dari
+ * POS client berhenti di tahap, bukan selesai.
  *
  * **Penjaga `cutting > 0` pada perbandingan jahit-vs-cutting wajib.** Tanpa itu
  * baris yang cuttingnya terhapus (0) dengan jahit 10 akan dianggap "sudah sama"
- * karena `10 >= 0`, lalu salah pindah ke tahap Kancing/Finishing. Data seperti
- * itu ada di database, jadi kasusnya bukan teoretis.
+ * karena `10 >= 0`, lalu salah pindah ke tahap Finishing. Data seperti itu ada
+ * di database, jadi kasusnya bukan teoretis.
  *
  * Hasilnya TIDAK PERNAH kosong: jahit ≤ 0 selalu menghasilkan CUTTING, dan
- * ketiga cabang lainnya masing-masing mengembalikan minimal satu status — jadi
- * setiap Work Order punya minimal satu status, termasuk WO yang belum digarap
- * sama sekali (cutting 0), yang memang berstatus Cutting.
+ * cabang lainnya masing-masing mengembalikan minimal satu status — jadi setiap
+ * Work Order punya minimal satu status, termasuk WO yang belum digarap sama
+ * sekali (cutting 0), yang memang berstatus Cutting.
  */
 export function deriveVariasiStatuses(input: VariasiStatusInput): VariasiStatus[] {
   const cutting = Number(input.cuttingTotal) || 0;
   const sewing = Number(input.sewingTotal) || 0;
-  const kancing = Number(input.kancingTotal) || 0;
   const finishing = Number(input.finishingTotal) || 0;
   const qty = Number(input.orderQty) || 0;
 
-  // Terminal: keempat tahap sudah mencapai Qty. Diperiksa paling awal karena ia
+  // Terminal: ketiga tahap sudah mencapai Qty. Diperiksa paling awal karena ia
   // menggantikan badge lain, bukan menambah.
-  if (deriveStatus(cutting, sewing, qty, kancing, finishing) === 'FINISHED') {
+  if (deriveStatus(cutting, sewing, qty, finishing) === 'FINISHED') {
     return ['COMPLETED'];
   }
 
   // 1. Belum ada laporan jahit sama sekali → Cutting adalah tahap yang berjalan.
   //
-  //    Kancing/Finishing yang sudah dilaporkan **tetap ikut tampil** di sini,
-  //    walau secara alur mustahil (memasang kancing sebelum menjahit). Ini
-  //    disengaja dan sudah ada sebelum revisi: data nyata di database memuat
-  //    baris seperti itu, dan justru itulah yang membuat kolom ini berguna —
-  //    ia menyorot jahit yang tertinggal. Menyembunyikannya akan menghapus
-  //    satu-satunya tanda bahwa ada yang salah urutan di lantai produksi.
+  //    Finishing yang sudah dilaporkan **tetap ikut tampil** di sini, walau
+  //    secara alur mustahil (finishing sebelum menjahit). Ini disengaja: data
+  //    nyata di database memuat baris seperti itu, dan justru itulah yang
+  //    membuat kolom ini berguna — ia menyorot jahit yang tertinggal.
   if (sewing <= 0) {
     const statuses: VariasiStatus[] = ['CUTTING'];
-    if (kancing > 0) statuses.push('KANCING');
     if (finishing > 0) statuses.push('FINISHING');
     return statuses;
   }
 
-  // 2. Tahap SEWING masih yang berjalan. Dua sebab, hasilnya sama:
-  //    a) jahit belum mencapai cutting — "bleh Sewing Kancing kalau si sewing
-  //       ini angkanya blum sama kaya cutting";
-  //    b) jahit sudah mencapai cutting TAPI kancing belum ada angkanya —
-  //       pilihan eksplisit user: badge-nya tetap Sewing, bukan Finishing
-  //       ("tidak ada perubahan dari aturan lama"). Selama kancing belum
-  //       dilaporkan, pekerjaan jahit belum dianggap tuntas.
-  //    Kancing/Finishing yang sudah dilaporkan ikut tampil (dua tahap
-  //    berjalan bersamaan memang mungkin).
-  if (sewing < cutting || kancing <= 0) {
+  // 2. Tahap SEWING masih yang berjalan: jahit belum mencapai cutting, atau
+  //    cuttingnya kosong (penjaga `cutting > 0` — lihat catatan di atas).
+  //    Finishing yang sudah dilaporkan ikut tampil (dua tahap berjalan
+  //    bersamaan memang mungkin).
+  if (cutting <= 0 || sewing < cutting) {
     const statuses: VariasiStatus[] = ['SEWING'];
-    if (kancing > 0) statuses.push('KANCING');
     if (finishing > 0) statuses.push('FINISHING');
     return statuses;
   }
 
-  // 3. Jahit sudah mencapai cutting DAN kancing sudah mulai, tapi belum penuh →
-  //    cukup Kancing. Sewing TIDAK ikut: "kalau kancing udah mulai ada angkana,
-  //    statusnya cukup Kancing".
-  if (kancing < cutting) {
-    const statuses: VariasiStatus[] = ['KANCING'];
-    if (finishing > 0) statuses.push('FINISHING');
-    return statuses;
-  }
-
-  // 4. Kancing sudah mencapai cutting → tahap kancing selesai, tinggal Finishing.
+  // 3. Jahit sudah mencapai cutting → tahap sewing selesai, tinggal Finishing.
   return ['FINISHING'];
 }
+
 
 /**
  * Label gabungan untuk kolom teks (CSV ekspor, nilai filter/sort).
  *
- * "Cutting" untuk satu status, "Sewing · Kancing" untuk beberapa. Memakai titik
+ * "Cutting" untuk satu status, "Sewing · Finishing" untuk beberapa. Memakai titik
  * tengah, sama seperti pemisah yang sudah dipakai tabel-tabel lain di proyek.
  */
 export function variasiStatusText(statuses: readonly VariasiStatus[]): string {
@@ -326,7 +290,6 @@ export function validateStatusTransition(
   sewingTotal: number,
   cuttingTotal: number,
   quantity: number,
-  kancingTotal?: number,
   finishingTotal?: number,
 ): string | null {
   if (from === to) return null;
@@ -346,10 +309,10 @@ export function validateStatusTransition(
     if (sewingTotal < quantity || cuttingTotal < quantity) {
       return 'Cutting dan jahit harus sampai qty order untuk finish';
     }
-    if (kancingTotal === undefined || finishingTotal === undefined || kancingTotal < quantity || finishingTotal < quantity) {
-      return 'Kancing dan finishing harus sampai qty order untuk finish';
+    if (finishingTotal === undefined || finishingTotal < quantity) {
+      return 'Finishing harus sampai qty order untuk finish';
     }
-    if (deriveStatus(cuttingTotal, sewingTotal, quantity, kancingTotal, finishingTotal) !== 'FINISHED') {
+    if (deriveStatus(cuttingTotal, sewingTotal, quantity, finishingTotal) !== 'FINISHED') {
       return 'Jumlah produksi tidak konsisten antar tahap';
     }
   }

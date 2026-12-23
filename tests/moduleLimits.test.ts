@@ -10,7 +10,7 @@ test('a custom restriction cannot override its parent with broader access', () =
 });
 test('production entries and QR views inherit the same limit, owner never locks out', () => {
   const rules = {'production-monitoring':'view', 'qr-operator':'edit', 'atur-akses':'full'} as const;
-  for (const view of ['sewing-entry','order-entry','finishing-entry','kancing-entry']) {
+  for (const view of ['sewing-entry','order-entry','finishing-entry']) {
     assert.equal(moduleLimit({role:'inventory',rules},view),'view');
   }
   assert.equal(moduleLimit({role:'finance',rules},'qr-prototype'),'edit');

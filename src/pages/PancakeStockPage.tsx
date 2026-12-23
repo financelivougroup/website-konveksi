@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
+import { MobilePageTitle } from '@/components/Layout/MobilePageTitle';
 import { CloudDownload, PackageSearch, RefreshCw, Search } from 'lucide-react';
 import { PillTabs, type PillTabItem } from '@/components/Production/PillTabs';
 import { Badge } from '@/components/ui/badge';
@@ -257,7 +258,7 @@ export function PancakeStockPage({ loader = loadPancakeOverview }: PancakeStockP
     <div className="flex h-full min-h-0 flex-1 flex-col gap-3 overflow-hidden px-3 py-4 pb-0">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-lg font-semibold">Data Pancake</h1>
+          <h1 className="text-lg font-semibold"><MobilePageTitle>Data Pancake</MobilePageTitle></h1>
         </div>
         <div className="flex items-center gap-2">
           {updatedAt !== null && (

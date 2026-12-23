@@ -3,14 +3,13 @@ import { STATUS_ORDER, deriveStatus } from './productionStatus.ts';
 
 /**
  * Satu Work Order yang sudah diperkaya angka produksinya (cutting/jahit/
- * finishing/kancing) dan status turunannya oleh Production Monitoring.
+ * finishing) dan status turunannya oleh Production Monitoring.
  */
 export interface KanbanWorkOrder extends WorkOrder {
   derivedStatus: ProductionStatus;
   cuttingTotal?: number;
   sewingTotal?: number;
   finishingTotal?: number;
-  kancingTotal?: number;
 }
 
 /**

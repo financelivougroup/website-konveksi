@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   ALL_TIME,
   buildCategoryBreakdown,
+  buildCategoryRows,
   buildProfitLossMonths,
   deltaPercent,
   inWindow,
@@ -199,6 +200,22 @@ test('nama kategori berspasi saja diperlakukan sama seperti kosong', () => {
 
 test('kategori tanpa data menghasilkan daftar kosong, bukan baris hantu', () => {
   assert.deepEqual(buildCategoryBreakdown([]), []);
+});
+
+test('baris kategori TIDAK mengarang pemasukan per kategori — income/profit/margin null', () => {
+  const rows = buildCategoryRows([
+    expense({ mainCategoryName: 'PRODUCTION', subCategoryName: 'CUTTING', totalPayment: 300_000 }),
+    expense({ mainCategoryName: 'MOBILITY', subCategoryName: 'FUEL', totalPayment: 100_000 }),
+  ]);
+  assert.equal(rows.length, 2);
+  for (const row of rows) {
+    assert.equal(row.income, null);
+    assert.equal(row.profit, null);
+    assert.equal(row.margin, null);
+  }
+  assert.equal(rows[0].name, 'PRODUCTION');
+  assert.equal(rows[0].expense, 300_000);
+  assert.equal(rows[1].expense, 100_000);
 });
 
 test('margin persen: null saat income 0, bukan 0% atau 100%', () => {

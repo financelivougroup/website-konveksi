@@ -3,10 +3,9 @@ import type { LogCardMetrics } from '@/lib/logDashboard';
 import type { LaporanSummary } from '@/lib/laporanCompute';
 
 // Warna mengikuti domain yang sudah dipakai aplikasi:
-// jahit = biru, finishing = emerald, kancing = violet.
+// jahit = biru, finishing = emerald.
 const RING = {
   jahit: '#2A78D6',
-  kancing: '#7C3AED',
   finishing: '#10B981',
 } as const;
 
@@ -50,8 +49,8 @@ function ProgressRing({ percent, kind }: { percent: number; kind: keyof typeof R
 }
 
 /**
- * Kartu ringkas "Realisasi vs Target" di atas panel log (Sewing / Kancing /
- * Finishing): ring persen, angka realisasi / target, dan sisa (atau lebih) pcs.
+ * Kartu ringkas "Realisasi vs Target" di atas panel log (Sewing / Finishing):
+ * ring persen, angka realisasi / target, dan sisa (atau lebih) pcs.
  * Kartu lain (Total Qty, Produk, Rata-rata/Hari) sengaja tidak ditampilkan.
  */
 export function LaporanKpiCards({ kind, summary, logMetrics, targetState }: Props) {

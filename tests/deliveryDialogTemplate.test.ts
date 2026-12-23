@@ -85,10 +85,10 @@ test('close preserves the signed difference and work-order identity', () => {
   assert.deepEqual(table.data.map(row => [row.id, row.difference]), [['wo-a', -8], ['wo-b', -8]]);
 });
 
-test('delivery is a single shipment list without redundant sender or parcel fields', () => {
+test('delivery keeps a shipment list without redundant sender or parcel fields', () => {
   const page = readFileSync(new URL('../src/pages/DeliveryPage.tsx', import.meta.url), 'utf8');
   const dialog = readFileSync(new URL('../src/components/Delivery/DeliveryDialog.tsx', import.meta.url), 'utf8');
-  assert.doesNotMatch(page, /TabsTrigger|Rekonsiliasi|Cari surat jalan|s\.packages/);
+  assert.doesNotMatch(page, /Rekonsiliasi|Cari surat jalan|s\.packages/);
   assert.doesNotMatch(dialog, /Jumlah Paket|delivery-packages|Nama Pengirim/);
   assert.match(dialog, /Keterangan/);
   assert.doesNotMatch(dialog, /Alamat Client|delivery-address|Pilih pihak yang memesan/);

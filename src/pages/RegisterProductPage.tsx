@@ -1,5 +1,4 @@
-import { useEffect, useState } from 'react';
-import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
+import { useEffect, useState, type ReactNode } from 'react';
 import { ArrowUpDown, LayoutGrid, List, Plus, Search } from 'lucide-react';
 import { AppSelect } from '@/components/AppSelect';
 import { Button } from '@/components/ui/button';
@@ -30,7 +29,7 @@ function options(values: (string | null)[]) {
     .map((value) => ({ value, label: value }));
 }
 
-export function RegisterProductPage({ access = 'full' }: { access?: AccessLevel } = {}) {
+export function RegisterProductPage({ access = 'full', tabs }: { access?: AccessLevel; tabs?: ReactNode } = {}) {
   const { profile } = useAuth();
   const canWrite = canManageRegisterProduct(profile.role) && access !== 'view' && access !== 'none';
   const [creating, setCreating] = useState(false);
@@ -71,18 +70,6 @@ export function RegisterProductPage({ access = 'full' }: { access?: AccessLevel 
     );
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4 px-3 py-4 min-w-0">
-      <div className="flex items-center justify-between gap-2">
-        <h1 className="text-xl font-bold">Register Produk</h1>
-        <div className="flex items-center gap-2">
-          {canWrite && (
-            <Button className="rounded-full" onClick={() => setCreating(true)}>
-              <Plus />
-              Create
-            </Button>
-          )}
-          <ActivityLogButton />
-        </div>
-      </div>
       {creating && canWrite && (
         <CreateDesign
           close={() => setCreating(false)}
@@ -99,9 +86,9 @@ export function RegisterProductPage({ access = 'full' }: { access?: AccessLevel 
           }}
         />
       )}
-      <div className="grid grid-cols-2 gap-2 border-b pb-4 md:flex md:items-center">
-        <div className="col-span-2 flex min-w-0 flex-1 gap-2">
-          <div className="relative flex-1">
+      <div className="grid grid-cols-2 gap-2 border-b pb-4 md:flex md:flex-wrap md:items-center">
+        <div className="col-span-2 flex min-w-0 flex-1 flex-wrap items-center gap-2">
+          <div className="relative w-full max-w-[280px] min-w-0 flex-1">
             <Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
             <Input
               aria-label="Cari desain"
@@ -111,6 +98,7 @@ export function RegisterProductPage({ access = 'full' }: { access?: AccessLevel 
               onChange={(e) => setQuery(e.target.value)}
             />
           </div>
+          {tabs}
           <Button
             size="icon"
             aria-label="Galeri"
@@ -129,6 +117,12 @@ export function RegisterProductPage({ access = 'full' }: { access?: AccessLevel 
           >
             <List />
           </Button>
+          {canWrite && (
+            <Button className="ml-auto rounded-full" onClick={() => setCreating(true)}>
+              <Plus />
+              Create
+            </Button>
+          )}
         </div>
         <AppSelect
           bare

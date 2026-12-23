@@ -1,6 +1,7 @@
 import { supabase } from '@/lib/supabase';
 import { registerHargaCodes } from '@/lib/registerHargaCodes';
 import { mergeOrderPriceComponents } from '@/lib/orderEntry';
+import { ORDER_PRICE_COMPONENTS } from '@/types/pipeline';
 import type {
   LastPriceMatch,
   OrderPriceComponent,
@@ -41,7 +42,25 @@ function mapComponents(value: unknown): OrderPriceComponent[] {
  * bekerja dengan benar. Format rupiah cukup dilakukan saat menampilkan.
  */
 export type RegisterHargaAliased = RegisterHargaRow &
-  Record<OrderPriceComponentKey, number>;
+  Record<OrderPriceComponentKey, number> & {
+    /**
+     * Kunci komponen yang BENAR-BENAR ada di snapshot `components` asli.
+     *
+     * `components` sudah dilengkapi delapan kunci oleh `mergeOrderPriceComponents`
+     * dengan nilai 0, jadi tanpa daftar ini komponen yang belum diisi tidak bisa
+     * dibedakan dari komponen yang memang bernilai nol.
+     */
+    presentComponents: OrderPriceComponentKey[];
+  };
+
+function presentComponentKeys(value: unknown): OrderPriceComponentKey[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => (item as Record<string, unknown>).key)
+    .filter((key): key is OrderPriceComponentKey =>
+      ORDER_PRICE_COMPONENTS.some((component) => component.key === key),
+    );
+}
 
 function mapRow(row: Record<string, unknown>): RegisterHargaAliased {
   const components = mapComponents(row.components);
@@ -51,6 +70,7 @@ function mapRow(row: Record<string, unknown>): RegisterHargaAliased {
 
   return {
     ...values,
+    presentComponents: presentComponentKeys(row.components),
     id: row.id as number,
     productionOrderId: row.production_order_id as string,
     ...registerHargaCodes(

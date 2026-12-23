@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
+import { MobilePageTitle } from '@/components/Layout/MobilePageTitle';
 import { ChevronDown, Search, Trash2 } from 'lucide-react';
 import { formatCurrency } from '@/lib/utils';
 import { T_CODE, TABLE_TEMPLATE_WRAPPER } from '@/lib/tableStyles';
@@ -280,9 +281,20 @@ export function RegisterHargaPage({
     },
     ...ORDER_PRICE_COMPONENTS.map((component) => ({
       key: component.key, label: component.label, align: 'right' as const, width: '120px',
-      render: (row: Record<string, unknown>) => (
-        <span className="tabular-nums">{formatCurrency(row[component.key] as number)}</span>
-      ),
+      render: (row: Record<string, unknown>) => {
+        // Komponen yang TIDAK ada di snapshot harga ditampilkan "—", bukan
+        // "Rp 0". Rp 0 berarti komponen memang diisi nol; "—" berarti
+        // komponennya belum diisi sama sekali — tanpa itu harga yang belum
+        // lengkap terlihat seperti harga lengkap bernilai nol.
+        const snapshot = row as unknown as RegisterHargaAliased;
+        const present = snapshot.presentComponents === undefined
+          ? true
+          : snapshot.presentComponents.includes(component.key);
+        if (!present) return <Empty />;
+        return (
+          <span className="tabular-nums">{formatCurrency(row[component.key] as number)}</span>
+        );
+      },
     })),
     {
       key: 'totalPerPiece', label: 'Total / pcs', align: 'right' as const, width: '130px',
@@ -373,9 +385,7 @@ export function RegisterHargaPage({
       <div className="px-6 pt-3 pb-0">
         <div className="flex items-center justify-between mb-3">
           <div>
-            <h1 className="text-[17px] font-semibold tracking-tight text-slate-900">
-              Register Harga
-            </h1>
+            <h1 className="text-[17px] font-semibold tracking-tight text-slate-900"><MobilePageTitle>Register Harga</MobilePageTitle></h1>
           </div>
           <ActivityLogButton />
         </div>
@@ -423,10 +433,10 @@ export function RegisterHargaPage({
             onPageChange={pagination.setPage}
             onPageSizeChange={pagination.onPageSizeChange}
             emptyMessage={
-              <div className="py-10 text-center text-[13px] text-gray-400">
-                {filtered.length === 0
+              <div className="mx-auto max-w-md whitespace-normal px-4 py-10 text-center text-[13px] leading-relaxed text-gray-500">
+                {items.length === 0
                   ? 'Belum ada harga tercatat. Harga muncul otomatis setelah order disimpan di Order Entry.'
-                  : 'Tidak ada hasil yang cocok dengan filter'}
+                  : 'Tidak ada harga yang cocok dengan pencarian atau filter yang dipakai.'}
               </div>
             }
           />

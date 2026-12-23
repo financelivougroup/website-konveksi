@@ -15,6 +15,10 @@ const pdffRow = z.object({
 
 export type PdffOrder = z.infer<typeof pdffRow>;
 
+export function productIdFromClientCode(code?: string | null): string {
+  return /^(?:PDFF_)?([A-Z0-9]+(?:-[A-Z0-9]+)+)_B-\d+(?:_PRDN)?$/i.exec(code?.trim() ?? '')?.[1] ?? '';
+}
+
 export function requiresPdff(brand: string) {
   return /^(livou|cassca)$/i.test(brand.trim());
 }

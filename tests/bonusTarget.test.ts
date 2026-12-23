@@ -174,12 +174,22 @@ test('filter pencarian/status dan total mengikuti baris yang tampil saja', () =>
   });
 });
 
+test('roster bonus nol tetap tampil agar jumlah penjahit tidak menyesatkan', () => {
+  const roster = [1, 2, 3].map(id => entry(id, '2026-07', 0, `Penjahit ${id}`));
+  const staff = bonusLedger(roster, []);
+  assert.deepEqual(staff.map(person => person.name), ['Penjahit 1', 'Penjahit 2', 'Penjahit 3']);
+  assert.ok(staff.every(person => person.earned === 0 && person.left === 0));
+  assert.ok(staff.every(person => person.months.length === 1 && person.months[0].amount === 0));
+  assert.equal(filterBonusStaff(staff, { status: 'unpaid' }).length, 0);
+  assert.equal(filterBonusStaff(staff, { status: 'paid' }).length, 3);
+});
+
 test('data tidak valid diabaikan; input tidak dimutasi; tanggal non-ISO tidak diterima', () => {
   const entries: BonusEntry[] = [
     entry(1, '2026-07', 100),
     entry(1, 'bukan-bulan', 50),
     entry(1, '2026-08', Number.NaN),
-    entry(1, '2026-09', 0),
+    entry(1, '2026-09', -5),
   ];
   const payments: BonusPayment[] = [
     payment(1, '2026-07-05', 100),

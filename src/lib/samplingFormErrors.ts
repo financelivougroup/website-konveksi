@@ -235,9 +235,17 @@ export function samplingErrorMessage(error: unknown): string {
   if (mapped.length) return mapped.join('; ');
   if (typeof error === 'string') return error.trim() && !looksLikeJson(error) ? error.trim() : 'Operasi gagal tanpa detail.';
   if (error && typeof error === 'object') {
-    const record = error as { message?: unknown; code?: unknown };
-    if (typeof record.message === 'string' && record.message.trim() && !looksLikeJson(record.message)) return record.message.trim();
-    if (typeof record.code === 'string' && record.code.trim()) return `Operasi gagal (kode ${record.code.trim()}).`;
+    const record = error as { message?: unknown; code?: unknown; details?: unknown };
+    const code = typeof record.code === 'string' ? record.code.trim() : '';
+    const details = typeof record.details === 'string' ? record.details.trim() : '';
+    const message = typeof record.message === 'string' ? record.message.trim() : '';
+    if (code === '23505' || /duplicate key/i.test(message)) {
+      return 'Data duplikat: ID attempt atau material sudah dipakai. Muat ulang data lalu coba lagi.';
+    }
+    if (details === 'STALE_REVISION' || /STALE_REVISION/.test(message)) return 'Data sudah berubah. Muat ulang data sebelum mencoba lagi.';
+    if (details === 'ACTION_KEY_REUSED' || /ACTION_KEY_REUSED/.test(message)) return 'Operasi ini sudah dipakai untuk input berbeda. Muat ulang data sebelum mencoba lagi.';
+    if (message && !looksLikeJson(message)) return message;
+    if (code) return `Operasi gagal (kode ${code}).`;
   }
   return 'Operasi gagal tanpa detail.';
 }

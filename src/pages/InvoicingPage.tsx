@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
+import { MobilePageTitle } from '@/components/Layout/MobilePageTitle';
 import { Download, Search, Sparkles, Trash2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { fetchAllInvoices } from '@/services/invoices'
@@ -407,19 +408,25 @@ export function InvoicingPage({ poJump, onClearPoJump, access = 'full' }: { poJu
     if (!canManage) return;
     setBackfilling(true);
     try {
-      const createdCount = await backfillMissingInvoices()
+      const issues: string[] = [];
+      const createdCount = await backfillMissingInvoices((issue) => issues.push(issue));
       if (createdCount > 0) {
-        showFeedback('success', `✅ ${createdCount} invoice baru dibuat!`)
+        const summary = issues.length > 0
+          ? ` Sebagian order gagal: ${issues.slice(0, 2).join('; ')}${issues.length > 2 ? ` (+${issues.length - 2} lainnya)` : ''}`
+          : '';
+        showFeedback('success', `${createdCount} invoice baru dibuat.${summary}`);
+      } else if (issues.length > 0) {
+        showFeedback('error', `Tidak ada invoice yang dibuat. ${issues.slice(0, 2).join('; ')}${issues.length > 2 ? ` (+${issues.length - 2} lainnya)` : ''}`);
       } else {
-        showFeedback('error', 'Tidak ada invoice baru yang dapat dibuat.')
+        showFeedback('error', 'Tidak ada invoice baru yang dapat dibuat. Pastikan semua variasi sudah FINISHED dan harga order lengkap (8 komponen, total > 0).');
       }
-      await refresh()
+      await refresh();
     } catch (error) {
-      showFeedback('error', `❌ Error: ${error instanceof Error ? error.message : JSON.stringify(error)}`)
+      showFeedback('error', `❌ Error: ${error instanceof Error ? error.message : JSON.stringify(error)}`);
     } finally {
-      setBackfilling(false)
+      setBackfilling(false);
     }
-  }, [canManage, showFeedback, refresh])
+  }, [canManage, showFeedback, refresh]);
 
   const formatCurrency = (amount: number) => new Intl.NumberFormat('id-ID', {
     style: 'currency',
@@ -431,7 +438,7 @@ export function InvoicingPage({ poJump, onClearPoJump, access = 'full' }: { poJu
     <main className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden">
       <div className="px-6 pt-3 pb-0">
         <div className="flex flex-col gap-3 mb-1">
-          <h1 className="text-[17px] font-semibold tracking-tight text-slate-900">Invoicing</h1>
+          <h1 className="text-[17px] font-semibold tracking-tight text-slate-900"><MobilePageTitle>Invoicing</MobilePageTitle></h1>
           <div className="flex flex-wrap items-center justify-end gap-2.5">
             {canManage && (
               <button

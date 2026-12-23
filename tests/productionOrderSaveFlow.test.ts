@@ -4,8 +4,8 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 import { z } from 'zod';
-import { requiresPdff } from '../src/lib/clientProductionCodes.ts';
-import { hasDuplicateVariations, orderEntryValuesFromDetail } from '../src/lib/orderEntry.ts';
+import { requiresPdff, productIdFromClientCode } from '../src/lib/clientProductionCodes.ts';
+import { hasDuplicateVariations, orderEntryValuesFromDetail, sampleOrderVariationIssue } from '../src/lib/orderEntry.ts';
 
 // Exercise the actual dialog event boundary; all IO is isolated, never Supabase.
 function dialogHarness() {
@@ -22,9 +22,21 @@ function dialogHarness() {
   const calls = { saves: [] as unknown[], starts: [] as string[], saved: [] as unknown[], errors: [] as string[], photoCalls: 0, sources: [] as string[], receipts: [] as string[] };
   let failStart = true;
   const detail = { id: 'PO-existing', status: 'DRAFT', variations: [] };
+  const sample = { id: 'sample', sampleCode: 'SMP-1', product: 'Shirt', clientId: '42', stage: 'COMPLETED', activeAttemptId: 'attempt', attempts: [{ id: 'attempt', stage: 'COMPLETED', decision: { value: 'APPROVED' }, bomRevisions: [{ revision: 1, confirmation: { recordedBy: 'owner' }, lines: [{ materialId: 'cotton', quantity: null, unit: 'm' }] }] }] };
   const context = vm.createContext({
-    Error, pdff: null, requiresPdff: (brand: string) => /^(Cassca|Livou)$/.test(brand), readOnly: false, pendingStart: null, detail: null, effectiveMode: 'create', orderId: null, actor: 'Inventory',
+    Error, pdff: null, productIdFromClientCode, requiresPdff: (brand: string) => /^(Cassca|Livou)$/.test(brand), readOnly: false, pendingStart: null, detail: null, effectiveMode: 'create', orderId: null, actor: 'Inventory',
+    clientId: '42', samples: [sample], eligibleSample: () => true,
+    sampleOrderVariationIssue, productionSizes: () => ['M'],
+    materialSourcingPayload: (rows: Array<{ providedBy?: string; qtyPerPiece?: string }>) => {
+      if (!rows.length) return { rows: [], error: 'Tambahkan minimal satu material Request.' };
+      for (const [index, row] of rows.entries()) {
+        if (!(Number(row.qtyPerPiece) > 0)) return { rows: [], error: `Qty/pcs baris ${index + 1} harus angka lebih dari 0` };
+        if (!row.providedBy) return { rows: [], error: `Pilih penyedia material baris ${index + 1}` };
+      }
+      return { rows: [], error: null };
+    },
     submitInFlight: { current: false }, sampleSaveIntent: { current: null }, saveUnverified: false, setSaveUnverified: (value: boolean) => { context.saveUnverified = value; }, photoWarning: null, sampleBacked: true, sampleSelection: { clientId: '42', requestId: 'sample', attemptId: 'attempt', bomRevision: 1 },
+    sourcingEditable: false, sourcingRows: [], sourcingIssue: null, catalogPrices: new Map(),
     productionOrderSvc: { newSampleOrderActionKey: () => '12345678-1234-4234-8234-123456789abc', save: async (input: unknown) => { calls.saves.push(input); return { data: detail, error: null }; } },
     onStartProduction: async (saved: { id: string }) => { calls.starts.push(saved.id); if (failStart) throw new Error('Order tersimpan. Coba lagi.'); },
     onPersisted: undefined,
@@ -91,7 +103,7 @@ test('client production code accepts blank input and preserves a supplied refere
   }
   visit(ast);
   const schema = vm.runInNewContext(expression, { z }) as z.ZodType;
-  for (const code of ['', '   ', '  Buyer_REF-01  ']) {
+  for (const code of ['', '   ', '  Buyer_REF-01  ', 'PDFF_CSC-PNT-02_B-01']) {
     assert.deepEqual(schema.parse(code), code);
     for (const edit of [false, true]) {
       const h = dialogHarness();
@@ -100,6 +112,7 @@ test('client production code accepts blank input and preserves a supplied refere
       await h.context.submit({ ...h.values, clientProductionCode: code });
       const payload = JSON.parse(JSON.stringify(h.calls.saves[0]));
       assert.equal(payload.clientProductionCode, code);
+      assert.equal(payload.productId, edit ? h.values.productId : code.startsWith('PDFF_') ? 'CSC-PNT-02' : null);
       assert.deepEqual(payload.sampleSelection, { clientId: '42', requestId: 'sample', attemptId: 'attempt', bomRevision: 1 });
     }
   }
@@ -114,12 +127,15 @@ test('Sample field keeps its exact label without the descriptive BOM preview', (
   assert.match(source, /setSampleSelection\(data\.preparation\?\.snapshot\?\.source\)/);
 });
 
-test('Request saves with every plan blank still capture the saved identity', async () => {
+test('Request with a sample rejects blank plans and saves when every variation has positive qty', async () => {
   const h = dialogHarness();
   h.allowStart();
   await h.context.submit({ ...h.values, variations: [{ color: 'Navy', size: 'M' }] });
+  assert.equal(h.calls.saves.length, 0);
+  assert.match(h.calls.errors.at(-1)!, /Qty Planning variasi 1/);
+  await h.context.submit(h.values);
   assert.equal(h.calls.saves.length, 1);
-  assert.deepEqual(JSON.parse(JSON.stringify(h.calls.saves[0])).variations, [{ color: 'Navy', size: 'M', plannedQuantity: null }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(h.calls.saves[0])).variations, [{ color: 'Navy', size: 'M', plannedQuantity: 20 }]);
   assert.equal(h.context.detail.id, 'PO-existing');
   assert.equal(h.calls.saved.length, 1);
 });
@@ -140,8 +156,11 @@ test('saving Request retains the saved draft identity without starting execution
   assert.deepEqual(h.calls.starts, []);
 });
 
-test('Request saves blank and mixed plans as explicit null, retaining the original intent on retry', async () => {
+test('legacy Request saves blank and mixed plans as explicit null, retaining the original intent on retry', async () => {
   const h = dialogHarness();
+  h.context.detail = h.detail;
+  h.context.effectiveMode = 'edit';
+  h.context.sampleBacked = false;
   h.context.productionOrderSvc.save = async (input: unknown) => { h.calls.saves.push(input); return { data: null, error: new Error('response lost') }; };
   const values = { ...h.values, variations: [
     { color: 'Navy', size: 'M' },
@@ -270,6 +289,14 @@ test('Request never uploads a product photo and leaves no photo warning', async 
   assert.equal(h.context.photoWarning, null);
 });
 
+test('Create New Order re-checks sample identity at submit', async () => {
+  const h = dialogHarness();
+  h.context.samples[0].product = 'Other Product';
+  await h.context.submit(h.values);
+  assert.equal(h.calls.saves.length, 0);
+  assert.match(h.calls.errors.at(-1)!, /sample Completed/);
+});
+
 test('new orders require manual sample selection and reject invalid plans; legacy edits retain their behavior', async () => {
   const h = dialogHarness();
   const draft = dialogHarness();
@@ -279,11 +306,11 @@ test('new orders require manual sample selection and reject invalid plans; legac
   assert.match(draft.calls.errors.at(-1)!, /sample/i);
   assert.equal(draft.calls.starts.length, 0);
   h.context.sampleSelection = { clientId: '42', requestId: 'sample', attemptId: 'attempt', bomRevision: 1 };
-  for (const plannedQuantity of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, NaN, Infinity]) {
-    h.values.variations[0].plannedQuantity = plannedQuantity;
+  for (const plannedQuantity of [undefined, null, 0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, NaN, Infinity]) {
+    (h.values.variations[0] as { plannedQuantity?: number | null }).plannedQuantity = plannedQuantity;
     await h.context.submit(h.values);
     assert.equal(h.calls.saves.length, 0);
-    assert.match(h.calls.errors.at(-1)!, /qty rencana/i);
+    assert.match(h.calls.errors.at(-1)!, /Qty Planning variasi 1|qty rencana/i);
     assert.equal(h.context.sampleSaveIntent.current, null);
   }
   h.context.detail = h.detail;
@@ -310,18 +337,32 @@ test('editing an existing pulled order preserves its ID and does not repeat prod
   assert.equal(h.calls.saved.length, 1);
 });
 
-test('submitting Request persists sourcing but never sends a material receipt', async () => {
-  const h = dialogHarness();
-  await h.context.submit(h.values);
-  assert.equal(h.calls.saves.length, 1);
-  assert.deepEqual(h.calls.sources, ['PO-existing']);
-  assert.deepEqual(h.calls.receipts, []);
-  assert.equal(h.context.sourcingStage, 'REQUEST');
-  assert.equal(h.calls.saved.length, 1);
+test('Create New Order never saves sourcing; a reopened Request does and never sends a material receipt', async () => {
+  const create = dialogHarness();
+  await create.context.submit(create.values);
+  assert.equal(create.calls.saves.length, 1);
+  assert.deepEqual(create.calls.sources, []);
+  assert.deepEqual(create.calls.receipts, []);
+
+  const edit = dialogHarness();
+  edit.context.detail = edit.detail;
+  edit.context.effectiveMode = 'edit';
+  edit.context.sourcingEditable = true;
+  edit.context.sourcingRows = [{ key: 'a', materialId: 'KAIN-01', category: 'fabric', unit: 'm', qtyPerPiece: '1.5', shippedQty: '', shippedUnit: '', providedBy: 'CLIENT', unitPrice: '', manual: false }];
+  await edit.context.submit(edit.values);
+  assert.equal(edit.calls.saves.length, 1);
+  assert.deepEqual(edit.calls.sources, ['PO-existing']);
+  assert.deepEqual(edit.calls.receipts, []);
+  assert.equal(edit.context.sourcingStage, 'REQUEST');
+  assert.equal(edit.calls.saved.length, 1);
 });
 
 test('a rejected sourcing write stops before onSaved and surfaces the server message', async () => {
   const h = dialogHarness();
+  h.context.detail = h.detail;
+  h.context.effectiveMode = 'edit';
+  h.context.sourcingEditable = true;
+  h.context.sourcingRows = [{ key: 'a', materialId: 'KAIN-01', category: 'fabric', unit: 'm', qtyPerPiece: '1.5', shippedQty: '', shippedUnit: '', providedBy: 'CLIENT', unitPrice: '', manual: false }];
   h.context.persistMaterialSourcing = async (savedId: string) => {
     h.calls.sources.push(savedId);
     return 'INVALID_INPUT: material not provided by client';
@@ -331,6 +372,21 @@ test('a rejected sourcing write stops before onSaved and surfaces the server mes
   assert.deepEqual(h.calls.receipts, []);
   assert.equal(h.calls.saved.length, 0);
   assert.match(h.calls.errors.at(-1)!, /Order tersimpan, tetapi sumber material gagal disimpan: INVALID_INPUT/);
+});
+
+test('a reopened Request cannot save while a material rate or supplier is blank', async () => {
+  const h = dialogHarness();
+  h.context.detail = h.detail;
+  h.context.effectiveMode = 'edit';
+  h.context.sourcingEditable = true;
+  h.context.sourcingRows = [{ key: 'a', materialId: 'KAIN-01', category: 'fabric', unit: 'm', qtyPerPiece: '', shippedQty: '', shippedUnit: '', providedBy: '', unitPrice: '', manual: false }];
+  await h.context.submit(h.values);
+  assert.equal(h.calls.saves.length, 0);
+  assert.match(h.calls.errors.at(-1)!, /Qty\/pcs baris 1/);
+  h.context.sourcingRows = [{ ...h.context.sourcingRows[0], qtyPerPiece: '1.5' }];
+  await h.context.submit(h.values);
+  assert.equal(h.calls.saves.length, 0);
+  assert.match(h.calls.errors.at(-1)!, /Pilih penyedia material baris 1/);
 });
 
 test('the Request step no longer renders a receipt table or proof upload', () => {

@@ -169,7 +169,7 @@ export function bonusLedger(
   const staff = new Map<number, Accumulator>();
   entries.forEach((entry, index) => {
     const month = monthKey(entry.month);
-    if (!month || !Number.isFinite(entry.amount) || entry.amount <= 0) return;
+    if (!month || !Number.isFinite(entry.amount) || entry.amount < 0) return;
     if (cutoff && month > cutoff) return;
     let current = staff.get(entry.staffId);
     if (!current) {

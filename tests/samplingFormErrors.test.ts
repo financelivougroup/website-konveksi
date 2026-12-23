@@ -147,5 +147,8 @@ test('non-validation errors keep their human message; JSON dumps become a fallba
   assert.equal(samplingErrorMessage('[1,2,3]'), 'Operasi gagal tanpa detail.');
   assert.equal(samplingErrorMessage({ code: 'PGRST301' }), 'Operasi gagal (kode PGRST301).');
   assert.equal(samplingErrorMessage(undefined), 'Operasi gagal tanpa detail.');
+  // A reused attempt id surfaces a 23505 duplicate-key error; never show the raw SQLSTATE text.
+  assert.equal(samplingErrorMessage({ code: '23505', message: 'duplicate key value violates unique constraint' }), 'Data duplikat: ID attempt atau material sudah dipakai. Muat ulang data lalu coba lagi.');
+  assert.equal(samplingErrorMessage({ code: 'P0001', details: 'STALE_REVISION', message: 'stale' }), 'Data sudah berubah. Muat ulang data sebelum mencoba lagi.');
   assert.deepEqual(mapSamplingIssues(new Error('plain failure')), []);
 });

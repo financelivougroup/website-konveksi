@@ -70,30 +70,48 @@ function renderAdmin(initial: unknown) {
   const modules: Record<string, unknown> = {
     react: { ...react, useState: (value: unknown) => react.useState(value === undefined ? initial : value) },
     'react/jsx-runtime': jsx, '@/data/navigation': { sidebarModules }, '@/lib/dashboardAccess': { effectiveRules },
+    '@/lib/utils': { cn: (...args: unknown[]) => args.filter(Boolean).join(' ') },
   };
   runInNewContext(outputText, { exports: api, require: (key: string) => modules[key] ?? controls });
   return renderToStaticMarkup(createElement(api.DashboardAccessPage));
+}
+
+function permission(html: string, role: string, level: string) {
+  const cell = html.split('data-module="sampling"')[1]?.split('data-module=')[0]
+    .split(`data-role="${role}"`)[1]?.split('data-role=')[0];
+  const button = cell?.match(new RegExp(`<[^>]*data-level="${level}"[^>]*>`))?.[0];
+  assert.ok(button, `${role} sampling ${level}`);
+  return button;
 }
 
 test('module choices respect both advertised levels and the system role ceiling', () => {
   const system = { ...row, id: userId, system: true, name: 'Staff', rules: { sampling: 'view' } };
   const custom = { ...row, rules: {} };
   const html = renderAdmin({ ...config, roles: [custom,system] });
-  assert.match(html, /Batas Staff: View Only/);
-  assert.match(html, /aria-label="Full Access"[^>]+disabled/);
-  assert.match(html, /aria-label="Can Edit"[^>]+disabled/);
-  assert.doesNotMatch(html, /aria-label="View Only"[^>]+disabled/);
-  assert.doesNotMatch(html, /aria-label="No Access"[^>]+disabled/);
+  assert.match(permission(html,roleId,'edit'), /\sdisabled=""/);
+  assert.match(permission(html,roleId,'view'), /aria-pressed="true"/);
+  assert.doesNotMatch(permission(html,roleId,'view'), /\sdisabled=""/);
+  assert.doesNotMatch(permission(html,roleId,'none'), /\sdisabled=""/);
+  for (const level of ['none','view','edit']) assert.match(permission(html,'owner',level), /\sdisabled=""/);
   const limited = renderAdmin({ ...config, roles: [{ ...system, rules: {} }], levels: { sampling: ['full','none'] } });
-  assert.match(limited, /aria-label="Can Edit"[^>]+disabled/);
-  assert.match(limited, /aria-label="View Only"[^>]+disabled/);
-  assert.doesNotMatch(limited, /aria-label="Full Access"[^>]+disabled/);
+  assert.match(permission(limited,userId,'view'), /\sdisabled=""/);
+  assert.match(permission(limited,userId,'edit'), /\sdisabled=""/);
+  assert.doesNotMatch(permission(limited,userId,'none'), /\sdisabled=""/);
 });
-test('Leader appears once under system roles, without a preview tab or editable role name', () => {
+test('matrix has one column per role including Leader and no preview or sidebar', () => {
   const html = renderAdmin({ ...config, roles: [{...row, name:'Leader', builtin:true}] });
-  const sidebar = html.split('</aside>')[0];
-  assert.match(sidebar, /Peran sistem[\s\S]*Leader[\s\S]*Peran khusus/);
-  assert.equal(sidebar.match(/Leader/g)?.length, 1);
-  assert.doesNotMatch(html, /Pratinjau|Nama peran/);
-  assert.match(html, /Pengguna/);
+  assert.equal(html.match(/data-access-role=/g)?.length, 2);
+  assert.match(html, /data-access-role="owner"/);
+  assert.equal(html.match(/>Leader</g)?.length, 1);
+  assert.doesNotMatch(html, /Pratinjau|<aside|Peran khusus/);
+  const tracks = html.match(/<div[^>]*role="group"[^>]*aria-label="Akses [^>]+>/g) ?? [];
+  assert.ok(tracks.length > 0);
+  for (const track of tracks) {
+    assert.match(track, /\bw-full\b/);
+    assert.match(track, /\bgrid-cols-3\b/);
+    assert.doesNotMatch(track, /max-w-\[132px\]/);
+  }
+  for (const label of ['Staff','Role','Hide','View','Edit']) assert.ok(html.includes(label));
+  const modules = sidebarModules.filter(group => group.id !== 'sistem').flatMap(group => group.items);
+  for (const item of modules) assert.equal(html.split(`data-module="${item.id}"`).length, 2);
 });

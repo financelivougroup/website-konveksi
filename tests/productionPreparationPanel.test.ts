@@ -102,10 +102,22 @@ test('Cutting is only submitted when gelar ready and no remnant/marker work is p
   assert.ok(source.includes('!!row.markerId && row.panjangPerGelar > 0 && row.jumlahGelar > 0'));
   assert.ok(source.includes('disabled={!canSubmit}'));
   assert.ok(source.includes('if (canSubmit) onSubmitCutting()'));
+  // Disabled Submit must name the missing prerequisite instead of staying silent.
+  for (const reason of [
+    'Lengkapi Qty Planning setiap variasi.',
+    'Simpan gelar kain terlebih dahulu.',
+    'Simpan perubahan gelar kain terlebih dahulu.',
+    'Pilih person in charge gelar.',
+    'Isi tanggal gelar.',
+    'Lengkapi baris gelar untuk setiap warna lalu simpan.',
+    'Simpan sisa kain terlebih dahulu.',
+  ]) assert.ok(source.includes(reason), `missing Prepare blocker: ${reason}`);
+  assert.match(source, /\{!canSubmit && !submitting && <span role="status"/);
   assert.ok(read('pages/ProductionMonitoring.tsx').includes("onSubmitCutting={!readOnly && currentLifecycleStage === 'PREPARE' ? () => { void advanceSelectedStage('CUTTING'); } : undefined}"));
-  for (const card of ['AccessoryBomCard', 'MarkerPhotoCard', 'MarkerOutput']) {
+  for (const card of ['MarkerPhotoCard', 'MarkerOutput']) {
     assert.ok(read(`components/Production/${card}.tsx`).includes('useProductPhotoUrl(path)'));
   }
+  assert.doesNotMatch(read('components/Production/AccessoryBomCard.tsx'), /useProductPhotoUrl|<TableHead[^>]*>\s*Foto/, 'BOM aksesoris tidak punya kolom foto');
 });
 
 test('gelar table has pcs/gelar instead of sisa kain, with owner/shared controls', () => {

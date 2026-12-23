@@ -1,0 +1,10 @@
+[Unit]
+Description=Konveksi live finishing reports to Lark
+[Service]
+Type=oneshot
+Environment=HERMES_HOME=%h/.hermes/profiles/zippy
+Environment=PATH=%h/.hermes/tools/node-26.12.1-linux-x64/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/python3 -B %h/.local/state/konveksi-finishing/finishing_alerts.py
+TimeoutStartSec=300
+NoNewPrivileges=true
+UMask=0077

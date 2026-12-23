@@ -1,20 +1,24 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
-import { RefreshCw } from 'lucide-react';
+import { MobilePageTitle } from '@/components/Layout/MobilePageTitle';
+import { Check, RefreshCw } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { AppSelect } from '@/components/AppSelect';
 import { ProductionListGrid as Grid } from '@/components/Table/ProductionListGrid';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { StockDialog, type StockTask } from '@/components/MaterialInventory/StockDialog';
-import { clientInventory, isMovement, loadInventory, movementLabels, permissions, qty } from '@/components/MaterialInventory/inventory';
+import { Input } from '@/components/ui/input';
+import {
+  deliveryProofFor, formatDateDMY, loadInventory, lotRows, permissions, physicalCount, qty,
+  type Count, type DeliveryProof, type LotRow,
+} from '@/components/MaterialInventory/inventory';
 import type { AccessLevel } from '@/lib/dashboardAccess';
-import { read, type MaterialBalance, type MaterialInventory } from '@/services/materialInventory';
+import { randomUuid } from '@/lib/utils';
+import { receiptEvidence, readDelivery, type DeliverySnapshot } from '@/services/delivery';
+import { countStock, decideCount, read, type MaterialInventory } from '@/services/materialInventory';
 
-const tabs = ['Stok', 'Mutasi', 'Stok opname', 'Pemakaian'];
-const statuses = { PENDING: 'Menunggu', APPROVED: 'Disetujui', REJECTED: 'Ditolak' };
-const when = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'medium' });
-const historyLabels: Record<string, string> = { RECEIVE: 'Penerimaan', ADJUST_IN: 'Koreksi masuk', ADJUST_OUT: 'Koreksi keluar' };
+const statuses: Record<Count['status'], string> = { PENDING: 'Menunggu', APPROVED: 'Disetujui', REJECTED: 'Ditolak' };
+const headers = ['Client', 'Order', 'Material', 'Satuan', 'Diterima', 'Terpakai', 'Sisa', 'Fisik', 'Bukti Keluar'];
 
 export function MaterialInventoryPage({ access, initialCount }: { access: AccessLevel; initialCount?: string }) {
   const { profile } = useAuth();
@@ -22,40 +26,52 @@ export function MaterialInventoryPage({ access, initialCount }: { access: Access
   return <Inventory initialCount={initialCount} key={`${profile.id}:${profile.role}:${access}`} rights={permissions(profile.role, access)} />;
 }
 
-function Inventory({ rights, initialCount }: { initialCount?:string; rights: ReturnType<typeof permissions> }) {
-  const [tab, setTab] = useState(initialCount ? 'Stok opname' : tabs[0]);
-  const [focus, setFocus] = useState(initialCount);
+function Inventory({ rights, initialCount }: { initialCount?: string; rights: ReturnType<typeof permissions> }) {
   const [client, setClient] = useState('');
-  const [task, setTask] = useState<StockTask | null>(null);
   const [data, setData] = useState<MaterialInventory | null>(null);
+  const [delivery, setDelivery] = useState<DeliverySnapshot | null>(null);
   const [failed, setFailed] = useState(false);
   const [message, setMessage] = useState('');
   const [revision, setRevision] = useState(0);
-  const history = tab === 'Mutasi';
+  const jumped = useRef(false);
   const loading = !failed && !data;
 
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    void loadInventory(read, history, signal).then(result => {
-      if (!signal.aborted) setData(result);
+    void loadInventory(read, true, signal).then(result => {
+      if (signal.aborted) return;
+      // Jumps from an approval item scope the table to the client owning that count's lot.
+      if (!jumped.current && initialCount) {
+        jumped.current = true;
+        const count = result.counts.find(value => value.id === initialCount);
+        const lot = count && result.balances.find(value => value.lotId === count.lotId);
+        if (lot) setClient(lot.owner);
+      }
+      setData(result);
     }, () => { if (!signal.aborted) setFailed(true); });
+    void (async () => {
+      try {
+        const snapshot = await readDelivery();
+        if (!signal.aborted) setDelivery(snapshot);
+      } catch {
+        if (!signal.aborted) setDelivery(null);
+      }
+    })();
     return () => controller.abort();
-  }, [revision, history]);
+  }, [revision, initialCount]);
 
   function reload(notice = '') {
-    setFocus(undefined);
-    setTask(null);
     setMessage(notice);
     setFailed(false);
     setData(null);
     setRevision(value => value + 1);
   }
+
   const clients = [...new Set(data?.balances.map(lot => lot.owner))].sort();
   return <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 px-3 py-4">
     <div className="flex flex-wrap items-center gap-2">
-      <h1 className="mr-auto text-lg font-semibold">Stok Material</h1>
-      {focus && <Button size="sm" variant="outline" onClick={() => setFocus(undefined)}>Semua opname</Button>}
+      <h1 className="mr-auto text-lg font-semibold"><MobilePageTitle>Stok Material</MobilePageTitle></h1>
       <AppSelect bare id="stock-client" key={client} placeholder="Semua Client" triggerClassName="h-8 w-40 text-xs"
         value={client} disabled={loading} onValueChange={setClient} options={clients.map(value => ({ value, label: value }))} />
       <Button variant="outline" size="icon" className="size-8" aria-label="Muat ulang stok" disabled={loading} onClick={() => reload()}>
@@ -63,62 +79,129 @@ function Inventory({ rights, initialCount }: { initialCount?:string; rights: Ret
       </Button>
       <ActivityLogButton />
     </div>
-    <Tabs className="flex min-h-0 flex-1 flex-col" value={tab} onValueChange={next => {
-      if ((next === 'Mutasi') !== history) reload();
-      else setMessage('');
-      setFocus(undefined);
-      setTab(next);
-    }}>
-      <div className="shrink-0 overflow-x-auto"><TabsList aria-label="Inventaris material">
-        {tabs.map(name => <TabsTrigger key={name} value={name} className="text-xs">{name}</TabsTrigger>)}
-      </TabsList></div>
-      {message && <p role="status" className="mt-2 text-sm">{message}</p>}
-      {failed && <p role="alert" className="mt-2 text-sm text-destructive">Data stok gagal dimuat. Muat ulang stok.</p>}
-      {loading && <p role="status" className="mt-2 text-sm">Memuat stok…</p>}
-      {data && <TabsContent value={tab} className="flex min-h-0 flex-1 flex-col">
-        <InventoryTable key={JSON.stringify([tab, client])} data={focus ? {...data,counts:data.counts.filter(c=>c.id===focus)} : data} tab={tab} client={client} rights={rights} open={setTask} />
-      </TabsContent>}
-    </Tabs>
-    {task && rights.write && (task.mode !== 'decision' || rights.decide(task.count)) &&
-      <StockDialog task={task} close={() => setTask(null)} saved={reload} />}
+    {message && <p role="status" className="text-sm">{message}</p>}
+    {failed && <p role="alert" className="text-sm text-destructive">Data stok gagal dimuat. Muat ulang stok.</p>}
+    {loading && <p role="status" className="text-sm">Memuat stok…</p>}
+    {data && <div className="flex min-h-0 flex-1 flex-col gap-2">
+      <p className="shrink-0 text-xs text-muted-foreground">Sisa bahan dikirim bersama hasil produksi.</p>
+      <InventoryTable key={client} data={data} client={client} delivery={delivery} rights={rights} saved={reload} />
+    </div>}
   </div>;
 }
 
 interface TableProps {
   data: MaterialInventory;
-  tab: string;
   client: string;
+  delivery: DeliverySnapshot | null;
   rights: ReturnType<typeof permissions>;
-  open: (task: StockTask) => void;
+  saved: (notice?: string) => void;
 }
 
-function InventoryTable({ data, tab, client, rights, open }: TableProps) {
-  const { lots, orders, balances, counts, movements, requirements } = useMemo(() => clientInventory(data, client), [data, client]);
-  const showDecision = counts.some(rights.decide);
-  const identity = ['Client', 'Order', 'Material', 'Lot', 'Satuan'];
-  const describe = (lot?: MaterialBalance, order = lot?.orderId) => [lot?.owner, order, lot?.material, lot?.lot, lot?.unit];
-  if (tab === 'Mutasi') return <Grid rows={movements} headers={['Waktu', 'Mutasi', ...identity, 'Jumlah', 'Catatan']}
-    cells={m => [when.format(new Date(m.at)), isMovement(m.kind) ? movementLabels[m.kind] : historyLabels[m.kind] ?? 'Lainnya',
-      ...describe(lots.get(m.lotId), m.orderId), qty(m.quantity), m.kind === 'RECEIVE' ? null : m.note]} />;
-  if (tab === 'Pemakaian') return <Grid rows={requirements}
-    headers={['Client', 'Order', 'Material', 'Satuan', 'Kebutuhan', 'Aktual', 'Aktual − kebutuhan', 'Limbah']}
-    cells={r => [orders.get(r.orderId), r.orderId, r.material, r.unit, qty(r.required), qty(r.actual),
-      qty(r.required === null ? null : r.actual - r.required), qty(r.waste)]} />;
-  if (tab === 'Stok opname') return <Grid rows={counts}
-    headers={[...identity, 'Sistem', 'Fisik', 'Selisih', 'Alasan', 'Status', ...(showDecision ? ['Keputusan'] : [])]}
-    cells={c => {
-      const lot = lots.get(c.lotId);
-      const cells: ReactNode[] = [...describe(lot), qty(c.expected), qty(c.actual), qty(c.actual - c.expected), c.reason, statuses[c.status]];
-      if (showDecision) cells.push(lot && rights.decide(c) && <div className="flex gap-1">
-        <Button size="sm" className="h-7 text-xs" onClick={() => open({ mode: 'decision', lot, count: c, approve: true })}>Setujui</Button>
-        <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => open({ mode: 'decision', lot, count: c, approve: false })}>Tolak</Button>
-      </div>);
-      return cells;
-    }} />;
-  return <Grid rows={balances} headers={[...identity, 'Stok gudang', 'Reservasi', 'Tersedia', 'Dalam produksi', 'Terpakai', 'Limbah', ...(rights.write ? ['Aksi'] : [])]}
-    cells={lot => [...describe(lot), qty(lot.onHand), qty(lot.reserved), qty(lot.available), qty(lot.wip), qty(lot.consumed), qty(lot.waste),
-      ...(rights.write ? [<div className="flex gap-1">
-        <Button size="sm" className="h-7 text-xs" onClick={() => open({ mode: 'move', lot })}>Catat mutasi</Button>
-        <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => open({ mode: 'count', lot })}>Stok opname</Button>
-      </div>] : [])]} />;
+function InventoryTable({ data, client, delivery, rights, saved }: TableProps) {
+  const rows = lotRows(data, client);
+  return <Grid rows={rows} headers={headers} cells={row => [
+    row.lot.owner,
+    row.lot.orderId ?? '—',
+    row.lot.material,
+    row.lot.unit,
+    qty(row.received),
+    qty(row.terpakai),
+    <span key="sisa" className={row.sisa < 0 ? 'text-destructive' : undefined}>{qty(row.sisa)}</span>,
+    <PhysicalCell key="fisik" row={row} rights={rights} saved={saved} />,
+    <ProofCell key="bukti" orderId={row.lot.orderId} proof={delivery ? deliveryProofFor(row.lot.orderId, delivery) : null} />,
+  ]} />;
+}
+
+function PhysicalCell({ row, rights, saved }: { row: LotRow; rights: ReturnType<typeof permissions>; saved: (notice: string) => void }) {
+  const { lot, count } = row;
+  const [raw, setRaw] = useState(count ? String(count.actual) : '');
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState<'count' | 'decision' | null>(null);
+  const check = physicalCount(lot, raw);
+  const problem = 'error' in check ? check.error : '';
+  const canDecide = count ? rights.decide(count) : false;
+  const pending = count?.status === 'PENDING';
+
+  async function save() {
+    if (saving || !('input' in check)) return;
+    setSaving('count');
+    setError('');
+    try {
+      const result = await countStock({ id: randomUuid(), ...check.input });
+      if (result.data !== true) throw result.error;
+      saved('Hitung fisik diajukan.');
+    } catch {
+      setError('Hitung fisik belum terkonfirmasi. Coba lagi.');
+      setSaving(null);
+    }
+  }
+
+  async function decide(approve: boolean) {
+    if (saving || !count) return;
+    setSaving('decision');
+    setError('');
+    try {
+      const result = await decideCount({ id: count.id, approve });
+      if (result.data !== true) throw result.error;
+      saved(approve ? 'Hitung fisik disetujui.' : 'Hitung fisik ditolak.');
+    } catch {
+      setError('Keputusan belum terkonfirmasi. Coba lagi.');
+      setSaving(null);
+    }
+  }
+
+  return <div className="flex min-w-0 flex-col gap-1">
+    <div className="flex items-center gap-0.5">
+      <Input value={raw} inputMode="decimal" disabled={!rights.write || saving !== null}
+        aria-label={`Fisik ${lot.material} lot ${lot.lot}`} aria-invalid={raw.trim() !== '' && !!problem}
+        className="h-7 w-14 px-1.5 text-xs" onChange={event => { setRaw(event.target.value); setError(''); }} />
+      {rights.write && <Button type="button" size="sm" variant="outline" className="h-7 w-6 shrink-0 p-0"
+        aria-label={`Simpan hitung fisik ${lot.material} lot ${lot.lot}`} disabled={saving !== null || !!problem}
+        onClick={() => void save()}><Check className="size-3" /></Button>}
+    </div>
+    {pending && <div className="flex flex-wrap items-center gap-1">
+      <Badge variant="secondary" className="text-[10px]">{statuses.PENDING}</Badge>
+      {canDecide && <>
+        <Button type="button" size="sm" className="h-6 px-1.5 text-[11px]" disabled={saving !== null} onClick={() => void decide(true)}>Setujui</Button>
+        <Button type="button" size="sm" variant="outline" className="h-6 px-1.5 text-[11px]" disabled={saving !== null} onClick={() => void decide(false)}>Tolak</Button>
+      </>}
+    </div>}
+    {count && !pending && <Badge variant="outline" className="w-fit text-[10px]">{statuses[count.status]}</Badge>}
+    {raw.trim() !== '' && problem && <p className="text-[10px] leading-tight text-destructive">{problem}</p>}
+    {error && <p role="alert" className="text-[10px] leading-tight text-destructive">{error}</p>}
+  </div>;
+}
+
+function ProofCell({ orderId, proof }: { orderId: string | null; proof: DeliveryProof | null }) {
+  const [preview, setPreview] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  if (!proof) return <span className="text-xs">—</span>;
+  if (proof.status === 'none') return <span className="text-xs">Belum dikirim</span>;
+  if (proof.status === 'sent') return <span className="text-xs">Dikirim, belum diterima</span>;
+  const received = proof;
+  const kind = received.photo ? 'photo' : received.signature ? 'signature' : null;
+
+  async function view() {
+    if (!kind || loading) return;
+    setLoading(true);
+    setError('');
+    try {
+      setPreview(await receiptEvidence(received.receipt.id, kind));
+    } catch {
+      setError('Bukti belum dapat dibuka.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return <div className="flex min-w-0 flex-col items-start gap-1 text-xs">
+    <span>{formatDateDMY(received.date)}</span>
+    {kind
+      ? <Button type="button" size="sm" variant="outline" className="h-6 w-fit px-1.5 text-[11px]" disabled={loading}
+        onClick={() => void view()}>{loading ? 'Memuat…' : 'Lihat bukti'}</Button>
+      : <span className="text-muted-foreground">Bukti belum tersedia</span>}
+    {preview && <img src={preview} alt={`Bukti keluar ${orderId ?? ''}`.trim()} className="max-h-24 w-auto max-w-full rounded border object-contain" />}
+    {error && <p role="alert" className="text-[10px] leading-tight text-destructive">{error}</p>}
+  </div>;
 }

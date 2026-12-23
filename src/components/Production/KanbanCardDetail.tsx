@@ -26,7 +26,6 @@ import type { ProductionLifecycleStage } from '@/lib/productionLifecycle';
 import type {
   CuttingRecord,
   FinishingRecord,
-  KancingRecord,
   ProductionStatus,
   SewingRecord,
 } from '@/types/pipeline';
@@ -43,7 +42,7 @@ import {
 // lives in the dominant center panel; discussion is explicitly opt-in.
 //
 // Komponen ini SENGAJA hanya menerima data yang sudah dimuat halaman. Tidak ada
-// fetch di sini: keempat array catatan (cutting/sewing/kancing/finishing) sudah
+// fetch di sini: ketiga array catatan (cutting/sewing/finishing) sudah
 // ada di state Production Monitoring, jadi menambah fetch berarti memuat ulang
 // data yang sama dan berisiko menampilkan versi yang berbeda dari tabel di
 // belakangnya.
@@ -58,14 +57,12 @@ type StageFilter = StageKey | 'all';
 const CHART_CONFIG = {
   cutting: { label: 'Cutting', theme: { light: '#64748B', dark: '#94A3B8' } },
   sewing: { label: 'Sewing', theme: { light: '#2a78d6', dark: '#3987e5' } },
-  kancing: { label: 'Kancing', theme: { light: '#8B5CF6', dark: '#A78BFA' } },
   finishing: { label: 'Finishing', theme: { light: '#10B981', dark: '#34D399' } },
 } satisfies ChartConfig;
 
 const STAGE_TABS: PillTabItem<StageFilter>[] = [
   { id: 'all', label: 'All' },
   { id: 'sewing', label: 'Sewing' },
-  { id: 'kancing', label: 'Kancing' },
   { id: 'finishing', label: 'Finishing' },
 ];
 
@@ -90,7 +87,6 @@ interface Props {
   lifecycleActions?: ReactNode;
   cuttingRecords: CuttingRecord[];
   sewingRecords: SewingRecord[];
-  kancingRecords: KancingRecord[];
   finishingRecords: FinishingRecord[];
   /** Panel diskusi bisa ditutup/dibuka; `false` = kembali ke dua panel. */
   showDiscussion?: boolean;
@@ -113,7 +109,6 @@ export function KanbanCardDetail({
   lifecycleActions,
   cuttingRecords,
   sewingRecords,
-  kancingRecords,
   finishingRecords,
   showDiscussion = false,
   onCloseDiscussion,
@@ -134,17 +129,16 @@ export function KanbanCardDetail({
   const selectPage = (next: number) => setSelection({ cardKey: group.productNote, stage, page: next, pageSize });
   const selectPageSize = (next: number) => setSelection({ cardKey: group.productNote, stage, page: 1, pageSize: next });
 
-  // Semua baris untuk kode produksi ini, digabung dari keempat sumber.
+  // Semua baris untuk kode produksi ini, digabung dari ketiga sumber.
   const rows = useMemo(
     () =>
       buildStageRows({
         workOrders: group.workOrders,
         cutting: cuttingRecords,
         sewing: sewingRecords,
-        kancing: kancingRecords,
         finishing: finishingRecords,
       }),
-    [group.workOrders, cuttingRecords, sewingRecords, kancingRecords, finishingRecords],
+    [group.workOrders, cuttingRecords, sewingRecords, finishingRecords],
   );
 
   const days = useMemo(() => buildDayPoints(rows), [rows]);
@@ -153,7 +147,7 @@ export function KanbanCardDetail({
   const pageRows = paginate(filtered, page, pageSize);
   const totalQty = filtered.reduce((sum, r) => sum + r.qty, 0);
 
-  // Seri grafik: keempatnya saat "All", hanya satu saat satu tahap dipilih.
+  // Seri grafik: ketiganya saat "All", hanya satu saat satu tahap dipilih.
   const activeStages = stage === 'all' ? STAGES : [stage];
 
   const hasRows = rows.length > 0;
@@ -485,8 +479,8 @@ export function KanbanCardDetail({
 
       {/* ===== Panel kanan: diskusi kartu =====
           Satu thread per kode produksi (`product_note`), jadi panel ini identik
-          untuk kartu berstatus apa pun — Cutting, Sewing, Kancing, Finishing,
-          maupun Invoiced. Penyaringan per tahap ada di dalam panelnya sendiri,
+          untuk kartu berstatus apa pun — Cutting, Sewing, Finishing, maupun
+          Invoiced. Penyaringan per tahap ada di dalam panelnya sendiri,
           bukan mengikuti tab tahap panel tengah: tab di tengah menyaring LOG
           produksi, sedangkan diskusi perlu tetap terbaca lintas tahap. */}
       {showDiscussion && (

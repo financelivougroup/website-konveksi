@@ -1,9 +1,11 @@
 import { randomUuid } from '../../lib/utils.ts';
 import type { AccessLevel } from '@/lib/dashboardAccess';
 import type { AppRole } from '@/types/pipeline';
-import type { MaterialBalance, MaterialInventory } from '@/services/materialInventory';
+import type { DeliveryReceipt, DeliverySnapshot } from '@/services/delivery';
+import type { MaterialBalance, MaterialInventory, MaterialMovement } from '@/services/materialInventory';
 
 export type Count = MaterialInventory['counts'][number];
+export type Requirement = MaterialInventory['requirements'][number];
 
 export function permissions(role: AppRole, access: AccessLevel) {
   const write = (access === 'edit' || access === 'full') && (role === 'owner' || role === 'inventory');
@@ -12,40 +14,6 @@ export function permissions(role: AppRole, access: AccessLevel) {
     decide: (count: Pick<Count, 'status' | 'mine'>) =>
       write && role === 'owner' && count.status === 'PENDING' && count.mine === false,
   };
-}
-
-export const movementLabels = {
-  RESERVE: 'Reservasi', RELEASE: 'Lepas reservasi', ISSUE: 'Keluarkan ke produksi',
-  RETURN: 'Kembali dari produksi', CONSUME: 'Pemakaian', WASTE: 'Limbah', RETURN_CLIENT: 'Retur ke Client',
-};
-
-export function isMovement(kind: string): kind is keyof typeof movementLabels {
-  return Object.hasOwn(movementLabels, kind);
-}
-
-export function stockLimit(lot: MaterialBalance, kind: string) {
-  switch (kind) {
-    case 'RESERVE': case 'RETURN_CLIENT': return lot.available;
-    case 'RELEASE': return lot.reserved;
-    case 'ISSUE': return lot.onHand;
-    case 'RETURN': case 'WASTE': case 'CONSUME': return lot.wip;
-    default: return 0;
-  }
-}
-
-export function stockChange(lot: MaterialBalance, action: string, raw: string, memo: string) {
-  const quantity = Number(raw.trim().replace(',', '.'));
-  const note = memo.trim();
-  if (!/^\d+(?:[.,]\d+)?$/.test(raw.trim()) || quantity > 1_000_000_000 || note.length > 1000) return null;
-  const { lotId, orderId } = lot;
-  if (action === 'COUNT') {
-    if (!note || quantity === lot.onHand || quantity < lot.reserved) return null;
-    return { lotId, expected: lot.onHand, actual: quantity, reason: note };
-  }
-  if (!isMovement(action) || (!orderId && action !== 'RETURN_CLIENT')) return null;
-  if (quantity <= 0 || quantity > stockLimit(lot, action)) return null;
-  if (!note && (action === 'WASTE' || action === 'RETURN_CLIENT')) return null;
-  return { lotId, orderId, kind: action, quantity, note: note || null };
 }
 
 // One cache per active operation. A failed response can mean the write committed.
@@ -73,7 +41,93 @@ export function clientInventory(data: MaterialInventory, client: string) {
 const formatter = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 12 });
 export const qty = (value: number | null) => value === null ? '—' : formatter.format(value);
 
-// Only history is paged by the service. Never filter a partial history as if it were complete.
+/** Total received for a lot comes from every RECEIVE movement, never a partial page. */
+export function receivedQty(lotId: string, movements: readonly Pick<MaterialMovement, 'lotId' | 'kind' | 'quantity'>[]) {
+  return movements.reduce((total, movement) =>
+    movement.lotId === lotId && movement.kind === 'RECEIVE' ? total + movement.quantity : total, 0);
+}
+
+/** Usage is the BOM requirement; a missing BOM requirement means nothing planned yet. */
+export function terpakaiQty(requirement: Pick<Requirement, 'required'> | null | undefined) {
+  return requirement?.required ?? 0;
+}
+
+export function sisaQty(received: number, terpakai: number) {
+  return received - terpakai;
+}
+
+/** Counts arrive newest first from the read RPC, so the first matching lot wins. */
+export function latestCount(counts: readonly Count[], lotId: string): Count | null {
+  return counts.find(count => count.lotId === lotId) ?? null;
+}
+
+const requirementKey = (requirement: Pick<Requirement, 'orderId' | 'material' | 'unit'>) =>
+  `${requirement.orderId}\u0000${requirement.material}\u0000${requirement.unit}`;
+
+export interface LotRow {
+  lot: MaterialBalance;
+  received: number;
+  terpakai: number;
+  sisa: number;
+  count: Count | null;
+}
+
+/** One row per lot: received movements, BOM requirement, remaining stock and latest physical count. */
+export function lotRows(data: MaterialInventory, client: string): LotRow[] {
+  const { balances, movements, counts, requirements } = clientInventory(data, client);
+  const byRequirement = new Map(requirements.map(requirement => [requirementKey(requirement), requirement]));
+  return balances.map(lot => {
+    const received = receivedQty(lot.lotId, movements);
+    const requirement = lot.orderId
+      ? byRequirement.get(requirementKey({ orderId: lot.orderId, material: lot.material, unit: lot.unit }))
+      : undefined;
+    const terpakai = terpakaiQty(requirement);
+    return { lot, received, terpakai, sisa: sisaQty(received, terpakai), count: latestCount(counts, lot.lotId) };
+  });
+}
+
+export type PhysicalCount = { lotId: string; expected: number; actual: number; reason: string };
+export type PhysicalCheck = { input: PhysicalCount } | { error: string };
+
+/** Inline physical count validation; the reason is fixed because the table records counts only. */
+export function physicalCount(lot: Pick<MaterialBalance, 'lotId' | 'onHand' | 'reserved' | 'unit'>, raw: string): PhysicalCheck {
+  const text = raw.trim();
+  if (!/^\d+(?:[.,]\d+)?$/.test(text)) return { error: 'Masukkan angka fisik yang valid.' };
+  const actual = Number(text.replace(',', '.'));
+  if (!Number.isFinite(actual) || actual < 0 || actual >= 1_000_000_000) {
+    return { error: 'Fisik harus di antara 0 dan 1.000.000.000.' };
+  }
+  if (actual < lot.reserved) return { error: `Fisik minimal ${qty(lot.reserved)} ${lot.unit}.` };
+  if (actual === lot.onHand) return { error: 'Fisik harus berbeda dari stok sistem.' };
+  return { input: { lotId: lot.lotId, expected: lot.onHand, actual, reason: 'Hitung fisik' } };
+}
+
+export type DeliveryProof =
+  | { status: 'none' }
+  | { status: 'sent' }
+  | { status: 'received'; receipt: DeliveryReceipt; date: string; photo: boolean; signature: boolean };
+
+/** Latest receipt proof for an order, matched through the delivery lines that reference it. */
+export function deliveryProofFor(orderId: string | null, snapshot: DeliverySnapshot | null): DeliveryProof {
+  if (!orderId || !snapshot) return { status: 'none' };
+  const shipments = snapshot.shipments.filter(shipment => shipment.lines.some(line => line.orderId === orderId));
+  if (!shipments.length) return { status: 'none' };
+  const receipts = shipments.flatMap(shipment => shipment.receipts ?? []);
+  if (!receipts.length) return { status: 'sent' };
+  const latest = receipts.reduce((newest, receipt) =>
+    Date.parse(receipt.date) > Date.parse(newest.date) ? receipt : newest);
+  return {
+    status: 'received', receipt: latest, date: latest.date,
+    photo: latest.hasPhoto, signature: latest.hasSignature,
+  };
+}
+
+export function formatDateDMY(value: string) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : value;
+}
+
+// Only history is paged by the service. Always load every movement page for complete totals.
 export async function loadInventory(read: typeof import('@/services/materialInventory').read, history: boolean, signal?: AbortSignal) {
   const limit = history ? 200 : 1;
   const first = await read({ limit, offset: 0 });

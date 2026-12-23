@@ -24,11 +24,11 @@ export function connectQrOperator(actorId: string) {
     },
     rpc: (name, args, token) => client(token).rpc(name, args).abortSignal(AbortSignal.timeout(30_000)),
     upload: (path, options) => fetch(path, { ...options, signal: AbortSignal.timeout(75_000) }),
-    async stagePics(station, token) {
+    async stagePics(_station, token) {
       const { data, error } = await client(token).from('register_penjahit')
         .select('id,pic_penjahit,posisi,status').order('pic_penjahit');
       if (error) throw error;
-      const positions = station === 'kancing' ? ['penjahit', 'finishing'] : ['finishing'];
+      const positions = ['finishing'];
       return (data ?? []).filter(row => positions.includes(row.posisi?.trim().toLowerCase() ?? '')
         && row.status?.trim().toLowerCase() === 'aktif' && Number.isInteger(row.id) && row.id > 0
         && typeof row.pic_penjahit === 'string' && row.pic_penjahit.trim())

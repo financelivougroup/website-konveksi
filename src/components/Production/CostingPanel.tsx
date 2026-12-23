@@ -5,7 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Loader2 } from 'lucide-react';
 import * as service from '@/services/productionOrders';
-import { PRODUCTION_LIFECYCLE_WRITE_ROLES } from '@/lib/productionBoardLifecycle';
+import { PRODUCTION_LIFECYCLE_WRITE_ROLES, canApproveProductionCosting } from '@/lib/productionBoardLifecycle';
 import { friendlyCostingError } from '@/lib/costingErrors';
 import { useAuth } from '@/contexts/AuthContext';
 import { ORDER_PRICE_COMPONENTS } from '@/types/pipeline';
@@ -23,14 +23,30 @@ const EMPTY_ROWS: ComponentRow[] = ORDER_PRICE_COMPONENTS.map(component => ({
   value: null,
 }));
 
+/** Material Basic = sum of Konveksi Biaya/pcs; missing/incomplete rows count as 0. */
+function materialBasicTotal(materials: service.MaterialSourcingRow[]): number {
+  return materials.reduce((sum, material) => {
+    if (material.providedBy !== 'KONVEKSI') return sum;
+    const rates = material.sizeRates?.length
+      ? material.sizeRates
+      : [{ size: '', qtyPerPiece: material.qtyPerPiece ?? null }];
+    for (const rate of rates) {
+      if (material.unitPrice == null || rate.qtyPerPiece == null) continue;
+      sum += Math.round(material.unitPrice * rate.qtyPerPiece);
+    }
+    return sum;
+  }, 0);
+}
+
 /**
  * Step Costing: komponen harga diisi dan disimpan di sini (Request hanya
  * memuat identitas order, variasi, dan sumber material). Owner tetap yang
  * meng-ACC lewat tombol di header, sesuai gate server.
  */
-export function CostingPanel({ orderId, onSaved, readOnly = false }: { readOnly?: boolean; orderId: string; onSaved?: () => void }) {
+export function CostingPanel({ orderId, onSaved, onSubmitted, onApprove, stage = 'COSTING', readOnly = false }: { readOnly?: boolean; orderId: string; onSaved?: () => void; onSubmitted?: () => void; onApprove?: () => Promise<void> | void; stage?: string }) {
   const { profile } = useAuth();
   const canWrite = !readOnly && PRODUCTION_LIFECYCLE_WRITE_ROLES.includes(profile.role);
+  const canApprove = !readOnly && canApproveProductionCosting(stage, profile.role);
   const [loaded, setLoaded] = useState<{ orderId: string | null; error: string | null }>({ orderId: null, error: null });
   const [rows, setRows] = useState<ComponentRow[]>(EMPTY_ROWS);
   const [busy, setBusy] = useState(false);
@@ -76,19 +92,44 @@ export function CostingPanel({ orderId, onSaved, readOnly = false }: { readOnly?
     return () => { active = false; };
   }, [orderId]);
 
-  async function save() {
+  // Material Basic is derived, never an editable stored override. While the
+  // material projection is still loading, keep the saved value visible.
+  const materialBasic = materialOrder === orderId ? materialBasicTotal(materials) : null;
+  const pricedRows = rows.map(row => row.key === 'material_basic' && materialBasic != null
+    ? { ...row, value: materialBasic } : row);
+
+  async function persistCosting(): Promise<boolean> {
+    setSaveError(null);
+    const result = await service.saveOrderPrice(orderId, pricedRows.map(row => ({ key: row.key, value: row.value })));
+    if (result.error) {
+      setSaveError(friendlyCostingError(result.error.message, Object.fromEntries(rows.map(row => [row.key, row.label]))));
+      return false;
+    }
+    setBaseline(pricedRows);
+    setSavedAt(new Date().toISOString());
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event('costing-queue-changed'));
+    onSaved?.();
+    return true;
+  }
+
+  async function submitCosting() {
     if (busy || !canWrite) return;
     setBusy(true);
     setSaveError(null);
-    const result = await service.saveOrderPrice(orderId, rows.map(row => ({ key: row.key, value: row.value })));
+    const ok = await persistCosting();
     setBusy(false);
-    if (result.error) {
-      setSaveError(friendlyCostingError(result.error.message, Object.fromEntries(rows.map(row => [row.key, row.label]))));
-      return;
-    }
-    setBaseline(rows);
-    setSavedAt(new Date().toISOString());
-    onSaved?.();
+    if (ok) onSubmitted?.();
+  }
+
+  async function approveCosting() {
+    if (busy || !canWrite || !canApprove) return;
+    setBusy(true);
+    setSaveError(null);
+    const ok = await persistCosting();
+    if (!ok) { setBusy(false); return; }
+    await onApprove?.();
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event('costing-queue-changed'));
+    setBusy(false);
   }
 
   if (loaded.orderId !== orderId) {
@@ -96,13 +137,13 @@ export function CostingPanel({ orderId, onSaved, readOnly = false }: { readOnly?
   }
   if (loaded.error) return <Alert variant="destructive"><AlertDescription>{loaded.error}</AlertDescription></Alert>;
 
-  const total = rows.reduce((sum, row) => sum + (row.value ?? 0), 0);
+  const total = pricedRows.reduce((sum, row) => sum + (row.value ?? 0), 0);
 
-  const groups = breakdown(rows);
-  const displayRows = rows.map((row,index) => ({row,index}));
-  const kancing = displayRows.findIndex(({row}) => row.key === 'jasa_pasang_kancing');
-  if (kancing >= 0) displayRows.splice(4, 0, ...displayRows.splice(kancing, 1));
-  const changed = rows.some((row,i) => row.value !== baseline[i]?.value);
+  const groups = breakdown(pricedRows);
+  const orderedRows = pricedRows.map((row,index) => ({row,index}));
+  const kancing = orderedRows.findIndex(({row}) => row.key === 'jasa_pasang_kancing');
+  if (kancing >= 0) orderedRows.splice(4, 0, ...orderedRows.splice(kancing, 1));
+  const changed = pricedRows.some((row,i) => row.value !== baseline[i]?.value);
   return <section aria-label="Komponen harga" className="costing-view space-y-4">
     <header className="flex items-center justify-between gap-3">
       <div className="min-w-0">
@@ -135,19 +176,21 @@ export function CostingPanel({ orderId, onSaved, readOnly = false }: { readOnly?
             {materials.flatMap(material => (material.sizeRates ?? [{ size: '', qtyPerPiece: material.qtyPerPiece }]).map(rate => {
               const [name, ...variant] = material.materialId.split('|').map(text => text.trim());
               const priced = material.unitPrice != null;
-              const cost = priced ? rate.qtyPerPiece * (material.unitPrice ?? 0) : 0;
+              const complete = priced && rate.qtyPerPiece != null;
+              const cost = complete ? (rate.qtyPerPiece as number) * (material.unitPrice as number) : 0;
+              const provider = material.providedBy === 'CLIENT' ? 'Client' : material.providedBy === 'KONVEKSI' ? 'Konveksi' : '—';
               return <TableRow key={JSON.stringify([material.materialId, rate.size])}>
                 <TableCell><span className="font-medium">{name}{rate.size && ` · ${rate.size}`}</span>
                   {variant.length > 0 && <span className="block text-[11px] text-muted-foreground">{variant.join(' | ')}</span>}
                 </TableCell>
-                <TableCell ><span className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">{material.providedBy === 'CLIENT' ? 'Client' : 'Konveksi'}</span></TableCell>
-                <TableCell className="text-right tabular-nums">{rate.qtyPerPiece.toLocaleString('id-ID', { maximumFractionDigits: 15 })}</TableCell>
+                <TableCell ><span className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">{provider}</span></TableCell>
+                <TableCell className="text-right tabular-nums">{rate.qtyPerPiece == null ? '—' : rate.qtyPerPiece.toLocaleString('id-ID', { maximumFractionDigits: 15 })}</TableCell>
                 <TableCell className="text-[12px]">{material.unit}</TableCell>
                 <TableCell className="text-right tabular-nums">
-                  {material.providedBy === 'CLIENT' ? 'Rp 0' : priced ? `Rp ${(material.unitPrice ?? 0).toLocaleString('id-ID')}` : '—'}
+                  {material.providedBy === 'CLIENT' ? 'Rp 0' : material.providedBy == null ? '—' : priced ? `Rp ${(material.unitPrice ?? 0).toLocaleString('id-ID')}` : '—'}
                 </TableCell>
                 <TableCell className="text-right tabular-nums">
-                  {material.providedBy === 'CLIENT' ? 'Rp 0' : priced ? `Rp ${Math.round(cost).toLocaleString('id-ID')}` : 'Belum ada harga'}
+                  {material.providedBy === 'CLIENT' ? 'Rp 0' : material.providedBy == null || rate.qtyPerPiece == null ? 'Belum lengkap' : complete ? `Rp ${Math.round(cost).toLocaleString('id-ID')}` : 'Belum ada harga'}
                 </TableCell>
               </TableRow>;
             }))}
@@ -168,7 +211,7 @@ export function CostingPanel({ orderId, onSaved, readOnly = false }: { readOnly?
       </CardHeader>
       <CardContent className="px-4 pb-4">
       <div className="costing-inputs">
-      {displayRows.map(({row,index}) => (
+      {orderedRows.map(({row,index}) => (
         <label key={row.key} className="costing-field">
           <span className="text-xs text-foreground">{row.key === 'operational' ? 'Operasional' : row.key === 'jasa_pasang_kancing' ? 'Jasa pasang kancing' : row.key === 'material_basic' ? 'Material basic' : row.label}</span>
           <div className="relative">
@@ -178,7 +221,7 @@ export function CostingPanel({ orderId, onSaved, readOnly = false }: { readOnly?
               inputMode="numeric"
               aria-label={`${row.label} per pcs`}
               value={row.value == null ? '' : row.value.toLocaleString('id-ID')}
-              disabled={!canWrite || busy}
+              disabled={!canWrite || busy || row.key === 'material_basic'}
               onChange={(event) => {
                 // Rupiah selalu bilangan bulat: titik/spasi dibuang supaya "26.667"
                 // dibaca 26667, bukan 26,667 yang ditolak server sebagai desimal.
@@ -210,8 +253,11 @@ export function CostingPanel({ orderId, onSaved, readOnly = false }: { readOnly?
 
     {canWrite && <div className="flex items-center justify-end gap-2">
       <Button type="button" variant="ghost" size="sm" className="h-8 text-xs" disabled={busy || !changed} onClick={() => {setRows(baseline);setSaveError(null);setSavedAt(null);}}>Atur ulang</Button>
-      <Button type="button" size="sm" className="h-8 text-[12px]" disabled={busy} onClick={() => void save()}>
-        {busy ? 'Menyimpan…' : 'Simpan costing'}
+      {canApprove && <Button type="button" variant="secondary" size="sm" className="h-8 text-[12px]" disabled={busy} onClick={() => void approveCosting()}>
+        ACC Costing
+      </Button>}
+      <Button type="button" size="sm" className="h-8 text-[12px]" disabled={busy} onClick={() => void submitCosting()}>
+        {busy ? 'Menyimpan…' : 'Submit'}
       </Button>
     </div>}
   </section>;

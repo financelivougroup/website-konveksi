@@ -4,8 +4,8 @@ import { parseQrLabelPayload, type QrLabelKind } from './qrLabels.ts';
 const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
 const positiveId = z.int().min(1).max(2_147_483_647);
 const nonblank = z.string().refine(value => value.trim().length > 0);
-const station = z.enum(['sewing', 'kancing', 'finishing']);
-// The RPC wire calls the non-Sewing stage PIC `finishingPicId`, including for Kancing.
+const station = z.enum(['sewing', 'finishing']);
+// The RPC wire calls the non-Sewing stage PIC `finishingPicId`.
 const picId = positiveId.nullable();
 const pairInput = z.strictObject({ station, productToken: uuid, tailorToken: uuid, finishingPicId: picId });
 // Display-only fields (product/variation/tailor names for the station UI).

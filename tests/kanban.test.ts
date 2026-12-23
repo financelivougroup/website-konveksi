@@ -36,7 +36,7 @@ function wo(over: Partial<KanbanWorkOrder> = {}): KanbanWorkOrder {
 
 test('invoiced work order remains in INVOICED Kanban group after totals recompute', () => {
   const order = wo({productionStatus:'INVOICED',invoiceStatus:'PAID'});
-  const derivedStatus = monitoringProductionStatus(order,100,100,100,100,100);
+  const derivedStatus = monitoringProductionStatus(order,100,100,100,100);
   const [group] = buildKanbanGroups([{...order,derivedStatus}]);
   assert.equal(group.status,'INVOICED');
   assert.equal(groupStatus(group.workOrders),'INVOICED');

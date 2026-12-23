@@ -39,6 +39,14 @@ function harness(role = 'owner', overrides: Record<string, unknown> = {}, client
   const effects: (() => void)[] = [];
   let cursor = 0;
   const calls: { method: string; input: unknown }[] = [];
+  const timers = new Map<number, () => void>();
+  let timerId = 0;
+  class TestFileReader {
+    result: string | null = null;
+    onload: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    readAsDataURL() { this.result = 'data:image/jpeg;base64,AQID'; this.onload?.(); }
+  }
   const service = {
     list: async (input: unknown) => { calls.push({ method: 'list', input }); return { data: { items: [request], nextRequestId: null }, error: null }; },
     get: async () => ({ data: request, error: null }),
@@ -50,7 +58,10 @@ function harness(role = 'owner', overrides: Record<string, unknown> = {}, client
   };
   const exports: Record<string, () => Element> = {};
   vm.runInNewContext(ts.transpileModule(readFileSync(new URL('../src/pages/SamplingPage.tsx', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText, {
-    exports, crypto, Error, URL, File, fetch: overrides.fetch, window: { addEventListener() {}, removeEventListener() {} }, require: (name: string) => {
+    exports, crypto, Error, URL, File, FileReader: TestFileReader, fetch: overrides.fetch, window: { addEventListener() {}, removeEventListener() {} },
+    setTimeout: (callback: () => void) => { const id = ++timerId; timers.set(id, callback); return id; },
+    clearTimeout: (id: number) => { timers.delete(id); },
+    require: (name: string) => {
       if (name === 'react/jsx-runtime') return jsx;
       if (name === 'lucide-react') return new Proxy({}, { get: (_, key) => String(key) });
       if (name === 'react') return {
@@ -62,13 +73,18 @@ function harness(role = 'owner', overrides: Record<string, unknown> = {}, client
       if (name === '@/lib/sampling') return samplingDomain;
       if (name === '@/lib/samplingFormErrors') return samplingFormErrors;
       if (name === '@/lib/samplingDesign') return samplingDesign;
+      if (name === '@/lib/permissions') return { canManageRegisterProduct: (value: string | null | undefined) => value === 'owner' || value === 'inventory' };
       if (name === '@/contexts/AuthContext') return { useAuth: () => ({ profile: { role } }) };
       if (name === '@/services/samplingBilling') return {
         get: overrides.billingGet ?? (async (id: string) => { calls.push({ method: 'billingGet', input: id }); return { data: { candidates: [{ attemptId: '22222222-2222-4222-8222-222222222222', requestId: id, sampleCode: request.sampleCode, clientId: request.clientId, amountRupiah: 0, billed: false }], invoices: [] }, error: null }; }),
         issue: overrides.invoiceIssue ?? (async (input: unknown) => { calls.push({ method: 'invoiceIssue', input }); return { data: null, error: new Error('invoice response lost') }; }),
       };
       if (name === '@/services/sampling') return service;
-      if (name === '@/services/designRegister') return { listDesigns: overrides.listDesigns ?? (async () => []) };
+      if (name === '@/services/designRegister') return {
+        listDesigns: overrides.listDesigns ?? (async () => []),
+        createDesign: overrides.createDesign ?? (async (requestId: string, product: string, code: string, photos: unknown[]) => { calls.push({ method: 'createDesign', input: { requestId, product, code, photos } }); return 1; }),
+      };
+      if (name === '@/pages/RegisterProductPage') return { RegisterProductPage: 'RegisterProductPage' };
       if (name === '@/services/samplingRequestMedia') return {
         uploadSamplingRequestMedia: overrides.uploadDesignPhoto ?? (async (input: unknown) => { calls.push({ method: 'uploadDesignPhoto', input }); return { path: `${request.id}/design/33333333-3333-4333-8333-333333333333.jpg`, kind: 'design', fileName: 'design.jpg', contentType: 'image/jpeg', sizeBytes: 3, fileUrl: '' }; }),
         samplingRequestMediaUrl: (path: unknown) => typeof path === 'string' && path.startsWith(`${request.id}/design/`) ? `https://media.example/sampling-request-media/${path}` : null,
@@ -84,8 +100,53 @@ function harness(role = 'owner', overrides: Record<string, unknown> = {}, client
   const find = (type: string, label: string) => { const node = nodes(render()).find(node => node.type === type && (label === 'Simpan' ? text(node) === label : text(node).includes(label) || String(node.props['aria-label'] ?? '').includes(label))); assert.ok(node, `${type} ${label}`); return node; };
   const click = (label: string) => { if (label === 'Simpan') { (nodes(render()).find(node => node.type === 'form' && node.props.id === 'sampling-create')!.props.onSubmit as (e: unknown) => void)({ preventDefault() {} }); return; } const node = find('Button', label); (node.props.onClick as () => void)(); };
   const panel = () => { const node = nodes(render()).find(node => node.type === 'SamplingAttemptPanel'); assert.ok(node); return node!; };
-  return { render, find, click, panel, calls, setRole };
+  const flushSearch = () => { const pending = [...timers.values()]; timers.clear(); pending.forEach(callback => callback()); };
+  return { render, find, click, panel, calls, setRole, flushSearch };
 }
+
+test('Sampling search is live without an Enter hint and create blocks missing required fields', async () => {
+  const h = harness(); h.render(); await tick();
+  assert.equal(text(h.render()).includes('Tekan Enter untuk mencari'), false);
+  h.click('Create New Sampling');
+  const tree = h.render();
+  assert.equal(nodes(tree).some(node => node.props.id === 'sampling-create-required'), false);
+  assert.equal(h.find('Button', 'Simpan')!.props.disabled, true);
+});
+
+test('Register Product embeds as a tab with the supplied access level', async () => {
+  const h = harness('owner'); h.render(); await tick();
+  const tree = h.render();
+  const tabs = nodes(tree).find(node => node.type === 'Tabs'); assert.ok(tabs);
+  assert.deepEqual(nodes(tabs! as Element).filter(node => node.type === 'TabsTrigger').map(text), ['Sampling', 'Register Product']);
+  const search = nodes(tree).find(node => node.props.role === 'search'); assert.ok(search);
+  const row = nodes(tree).find(node => Array.isArray(node.props.children) && node.props.children.includes(search) && node.props.children.includes(tabs));
+  assert.ok(row, 'Tabs dirender sebaris dengan form search Sampling');
+  assert.match(String(search!.props.className), /max-w-\[280px\]/);
+  assert.doesNotMatch(String(search!.props.className), /max-w-sm/);
+  (tabs!.props.onValueChange as (value: string) => void)('register');
+  const page = nodes(h.render()).find(node => node.type === 'RegisterProductPage'); assert.ok(page);
+  assert.equal(page!.props.access, 'full');
+  const passedTabs = page!.props.tabs as Element | undefined;
+  assert.ok(passedTabs && passedTabs.type === 'Tabs', 'RegisterProductPage menerima tabs');
+  assert.equal(nodes(h.render()).some(node => node.props['data-sampling-stage']), false);
+  (passedTabs!.props.onValueChange as (value: string) => void)('sampling');
+  assert.equal(nodes(h.render()).some(node => node.type === 'RegisterProductPage'), false);
+  assert.equal(nodes(h.render()).filter(node => node.props['data-sampling-stage']).length, 4);
+});
+
+test('Sampling live search debounces typing and cancels the timer on submit', async () => {
+  const inputs: Record<string, unknown>[] = [];
+  const h = harness('staff', { list: async (input: Record<string, unknown>) => { inputs.push(input); return { data: { items: [request], nextRequestId: null }, error: null }; } });
+  h.render(); await tick();
+  assert.equal(inputs.length, 1);
+  typeSearch(h, '  Client MIX  ');
+  assert.equal(inputs.length, 1, 'typing waits for the debounce');
+  h.flushSearch(); await tick();
+  assert.equal(inputs.at(-1)?.search, 'Client MIX');
+  typeSearch(h, 'new'); submitSearch(h); await tick();
+  assert.equal(inputs.at(-1)?.search, 'new');
+  assert.equal(inputs.filter(input => input.search === 'new').length, 1, 'submit cancels the pending debounce');
+});
 
 test('all current and historical Sampling stages omit billing and never load finance data', async () => {
   const stages = ['REQUEST', 'PROGRESS', 'WAITING_CONFIRMATION', 'COMPLETED'];
@@ -191,10 +252,7 @@ test('continuation is serialized and recovery-locked; search and delete replace 
   finish(); await tick(); assert.ok(text(h.render()).includes('Second shirt'));
   typeSearch(h, 'server query'); submitSearch(h); await tick();
   assert.equal(inputs.at(-1)?.afterRequestId, null); assert.equal(text(h.render()).includes('Second shirt'), false);
-  h.click('Buka SMP-91'); await tick(); h.click('Hapus Sampling permanen');
-  const code = nodes(h.render()).find(node => node.type === 'Input' && node.props.id === 'sampling-delete-code'); assert.ok(code);
-  (code.props.onChange as (event: unknown) => void)({ target: { value: request.sampleCode } });
-  h.click('Hapus permanen'); await tick();
+  h.click('Buka SMP-91'); await tick();
   assert.equal(inputs.at(-1)?.afterRequestId, null); assert.equal(inputs.at(-1)?.search, 'server query');
   h.click('Hapus pencarian Sampling'); await tick();
   assert.equal(text(h.render()).includes('Second shirt'), false); assert.equal(inputs.at(-1)?.afterRequestId, null);
@@ -269,37 +327,7 @@ test('late initial list success or failure cannot replace newer searched results
   }
 });
 
-test('permanent deletion requires exact code, holds retry input and resets server page', async () => {
-  let attempt = 0;
-  const inputs: unknown[] = [];
-  const h = harness('finance', { deleteRequest: async (input: unknown) => {
-    inputs.push(input); attempt++;
-    return attempt === 1 ? { data: null, error: new Error('lost response') } : { data: { deleted: true }, error: null };
-  } });
-  h.render(); await tick(); h.click('Buka SMP-91'); await tick();
-  h.click('Hapus Sampling permanen');
-  assert.equal(h.find('Button', 'Hapus permanen').props.disabled, true);
-  const input = nodes(h.render()).find(node => node.type === 'Input' && node.props.id === 'sampling-delete-code'); assert.ok(input);
-  (input.props.onChange as (event: unknown) => void)({ target: { value: 'SMP-91' } });
-  h.click('Hapus permanen'); await tick();
-  assert.equal(h.panel().props.pending, true);
-  await (h.panel().props.onStartAttempt as () => Promise<void>)();
-  assert.equal(h.calls.filter(call => call.method === 'startAttempt').length, 0);
-  const dialog = nodes(h.render()).find(node => node.type === 'Dialog' && text(node).includes('Hapus Sampling permanen?')); assert.ok(dialog);
-  (dialog.props.onOpenChange as (open: boolean) => void)(false);
-  assert.equal(nodes(h.render()).find(node => node.type === 'Dialog' && text(node).includes('Hapus Sampling permanen?'))?.props.open, true);
-  h.click('Periksa / ulangi penghapusan yang sama'); await tick();
-  assert.equal(inputs.length, 2); assert.equal(inputs[0], inputs[1]);
-  assert.equal(nodes(h.render()).some(node => node.type === 'SamplingAttemptPanel'), false);
-  const lists = h.calls.filter(call => call.method === 'list');
-  assert.equal(lists.length, 2); assert.equal((lists[1].input as { afterRequestId: unknown }).afterRequestId, null);
-  for (const role of ['inventory', 'staff']) {
-    const denied = harness(role); denied.render(); await tick(); denied.click('Buka SMP-91'); await tick();
-    assert.equal(nodes(denied.render()).some(node => node.type === 'Button' && text(node) === 'Hapus Sampling permanen'), false);
-  }
-});
-
-test('reachable Sampling URL/nav preserves the existing shell and guards unresolved navigation', () => {
+test('reachable Sampling URL/nav preserves the existing shell and guards unresolved navigation', async () => {
   const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
   const sidebar = readFileSync(new URL('../src/components/Layout/AppSidebar.tsx', import.meta.url), 'utf8');
   assert.ok(app.includes("location.pathname === '/sampling'"));
@@ -378,8 +406,11 @@ test('unsafe numeric client IDs visibly block create, and non-writers cannot cal
 });
 
 test('creating a request inserts the verified request into the list without billing', async () => {
-  const created = { ...request, id: '55555555-5555-4555-8555-555555555555', sampleCode: 'SMP-94', clientId: '13' };
-  const h = harness('owner', { createRequest: async () => ({ data: { latest: created }, error: null }) });
+  const created = { ...request, id: '55555555-5555-4555-8555-555555555555', sampleCode: 'SMP-94', clientId: '13', product: 'New shirt' };
+  const h = harness('owner', {
+    createRequest: async () => ({ data: { latest: created, receipt: { appliedRevision: 0 } }, error: null }),
+    startAttempt: async (input: { attemptId: string }) => ({ data: { latest: { ...created, revision: 1, stage: 'PROGRESS', activeAttemptId: input.attemptId, attempts: [{ id: input.attemptId, sequence: 1, stage: 'PROGRESS', bomRevisions: [] }] }, receipt: { appliedRevision: 1 } }, error: null }),
+  });
   h.render(); await tick(); h.click('Buka SMP-91'); await tick();
   h.click('Create New Sampling');
   const client = nodes(h.render()).find(node => node.type === 'Select' && nodes(node).some(el => el.props.id === 'sampling-client')); assert.ok(client);
@@ -388,9 +419,11 @@ test('creating a request inserts the verified request into the list without bill
   (product.props.onChange as (event: unknown) => void)({ target: { value: 'New shirt' } });
   (nodes(h.render()).find(node => node.type === 'SamplingRequestDetailsForm')!.props.onChange as (value: unknown) => void)(richDetails);
   h.click('Simpan'); await tick();
+  // Creating returns to the Kanban board with the verified request visible.
   h.find('Button', 'Buka SMP-94');
   assert.equal(nodes(h.render()).some(node => node.type === 'SamplingBillingPanel'), false);
-  assert.equal((h.panel().props.request as typeof request).id, created.id);
+  assert.equal(nodes(h.render()).some(node => node.type === 'SamplingAttemptPanel'), false);
+  assert.ok(text(h.render()).includes('New shirt'));
 });
 
 test('creation lives under the Request lane header without refresh button or noisy guidance', async () => {
@@ -627,8 +660,8 @@ test('unsaved create keeps exact payload and visible recovery while pending or a
   replay = true; h.click('Periksa / ulangi operasi yang sama'); await tick();
   assert.equal(inputs.length, 2); assert.deepEqual(inputs[1], inputs[0]);
   assert.equal(createDialog(h).props.open, false);
-  assert.equal(detailDialog(h).props.open, true);
-  assert.equal((h.panel().props.request as typeof request).product, 'Draft shirt');
+  assert.equal(nodes(h.render()).some(node => node.type === 'SamplingAttemptPanel'), false);
+  assert.ok(text(h.render()).includes('Draft shirt'));
   // A verified receipt removes the unresolved-operation alert and its action key automatically.
   assert.equal(text(h.render()).includes('Operasi belum terselesaikan'), false);
   assert.equal(text(h.render()).includes('Action key:'), false);
@@ -768,24 +801,15 @@ test('verified advancement selects the new current stage and navigation preserve
   h.click('Progress'); assert.equal(h.panel().props.viewStage, 'PROGRESS');
   h.click('Completed'); assert.equal(h.panel().props.viewStage, 'PROGRESS');
 
-  for (const mode of ['mutation', 'delete']) {
-    const locked = harness('finance', {
-      get: async () => ({ data: { ...request, stage: 'WAITING_CONFIRMATION' }, error: null }),
-      deleteRequest: async () => ({ data: null, error: new Error('ambiguous delete') }),
-    });
-    locked.render(); await tick(); locked.click('Buka SMP-91'); await tick();
-    if (mode === 'mutation') await (locked.panel().props.onStartAttempt as () => Promise<void>)();
-    if (mode === 'delete') {
-      locked.click('Hapus Sampling permanen');
-      const input = nodes(locked.render()).find(node => node.props.id === 'sampling-delete-code'); assert.ok(input);
-      (input.props.onChange as (event: unknown) => void)({ target: { value: 'SMP-91' } });
-      locked.click('Hapus permanen'); await tick();
-    }
-    const nav = nodes(detailDialog(locked)).find(node => node.props['aria-label'] === 'Tahap Sampling'); assert.ok(nav);
-    assert.ok(nodes(nav).filter(node => node.type === 'Button').every(node => node.props.disabled === true));
-    locked.click('Request');
-    assert.equal(locked.panel().props.viewStage, 'WAITING_CONFIRMATION');
-  }
+  const locked = harness('finance', {
+    get: async () => ({ data: { ...request, stage: 'WAITING_CONFIRMATION' }, error: null }),
+  });
+  locked.render(); await tick(); locked.click('Buka SMP-91'); await tick();
+  await (locked.panel().props.onStartAttempt as () => Promise<void>)();
+  const nav = nodes(detailDialog(locked)).find(node => node.props['aria-label'] === 'Tahap Sampling'); assert.ok(nav);
+  assert.ok(nodes(nav).filter(node => node.type === 'Button').every(node => node.props.disabled === true));
+  locked.click('Request');
+  assert.equal(locked.panel().props.viewStage, 'WAITING_CONFIRMATION');
 });
 
 test('all controlled dismissals refuse while reading, pending or holding ambiguous mutation, preserving recovery', async () => {
@@ -1123,18 +1147,12 @@ test('detail left panel keeps the full-height photo under a transparent 2x2 iden
   assert.equal(text(identity).includes('TEST client'), false);
 
   const grid = nodes(identity).find(node => String(node.props.className ?? '') === 'grid grid-cols-4 gap-x-3 gap-y-2 md:grid-cols-2'); assert.ok(grid);
-  const remove = nodes(identity).find(node => node.type === 'Button' && text(node) === 'Hapus Sampling permanen'); assert.ok(remove);
-  assert.equal(remove.props.variant, 'destructive');
-  assert.equal(remove.props.disabled, false);
-  assert.match(String(remove.props.className), /w-full/);
-  assert.ok(nodes(identity).indexOf(remove) > nodes(identity).indexOf(grid));
+  // Permanent deletion is removed from the Sampling detail overlay.
+  assert.equal(nodes(identity).some(node => node.type === 'Button'), false);
 
   const title = nodes(detailDialog(h)).find(node => node.type === 'DialogTitle'); assert.ok(title);
   assert.equal(title.props.className, 'sr-only');
   assert.equal(text(title), 'SMP-91 · TEST shirt');
-
-  h.click('Hapus Sampling permanen');
-  assert.ok(text(nodes(h.render()).find(node => node.type === 'Dialog' && text(node).includes('Hapus Sampling permanen?'))!).includes('Ketik SMP-91'));
 });
 
 test('detail overlay keeps all four cells and uses an em dash for a blank size or missing attempt', async () => {
@@ -1153,7 +1171,7 @@ test('detail overlay keeps all four cells and uses an em dash for a blank size o
   blanked.render(); await tick(); blanked.click('Buka SMP-91'); await tick();
   identity = detailIdentity(blanked);
   assert.deepEqual(cellValues(identity), ['TEST shirt', '—', '—', 'SMP-91']);
-  assert.ok(nodes(identity).some(node => node.type === 'Button' && text(node) === 'Hapus Sampling permanen'));
+  assert.equal(nodes(identity).some(node => node.type === 'Button'), false);
 
   // An unknown client name is no longer rendered here, so no fabricated fallback leaks into the panel.
   const unknownClient = harness('owner', {}, 99);
@@ -1199,30 +1217,19 @@ test('create opens with today ISO and a meter Client row, and stays blocked unti
   assert.equal(h.find('Button', 'Simpan').props.disabled, true);
   fillCreateIdentity(h);
   assert.equal(h.find('Button', 'Simpan').props.disabled, true);
-  const summary = validationSummary(h); assert.ok(summary, 'issue summary');
-  const words = text(summary);
-  for (const expected of ['Size wajib diisi', 'Nama kain baris 1 belum diisi', 'Kategori kain baris 1 belum diisi', 'Jumlah kain baris 1 harus lebih dari 0']) {
-    assert.ok(words.includes(expected), expected);
-  }
-  // The seeded meter unit is valid, so it is not reported.
-  assert.equal(words.includes('Satuan kain baris 1'), false);
+  assert.ok(!validationSummary(h), 'no validation summary in new request');
   (createEditor(h).props.onChange as (value: unknown) => void)(richDetails);
   assert.equal(h.find('Button', 'Simpan').props.disabled, false);
 });
 
-test('pre-flight blocks the service call and lists every missing field in Indonesian', async () => {
+test('pre-flight blocks the service call without an error summary in new requests', async () => {
   let creates = 0;
   const h = harness('owner', { createRequest: async () => { creates++; return { data: null, error: new Error('should not run') }; } });
   h.render(); await tick(); h.click('Create New Sampling');
   fillCreateIdentity(h);
   (createForm(h).props.onSubmit as (event: unknown) => void)({ preventDefault() {} }); await tick();
   assert.equal(creates, 0);
-  const summary = validationSummary(h); assert.ok(summary);
-  const words = text(summary);
-  assert.ok(words.includes('Size wajib diisi'));
-  assert.ok(words.includes('Nama kain baris 1 belum diisi'));
-  assert.equal(words.includes('invalid_format'), false);
-  assert.equal(words.includes('[{'), false);
+  assert.ok(!validationSummary(h), 'no validation summary in new request');
   // Completing the draft enables the action and sends the normalised payload.
   (createEditor(h).props.onChange as (value: unknown) => void)(richDetails);
   h.click('Simpan'); await tick();
@@ -1297,6 +1304,60 @@ const photo = { path: `${request.id}/design/33333333-3333-4333-8333-333333333333
 function review(sequence: number, note: string) {
   return { id: String(sequence), sequence, decision: { value: 'REJECTED', audit: { note, clientReportedDate: '2026-11-11' } } };
 }
+
+test('new design photo previews on the left and persists through design registration', async () => {
+  const created = { ...request, id: '55555555-5555-4555-8555-555555555555', sampleCode: 'SMPL_LVU-06', product: 'New shirt', requestDetails: richDetails };
+  const h = harness('owner', {
+    createRequest: async () => ({ data: { latest: created, receipt: { appliedRevision: 0 } }, error: null }),
+    startAttempt: async (input: { attemptId: string }) => ({ data: { latest: { ...created, revision: 1, stage: 'PROGRESS', activeAttemptId: input.attemptId, attempts: [{ id: input.attemptId, sequence: 1, stage: 'PROGRESS', bomRevisions: [] }] }, receipt: { appliedRevision: 1 } }, error: null }),
+  });
+  h.render(); await tick(); h.click('Create New Sampling'); fillCreateIdentity(h, 'New shirt');
+  const editor = createEditor(h);
+  assert.equal(editor.props.designRevision, false);
+  assert.equal(typeof editor.props.onDesignPhotoChange, 'function');
+  const file = new File(['abc'], 'design.jpg', { type: 'image/jpeg' });
+  (editor.props.onDesignPhotoChange as (selected: File | null) => void)(file);
+  const aside = nodes(createDialog(h)).find(node => node.props['aria-label'] === 'Identitas Sampling baru')!;
+  const preview = nodes(aside).find(node => node.type === 'img');
+  assert.equal(preview?.props.src, 'data:image/jpeg;base64,AQID');
+  assert.match(String(preview?.props.alt), /design\.jpg/);
+  assert.equal(createEditor(h).props.designPhotoName, 'design.jpg');
+  (createEditor(h).props.onChange as (value: unknown) => void)(richDetails);
+  h.click('Simpan'); await tick();
+  const registration = h.calls.find(call => call.method === 'createDesign')?.input as {
+    requestId: string; product: string; code: string; photos: { id: string; name: string; drawing: unknown[]; dataUrl: string }[];
+  };
+  assert.ok(registration);
+  assert.equal(registration.requestId, created.id);
+  assert.equal(registration.product, 'New shirt');
+  assert.equal(registration.code, 'SMPL_LVU-06');
+  assert.equal(registration.photos.length, 1);
+  assert.equal(registration.photos[0].name, 'design.jpg');
+  assert.equal(registration.photos[0].dataUrl, 'data:image/jpeg;base64,AQID');
+  assert.equal(registration.photos[0].drawing.length, 0);
+  assert.match(registration.photos[0].id, /^[0-9a-f-]{36}$/);
+  assert.equal(h.calls.some(call => call.method === 'uploadDesignPhoto'), false);
+  h.find('Button', 'Buka SMPL_LVU-06');
+});
+
+test('choosing an existing design hides the uploader and drops the new photo preview', async () => {
+  const h = harness('owner', {
+    list: async ({ clientId, afterRequestId }: { clientId: string; afterRequestId: string | null }) => clientId === '12' && !afterRequestId
+      ? { data: { items: [{ ...request, requestDetails: richDetails }], nextRequestId: null }, error: null }
+      : { data: { items: [], nextRequestId: null }, error: null },
+  });
+  h.render(); await tick(); h.click('Create New Sampling'); chooseClient(h, '12'); await tick();
+  const before = createEditor(h);
+  (before.props.onDesignPhotoChange as (selected: File | null) => void)(new File(['abc'], 'design.jpg', { type: 'image/jpeg' }));
+  assert.equal(createEditor(h).props.designPhotoName, 'design.jpg');
+  selectDesign(h, request.id); await tick();
+  const after = createEditor(h);
+  assert.equal(after.props.designRevision, true);
+  assert.equal(after.props.onDesignPhotoChange, undefined);
+  assert.equal(after.props.designPhotoName, undefined);
+  const aside = nodes(createDialog(h)).find(node => node.props['aria-label'] === 'Identitas Sampling baru')!;
+  assert.equal(nodes(aside).some(node => node.type === 'img' && String(node.props.src).startsWith('data:image/')), false);
+});
 
 test('client-scoped designs page independently of board search and isolate reviews and original photo by request ID', async () => {
   const source = { ...request, sampleCode: 'SMPL_CSC-14_AT-8', requestDetails: { ...richDetails, designPhoto: photo },
@@ -1404,7 +1465,11 @@ test('recovered create resumes only the same start intent without upload or atta
   assert.equal(starts.length, 2); assert.equal(starts[0], starts[1]);
   assert.deepEqual(calls, ['createRequest', 'startAttempt']);
   assert.equal(h.calls.filter(call => call.method === 'uploadDesignPhoto').length, 0);
-  assert.equal(h.panel().props.viewStage, 'PROGRESS'); assert.equal(createDialog(h).props.open, false);
+  // Auto-start returns to the Kanban board after the verified start receipt.
+  assert.equal(nodes(h.render()).some(node => node.type === 'SamplingAttemptPanel'), false);
+  assert.equal(createDialog(h).props.open, false);
+  const progressLane = nodes(h.render()).find(node => node.props['data-sampling-stage'] === 'PROGRESS')!;
+  assert.ok(text(progressLane).includes('SMP-91'));
 });
 
 test('create with valid details can start without a photo; changed readback or demotion never authorizes another write', async () => {

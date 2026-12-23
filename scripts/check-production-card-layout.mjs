@@ -14,7 +14,7 @@ async function until(condition){return evaluate(`(async()=>{for(let i=0;i<100;i+
 const results=[];
 try{
  await send('Runtime.enable');await send('Page.enable');await send('Network.enable');await send('Network.setBlockedURLs',{urls:['https://*']});
- for(const stage of ['sewing','kancing','finishing'])for(const width of [320,390,1280]){
+ for(const stage of ['sewing','finishing'])for(const width of [320,390,1280]){
   await send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width<640});
   await send('Page.navigate',{url:`http://127.0.0.1:4179/?stage=${stage}&mode=long`});
   await until(`document.querySelector('[data-production-code="client"]')`);
@@ -38,5 +38,5 @@ try{
  }
  assert.deepEqual(errors,[]);
  writeFileSync(`${output}/card-layout.json`,JSON.stringify({results,errors},null,2));
- console.log('Production carousel: 9 stage/viewport combinations, one-line scrollable codes, no WO text/body overflow, selection intact — PASS');
+ console.log('Production carousel: 6 stage/viewport combinations, one-line scrollable codes, no WO text/body overflow, selection intact — PASS');
 }finally{ws.close();for(const p of pending.values()){clearTimeout(p.timer);p.reject(new Error('CDP closed'));}pending.clear();}

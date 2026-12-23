@@ -102,6 +102,17 @@ begin
     perform public.order_entry_save_sample_once(jsonb_set(payload,'{order,variations,0,plannedQuantity}','4'));
     raise exception 'Action replay accepted';
   exception when others then if sqlerrm<>'ACTION_KEY_REUSED' then raise; end if; end;
+  result:=public.production_material_sourcing_get(oid);
+  if result->>'saved'<>'false' or jsonb_array_length(result->'rows')<1 or result#>>'{rows,0,providedBy}' is not null or result#>>'{rows,0,qtyPerPiece}' is not null then raise exception 'Bad initial materials %',result; end if;
+  begin
+    perform public.production_lifecycle_advance(jsonb_build_object('actionKey',gen_random_uuid(),'orderId',oid,'expectedStage','REQUEST','target','COSTING'));
+    raise exception 'Missing materials accepted';
+  exception when others then if sqlerrm<>'REQUEST_MATERIALS_REQUIRED' then raise; end if; end;
+  draft:=jsonb_build_object('orderId',oid,'rows',jsonb_build_array((result#>'{rows,0}')||'{"providedBy":"CLIENT","qtyPerPiece":1.3}'::jsonb));
+  perform public.production_material_sourcing_save(draft);
+  draft:=jsonb_set(draft,'{rows,0,providedBy}','"KONVEKSI"');
+  perform public.production_material_sourcing_save(draft);
+  if public.production_material_sourcing_get(oid)->'rows' is distinct from draft->'rows' then raise exception 'Material readback failed'; end if;
   result:=public.production_lifecycle_advance(jsonb_build_object('actionKey',gen_random_uuid(),'orderId',oid,
     'expectedStage','REQUEST','target','COSTING'));
   if result->>'stage' is distinct from 'COSTING' then raise exception 'No transition'; end if;

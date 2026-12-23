@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
+import { MobilePageTitle } from '@/components/Layout/MobilePageTitle';
 import { Loader2 } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -10,7 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { DataTable } from '@/components/Table/DataTable';
 import { useClientPagination } from '@/hooks/useClientPagination';
 import { T_SUB_LABEL, TABLE_TEMPLATE_WRAPPER } from '@/lib/tableStyles';
-import { fetchReceiptHistory, fetchReceiveQueue, type ReceiptHistoryLine, type ReceiveFormData } from '@/services/receiveForm';
+import { fetchReceiptHistory, fetchReceiveQueue, fetchReceiveStage, formatReceiveDate, type ReceiptHistoryLine, type ReceiveFormData } from '@/services/receiveForm';
 import { useAuth } from '@/contexts/AuthContext';
 import { PageFooter } from '@/components/Table/PageFooter';
 import { ReceiveProof } from '@/components/Production/ReceiveProof';
@@ -25,6 +26,7 @@ export default function ReceiveBarangPage({ initialOrderId = null, readOnly = fa
   const { profile } = useAuth();
   const canWrite = !readOnly && ['owner', 'finance', 'inventory'].includes(profile.role);
   const [entry, setEntry] = useState<ReceiveFormData | null>(null);
+  const [opening, setOpening] = useState<string | null>(null);
   const [historyOrder, setHistoryOrder] = useState<string | null>(null);
   const [history, setHistory] = useState<ReceiptHistoryLine[]>([]);
 
@@ -46,6 +48,19 @@ export default function ReceiveBarangPage({ initialOrderId = null, readOnly = fa
 
   useEffect(() => { void Promise.resolve().then(load); }, [load]);
 
+  const openEntry = useCallback(async (orderId: string) => {
+    setOpening(orderId);
+    setError(null);
+    try {
+      // Form gudang selalu memuat data segar: karyawan aktif, PIC dan tanggal tersimpan.
+      const stage = await fetchReceiveStage(orderId);
+      if (stage.order.stage !== 'RECEIVE') { await load(); return; }
+      setEntry(stage);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Penerimaan order tidak dapat dimuat.');
+    } finally { setOpening(null); }
+  }, [load]);
+
   const filtered = useMemo(() => {
     const needle = search.trim().toLowerCase();
     if (!needle) return queue;
@@ -61,7 +76,7 @@ export default function ReceiveBarangPage({ initialOrderId = null, readOnly = fa
     { key: 'productionCode', label: 'Kode Produksi', width: '244px', render: (row: Record<string, unknown>) => (
       <button type="button" className="text-left text-[12px] enabled:underline underline-offset-2"
         disabled={!canWrite || (row as unknown as ReceiveFormData).final}
-        onClick={event => { event.stopPropagation(); setEntry(row as unknown as ReceiveFormData); }}>
+        onClick={event => { event.stopPropagation(); void openEntry((row as unknown as ReceiveFormData).order.id); }}>
         {(row as unknown as ReceiveFormData).order.productionCode || '—'}
       </button>
     ) },
@@ -76,17 +91,17 @@ export default function ReceiveBarangPage({ initialOrderId = null, readOnly = fa
     { key: 'lastReceivedDate', label: 'Tanggal diterima terakhir', width: '190px', render: (row: Record<string, unknown>) => {
       const entry = row as unknown as ReceiveFormData;
       return entry.lastReceivedDate
-        ? <span className="tabular-nums">{entry.lastReceivedDate}</span>
+        ? <span className="tabular-nums">{formatReceiveDate(entry.lastReceivedDate)}</span>
         : <span className={T_SUB_LABEL}>Belum ada</span>;
     } },
     { key: 'status', label: 'Status', width: '265px', render: (row: Record<string, unknown>) => {
       const item = row as unknown as ReceiveFormData;
       return <div className="flex items-center gap-2">
         <Badge variant="secondary">{item.final ? 'Lengkap' : item.complete ? 'Menunggu konfirmasi' : item.revision ? 'Sebagian' : 'Belum diterima'}</Badge>
-        {canWrite && !item.final && <Button size="sm" variant="outline" onClick={event => { event.stopPropagation(); setEntry(item); }}>Terima</Button>}
+        {canWrite && !item.final && <Button size="sm" variant="outline" disabled={opening === item.order.id} onClick={event => { event.stopPropagation(); void openEntry(item.order.id); }}>{opening === item.order.id ? 'Memuat…' : 'Terima'}</Button>}
       </div>;
     } },
-  ], [canWrite]);
+  ], [canWrite, opening, openEntry]);
 
   function selectOrder(orderId: string) {
     receipts.setPage(1);
@@ -115,7 +130,7 @@ export default function ReceiveBarangPage({ initialOrderId = null, readOnly = fa
     <div className="min-h-full min-w-0 shrink-0 space-y-5 px-4 pb-6 pt-3 md:px-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-[17px] font-semibold tracking-tight">Inbound · Penerimaan Material</h1>
+          <h1 className="text-[17px] font-semibold tracking-tight"><MobilePageTitle>Inbound · Penerimaan Material</MobilePageTitle></h1>
         </div>
         <Button variant="outline" size="sm" className="ml-auto" onClick={() => void copyWarehouseLink()}>Salin link gudang</Button>
         <ActivityLogButton />
@@ -195,7 +210,7 @@ export default function ReceiveBarangPage({ initialOrderId = null, readOnly = fa
                   Belum ada penerimaan tersimpan. Catat lewat form atau pilih order di antrean.
                 </TableCell></TableRow>}
                 {receipts.pageRows.map((line, index) => <TableRow key={`${line.orderId}-${line.material}-${index}`} className={index % 2 === 1 ? 'border-b border-[#F0F0F0] bg-[#F9FAFA] dark:border-border dark:bg-muted/40 hover:bg-[#F2F4F7] dark:hover:bg-muted' : 'border-b border-[#F0F0F0] bg-[#FFFFFF] dark:border-border dark:bg-card hover:bg-[#F2F4F7] dark:hover:bg-muted'}>
-                  <TableCell className="px-3 py-2 text-[12px] font-normal text-neutral-950 tabular-nums dark:text-foreground">{line.date ?? (line.updatedAt ? line.updatedAt.slice(0, 10) : '—')}</TableCell>
+                  <TableCell className="px-3 py-2 text-[12px] font-normal text-neutral-950 tabular-nums dark:text-foreground">{formatReceiveDate(line.date ?? (line.updatedAt ? line.updatedAt.slice(0, 10) : null))}</TableCell>
                   <TableCell className="px-3 py-2 text-[12px] font-normal text-neutral-950 dark:text-foreground">{line.receiptNo || '—'}</TableCell>
                   <TableCell className="px-3 py-2 text-[12px] font-normal text-neutral-950 dark:text-foreground">{line.productionCode || '—'}</TableCell>
                   <TableCell className="px-3 py-2 text-[12px] font-normal text-neutral-950 dark:text-foreground">{line.brand || '—'}</TableCell>

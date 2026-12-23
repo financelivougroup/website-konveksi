@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { MobilePageTitle } from '@/components/Layout/MobilePageTitle';
 import { Camera, Check, ScanLine, Square } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -10,7 +11,7 @@ import type { QrOperatorPic, QrOperatorFinalizeReceipt, QrOperatorDraft, QrOpera
 import type { QrCustomerPublishResult } from '@/services/qrCustomerPublish';
 import { productLabelBottomText, tailorLabelDisplayName } from '@/services/qrLabels';
 
-const stages = { sewing: 'Selesai Jahit', kancing: 'Kancing', finishing: 'Finishing' } as const;
+const stages = { sewing: 'Selesai Jahit', finishing: 'Finishing' } as const;
 const white = 'border border-slate-300 bg-white text-slate-950 hover:border-slate-500 hover:bg-white focus-visible:ring-slate-600 disabled:opacity-60';
 const primary = 'min-h-12 w-full whitespace-normal rounded-xl text-base font-bold';
 // Portrait 3:4 fills the card width instead of the old short landscape
@@ -43,11 +44,10 @@ const errorText = (error: unknown, fallback: string) => error instanceof Error ?
 // sebelumnya belum selesai untuk pcs + penjahit yang sama. The RPC does not
 // say which, so the station names the concrete next steps for its own stage
 // instead of a generic "coba penjahit lain" that cannot fix a missing
-// predecessor. Urutan tahap selalu Jahit -> Kancing -> Finishing.
+// predecessor. Urutan tahap selalu Jahit -> Finishing.
 const pairDeniedText: Record<Station, string> = {
-  sewing: 'Pasangan QR tidak diizinkan untuk stasiun ini. Periksa label produk dan stiker penjahit sesuai, lalu scan penjahit lagi atau coba penjahit lain.',
-  kancing: 'Pasangan QR tidak diizinkan untuk stasiun ini. Kancing butuh Jahit selesai untuk pcs ini dengan penjahit yang sama — rekam Selesai Jahit dulu, lalu ulangi Kancing. PIC Kancing juga tidak boleh orang yang sama dengan penjahit yang discan; pilih PIC lain bila itu penyebabnya.',
-  finishing: 'Pasangan QR tidak diizinkan untuk stasiun ini. Finishing butuh Kancing selesai untuk pcs ini dengan penjahit yang sama — rekam Kancing dulu (form Kancing, PIC Kancing, scan produk dan penjahit yang sama), lalu kembali ke Finishing. PIC Finishing juga tidak boleh orang yang sama dengan penjahit yang discan; pilih PIC lain bila itu penyebabnya.',
+  sewing: 'Pasangan QR tidak diizinkan untuk stasiun ini. Periksa label produk dan stiker penjahit, lalu pastikan desain sudah lolos dan planning PO bulan ini sudah di-ACC.',
+  finishing: 'Pasangan QR tidak diizinkan untuk stasiun ini. Finishing butuh Jahit selesai untuk pcs ini dengan penjahit yang sama — rekam Selesai Jahit dulu (form Selesai Jahit, scan produk dan penjahit yang sama), lalu kembali ke Finishing. PIC Finishing juga tidak boleh orang yang sama dengan penjahit yang discan; pilih PIC lain bila itu penyebabnya.',
 };
 const stationErrorText = (error: unknown, fallback: string, st: Station) =>
   error instanceof Error && error.message === 'QR_PAIR_DENIED' ? pairDeniedText[st] : errorText(error, fallback);
@@ -184,7 +184,7 @@ export function QrOperatorStation({ service, scanOnly = false, canPublish = fals
         rejectedTailorToken.current = token;
         locked.current = false; setBusy(false);
         // Station-specific denial reason: a missing predecessor (record
-        // Kancing first for Finishing) or PIC == penjahit must be named
+        // Selesai Jahit first for Finishing) or PIC == penjahit must be named
         // here, where the operator is looking; sewing keeps the old text.
         reportIssue(stationErrorText(error, 'Pasangan QR belum dapat diperiksa. Coba scan kembali.', station));
         void startScan(expected, true);
@@ -339,7 +339,7 @@ export function QrOperatorStation({ service, scanOnly = false, canPublish = fals
   }
 
   // After a successful save: clear only this piece's scan state. The chosen
-  // station (and the kancing/finishing PIC for station flows) stay selected so
+  // station (and the finishing PIC for station flows) stay selected so
   // the operator can immediately scan the next product for the same form.
   function resetForNextProduct() {
     if (locked.current || (submitted.current && !receipt)) return;
@@ -431,7 +431,7 @@ export function QrOperatorStation({ service, scanOnly = false, canPublish = fals
   </div>;
   return <section aria-label="Stasiun QR" className="mx-auto w-full max-w-[484px] shrink-0 overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-950">
     <header className="border-b border-slate-200 bg-white px-5 py-5">
-      <p className="text-sm font-medium text-slate-600">{step === 'forms' ? 'Stasiun QR' : 'Anda sedang mengisi form'}</p>
+      <p className="text-sm font-medium text-slate-600"><MobilePageTitle>{step === 'forms' ? 'Stasiun QR' : 'Anda sedang mengisi form'}</MobilePageTitle></p>
       <h2 className="mt-1 text-[clamp(1.7rem,7vw,2.35rem)] font-black leading-none tracking-tight">{step === 'forms' ? 'Pilih form' : stages[station].toUpperCase()}</h2>
     </header>
     <div className="space-y-3 p-4">

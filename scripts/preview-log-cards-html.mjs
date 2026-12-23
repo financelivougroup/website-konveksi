@@ -40,7 +40,6 @@ writeFileSync(tmp, bundle.outputFiles[0].text);
 const mod = await import(pathToFileURL(tmp).href);
 const cards = [
   ['jahit', { target: 328, percent: 50.3, remaining: 163, extra: 0, average: 15 }],
-  ['kancing', { target: 100, percent: 148, remaining: 0, extra: 48, average: 9 }],
   ['finishing', { target: 0, percent: null, remaining: null, extra: null, average: 0 }],
 ].map(([kind, m]) => `<section><h2>${kind}</h2>${mod.render(kind, { ...m, workdays: 11, from: '2026-10-01', to: '2026-10-21', excludedDates: 0, missingPeople: 0, cumulative: false })}</section>`).join('');
 writeFileSync(path.join(out, 'index.html'), `<!doctype html><html lang="id"><head><meta charset="utf-8"><title>Log cards</title><link rel="stylesheet" href="style.css"></head><body class="bg-background p-6 text-foreground space-y-8"><h1 class="text-sm font-semibold">Preview kartu log (komponen asli, SSR)</h1>${cards}</body></html>`);

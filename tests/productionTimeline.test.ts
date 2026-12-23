@@ -10,7 +10,6 @@ import {
 import type {
   CuttingRecord,
   FinishingRecord,
-  KancingRecord,
   SewingRecord,
   WorkOrder,
 } from '../src/types/pipeline.ts';
@@ -70,21 +69,6 @@ function sewing(over: Partial<SewingRecord> = {}): SewingRecord {
   };
 }
 
-function kancing(over: Partial<KancingRecord> = {}): KancingRecord {
-  return {
-    id: 'kan-1',
-    workOrderId: 'wo-1',
-    workCode: 'WC-1',
-    picKancing: 'Cici',
-    qtyKancing: 30,
-    tanggalLaporan: '2026-09-04',
-    inputBy: 'tester',
-    inputAt: '2026-09-04T08:00:00Z',
-    imageName: 'bukti-kancing.jpg',
-    ...over,
-  };
-}
-
 function finishing(over: Partial<FinishingRecord> = {}): FinishingRecord {
   return {
     id: 'fin-1',
@@ -105,7 +89,6 @@ function sources(over: Partial<StageSources> = {}): StageSources {
     workOrders: [wo()],
     cutting: [],
     sewing: [],
-    kancing: [],
     finishing: [],
     ...over,
   };
@@ -130,14 +113,6 @@ test('sewing memetakan tanggalLaporan/qtySelesai/picPenjahit/imageName', () => {
   assert.deepEqual(
     { stage: rows[0].stage, tanggal: rows[0].tanggal, qty: rows[0].qty, pic: rows[0].pic, bukti: rows[0].bukti },
     { stage: 'sewing', tanggal: '2026-09-03', qty: 40, pic: 'Budi', bukti: 'bukti-jahit.jpg' },
-  );
-});
-
-test('kancing memetakan tanggalLaporan/qtyKancing/picKancing', () => {
-  const rows = buildStageRows(sources({ kancing: [kancing()] }));
-  assert.deepEqual(
-    { stage: rows[0].stage, tanggal: rows[0].tanggal, qty: rows[0].qty, pic: rows[0].pic },
-    { stage: 'kancing', tanggal: '2026-09-04', qty: 30, pic: 'Cici' },
   );
 });
 
@@ -192,10 +167,10 @@ test('baris diurut menurun; tanggal kosong paling bawah', () => {
     sources({
       cutting: [cutting({ id: 'c1', inputAt: '2026-09-02' })],
       sewing: [sewing({ id: 's1', tanggalLaporan: '2026-09-10' })],
-      kancing: [kancing({ id: 'k1', tanggalLaporan: '' })],
+      finishing: [finishing({ id: 'f1', tanggalImport: '', syncedAt: '' })],
     }),
   );
-  assert.deepEqual(rows.map((r) => r.id), ['s1', 'c1', 'k1']);
+  assert.deepEqual(rows.map((r) => r.id), ['s1', 'c1', 'f1']);
 });
 
 // ===== buildDayPoints =====
@@ -223,7 +198,7 @@ test('buildDayPoints mengabaikan baris tanpa tanggal', () => {
   const rows = buildStageRows(
     sources({
       sewing: [sewing({ id: 's1', tanggalLaporan: '' })],
-      kancing: [kancing({ id: 'k1', tanggalLaporan: '2026-09-04' })],
+      finishing: [finishing({ id: 'f1', tanggalImport: '2026-09-04' })],
     }),
   );
   const days = buildDayPoints(rows);
@@ -248,14 +223,14 @@ test('buildDayPoints pada daftar kosong menghasilkan array kosong', () => {
 
 test("filter 'all' mengembalikan semua tahap", () => {
   const rows = buildStageRows(
-    sources({ cutting: [cutting()], sewing: [sewing()], kancing: [kancing()], finishing: [finishing()] }),
+    sources({ cutting: [cutting()], sewing: [sewing()], finishing: [finishing()] }),
   );
-  assert.equal(filterStageRows(rows, 'all').length, 4);
+  assert.equal(filterStageRows(rows, 'all').length, 3);
 });
 
 test('filter satu tahap hanya mengembalikan tahap itu', () => {
   const rows = buildStageRows(
-    sources({ cutting: [cutting()], sewing: [sewing()], kancing: [kancing()], finishing: [finishing()] }),
+    sources({ cutting: [cutting()], sewing: [sewing()], finishing: [finishing()] }),
   );
   const only = filterStageRows(rows, 'sewing');
   assert.equal(only.length, 1);
@@ -279,10 +254,10 @@ test('filterStageRows menaruh tanggal kosong paling atas tanpa mengacak tanggal 
     sources({
       cutting: [cutting({ id: 'c1', inputAt: '2026-09-02' })],
       sewing: [sewing({ id: 's1', tanggalLaporan: '2026-09-10' })],
-      kancing: [kancing({ id: 'k1', tanggalLaporan: '' })],
+      finishing: [finishing({ id: 'f1', tanggalImport: '', syncedAt: '' })],
     }),
   );
-  assert.deepEqual(filterStageRows(rows, 'all').map((r) => r.id), ['k1', 'c1', 's1']);
+  assert.deepEqual(filterStageRows(rows, 'all').map((r) => r.id), ['f1', 'c1', 's1']);
 });
 
 test('filter tahap tanpa baris menghasilkan array kosong', () => {
@@ -292,6 +267,6 @@ test('filter tahap tanpa baris menghasilkan array kosong', () => {
 
 // ===== Kontrak STAGES =====
 
-test('STAGES berisi empat tahap dalam urutan lini produksi', () => {
-  assert.deepEqual(STAGES, ['cutting', 'sewing', 'kancing', 'finishing']);
+test('STAGES berisi tiga tahap dalam urutan lini produksi', () => {
+  assert.deepEqual(STAGES, ['cutting', 'sewing', 'finishing']);
 });

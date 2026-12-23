@@ -72,29 +72,46 @@ export function CreateOrderDetail({ actor, authorRole, onClose, onStartProductio
       <Button type="button" size="sm" disabled={!draft.trim()} onClick={send}>Kirim</Button>
     </div>
   </div>;
+  const discussionButton = <Button variant="outline" size="icon" className="h-8 w-8" aria-label={discussionOpen ? 'Sembunyikan diskusi' : 'Buka diskusi'} aria-pressed={discussionOpen} aria-controls="kanban-discussion-panel" onClick={() => setDiscussionOpen(value => !value)}><MessageCircleMore className="h-4 w-4" /></Button>;
+  const orderEntry = <OrderEntryDialog key={complete ? saved?.id : 'creation-session'} embedded open mode={complete ? 'edit' : 'create'} orderId={complete ? saved?.id : null} actor={actor}
+    onPresentationChange={setPresentation} onOpenChange={open => { if (!open) requestClose(); }}
+    onBusyChange={setFormBusy}
+    onPersisted={detail => { queue.bind(detail.productionCode); setSaved(detail); void flush(); }}
+    onStartProduction={onStartProduction}
+    onSaved={(detail, warning) => {
+      // Pull has finished. Only now may the guarded form be reloaded from the server.
+      const request = ++refreshRequest.current;
+      void productionOrders.fetchById(detail.id).then(result => {
+        if (mounted.current && request === refreshRequest.current && result.data?.id === detail.id) { setSaved(result.data); setComplete(true); }
+      }).catch(() => { /* Keep the saved form/session when authoritative refresh is unavailable. */ });
+      onSaved(detail, warning);
+    }} />;
   return <>
     <Dialog open onOpenChange={open => { if (!open) requestClose(); }}>
       <DialogContent showCloseButton={!formBusy} className="flex min-h-0 max-h-[94dvh] w-[98vw] max-w-none flex-col gap-3 overflow-hidden border-0 bg-muted/90 p-3 shadow-none sm:max-w-none">
         <DialogTitle className="sr-only">{saved ? `Detail produksi ${saved.productionCode}` : 'Create New Order'}</DialogTitle>
-        <KanbanCardDetail sample={presentation.sample} group={{ productNote: saved?.productionCode ?? (presentation.productionCode || 'Belum disimpan'), clientProductionCode: presentation.clientProductionCode || null, product: presentation.product || 'Produk baru', brand: presentation.brand, totalQty: saved?.variations.reduce((sum, variation) => sum + variation.quantity, 0) ?? 0, status: 'NEW', workOrders: [], photoUrl: presentation.displayedPhotoUrl }} lifecycleStage="NEW"
-          cuttingRecords={[]} sewingRecords={[]} kancingRecords={[]} finishingRecords={[]}
-          lifecycleNavigation={complete ? <LifecycleStepper lifecycleCurrent="REQUEST" lifecycleSelected="REQUEST" onLifecycleSelect={() => {}} /> : <div className="flex h-8 items-center justify-center text-sm font-semibold">Create New Order</div>}
-          lifecycleActions={<Button variant="outline" size="icon" className="h-8 w-8" aria-label={discussionOpen ? 'Sembunyikan diskusi' : 'Buka diskusi'} aria-pressed={discussionOpen} aria-controls="kanban-discussion-panel" onClick={() => setDiscussionOpen(value => !value)}><MessageCircleMore className="h-4 w-4" /></Button>}
-          showDiscussion={discussionOpen} discussionContent={discussion}
-          newContent={<OrderEntryDialog key={complete ? saved?.id : 'creation-session'} embedded open mode={complete ? 'edit' : 'create'} orderId={complete ? saved?.id : null} actor={actor}
-            onPresentationChange={setPresentation} onOpenChange={open => { if (!open) requestClose(); }}
-            onBusyChange={setFormBusy}
-            onPersisted={detail => { queue.bind(detail.productionCode); setSaved(detail); void flush(); }}
-            onStartProduction={onStartProduction}
-            onSaved={(detail, warning) => {
-              // Pull has finished. Only now may the guarded form be reloaded from the server.
-              const request = ++refreshRequest.current;
-              void productionOrders.fetchById(detail.id).then(result => {
-                if (mounted.current && request === refreshRequest.current && result.data?.id === detail.id) { setSaved(result.data); setComplete(true); }
-              }).catch(() => { /* Keep the saved form/session when authoritative refresh is unavailable. */ });
-              onSaved(detail, warning);
-            }} />}
-        />
+        {complete ? (
+          <KanbanCardDetail sample={presentation.sample} group={{ productNote: saved?.productionCode ?? (presentation.productionCode || 'Belum disimpan'), clientProductionCode: presentation.clientProductionCode || null, product: presentation.product || 'Produk baru', brand: presentation.brand, totalQty: saved?.variations.reduce((sum, variation) => sum + variation.quantity, 0) ?? 0, status: 'NEW', workOrders: [], photoUrl: presentation.displayedPhotoUrl }} lifecycleStage="NEW"
+            cuttingRecords={[]} sewingRecords={[]} finishingRecords={[]}
+            lifecycleNavigation={complete ? <LifecycleStepper lifecycleCurrent="REQUEST" lifecycleSelected="REQUEST" onLifecycleSelect={() => {}} /> : <div className="flex h-8 items-center justify-center text-sm font-semibold">Create New Order</div>}
+            lifecycleActions={discussionButton}
+            showDiscussion={discussionOpen} discussionContent={discussion}
+            newContent={orderEntry}
+          />
+        ) : (
+          /* V4 creation: two panes only — form+gallery (inside OrderEntryDialog) and opt-in discussion.
+             No identity/photo aside before the order exists. */
+          <div data-kanban-layout className={discussionOpen ? 'grid w-full flex-1 min-h-0 gap-4 grid-cols-[minmax(0,74fr)_minmax(240px,26fr)]' : 'grid w-full flex-1 min-h-0 grid-cols-1'}>
+            <section aria-label="Konten lifecycle" className="production-order-tables flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border bg-background">
+              <div data-order-toolbar className="relative shrink-0 border-b px-24 py-3">
+                <div className="flex h-8 items-center justify-center text-sm font-semibold">Create New Order</div>
+                <div data-order-actions className="absolute right-12 top-3">{discussionButton}</div>
+              </div>
+              <div className="flex min-h-0 w-full flex-1 flex-col overflow-hidden">{orderEntry}</div>
+            </section>
+            {discussionOpen && <section aria-label="Diskusi produksi" className="min-h-0 min-w-0 overflow-hidden rounded-xl border bg-background">{discussion}</section>}
+          </div>
+        )}
       </DialogContent>
     </Dialog>
     <AlertDialog open={confirmClose} onOpenChange={setConfirmClose}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Tutup diskusi yang belum terkirim?</AlertDialogTitle><AlertDialogDescription>Pesan lokal atau pesan yang gagal dikirim akan hilang jika dialog ditutup. Order yang sudah disimpan tetap tersimpan.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>Kembali</AlertDialogCancel><AlertDialogAction disabled={busy} onClick={onClose}>Buang pesan dan tutup</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>

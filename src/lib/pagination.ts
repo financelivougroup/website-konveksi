@@ -2,7 +2,7 @@
 // Helper murni: tidak menyentuh React maupun Supabase, supaya bisa diuji
 // tanpa merender komponen (mengikuti pola src/lib/sewingBacklog.ts).
 
-/** Jumlah baris per halaman untuk tabel log (Sewing / Kancing / Finishing). */
+/** Jumlah baris per halaman untuk tabel log (Sewing / Finishing). */
 export const LOG_PAGE_SIZE = 10;
 
 /** Jumlah halaman untuk sejumlah baris. Minimal 1 — tabel kosong pun punya

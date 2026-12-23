@@ -379,15 +379,26 @@ export interface MaterialSourcingRow {
   materialId: string;
   category: string;
   unit: string;
-  qtyPerPiece: number;
+  /**
+   * Null for unsaved Request rows derived from the sample BOM: the Request
+   * form must collect a positive rate instead of implying one.
+   */
+  qtyPerPiece: number | null;
   /** Exclusive rates, never added to the reference qtyPerPiece. */
   sizeRates?: { size: string; qtyPerPiece: number }[];
   /** Independent of BOM consumption and warehouse receipt; omitted as a pair. */
   shippedQty?: number;
   shippedUnit?: string;
-  providedBy: MaterialProvidedBy;
+  /** Null for unsaved Request rows: the supplier must be chosen explicitly. */
+  providedBy: MaterialProvidedBy | null;
   /** Only meaningful for KONVEKSI; null means "not priced yet". */
   unitPrice: number | null;
+}
+
+/** Save payload rows are complete: positive rate and an explicit supplier. */
+export interface MaterialSourcingSaveRow extends Omit<MaterialSourcingRow, 'qtyPerPiece' | 'providedBy'> {
+  qtyPerPiece: number;
+  providedBy: MaterialProvidedBy;
 }
 
 export interface ProductionMaterialSourcing {
@@ -399,26 +410,40 @@ export interface ProductionMaterialSourcing {
 
 export interface MaterialSourcingSaveInput {
   orderId: string;
-  rows: MaterialSourcingRow[];
+  rows: MaterialSourcingSaveRow[];
 }
 
-const sourcingRow = z.strictObject({
+const sourcingRowFields = {
   materialId: z.string().trim().min(1, 'Material wajib diisi'),
   category: z.string().trim(),
   unit: z.string().trim().min(1, 'Satuan material wajib diisi'),
-  qtyPerPiece: z.number().positive('Qty per potong harus lebih dari 0').max(Number.MAX_SAFE_INTEGER),
   sizeRates: z.array(z.strictObject({
     size: z.string().trim().min(1),
     qtyPerPiece: z.number().positive().max(Number.MAX_SAFE_INTEGER),
   })).min(1).refine(rates => new Set(rates.map(r => r.size.toUpperCase())).size === rates.length, 'Size duplikat').optional(),
   shippedQty: z.number().nonnegative('Qty Kirim tidak boleh negatif').max(Number.MAX_SAFE_INTEGER).optional(),
   shippedUnit: z.string().trim().min(1, 'Satuan kirim wajib diisi').max(50).optional(),
-  providedBy: z.enum(['CLIENT', 'KONVEKSI']),
   unitPrice: z.number().nonnegative('Harga satuan tidak boleh negatif').max(Number.MAX_SAFE_INTEGER).nullable(),
+};
+
+/** Read projection: REQUEST rows may carry null rate/supplier until saved. */
+const sourcingReadRow = z.strictObject({
+  ...sourcingRowFields,
+  qtyPerPiece: z.number().positive('Qty per potong harus lebih dari 0').max(Number.MAX_SAFE_INTEGER).nullable(),
+  providedBy: z.enum(['CLIENT', 'KONVEKSI']).nullable(),
 });
 
-/** Material ids identify one row each; duplicates would make receipts ambiguous. */
-const sourcingRows = z.array(sourcingRow).superRefine((rows, context) => {
+/** Write payload keeps the existing strict shape and requires complete rows. */
+const sourcingSaveRow = z.strictObject({
+  ...sourcingRowFields,
+  qtyPerPiece: z.number().positive('Qty per potong harus lebih dari 0').max(Number.MAX_SAFE_INTEGER),
+  providedBy: z.enum(['CLIENT', 'KONVEKSI']),
+});
+
+function checkSourcingRows<T extends z.infer<typeof sourcingReadRow>>(
+  rows: T[],
+  context: { addIssue(issue: { code: 'custom'; path?: (string | number)[]; message: string }): void },
+) {
   const seen = new Set<string>();
   rows.forEach((row, index) => {
     if ((row.shippedQty === undefined) !== (row.shippedUnit === undefined)) {
@@ -429,10 +454,24 @@ const sourcingRows = z.array(sourcingRow).superRefine((rows, context) => {
     }
     seen.add(row.materialId);
   });
+}
+
+/** Material ids identify one row each; duplicates would make receipts ambiguous. */
+const sourcingReadRows = z.array(sourcingReadRow).superRefine((rows, context) => {
+  checkSourcingRows(rows, context);
 });
 
-const sourcingResponse = z.strictObject({ orderId: z.string().min(1), rows: sourcingRows, saved: z.boolean() });
-const sourcingInput = z.strictObject({ orderId: z.string().trim().min(1, 'Order id wajib diisi'), rows: sourcingRows });
+const sourcingSaveRows = z.array(sourcingSaveRow).min(1, 'Minimal satu material Request').superRefine((rows, context) => {
+  checkSourcingRows(rows, context);
+});
+
+const sourcingResponse = z.strictObject({ orderId: z.string().min(1), rows: sourcingReadRows, saved: z.boolean() })
+  .superRefine((value, context) => {
+    if (value.saved && value.rows.some(row => row.qtyPerPiece == null || row.providedBy == null)) {
+      context.addIssue({ code: 'custom', message: 'Saved material sourcing row requires a rate and supplier' });
+    }
+  });
+const sourcingInput = z.strictObject({ orderId: z.string().trim().min(1, 'Order id wajib diisi'), rows: sourcingSaveRows });
 
 function firstIssue(failure: z.ZodError): string {
   return failure.issues[0]?.message ?? 'Sumber material tidak valid';

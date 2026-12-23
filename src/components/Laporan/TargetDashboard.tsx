@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
+import { MobilePageTitle } from '@/components/Layout/MobilePageTitle';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { LineChart, Line, LabelList, CartesianGrid, YAxis, XAxis, Tooltip, PieChart, Pie, Cell } from 'recharts';
@@ -338,7 +339,7 @@ export function TargetDashboard({
     <section className="bg-[#f5f5f5] dark:bg-muted/40 rounded-3xl p-3 md:p-5 text-sm space-y-3">
       <div className="flex items-center flex-wrap justify-between gap-2 pb-1">
         <h2 className="text-xl font-medium tracking-tight">
-          {person ? 'Profil Penjahit' : 'Target Jahit Tim'}
+          <MobilePageTitle>{person ? 'Profil Penjahit' : 'Target Jahit Tim'}</MobilePageTitle>
         </h2>
         <div className="flex flex-wrap items-center gap-2">
           <ToggleGroup

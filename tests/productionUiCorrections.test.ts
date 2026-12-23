@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import ts from 'typescript';
 import { productionBoardStageForGroup } from '../src/lib/productionBoardLifecycle.ts';
 import { ORDER_PRICE_COMPONENTS } from '../src/types/pipeline.ts';
 import type { KanbanGroup } from '../src/lib/kanban.ts';
@@ -9,27 +8,6 @@ import type { KanbanGroup } from '../src/lib/kanban.ts';
 const read = (path: string) => readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8');
 const page = read('pages/ProductionMonitoring.tsx');
 const detail = read('components/Production/KanbanCardDetail.tsx');
-
-// Exercise the mounted page's derivation rather than a separate test-only formula.
-function materialRows(workOrders: object[], lines: object[] | null, cuttingRecords: object[]) {
-  const source = page.match(/const materialRows = ([\s\S]*?);\n\s*return <section/);
-  assert.ok(source, 'Cutting stage must derive its material rows');
-  const javascript = ts.transpileModule(`function derive(selectedGroup, preparation, cuttingRecords) {
-    return ${source[1]};
-  }`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
-  return new Function(`${javascript}; return derive;`)()(
-    { workOrders }, lines == null ? undefined : { snapshot: { lines } }, cuttingRecords,
-  );
-}
-
-const orders = [
-  { id: 'red-s', warna: 'Red', size: 'S', quantity: 999, cuttingTotal: 888 },
-  { id: 'blue-m', warna: 'Blue', size: 'M', quantity: 777 },
-];
-const lines = [
-  { id: 'fabric', materialId: 'Cotton A', quantity: 1.25, unit: 'YARD' },
-  { id: 'button', materialId: 'Button B', quantity: 6, unit: 'PCS' },
-];
 
 test('materialRows sudah tidak diturunkan di halaman (section Material actual Cutting dihapus)', () => {
   assert.doesNotMatch(page, /const materialRows =/);
@@ -160,6 +138,17 @@ test('Request keeps Qty Planning editable while price components live in Costing
   // Costing yang mengisi dan menyimpan komponen (margin ikut di sini).
   assert.match(costing, /aria-label=\{`\$\{row\.label\} per pcs`\}/);
   assert.match(costing, /saveOrderPrice\(orderId/);
+});
+
+test('Production UI names invalid Qty Planning next to the field and on Save', () => {
+  const orderDialog = read('components/OrderEntry/OrderEntryDialog.tsx');
+  // Per-row reason renders immediately for zero, negative or decimal plans.
+  assert.match(orderDialog, /input\.value != null && \(!Number\.isSafeInteger\(input\.value\) \|\| input\.value <= 0\)/);
+  assert.match(orderDialog, /Qty Planning harus bilangan bulat lebih dari 0\./);
+  assert.match(orderDialog, /role="status" className="max-w-\[140px\] text-\[11px\] text-destructive"/);
+  // Summary issue also covers a non-sample order once any variation is filled.
+  assert.match(orderDialog, /watchedVariations\.some\(variation => \(variation\.color \?\? ''\)\.trim\(\)/);
+  assert.match(orderDialog, /\{variationIssue && \(\s*<p role="status" className="text-\[12px\] text-amber-700">\{variationIssue\}<\/p>/);
 });
 
 test('saving a Request stays in Request and never pulls production', () => {

@@ -32,6 +32,31 @@ function renderAppDatePickerStub(props: Record<string, unknown>) {
   } as Record<string, unknown>);
 }
 
+// Render the shared DataTable contract without the full grid runtime: headers,
+// rows and each column's real `render(row)` so editable controls stay testable.
+function renderDataTableStub(props: Record<string, unknown>) {
+  const columns = props.columns as { key: string; label: string; render?: (row: Record<string, unknown>) => unknown }[];
+  const data = props.data as Record<string, unknown>[];
+  const el = (type: string, values: Record<string, unknown>, key?: string) =>
+    jsxRuntime.jsx(type as never, values as never, key);
+  return el('Table', {
+    'data-fill-template': props.fillTemplate,
+    'aria-label': 'BOM table',
+    children: [
+      el('TableHeader', { children: el('TableRow', {
+        children: columns.map(column => el('TableHead', { children: column.label }, column.key)),
+      }) }),
+      el('TableBody', { children: data.length
+        ? data.map(row => el('TableRow', {
+            children: columns.map(column => el('TableCell', {
+              children: column.render ? column.render(row) : String(row[column.key] ?? ''),
+            }, column.key)),
+          }, String(row.id)))
+        : props.emptyMessage }),
+    ],
+  });
+}
+
 // Exercise the real component's rendered public controls; no Auth, services or network.
 function harness(request: SamplingRequest, overrides: Record<string, unknown> = {}, catalog: unknown[] = []) {
   const states: unknown[] = [];
@@ -41,29 +66,44 @@ function harness(request: SamplingRequest, overrides: Record<string, unknown> = 
   vm.runInNewContext(ts.transpileModule(readFileSync(new URL('../src/lib/sampling.ts', import.meta.url), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText, { exports: domainExports });
-  const exports: Record<string, (props: unknown) => Element> = {};
-  vm.runInNewContext(ts.transpileModule(readFileSync(new URL('../src/components/Sampling/SamplingAttemptPanel.tsx', import.meta.url), 'utf8'), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
-  }).outputText, { exports, Error, URL: { createObjectURL: (file: File) => `blob:${file.name}`, revokeObjectURL() {} }, require: (name: string) => {
+  const bomDomain = {};
+  vm.runInNewContext(ts.transpileModule(readFileSync(new URL('../src/lib/samplingBom.ts', import.meta.url), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText, { exports: bomDomain, Number, JSON, Object, Array, Boolean, String });
+  const reactStub = {
+    useId: () => 'test',
+    useMemo: (factory: () => unknown) => factory(),
+    useEffect: (effect: () => void) => { const index = cursor++; if (!(index in states)) { states[index] = true; effect(); } },
+    useState: (initial: unknown) => { const index = cursor++; if (!(index in states)) states[index] = typeof initial === 'function' ? initial() : initial; return [states[index], (next: unknown) => { states[index] = typeof next === 'function' ? next(states[index]) : next; }]; },
+    useRef: (initial: unknown) => { const index = cursor++; if (!(index in states)) states[index] = { current: initial }; return states[index]; },
+  };
+  const requireStub = (name: string) => {
     if (name === './samplingSettings.css') return {};
     if (name === 'react/jsx-runtime') return jsxRuntime;
     if (name === 'lucide-react') return { Trash2: 'Trash2' };
-    if (name === 'react') return {
-      useId: () => 'test',
-      useEffect: (effect: () => void) => { const index = cursor++; if (!(index in states)) { states[index] = true; effect(); } },
-      useState: (initial: unknown) => { const index = cursor++; if (!(index in states)) states[index] = typeof initial === 'function' ? initial() : initial; return [states[index], (next: unknown) => { states[index] = typeof next === 'function' ? next(states[index]) : next; }]; },
-      useRef: (initial: unknown) => { const index = cursor++; if (!(index in states)) states[index] = { current: initial }; return states[index]; },
-    };
+    if (name === 'react') return reactStub;
     if (name === '@/lib/sampling') return domainExports;
-    if (name === '@/lib/tableStyles') return { BOM_TABLE: 'bom-table', BOM_TABLE_CARD: 'bom-card', BOM_TABLE_CONTENT: 'p-0' };
+    if (name === '@/lib/samplingBom') return bomDomain;
     if (name === '@/services/samplingMedia') return { samplingMediaUrl: () => null, resolveSamplingMediaUrl: overrides.resolveSamplingMediaUrl ?? (async () => null), uploadSamplingMedia: overrides.uploadSamplingMedia ?? (async () => ({ data: null, error: new Error('503 Sampling upload unavailable') })) };
     if (name === '@/services/samplingProofPola') return { uploadProofPola: overrides.uploadProofPola ?? assert.fail, resolveProofPola: overrides.resolveProofPola ?? (async () => null) };
     if (name === '@/services/materialCatalog') return { list: async () => ({ data: catalog, error: null }) };
     if (name === '@/lib/draftDiscussion') return { createDraftDiscussionId: () => `local-safe-id-${++nextId}` };
     if (name.startsWith('@/components/ui/')) return new Proxy({}, { get: (_, key) => String(key) });
+    if (name === '@/components/Table/DataTable') return { DataTable: renderDataTableStub };
     if (name === './SamplingMediaField') return { SamplingMediaField: renderSamplingMediaField, SamplingMediaPreview: renderSamplingMediaPreview };
     if (name === '@/components/AppDatePicker') return { AppDatePicker: renderAppDatePickerStub };
     throw new Error(`Unexpected import ${name}`);
+  };
+  const bomExports: Record<string, unknown> = {};
+  vm.runInNewContext(ts.transpileModule(readFileSync(new URL('../src/components/Sampling/SamplingBomTable.tsx', import.meta.url), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+  }).outputText, { exports: bomExports, require: requireStub });
+  const exports: Record<string, (props: unknown) => Element> = {};
+  vm.runInNewContext(ts.transpileModule(readFileSync(new URL('../src/components/Sampling/SamplingAttemptPanel.tsx', import.meta.url), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+  }).outputText, { exports, Error, URL: { createObjectURL: (file: File) => `blob:${file.name}`, revokeObjectURL() {} }, require: (name: string) => {
+    if (name === './SamplingBomTable') return bomExports;
+    return requireStub(name);
   } });
   const props = { request, role: 'owner', pending: false, onStartAttempt() {}, onDecision() {}, onSaveBom() {}, onConfirmBom() {}, ...overrides };
   return () => {
@@ -79,8 +119,9 @@ function elements(node: unknown): Element[] {
   const element = node as Element;
   if (element.type === renderSamplingMediaPreview) return elements(renderSamplingMediaPreview(element.props));
   if (element.type === renderSamplingMediaField) return elements(renderSamplingMediaField(element.props));
-  if (typeof element.type === 'function' && element.type.name === 'SamplingMediaPreview') return elements((element.type as (props: unknown) => unknown)(element.props));
+  if (typeof element.type === 'function' && (element.type.name === 'SamplingMediaPreview' || element.type.name === 'SamplingBomTable')) return elements((element.type as (props: unknown) => unknown)(element.props));
   if (element.type === renderAppDatePickerStub) return elements(renderAppDatePickerStub(element.props));
+  if (element.type === renderDataTableStub) return elements(renderDataTableStub(element.props));
   return [element, ...elements(element.props.children)];
 }
 function text(node: unknown): string {
@@ -109,7 +150,7 @@ test('saved stage facts use labeled readonly normal Inputs in historical, restri
   for (const viewStage of ['PROGRESS', 'WAITING_CONFIRMATION', 'COMPLETED']) {
     for (const pending of [false, true]) {
       const tree = harness(request, { viewStage, pending })();
-      const expected = viewStage === 'PROGRESS' ? [['completion-date', '2026-11-13']] : [['pola-master', 'Pattern Progress Waiting Confirmation Completed'], ['decision', 'Approved'], ['source', 'Client'], ...(viewStage === 'COMPLETED' ? [['completion-date', '2026-11-13']] : [])];
+      const expected = viewStage === 'PROGRESS' ? [['completion-date', '2026-11-13']] : [['pola-master', 'Pattern Progress Waiting Confirmation Completed'], ['decision', 'Approved'], ...(viewStage === 'COMPLETED' ? [['completion-date', '2026-11-13']] : [])];
       for (const [suffix, value] of expected) {
         const input = elements(tree).find(item => item.type === 'Input' && item.props.id === `test-${suffix}`);
         assert.ok(input, suffix); assert.equal(input.props.value, value); assert.equal(input.props.readOnly, true);
@@ -118,7 +159,7 @@ test('saved stage facts use labeled readonly normal Inputs in historical, restri
       }
     }
   }
-  for (const [current, viewStage, suffixes] of [[progress, 'PROGRESS', ['completion-date']], [waiting, 'WAITING_CONFIRMATION', ['pola-master', 'decision', 'source']]] as const) {
+  for (const [current, viewStage, suffixes] of [[progress, 'PROGRESS', ['completion-date']], [waiting, 'WAITING_CONFIRMATION', ['pola-master', 'decision']]] as const) {
     const tree = harness(current, { role: 'staff', viewStage })();
     for (const suffix of suffixes) {
       const input = elements(tree).find(item => item.type === 'Input' && item.props.id === `test-${suffix}`);
@@ -136,6 +177,7 @@ test('review and completion fields render exactly the standard Kode Client Input
       if (name === './samplingSettings.css') return {};
       if (name === 'react/jsx-runtime') return jsxRuntime;
       if (name in dependencies) return dependencies[name];
+      if (name === '@/components/AppDatePicker') return { AppDatePicker: () => null };
       if (name.startsWith('@/components/ui/')) return new Proxy({}, { get: (_, key) => String(key) });
       throw new Error(`Unexpected import ${name}`);
     } });
@@ -206,9 +248,13 @@ test('Waiting omits redundant BOM explanations while preserving saved values, co
     }
   }
   const editable = harness(saved)();
-  assert.ok(elements(editable).some(item => item.type === 'Select' && item.props.value === 'CLIENT'));
+  assert.ok(!elements(editable).some(item => item.type === 'Select' && item.props.value === 'CLIENT'));
+  assert.ok(!elements(editable).some(item => String(item.props['aria-label']).startsWith('Sumber material')));
   assert.ok(elements(editable).some(item => item.props['aria-label'] === 'Kategori baris 1'));
-  assert.ok(elements(editable).some(item => item.props['aria-label'] === 'Qty per pcs baris 1' && item.props.value === 1.5));
+  const qtyInput = elements(editable).find(item => item.props['aria-label'] === 'Qty per pcs baris 1');
+  assert.ok(qtyInput, 'Qty per pcs editable');
+  assert.equal(qtyInput!.props.value, '1.5');
+  assert.equal(elements(editable).find(item => item.props['aria-label'] === 'Unit baris 1')?.props.value, 'm');
   button(editable, 'Konfirmasi BOM revisi 1');
   const waived = { ...waiting, attempts: waiting.attempts.map(attempt => ({ ...attempt, evidenceWaivedForTesting: true, evidenceWaivedBy: 'tester', evidenceWaivedAt: audit.recordedAt })) };
   const waivedTree = harness(waived)();
@@ -248,7 +294,7 @@ function choose(select: Element, value: string) {
   (select.props.onValueChange as (value: string) => void)(value);
 }
 
-test('Waiting opens a three-column editable blank row without source or saved approval', () => {
+test('Waiting opens a three-column editable blank row with editable qty and unit, not a fake 1', () => {
   for (const request of [waiting, approved]) {
     const render = harness(request);
     const section = field(render(), 'BOM per pcs');
@@ -258,7 +304,9 @@ test('Waiting opens a three-column editable blank row without source or saved ap
     assert.deepEqual(elements(cells[0]).filter(item => item.type === 'SelectItem').map(text),
       ['FABRIC', 'LABEL BRAND', 'BENANG JAHIT', 'BENANG OBRAS', 'RESLETING', 'KANCING', 'RENDA', 'PITA', 'KAIN KERAS', 'HAK KAIT', 'KARET']);
     assert.equal(field(cells[1], 'Nama baris 1').props.value, '');
-    assert.equal(field(cells[2], 'Qty per pcs baris 1').props.value, '');
+    const qty = field(cells[2], 'Qty per pcs baris 1');
+    assert.equal(qty.props.value, '');
+    assert.equal(qty.props.placeholder, '—');
     assert.equal(field(cells[2], 'Unit baris 1').props.value, 'pcs');
     assert.equal(text(field(cells[2], 'Hapus BOM baris 1')), '');
     assert.equal(button(render(), request === waiting ? 'Simpan draft Waiting' : 'Simpan revisi BOM').props.disabled, true);
@@ -276,28 +324,21 @@ function categoryControl(tree: Element) {
   return category;
 }
 
-test('unsourced entries survive choosing Client and only valid nonempty rows save before approval', async () => {
+test('names-only entries derive unit from category and save with null qty and CLIENT convention', async () => {
   const calls: unknown[][] = [];
   const render = harness(waiting, { onSaveBom: (...args: unknown[]) => calls.push(args) });
   for (const category of ['FABRIC', 'BENANG JAHIT', 'BENANG OBRAS', 'RENDA', 'PITA', 'KARET', 'KANCING']) {
     choose(categoryControl(render()), category);
     assert.equal(field(render(), 'Unit baris 1').props.value, category === 'KANCING' ? 'pcs' : 'm');
-  }
-  change(render(), 'Nama baris 1', ' Pearl ');
-  change(render(), 'Unit baris 1', 'set');
-  change(render(), 'Qty per pcs baris 1', '0.25');
-  assert.equal(button(render(), 'Simpan draft Waiting').props.disabled, true);
-  choose(selectFor(render(), 'test-source'), 'CLIENT');
-  for (const value of ['0', '-1', '']) {
-    change(render(), 'Qty per pcs baris 1', value);
+    assert.equal(field(render(), 'Qty per pcs baris 1').props.value, '');
     assert.equal(button(render(), 'Simpan draft Waiting').props.disabled, true);
   }
-  change(render(), 'Qty per pcs baris 1', '0.25');
-  click(button(render(), 'Tambah material'));
+  choose(categoryControl(render()), 'KANCING');
+  change(render(), 'Nama baris 1', ' Pearl ');
   assert.equal(button(render(), 'Simpan draft Waiting').props.disabled, false);
   click(button(render(), 'Simpan draft Waiting'));
   await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(structuredClone(calls), [[[{ id: 'local-safe-id-1', category: 'KANCING', materialId: 'Pearl', quantity: 0.25, unit: 'set' }], 'CLIENT']]);
+  assert.deepEqual(structuredClone(calls), [[[{ id: 'local-safe-id-1', category: 'KANCING', materialId: 'Pearl', quantity: null, unit: 'pcs' }], 'CLIENT']]);
   assert.equal(button(render(), 'Submit').props.disabled, true);
 });
 
@@ -305,7 +346,6 @@ test('dirty BOM blocks decision and Waiting save even for captured handlers; del
   const calls: string[] = [];
   const request = { ...waiting, requestDetails: { materialSource: 'CLIENT' as const, size: 'M', requestDate: '2026-11-01', materials: [], additionalItems: '' } };
   const render = harness(request, { onDecision: () => calls.push('decision'), onSaveWaitingDetails: () => calls.push('waiting') });
-  assert.equal(selectFor(render(), 'test-source').props.value, 'CLIENT');
   const decision = button(render(), 'Submit');
   const pola = elements(render()).find(item => item.props.id === 'test-pola-master')!;
   (pola.props.onChange as (event: unknown) => void)({ target: { value: 'Master' } });
@@ -350,55 +390,74 @@ test('saved historical and completed BOM tables retain values without edit contr
   }
 });
 
-test('Konveksi picker uses active master records and snapshots category/unit without editable manual fields', async () => {
+test('historical Konveksi BOM remains read-only with stored names, quantities and units', () => {
   const source = structuredClone(saved);
   Object.assign(source.attempts[0].bomRevisions[0], { materialSource: 'KONVEKSI' });
+  const completed = confirmSamplingBom(source, { expectedRevision: 3, attemptId: 'attempt', bomRevision: 1, role: 'owner', audit });
+  const tree = harness(completed, { viewStage: 'COMPLETED' })();
+  const table = elements(tree).find(item => item.type === 'Table');
+  assert.ok(table);
+  assert.ok(text(table).includes('Fabric'));
+  assert.ok(text(table).includes('fabric'));
+  assert.ok(text(table).includes('1.5'));
+  assert.ok(text(table).includes('m'));
+  assert.equal(elements(table).some(item => item.type === 'Input' || item.type === 'Button'), false);
+  assert.equal(elements(tree).some(item => String(item.props['aria-label']).startsWith('Sumber material') || item.props.id === 'test-source'), false);
+});
+
+test('editing a historical BOM line keeps its stored quantity and saves free text with CLIENT convention', async () => {
   const calls: unknown[][] = [];
-  const render = harness(source, { onSaveBom: (...args: unknown[]) => { calls.push(args); } }, [
-    { id: 'catalog', materialId: 'MASTER', name: 'Master fabric', category: 'Fabric', unit: 'yard', active: true },
-    { id: 'inactive', materialId: 'INACTIVE', name: 'Old', category: 'FABRIC', unit: 'm', active: false },
-    { id: 'other', materialId: 'OTHER', name: 'Other', category: 'PITA', unit: 'm', active: true },
-  ]);
-  render();
-  await new Promise(resolve => setImmediate(resolve));
-  const items = elements(render()).filter(item => item.type === 'CommandItem');
-  assert.equal(items.length, 1);
-  (items[0].props.onSelect as () => void)();
-  const tree = render();
-  assert.equal(elements(tree).some(item => item.type === 'Input' && ['Kategori baris 1', 'Unit baris 1', 'Nama baris 1'].includes(String(item.props['aria-label']))), false);
-  assert.equal(text(field(tree, 'Nama baris 1')), 'Master fabric');
-  assert.ok(text(tree).includes('yard'));
-  click(button(tree, 'Simpan revisi BOM'));
+  const render = harness(saved, { onSaveBom: (...args: unknown[]) => { calls.push(args); } });
+  assert.equal(elements(render()).some(item => String(item.props['aria-label']).startsWith('Sumber material') || item.props.id === 'test-source'), false);
+  change(render(), 'Nama baris 1', ' Katun ');
+  assert.equal(button(render(), 'Konfirmasi BOM').props.disabled, true);
+  click(button(render(), 'Simpan revisi BOM'));
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(calls.length, 1);
-  assert.equal(calls[0][1], 'KONVEKSI');
-  assert.deepEqual(structuredClone(calls[0][0]), [{ id: 'line', category: 'Fabric', materialId: 'MASTER', quantity: 1.5, unit: 'yard' }]);
+  assert.equal(calls[0][1], 'CLIENT');
+  assert.deepEqual(structuredClone(calls[0][0]), [{ id: 'line', category: 'Fabric', materialId: 'Katun', quantity: 1.5, unit: 'm' }]);
 });
 
-test('source switch requires explicit destructive confirmation, clears rows and never reinterprets manual data', () => {
-  const render = harness(saved);
-  const select = elements(render()).find(item => item.type === 'Select' && item.props.value === 'CLIENT');
-  assert.ok(select);
-  (select.props.onValueChange as (value: string) => void)('KONVEKSI');
-  assert.ok(elements(render()).some(item => item.props['aria-label'] === 'Kategori baris 1'));
-  const confirm = elements(render()).find(item => item.type === 'AlertDialogAction');
-  assert.ok(confirm);
-  click(confirm);
-  assert.equal(field(render(), 'Kategori baris 1').props.title, '');
-  assert.equal(field(render(), 'Nama baris 1').props.disabled, true);
-  assert.equal(button(render(), 'Simpan revisi BOM').props.disabled, true);
-  assert.equal(button(render(), 'Konfirmasi BOM').props.disabled, true);
+test('editing per-piece Qty and Unit saves the actual values for downstream PO autofill', async () => {
+  const calls: unknown[][] = [];
+  const render = harness(saved, { onSaveBom: (...args: unknown[]) => { calls.push(args); } });
+  change(render(), 'Qty per pcs baris 1', '2,5');
+  change(render(), 'Unit baris 1', ' yard ');
+  assert.equal(button(render(), 'Simpan revisi BOM').props.disabled, false);
+  click(button(render(), 'Simpan revisi BOM'));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls.length, 1);
+  assert.deepEqual(structuredClone(calls[0][0]), [{ id: 'line', category: 'Fabric', materialId: 'fabric', quantity: 2.5, unit: 'yard' }]);
 });
 
-test('legacy source is unknown and cannot be saved as a new draft without explicit source/category', () => {
+test('clearing a per-piece Qty persists an explicit null, never a fabricated 1', async () => {
+  const calls: unknown[][] = [];
+  const render = harness(saved, { onSaveBom: (...args: unknown[]) => { calls.push(args); } });
+  change(render(), 'Qty per pcs baris 1', '');
+  assert.equal(field(render(), 'Qty per pcs baris 1').props.value, '');
+  click(button(render(), 'Simpan revisi BOM'));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls.length, 1);
+  assert.equal((calls[0][0] as { quantity: unknown }[])[0].quantity, null);
+});
+
+test('legacy BOM without category cannot save until category is chosen; missing source uses CLIENT convention', async () => {
   const legacy = structuredClone(saved);
   const revision = legacy.attempts[0].bomRevisions[0];
   Reflect.deleteProperty(revision, 'materialSource');
   Reflect.deleteProperty(revision.lines[0], 'category');
-  const render = harness(legacy);
+  const calls: unknown[][] = [];
+  const render = harness(legacy, { onSaveBom: (...args: unknown[]) => { calls.push(args); } });
   assert.equal(button(render(), 'Simpan revisi BOM').props.disabled, true);
   assert.ok(!text(render()).includes('legacy'));
   assert.ok(elements(render()).some(item => item.type === 'Select' && item.props.value === ''));
+  choose(categoryControl(render()), 'FABRIC');
+  assert.equal(button(render(), 'Simpan revisi BOM').props.disabled, false);
+  click(button(render(), 'Simpan revisi BOM'));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][1], 'CLIENT');
+  assert.deepEqual(structuredClone(calls[0][0]), [{ id: 'line', category: 'FABRIC', materialId: 'fabric', quantity: 1.5, unit: 'm' }]);
 });
 
 test('selected stages show distinct content and historical stages are read-only', () => {
@@ -449,14 +508,13 @@ test('saved BOM can confirm exact revision; edits block confirmation until paren
   const calls: unknown[][] = [];
   const render = harness(saved, { onSaveBom: (...args: unknown[]) => { calls.push(args); } });
   assert.equal(button(render(), 'Konfirmasi BOM').props.disabled, false);
-  const quantity = elements(render()).find(item => item.props['aria-label'] === 'Qty per pcs baris 1');
-  assert.ok(quantity);
-  (quantity.props.onChange as (event: unknown) => void)({ target: { value: '2' } });
+  change(render(), 'Nama baris 1', 'Katun');
   assert.equal(button(render(), 'Konfirmasi BOM').props.disabled, true);
   click(button(render(), 'Simpan revisi BOM'));
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(calls.length, 1);
-  assert.equal((calls[0][0] as { quantity: number }[])[0].quantity, 2);
+  assert.equal((calls[0][0] as { materialId: string; quantity: number }[])[0].materialId, 'Katun');
+  assert.equal((calls[0][0] as { quantity: number }[])[0].quantity, 1.5);
   assert.equal(button(render(), 'Konfirmasi BOM').props.disabled, true);
 });
 
@@ -492,9 +550,7 @@ test('Finance can manually start/retry, record decisions, save BOM edits and con
 
   const saves: unknown[][] = [];
   const edit = harness(saved, { role: 'finance', onSaveBom: (...args: unknown[]) => { saves.push(args); } });
-  const quantity = elements(edit()).find(item => item.props['aria-label'] === 'Qty per pcs baris 1');
-  assert.ok(quantity);
-  (quantity.props.onChange as (event: unknown) => void)({ target: { value: '2' } });
+  change(edit(), 'Nama baris 1', 'Linen');
   assert.equal(button(edit(), 'Konfirmasi BOM').props.disabled, true);
   click(button(edit(), 'Simpan revisi BOM'));
   await new Promise(resolve => setImmediate(resolve));
@@ -502,8 +558,8 @@ test('Finance can manually start/retry, record decisions, save BOM edits and con
   const savedLines = saves[0][0] as { id: string; materialId: string; quantity: number; unit: string }[];
   assert.equal(savedLines.length, 1);
   assert.equal(savedLines[0].id, 'line');
-  assert.equal(savedLines[0].materialId, 'fabric');
-  assert.equal(savedLines[0].quantity, 2);
+  assert.equal(savedLines[0].materialId, 'Linen');
+  assert.equal(savedLines[0].quantity, 1.5);
   assert.equal(savedLines[0].unit, 'm');
 
   const confirmations: unknown[][] = [];
@@ -774,13 +830,10 @@ test('Waiting saves a combined draft or submits all edits once, without confirmi
   assert.equal(elements(render()).filter(item => item.type === 'Button' && text(item) === 'Submit').length, 1);
   const stale = button(render(), 'Submit');
   changeWork(render(), '-pola-master', { value: 'Master pattern text' });
-  choose(selectFor(render(), 'test-source'), 'CLIENT');
   choose(categoryControl(render()), 'BENANG JAHIT');
   change(render(), 'Nama baris 1', ' Nylon ');
-  assert.equal(button(render(), 'Submit').props.disabled, true);
-  change(render(), 'Qty per pcs baris 1', '0.5');
   click(stale);
-  const draft = { proofPola: null, polaMaster: 'Master pattern text', lines: [{ id: 'local-safe-id-1', category: 'BENANG JAHIT', materialId: 'Nylon', quantity: 0.5, unit: 'm' }], materialSource: 'CLIENT', decision: null, note: '' };
+  const draft = { proofPola: null, polaMaster: 'Master pattern text', lines: [{ id: 'local-safe-id-1', category: 'BENANG JAHIT', materialId: 'Nylon', quantity: null, unit: 'm' }], materialSource: 'CLIENT', decision: null, note: '' };
   assert.equal(button(render(), 'Simpan draft Waiting').props.disabled, false);
   click(button(render(), 'Simpan draft Waiting'));
   await flush();

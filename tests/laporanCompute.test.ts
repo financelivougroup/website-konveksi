@@ -56,21 +56,6 @@ function sewing(over: Record<string, unknown> = {}) {
   };
 }
 
-function kancing(over: Record<string, unknown> = {}) {
-  return {
-    id: 'k-1',
-    workOrderId: 'wo-1',
-    workCode: 'WC-1',
-    picKancing: 'Siti',
-    qtyKancing: 20,
-    tanggalLaporan: '2026-08-06',
-    inputBy: 'admin',
-    inputAt: '2026-08-06',
-    imageName: null,
-    ...over,
-  };
-}
-
 function finishing(over: Record<string, unknown> = {}) {
   return {
     id: 'f-1',
@@ -126,7 +111,7 @@ test('warna/size kosong di work order → string kosong, bukan "undefined"', () 
 });
 
 test('bukti null → string kosong, bukan "null"', () => {
-  const rows = buildLaporanRows('kancing', [kancing()], [wo()]);
+  const rows = buildLaporanRows('jahit', [sewing({ imageName: null })], [wo()]);
   assert.equal(rows[0].bukti, '');
 });
 
@@ -176,7 +161,7 @@ test('kolom produk hanya nama produk — kode work order tidak ikut', () => {
 });
 
 test('qty non-numerik tidak menghasilkan NaN', () => {
-  const rows = buildLaporanRows('kancing', [kancing({ qtyKancing: undefined })], [wo()]);
+  const rows = buildLaporanRows('jahit', [sewing({ qtySelesai: undefined })], [wo()]);
   assert.equal(rows[0].qty, 0);
   assert.ok(Number.isFinite(summarizeLaporan(rows).totalQty));
 });

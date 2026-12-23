@@ -15,7 +15,6 @@ import { Landing } from '@/pages/Landing';
 import ProductionMonitoring from '@/pages/ProductionMonitoring';
 import SewingEntryForm from '@/pages/SewingEntryForm';
 import FinishingEntryForm from '@/pages/FinishingEntryForm';
-import KancingEntryForm from '@/pages/KancingEntryForm';
 import InvoicingPage from '@/pages/InvoicingPage';
 import { PlanningProduksiPage } from '@/pages/PlanningProduksiPage';
 import { ComplainPenaltiPage } from '@/pages/ComplainPenaltiPage';
@@ -24,7 +23,6 @@ import { RegisterHargaPage } from '@/pages/RegisterHargaPage';
 import { DeliveryPage } from '@/pages/DeliveryPage';
 import { MaterialInventoryPage } from '@/pages/MaterialInventoryPage';
 import { RegisterMaterialPage } from '@/pages/RegisterMaterialPage';
-import { RegisterProductPage } from '@/pages/RegisterProductPage';
 import { PancakeStockPage } from '@/pages/PancakeStockPage';
 import { KategoriBiayaPage } from '@/pages/KategoriBiayaPage';
 import { ExpensePage } from '@/pages/ExpensePage';
@@ -34,8 +32,9 @@ import StockMonitoringPage from '@/pages/StockMonitoringPage';
 import ReceiveBarangPage from '@/pages/ReceiveBarangPage';
 import ProfitLossPage from '@/pages/ProfitLossPage';
 import { SamplingPage } from '@/pages/SamplingPage';
-import { SidebarProvider, SidebarInset, SidebarTrigger } from '@/components/ui/sidebar';
+import { SidebarProvider, SidebarInset } from '@/components/ui/sidebar';
 import { AppSidebar } from '@/components/Layout/AppSidebar';
+import { MobilePageTitleProvider, MobilePageTitleFallback } from '@/components/Layout/MobilePageTitle';
 import { AuthGate } from '@/components/Auth/AuthGate';
 import { TopBar } from '@/components/Layout/TopBar';
 import { ViewTabs } from '@/components/Layout/ViewTabs';
@@ -167,7 +166,7 @@ function AuthenticatedApp({ access, qrUnresolved, setQrUnresolved }: {
   const productionLimit = moduleLimit(access, 'production-monitoring');
   const receiveLimit = moduleLimit(access, 'receive-barang');
   const expenseLimit = moduleLimit(access, 'expense');
-  const denied = !canOpen(activeView) || (productionLimit === 'view' && ['order-entry', 'sewing-entry', 'kancing-entry', 'finishing-entry'].includes(activeView));
+  const denied = !canOpen(activeView) || (productionLimit === 'view' && ['order-entry', 'sewing-entry', 'finishing-entry'].includes(activeView));
   const [activityVisible, setActivityVisible] = useState(false);
   const activity = denied ? null : activityScope(activeView,profile.role);
   const closeActivity = useCallback(() => {
@@ -245,7 +244,7 @@ function AuthenticatedApp({ access, qrUnresolved, setQrUnresolved }: {
     }));
   }, [updateModuleViews]);
 
-  const isPipelineView = denied || warehouse || accessPage || diSampling || samplingUnresolved || qrOperatorActive || qrActive || currentView === 'production-monitoring' || currentView === 'sewing-entry' || currentView === 'finishing-entry' || currentView === 'kancing-entry';
+  const isPipelineView = denied || warehouse || accessPage || diSampling || samplingUnresolved || qrOperatorActive || qrActive || currentView === 'production-monitoring' || currentView === 'sewing-entry' || currentView === 'finishing-entry';
   const mv = isPipelineView ? { views: [], tabSettings: {} } : getModuleViews(currentView);
   const settings = isPipelineView ? makeDefaultSettings('production-monitoring') : getSettings(currentView, currentViewTab);
   const isCombinedView = !isPipelineView && currentView === 'production-data';
@@ -746,23 +745,24 @@ function AuthenticatedApp({ access, qrUnresolved, setQrUnresolved }: {
                   header tiap halaman, jadi bilah itu hanya memakan tinggi dan
                   menambah padding kiri-kanan di atas padding halaman sendiri.
 
-                  SidebarTrigger TIDAK ikut dihapus di mobile: di sana sidebar
-                  dirender sebagai `Sheet` dan tombol ini satu-satunya pembukanya.
-                  Di desktop sidebar adalah rail ikon tetap 64px tanpa panel
-                  menetap dan tanpa toggle, jadi tidak perlu bilah sama sekali —
-                  karena itu bar-nya `md:hidden`. */}
-              <header className="flex h-11 shrink-0 items-center border-b px-1 md:hidden">
-                <SidebarTrigger />
-              </header>
-              {/* Pembungkus ini SENGAJA tanpa padding: setiap halaman sudah punya
-                  `px-6 pt-3` sendiri. Dulu di sini ada `p-4 pt-0`, yang berarti
-                  padding pembungkus (16px) DITAMBAHKAN di atas padding halaman —
-                  total 48px kiri-kanan saat halaman masih memakai `px-8`. Itu
-                  sumber utama ruang kosong yang dikeluhkan user. `gap-4` juga
-                  dihapus: anak-anaknya (TopBar, ViewTabs, Toolbar, SearchBar,
-                  DataTable) memang dirancang menempel, bukan berjarak. */}
-              <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
-              <PageActivityContext.Provider value={activityControls}>
+                  Bar mobile `h-11` berisi SidebarTrigger juga dihapus: di mobile
+                  sidebar tetap dirender sebagai `Sheet`, tetapi pembukanya kini
+                  judul halaman sendiri lewat `MobilePageTitle` (lihat
+                  `components/Layout/MobilePageTitle.tsx`). Halaman tanpa judul
+                  memakai baris fallback ringkas di bawah, dan baris itu hilang
+                  begitu ada judul yang terpasang — tidak pernah dobel. Desktop
+                  tetap rail ikon 64px tanpa toggle. */}
+              <MobilePageTitleProvider>
+                <MobilePageTitleFallback />
+                {/* Pembungkus ini SENGAJA tanpa padding: setiap halaman sudah punya
+                    `px-6 pt-3` sendiri. Dulu di sini ada `p-4 pt-0`, yang berarti
+                    padding pembungkus (16px) DITAMBAHKAN di atas padding halaman —
+                    total 48px kiri-kanan saat halaman masih memakai `px-8`. Itu
+                    sumber utama ruang kosong yang dikeluhkan user. `gap-4` juga
+                    dihapus: anak-anaknya (TopBar, ViewTabs, Toolbar, SearchBar,
+                    DataTable) memang dirancang menempel, bukan berjarak. */}
+                <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
+                <PageActivityContext.Provider value={activityControls}>
               <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
                 {denied ? <p className="p-6 text-sm" role="alert">Tidak ada akses ke modul ini. Pilih modul lain dari menu.</p>
                   : activeView === 'approval-center' ? <ApprovalPanel key={profile.id} onOpen={item => {
@@ -775,7 +775,7 @@ function AuthenticatedApp({ access, qrUnresolved, setQrUnresolved }: {
                   <Suspense fallback={<p className="px-6 py-4 text-sm text-muted-foreground" role="status">Memuat stasiun QR…</p>}>
                     <QrOperator onUnresolvedChange={setQrUnresolved} />
                   </Suspense>
-                ) : (diSampling || samplingUnresolved) ? <SamplingPage allowDelete={moduleLimit(access, 'sampling') === 'full'} onUnresolvedChange={setSamplingUnresolved} readOnly={access.rules.sampling === 'view'} /> : qrActive && QrPrototype ? (
+                ) : (diSampling || samplingUnresolved) ? <SamplingPage canOpenRegister={allowed(access, 'master-product')} registerAccess={moduleLimit(access, 'master-product')} onUnresolvedChange={setSamplingUnresolved} readOnly={access.rules.sampling === 'view'} /> : qrActive && QrPrototype ? (
                   <Suspense fallback={<p className="px-6 py-4 text-sm text-muted-foreground" role="status">Memuat prototipe QR…</p>}>
                     <QrPrototype />
                   </Suspense>
@@ -783,7 +783,6 @@ function AuthenticatedApp({ access, qrUnresolved, setQrUnresolved }: {
                 {/* All views rendered inside consistent wrapper */}
                 {currentView === 'sewing-entry' && <SewingEntryForm onBack={() => setCurrentViewState('production-monitoring')} />}
                 {currentView === 'finishing-entry' && <FinishingEntryForm onBack={() => setCurrentViewState('production-monitoring')} />}
-                {currentView === 'kancing-entry' && <KancingEntryForm onBack={() => setCurrentViewState('production-monitoring')} />}
                 {currentView === 'production-monitoring' && (
                   <ProductionMonitoring
                     key={productionLimit}
@@ -795,7 +794,6 @@ function AuthenticatedApp({ access, qrUnresolved, setQrUnresolved }: {
                     onClearPoJump={clearPoJump}
                     onOpenSewingEntry={() => setCurrentViewState('sewing-entry')}
                     onOpenFinishingEntry={() => setCurrentViewState('finishing-entry')}
-                    onOpenKancingEntry={() => setCurrentViewState('kancing-entry')}
                     onOpenReceiveBarang={(orderId) => { if (!canOpen('receive-barang')) { showToast('Tidak ada akses ke modul ini.', 'error'); return; } setReceiveTarget(orderId); setCurrentViewState('receive-barang'); }}
                   />
                 )}
@@ -809,7 +807,6 @@ function AuthenticatedApp({ access, qrUnresolved, setQrUnresolved }: {
                 {currentView === 'delivery' && <DeliveryPage access={moduleLimit(access, 'delivery')} />}
                 {currentView === 'material-inventory' && <MaterialInventoryPage initialCount={approvalJump?.kind === 'STOCK' ? approvalJump.id : undefined} access={moduleLimit(access, 'material-inventory')} />}
                 {currentView === 'register-material' && <RegisterMaterialPage access={moduleLimit(access, 'register-material')} />}
-                {currentView === 'master-product' && <RegisterProductPage access={moduleLimit(access, 'master-product')} />}
                 {currentView === 'pancake' && <PancakeStockPage access={moduleLimit(access, 'pancake')} />}
                 {currentView === 'kategori-biaya' && <KategoriBiayaPage access={moduleLimit(access, 'kategori-biaya')} />}
                 {currentView === 'expense' && <ExpensePage initialApproval={approvalJump && ['EXPENSE','PROCUREMENT'].includes(approvalJump.kind) ? approvalJump.id : undefined} key={`${profile.role}:${expenseLimit}`} access={expenseLimit} />}
@@ -820,7 +817,7 @@ function AuthenticatedApp({ access, qrUnresolved, setQrUnresolved }: {
                 {currentView === 'profit-loss' && <ProfitLossPage />}
 
                 {/* DataTable pages with toolbar - only for views not listed above */}
-                {!['sewing-entry', 'finishing-entry', 'kancing-entry', 'production-monitoring', 'invoicing', 'order-entry', 'planning-produksi', 'complain-penalti', 'target-jahit', 'register-penjahit', 'register-client', 'register-harga', 'delivery', 'material-inventory', 'register-material', 'master-product', 'pancake', 'kategori-biaya', 'expense', 'vendor', 'contact', 'laporan-target-jahit', 'stock-monitoring', 'receive-barang', 'profit-loss'].includes(currentView) && (
+                {!['sewing-entry', 'finishing-entry', 'production-monitoring', 'invoicing', 'order-entry', 'planning-produksi', 'complain-penalti', 'target-jahit', 'register-penjahit', 'register-client', 'register-harga', 'delivery', 'material-inventory', 'register-material', 'master-product', 'pancake', 'kategori-biaya', 'expense', 'vendor', 'contact', 'laporan-target-jahit', 'stock-monitoring', 'receive-barang', 'profit-loss'].includes(currentView) && (
                   <>
                     <TopBar onRefresh={handleRefresh} onAddNew={handleAddNew} />
                     <ViewTabs
@@ -972,6 +969,7 @@ function AuthenticatedApp({ access, qrUnresolved, setQrUnresolved }: {
                 <PageActivity key={activeView} {...activity} onClose={closeActivity} />
               </aside>}
               </div>
+              </MobilePageTitleProvider>
             </SidebarInset>
           </SidebarProvider>
       )}

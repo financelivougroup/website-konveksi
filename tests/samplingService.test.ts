@@ -172,6 +172,28 @@ test('draft receipt source and category must exactly match submitted snapshots',
   }
 });
 
+test('names-only BOM lines send explicit null quantity and preserve historical numbers', async () => {
+  const namesOnly = [{ id: 'DSC-opaque', category: 'FABRIC', materialId: 'Katun', quantity: null, unit: 'm' }];
+  const namesDrafted = { ...approved, revision: 3, attempts: [{ ...approved.attempts[0], bomRevisions: [{ revision: 1, materialSource: 'CLIENT', lines: namesOnly, confirmation: null }] }] };
+  const input = { ...target, expectedRevision: 2, expectedBomRevision: 0, materialSource: 'CLIENT' as const, lines: namesOnly };
+  const h = harness([ok(resultFor(namesDrafted)), ok(namesDrafted)]);
+  assert.equal((await h.service.saveBomDraft(input)).error, null);
+  assert.deepEqual(plain((h.calls[0].args as { p_input: { lines: unknown[] } }).p_input.lines), namesOnly);
+
+  // Omitting quantity normalizes to the explicit null key required by the RPC.
+  const omitted = { ...target, expectedRevision: 2, expectedBomRevision: 0, materialSource: 'CLIENT' as const, lines: [{ id: 'DSC-opaque', category: 'FABRIC', materialId: 'Katun', unit: 'm' }] };
+  const omittedHarness = harness([ok(resultFor(namesDrafted)), ok(namesDrafted)]);
+  assert.equal((await omittedHarness.service.saveBomDraft(omitted)).error, null);
+  assert.equal((omittedHarness.calls[0].args as { p_input: { lines: { quantity: unknown }[] } }).p_input.lines[0].quantity, null);
+
+  // Existing readback with a positive historical quantity and a missing key both parse.
+  assert.equal((await harness([ok(completed)]).service.get(requestId)).data?.attempts[0].bomRevisions[0].lines[0].quantity, 1.5);
+  const missingQuantity = { ...completed, attempts: [{ ...completed.attempts[0], bomRevisions: [{ revision: 1, materialSource: 'CLIENT', lines: [{ id: 'DSC-opaque', category: 'Fabric', materialId: 'Katun', unit: 'm' }], confirmation: audit }] }] };
+  const legacyRead = await harness([ok(missingQuantity)]).service.get(requestId);
+  assert.equal(legacyRead.error, null);
+  assert.equal(legacyRead.data?.attempts[0].bomRevisions[0].lines[0].quantity, null);
+});
+
 test('get/list/actionGet use exact read contracts, including empty arrays and nullable receipt', async () => {
   const input = { clientId: null, stage: null, afterRequestId: null, limit: 1 };
   const { service, calls } = harness([ok(initial), ok({ items: [initial], nextRequestId: requestId }), ok({ items: [], nextRequestId: null }), ok(receipt), ok(null)]);

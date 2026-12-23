@@ -1,11 +1,11 @@
 import { softBadgeClass } from '@/lib/tableStyles';
 import { variasiStatusLabel, type VariasiStatus } from '@/types/pipeline';
 
-// Badge status LEVEL-1 (per variasi) — Cutting/Sewing/Kancing/Finishing.
+// Badge status LEVEL-1 (per variasi) — Cutting/Sewing/Finishing.
 //
 // Berbeda dari `StatusBadge` (level-2, satu nilai per Kode Produksi Konveksi),
 // komponen ini merender SEBUAH DAFTAR: satu variasi bisa berstatus Sewing dan
-// Kancing sekaligus. Karena itu ia tidak bisa memakai satu peta tone per status
+// Finishing sekaligus. Karena itu ia tidak bisa memakai satu peta tone per status
 // seperti StatusBadge — di sini setiap status punya warnanya sendiri, dan
 // badge-nya dirender berurutan.
 //
@@ -14,7 +14,7 @@ import { variasiStatusLabel, type VariasiStatus } from '@/types/pipeline';
 // Tailwind mentah baru di berkas ini.
 //
 // `sewing: 'blue'` — bukan 'emerald' atau 'amber' — karena emerald sudah
-// dipakai badge "Finished"/"Completed" dan amber dipakai "Progress"/"Kancing";
+// dipakai badge "Finished"/"Completed" dan amber dipakai "Progress";
 // biru adalah satu-satunya nada netral yang belum terpakai di kolom status,
 // sehingga Sewing tidak tertukar dengan status level-2 di sebelahnya.
 //
@@ -25,7 +25,6 @@ import { variasiStatusLabel, type VariasiStatus } from '@/types/pipeline';
 const VARIASI_BADGE: Record<VariasiStatus, string> = {
   CUTTING: 'violet',
   SEWING: 'blue',
-  KANCING: 'amber',
   FINISHING: 'slate',
   COMPLETED: 'emerald',
 };

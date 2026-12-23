@@ -66,8 +66,8 @@ test('video is posted with only product token and stage; only supported nonempty
   assert.equal(video?.size, 3);
   assert.deepEqual(calls.map(({ url, options }) => [url, options.method, JSON.parse(String(options.body))]), [[`${worker}/qr-customer/video`, 'POST', { productToken, stage: 'finishing' }]]);
   assert.equal(await service.video('G0005-005', 'sewing', signal), null);
-  // A caller bypassing the public TypeScript union still cannot request Kancing evidence.
-  assert.equal(await Reflect.apply(service.video, service, [productToken, 'kancing', signal]), null);
+  // A caller bypassing the public TypeScript union still cannot request an unsupported stage.
+  assert.equal(await Reflect.apply(service.video, service, [productToken, 'cutting', signal]), null);
   assert.equal(calls.length, 1);
   for (const response of [() => Response.json({ url: 'https://private.invalid' }), () => new Response('', { headers: { 'Content-Type': 'video/mp4' } }),
     () => new Response('abc', { headers: { 'Content-Type': 'video/mp4' }, status: 206 }), () => new Response('unavailable', { status: 404 }),

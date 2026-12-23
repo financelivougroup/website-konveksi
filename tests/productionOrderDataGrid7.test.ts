@@ -32,7 +32,7 @@ const rawColumnsBlock = () => {
 const listGridBlock = () => {
   const marker = page.indexOf("activeTab === 'all' && allView === 'list'");
   assert.ok(marker > -1, 'blok List ALL ditemukan');
-  return page.slice(marker, marker + 5000);
+  return page.slice(marker, marker + 12000);
 };
 
 test('surface grid Production Order List putih eksplisit dan scoped hanya di halaman ini', () => {
@@ -320,7 +320,7 @@ test('lebar kolom List ALL dihitung dari teks nyata terukur — tidak ada sel me
     assert.match(raw, new RegExp(`PO_W\\.${key}`), `rawColumns memakai PO_W.${key}`);
   }
   // Kolom di luar view List ALL TIDAK berubah perilakunya.
-  for (const [key, w] of [['cuttingTotal', 90], ['sewingTotal', 90], ['kancingTotal', 90], ['finishingTotal', 90], ['sisa', 100], ['quantity', 150], ['variasiStatusLabel', 190], ['createdBy', 130]] as const) {
+  for (const [key, w] of [['cuttingTotal', 90], ['sewingTotal', 90], ['finishingTotal', 90], ['sisa', 100], ['quantity', 150], ['variasiStatusLabel', 190], ['createdBy', 130]] as const) {
     assert.match(raw, new RegExp(`key: '${key}'[^}]*width: '${w}px'`), `${key} tetap ${w}px (di luar List ALL)`);
   }
 });

@@ -8,6 +8,7 @@ import {
   mergeOrderPriceComponents,
   normalizeProductionCode,
   productPhotoPath,
+  sampleOrderVariationIssue,
   sanitizeProductPhotoName,
   totalOrderPrice,
   totalOrderQuantity,
@@ -32,6 +33,19 @@ test('does not treat a different size as a duplicate variation', () => {
     { color: 'Navy', size: 'M' },
     { color: 'Navy', size: 'L' },
   ]), false);
+});
+
+test('sample-backed order variations require color, size and positive Qty Planning', () => {
+  assert.equal(sampleOrderVariationIssue([{ color: 'Navy', size: 'M', plannedQuantity: 20 }]), null);
+  assert.equal(sampleOrderVariationIssue([{ color: '', size: '', plannedQuantity: null }]), 'Isi minimal satu variasi warna, size, dan Qty Planning lebih dari 0.');
+  assert.match(sampleOrderVariationIssue([{ color: 'Navy', size: 'M', plannedQuantity: null }])!, /Qty Planning variasi 1/);
+  assert.match(sampleOrderVariationIssue([{ color: 'Navy', size: 'M', plannedQuantity: 0 }])!, /Qty Planning variasi 1/);
+  assert.match(sampleOrderVariationIssue([{ color: '', size: 'M', plannedQuantity: 2 }])!, /Warna dan size variasi 1/);
+  // Untouched extra rows do not block a filled variation.
+  assert.equal(sampleOrderVariationIssue([
+    { color: 'Navy', size: 'M', plannedQuantity: 20 },
+    { color: '', size: '', plannedQuantity: null },
+  ]), null);
 });
 
 test('aggregates quantity across all variations', () => {

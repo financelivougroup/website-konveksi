@@ -93,6 +93,17 @@ const attemptIdSchema = z.string().uuid('ID sampling attempt tidak valid')
 
 export type ClientProduct = z.infer<typeof clientProductSchema>
 export type UpdateClientProductInput = z.infer<typeof updateInputSchema>
+
+/** Identity projection used by Create New Order V2 to link an approved attempt. */
+export interface OrderEntryClientProduct {
+  id: number
+  client_id: number
+  kode_produk: string
+  product_id: string
+  nama_produk: string
+  foto_url: string | null
+  sampling_attempt_id: string
+}
 export type ClientProductResult<T> =
   | { data: T; error: null }
   | { data: null; error: Error | { message: string; code?: string } }
@@ -161,6 +172,36 @@ export async function list(clientId: number | null = null): Promise<ClientProduc
     assertUnique(rows)
     if (payload.client_id !== null && rows.some(row => row.client_id !== payload.client_id)) {
       throw new ClientProductContractError('Daftar produk berisi client di luar filter')
+    }
+    return { data: rows, error: null }
+  } catch (error) {
+    return failure(error)
+  }
+}
+
+/**
+ * Identitas produk lintas client untuk Create New Order V2.
+ *
+ * `master_product_list` sudah mengembalikan `sampling_attempt_id` dan
+ * `product_id`; fungsi ini mempertahankan keduanya supaya pemilih produk bisa
+ * menautkan attempt yang benar tanpa mencocokkan nama client/produk saja.
+ */
+export async function listForOrderEntry(): Promise<ClientProductResult<OrderEntryClientProduct[]>> {
+  try {
+    const { data, error } = await supabase.rpc('master_product_list', { p_client_id: null })
+    if (error) return { data: null, error }
+    const serverRows = parse(z.array(serverProductSchema), data)
+    const rows = serverRows.map(row => ({
+      id: row.id,
+      client_id: row.client_id,
+      kode_produk: row.kode_produk,
+      product_id: row.product_id,
+      nama_produk: row.product,
+      foto_url: row.photo_path,
+      sampling_attempt_id: row.sampling_attempt_id,
+    }))
+    if (new Set(rows.map(row => row.id)).size !== rows.length) {
+      throw new ClientProductContractError('Daftar produk berisi identitas ganda')
     }
     return { data: rows, error: null }
   } catch (error) {

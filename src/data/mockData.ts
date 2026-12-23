@@ -7,7 +7,6 @@ export const viewConfig: Record<ModuleId, ViewConfig> = {
   'production-monitoring': { title: 'Production Order', editable: false, sync: false, columns: [] },
   'sewing-entry': { title: 'Sewing Entry', editable: false, sync: false, columns: [] },
   'finishing-entry': { title: 'Finishing Entry', editable: false, sync: false, columns: [] },
-  'kancing-entry': { title: 'Pasang Kancing Entry', editable: false, sync: false, columns: [] },
   // Halaman ini memuat sendiri snapshot stok + produksinya, jadi tidak memakai
   // tabel generik: kolom dikosongkan dan modulnya dikecualikan di App.tsx.
   'stock-monitoring': { title: 'Stock Monitoring', editable: false, sync: false, columns: [] },
@@ -201,9 +200,9 @@ export const viewConfig: Record<ModuleId, ViewConfig> = {
     sync: false,
     columns: [],
   },
-  // Laporan Jahit / Pasang Kancing / Finishing sudah dilebur menjadi tab di
-  // Production Order (tab Sewing / Kancing / Finishing), jadi tidak ada
-  // lagi halaman laporan tersendiri untuk ketiganya.
+  // Laporan Jahit / Finishing sudah dilebur menjadi tab di Production Order
+  // (tab Sewing / Finishing), jadi tidak ada lagi halaman laporan tersendiri
+  // untuk keduanya.
   'laporan-target-jahit': {
     title: 'Laporan Target Jahit',
     editable: false,
@@ -371,11 +370,10 @@ export const mockData: Record<ModuleId, Record<string, unknown>[]> = {
   'production-monitoring': [],
   'sewing-entry': [],
   'finishing-entry': [],
-  'kancing-entry': [],
   'invoicing': [],
   'order-entry': [],
-  // Laporan Jahit / Pasang Kancing / Finishing kini menjadi tab di Production
-  // Monitoring; datanya dibaca lewat src/lib/laporanCompute.ts.
+  // Laporan Jahit / Finishing kini menjadi tab di Production Monitoring;
+  // datanya dibaca lewat src/lib/laporanCompute.ts.
   // Live data: Laporan Target Jahit dibaca lewat src/services/targetJahit.ts dan
   // diagregasi baca-saja di src/components/Laporan/TargetJahitReportPage.tsx.
   'laporan-target-jahit': [],

@@ -48,7 +48,8 @@ test('tab Cutting di halaman Production Order sudah dihapus dari daftar tab', ()
   const page = read('src/pages/ProductionMonitoring.tsx');
   const tabs = page.slice(page.indexOf('const tabs: PillTabItem<TabType>[]'), page.indexOf('const activeLogTab'));
   assert.doesNotMatch(tabs, /id: 'cutting'/, 'tab Cutting tidak lagi dirender');
-  for (const kept of ["id: 'all'", "id: 'sewing'", "id: 'kancing'", "id: 'finishing'"]) {
+  assert.doesNotMatch(tabs, /id: 'kancing'/, 'tab Kancing tidak lagi dirender');
+  for (const kept of ["id: 'all'", "id: 'sewing'", "id: 'finishing'"]) {
     assert.match(tabs, new RegExp(kept.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), `tab ${kept} tetap ada`);
   }
 });

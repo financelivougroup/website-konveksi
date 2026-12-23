@@ -104,45 +104,6 @@ test('pairs, then retries a lost reservation response and a lost upload with the
   assert.equal((calls[3][1] as RequestInit).redirect, 'error');
 });
 
-test('Kancing uses its own stage and PIC in both RPCs and rejects a different stage or PIC in the final receipt', async () => {
-  const kancing = { ...input, station: 'kancing', finishingPicId: 8 } as const;
-  const kancingTarget = { ...target, stage: 'kancing', finishingPicId: 8 };
-  const accepted = { ...finalized, ...kancingTarget };
-  const argsForPair = { p_station: 'kancing', p_product_token: productToken, p_tailor_token: tailorToken, p_finishing_pic_id: 8 };
-  let paired: unknown = { ...kancingTarget, tailorId: 8, tailorCode: 'PNJ-08' };
-  let result: unknown = { ...accepted, stage: 'finishing' };
-  const service = createQrOperatorService({
-    enabled: true, actorId, workerOrigin: 'https://worker.example',
-    session: async () => ({ actorId, token: 'fixture-token' }),
-    rpc: async (name, args) => {
-      if (name === 'qr_operator_pair') {
-        assert.deepEqual(args, argsForPair);
-        return { data: paired, error: null };
-      }
-      if (name === 'qr_operator_reserve_video') {
-        assert.deepEqual(args, { ...argsForPair, p_content_type: 'video/webm', p_size_bytes: 3 });
-        return { data: reservation, error: null };
-      }
-      assert.deepEqual(args, { p_reservation_id: reservationId });
-      return { data: result, error: null };
-    },
-    upload: async (path) => {
-      assert.equal(path, `https://worker.example/qr-evidence/video/${reservationId}`);
-      return Response.json(receipt);
-    },
-  });
-  await assert.rejects(service.pair({ ...kancing, finishingPicId: null }), /QR_PAIR_INPUT/);
-  await assert.rejects(service.pair(kancing), /QR_INVALID_RESPONSE/);
-  paired = kancingTarget;
-  const draft = service.prepare(await service.pair(kancing), new Blob(['abc'], { type: 'video/webm' }));
-  await draft.send();
-  await assert.rejects(draft.finalize(), /QR_INVALID_RESPONSE/);
-  result = { ...accepted, finishingPicId: 7 };
-  await assert.rejects(draft.finalize(), /QR_INVALID_RESPONSE/);
-  result = accepted;
-  assert.deepEqual(await draft.finalize(), accepted);
-});
-
 test('legacy pair response without display fields still parses; new fields pass through', async () => {
   const richTarget = { ...target, productName: 'Rue Top', productColor: 'Black', productSize: 'S', tailorName: 'Arief Budiman' };
   let next: unknown = target; // old shape: no display fields at all
@@ -291,28 +252,22 @@ test('station: pair failure message renders inside the scan block, never duplica
   assert.equal((stationSrc.match(/<p role="alert"[^>]*>\{issue\}<\/p>/g) ?? []).length, 2);
   // QR_PAIR_DENIED has no single generic issueText entry anymore: the
   // station maps it per stage (sewing keeps the old pairing text;
-  // kancing/finishing name the missing predecessor and PIC == penjahit).
+  // finishing names the missing predecessor and PIC == penjahit).
   // The mapped text itself explains what failed and the retry options,
   // and stays reachable from the scan block.
-  assert.match(stationSrc, /sewing: 'Pasangan QR tidak diizinkan untuk stasiun ini\. Periksa label produk dan stiker penjahit sesuai, lalu scan penjahit lagi atau coba penjahit lain\.'/);
+  assert.match(stationSrc, /sewing: 'Pasangan QR tidak diizinkan untuk stasiun ini\. Periksa label produk dan stiker penjahit, lalu pastikan desain sudah lolos dan planning PO bulan ini sudah di-ACC\.'/);
   assert.match(stationSrc, /\{issue\}/);
 });
 
 // Finishing regression ("pas finishing rekam masih gabisa ke save"): domain
-// sequence is sewing -> kancing -> finishing, and qr_operator_target
-// (existing branch, supabase/migrations/2026-12-16-qr-existing-pair-relax.sql
-// lines 55-60 + predecessor EXISTS at lines 192-202) requires a finalized
-// kancing event for the same piece + tailor before finishing can pair.
-// Live read-only check: the user's sewing-only piece
-// PDFF_CSC-TOP-17_B-02_PRDN-001 (order xl2-1712e499b4, tailor PNJ-01)
-// returns NULL for qr_operator_target(finishing, PIC 9 Selvi) but a full
-// target for kancing — so finishing correctly fails closed at pair time
-// (QR_PAIR_DENIED, never reaching reserve/upload/finalize). The generic
-// "coba penjahit lain" text could not fix that; the station now names the
-// missing predecessor (and PIC == penjahit) for kancing/finishing.
-test('station: pair denied names the missing predecessor per stage (finishing needs Kancing first)', () => {
-  assert.match(stationSrc, /finishing: 'Pasangan QR tidak diizinkan untuk stasiun ini\. Finishing butuh Kancing selesai untuk pcs ini dengan penjahit yang sama — rekam Kancing dulu \(form Kancing, PIC Kancing, scan produk dan penjahit yang sama\), lalu kembali ke Finishing\. PIC Finishing juga tidak boleh orang yang sama dengan penjahit yang discan; pilih PIC lain bila itu penyebabnya\.'/);
-  assert.match(stationSrc, /kancing: 'Pasangan QR tidak diizinkan untuk stasiun ini\. Kancing butuh Jahit selesai untuk pcs ini dengan penjahit yang sama — rekam Selesai Jahit dulu, lalu ulangi Kancing\. PIC Kancing juga tidak boleh orang yang sama dengan penjahit yang discan; pilih PIC lain bila itu penyebabnya\.'/);
+// sequence is sewing -> finishing, and qr_operator_target requires a
+// finalized sewing event for the same piece + tailor before finishing can
+// pair. A sewing-only piece correctly fails closed at pair time
+// (QR_PAIR_DENIED, never reaching reserve/upload/finalize) until Selesai
+// Jahit is recorded. The generic "coba penjahit lain" text could not fix
+// that; the station now names the missing predecessor (and PIC == penjahit).
+test('station: pair denied names the missing predecessor per stage (finishing needs Selesai Jahit first)', () => {
+  assert.match(stationSrc, /finishing: 'Pasangan QR tidak diizinkan untuk stasiun ini\. Finishing butuh Jahit selesai untuk pcs ini dengan penjahit yang sama — rekam Selesai Jahit dulu \(form Selesai Jahit, scan produk dan penjahit yang sama\), lalu kembali ke Finishing\. PIC Finishing juga tidak boleh orang yang sama dengan penjahit yang discan; pilih PIC lain bila itu penyebabnya\.'/);
   // The mapping is what the pair catch (and the send/finalize catch, where
   // a rechecked QR_PAIR_DENIED from reserve also lands) actually reports.
   assert.match(stationSrc, /const stationErrorText = \(error: unknown, fallback: string, st: Station\) =>/);

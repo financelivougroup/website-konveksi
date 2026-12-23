@@ -1,16 +1,15 @@
 import type {
   FinishingRecord,
-  KancingRecord,
   SewingRecord,
   WorkOrder,
 } from '@/types/pipeline';
 
-// ===== Laporan Jahit / Pasang Kancing / Finishing =====
+// ===== Laporan Jahit / Finishing =====
 // Helper murni: tidak melakukan fetch, tidak mengimpor Supabase, dan tidak
 // menulis data. Seluruh aritmetika laporan berada di sini agar dapat diuji
 // tanpa database (mengikuti pola src/lib/sewingBacklog.ts).
 
-export type LaporanKind = 'jahit' | 'kancing' | 'finishing';
+export type LaporanKind = 'jahit' | 'finishing';
 
 export interface LaporanRow {
   id: string;
@@ -32,7 +31,6 @@ export const EM_DASH = '—';
 
 export const PIC_LABEL = {
   jahit: 'Penjahit',
-  kancing: 'Pemasang',
   finishing: 'Finisher',
 } as const;
 
@@ -134,7 +132,7 @@ interface Draft {
   bukti: string;
 }
 
-function toDraft(kind: LaporanKind, record: SewingRecord | KancingRecord | FinishingRecord): Draft {
+function toDraft(kind: LaporanKind, record: SewingRecord | FinishingRecord): Draft {
   if (kind === 'finishing') {
     const fr = record as FinishingRecord;
     return {
@@ -144,17 +142,6 @@ function toDraft(kind: LaporanKind, record: SewingRecord | KancingRecord | Finis
       qty: toNumber(fr.qtyFinishing),
       pic: toText(fr.picFinishing) || toText(fr.inputBy),
       bukti: toText(fr.imageName),
-    };
-  }
-  if (kind === 'kancing') {
-    const kr = record as KancingRecord;
-    return {
-      id: kr.id,
-      workOrderId: kr.workOrderId,
-      tanggal: toDateOnly(kr.tanggalLaporan),
-      qty: toNumber(kr.qtyKancing),
-      pic: toText(kr.picKancing),
-      bukti: toText(kr.imageName),
     };
   }
   const sr = record as SewingRecord;
@@ -182,7 +169,7 @@ function toDraft(kind: LaporanKind, record: SewingRecord | KancingRecord | Finis
  */
 export function buildLaporanRows(
   kind: LaporanKind,
-  records: Array<SewingRecord | KancingRecord | FinishingRecord>,
+  records: Array<SewingRecord | FinishingRecord>,
   workOrders: WorkOrder[],
 ): LaporanRow[] {
   const byId = new Map(workOrders.map((wo) => [wo.id, wo]));

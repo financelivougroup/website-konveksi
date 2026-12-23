@@ -54,7 +54,6 @@ export const sidebarModules: SidebarModule[] = [
     label: 'Master Data',
     icon: 'Boxes',
     items: [
-      { id: 'master-product', label: 'Register Product', icon: 'Shirt' },
       { id: 'pancake', label: 'Data Pancake', icon: 'CloudDownload' },
       { id: 'register-material', label: 'Register Material', icon: 'Boxes' },
       { id: 'register-harga', label: 'Register Harga', icon: 'DollarSign' },
@@ -112,7 +111,6 @@ const VIEW_MODULE_OVERRIDES: Record<string, SidebarModuleId> = {
   'qr-prototype': 'produksi',
   'sewing-entry': 'produksi',
   'finishing-entry': 'produksi',
-  'kancing-entry': 'produksi',
   'register-jahit': 'produksi',
   'register-penjahit': 'master-data',
   'register-client': 'master-data',

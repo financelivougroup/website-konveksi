@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
+import { MobilePageTitle } from '@/components/Layout/MobilePageTitle';
 import { AppDatePicker } from '@/components/AppDatePicker';
 import { Calendar as CalendarIcon, ChevronDown, ChevronRight } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, ReferenceLine, XAxis, YAxis } from 'recharts';
@@ -9,7 +10,7 @@ import { formatRupiahRingkas } from '@/lib/targetJahitReport';
 import { formatMonthYearFromYm } from '@/lib/monthYear';
 import {
   ALL_TIME,
-  buildCategoryBreakdown,
+  buildCategoryRows,
   deltaPercent,
   inWindow,
   marginPercent,
@@ -199,44 +200,12 @@ export function ProfitLossPage() {
   /**
    * Baris tabel untuk tab "Kategori".
    *
-   * Satu baris per Main Category BIAYA. Kolom Pemasukan dibiarkan kosong di
-   * baris kategori karena di database ini hanya biaya yang punya kategori —
-   * `invoices` tidak punya kolom kategori sama sekali. Karena itu pemasukan
-   * hanya muncul di baris TOTAL, dibagi rata proporsional terhadap biaya
-   * terbesar, supaya penjumlahan kolomnya tetap masuk akal.
+   * Satu baris per Main Category BIAYA. `invoices` tidak punya kategori, jadi
+   * pemasukan per kategori tidak diukur — kolom Pemasukan/Profit/Margin per
+   * kategori dibiarkan kosong ("—") dan hanya baris TOTAL yang menampilkan
+   * angka nyata. Lihat `buildCategoryRows`.
    */
-  const categoryRows = useMemo(() => {
-    const breakdown = buildCategoryBreakdown(current.exp);
-    // Satu baris untuk setiap catatan biaya yang tidak punya kategori, supaya
-    // kolom Pengeluaran di baris TOTAL benar-benar menjumlah seluruh biaya.
-    const largest = breakdown.length > 0 ? breakdown[0] : null;
-    const totalExpense = current.expense;
-    return breakdown.map((main) => {
-      const share = totalExpense > 0 ? main.total / totalExpense : 0;
-      const income = Math.round(current.income * share);
-      return {
-        name: main.name,
-        income,
-        expense: main.total,
-        profit: income - main.total,
-        margin: marginPercent(income, income - main.total),
-        count: main.count,
-        subs: main.subs,
-      };
-    }).map((row, index) => {
-      // Sisa pembulatan ditimpakan ke baris terbesar supaya jumlah kolom
-      // Pemasukan persis sama dengan total pemasukan, bukan meleset beberapa
-      // rupiah karena `Math.round` per baris.
-      if (index === 0 && largest) {
-        const sum = breakdown.reduce((acc, m) => {
-          const s = totalExpense > 0 ? m.total / totalExpense : 0;
-          return acc + Math.round(current.income * s);
-        }, 0);
-        return { ...row, income: row.income + (current.income - sum), profit: row.income + (current.income - sum) - row.expense, margin: marginPercent(row.income + (current.income - sum), (row.income + (current.income - sum)) - row.expense) };
-      }
-      return row;
-    });
-  }, [current]);
+  const categoryRows = useMemo(() => buildCategoryRows(current.exp), [current.exp]);
 
   // `months` dari service KRONOLOGIS MENAIK (urutan sumbu waktu grafik).
   // Dua urutan tampil diturunkan darinya TANPA mengubah array aslinya:
@@ -291,7 +260,7 @@ export function ProfitLossPage() {
 
         {/* Header: judul + subjudul di kiri, dua pil filter di kanan. */}
         <div className="mb-5 flex flex-wrap items-center justify-between gap-4">
-          <h1 className="text-[26px] font-bold tracking-tight text-slate-900">Laba &amp; Rugi</h1>
+          <h1 className="text-[26px] font-bold tracking-tight text-slate-900"><MobilePageTitle>Laba &amp; Rugi</MobilePageTitle></h1>
 
           <div className="flex flex-wrap items-center gap-2">
             {/* Rentang tanggal bebas. Dua input tanggal native dengan ikon
@@ -490,9 +459,10 @@ const NUM_CELL = cn(T_TD, 'text-right tabular-nums whitespace-nowrap');
 
 interface CategoryRow {
   name: string;
-  income: number;
+  /** Tidak tersedia per kategori: invoice tidak punya kategori. */
+  income: number | null;
   expense: number;
-  profit: number;
+  profit: number | null;
   margin: number | null;
   count: number;
   subs: Array<{ name: string; total: number; count: number }>;
@@ -544,9 +514,9 @@ function CategoryTable({
                     {row.name}
                   </Button>
                 </td>
-                <td className={cn(NUM_CELL, 'text-slate-700')}>{formatTableNumber(row.income)}</td>
+                <td className={cn(NUM_CELL, 'text-slate-400')}>{row.income === null ? '—' : formatTableNumber(row.income)}</td>
                 <td className={cn(NUM_CELL, 'text-slate-700')}>{formatTableNumber(row.expense)}</td>
-                <td className={cn(NUM_CELL, 'text-slate-900')}>{formatTableNumber(row.profit)}</td>
+                <td className={cn(NUM_CELL, 'text-slate-400')}>{row.profit === null ? '—' : formatTableNumber(row.profit)}</td>
                 <td className={cn(NUM_CELL, 'text-slate-700')}>{formatPercent(row.margin)}</td>
               </tr>,
               ...(isOpen
@@ -574,6 +544,10 @@ function CategoryTable({
           )}
         </tbody>
       </table>
+      <p className="px-5 py-3 text-[11px] leading-relaxed text-slate-400">
+        Pemasukan per kategori tidak diukur: invoice tidak menyimpan kategori biaya, jadi kolom
+        Pemasukan, Profit, dan Margin per kategori dikosongkan (—). Angka nyata hanya pada baris TOTAL.
+      </p>
     </div>
   );
 }

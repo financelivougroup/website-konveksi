@@ -3,17 +3,22 @@ import { supabase } from '@/lib/supabase';
 
 const qty = z.int().nonnegative();
 const identity = { woId:z.string(), orderId:z.string(), code:z.string(), product:z.string(), color:z.string(), size:z.string() };
-const line = z.object({ ...identity, address:z.string(), client:z.string(), plan:qty, cutting:qty, sewing:qty, kancing:qty, finished:qty,
+const line = z.object({ ...identity, address:z.string(), client:z.string(), ordered:qty.nullable().optional(), plan:qty, cutting:qty, sewing:qty, finished:qty,
   delivered:qty, received:qty, available:qty, invoiceQty:qty.nullable(), invoiceStatus:z.string(), paymentStatus:z.string(),
   status:z.enum(['PROGRESS','READY','PARTIAL','DELIVERED','RECEIVED','CLOSED']),reason:z.string().nullable() });
+const receipt = z.object({ id:z.string(), date:z.string(), receiver:z.string(),
+  lines:z.array(z.object({ woId:z.string(), qty:z.int().positive() })), hasPhoto:z.boolean(), hasSignature:z.boolean() });
 const logistics = z.object({number:z.string(),reference:z.string(),amount:z.int().positive(),date:z.iso.date()});
 const shipment = z.object({
   bookedBy:z.enum(['KONVEKSI','CLIENT']).nullable(), dispatchedDate:z.iso.date().nullable(),
   carrier:z.string().nullable(), tracking:z.string().nullable(), logistics:logistics.nullable(),
   id:z.uuid(),number:z.string(),client:z.string(),date:z.iso.date(),sender:z.string(),address:z.string(),
-  receiver:z.string().nullable(),receivedDate:z.iso.date().nullable(),lines:z.array(z.object({...identity,qty:z.int().positive(),note:z.string()})).min(1)});
+  receiver:z.string().nullable(),receivedDate:z.iso.date().nullable(),
+  lines:z.array(z.object({...identity,qty:z.int().positive(),note:z.string(),received:qty.optional()})).min(1),
+  receipts:z.array(receipt).optional()});
 const snapshot = z.object({lines:z.array(line),shipments:z.array(shipment)});
 export type DeliveryLine=z.infer<typeof line>;
+export type DeliveryReceipt=z.infer<typeof receipt>;
 export type Shipment=z.infer<typeof shipment>;
 export type DeliverySnapshot=z.infer<typeof snapshot>;
 const errors:Record<string,string>={
@@ -50,12 +55,33 @@ export async function receiveDelivery(input:{id:string;receiver:string;date:stri
   if(await rpc('delivery_receive',{p_id:input.id,p_receiver:input.receiver,p_date:input.date,p_photo:photo,p_signature:signature})!==true)throw new Error('Penerimaan belum terkonfirmasi.');
   changed();
 }
+export async function receiveDeliveryPartial(input:{id:string;noteId:string;receiver:string;date:string;lines:{woId:string;qty:number}[];photo:File|null;signature:File|null}):Promise<{id:string;shipment:Shipment}>{
+  const lines=input.lines.map(({woId,qty})=>({woId,qty}));
+  if(!lines.length||lines.some(l=>!Number.isSafeInteger(l.qty)||l.qty<1)||new Set(lines.map(l=>l.woId)).size!==lines.length)
+    throw new Error('Isi jumlah diterima untuk minimal satu variasi.');
+  const receiver=input.receiver.trim();
+  if(!receiver)throw new Error(errors.DELIVERY_RECEIPT);
+  const [photo,signature]=await Promise.all([input.photo?proof(input.photo):null,input.signature?proof(input.signature):null]);
+  const data=await rpc('delivery_receive_partial',{p_input:{id:input.id,noteId:input.noteId,date:input.date,receiver,lines,photo,signature}});
+  if(typeof data!=='string'||!z.uuid().safeParse(data).success)throw new Error('Penerimaan sebagian belum terkonfirmasi.');
+  const snapshot=await readDelivery();
+  const shipment=snapshot.shipments.find(s=>s.id===input.id);
+  const receipt=shipment?.receipts?.find(r=>r.id===data);
+  if(!shipment||!receipt||receipt.lines.length!==lines.length||!lines.every(l=>receipt.lines.some(r=>r.woId===l.woId&&r.qty===l.qty)))
+    throw new Error('Penerimaan sebagian belum tercatat.');
+  changed();return {id:data,shipment};
+}
 export async function closeDelivery(input:{orderId:string;reason:string|null}):Promise<void>{
   if(await rpc('delivery_close',{p_order:input.orderId,p_reason:input.reason})!==true)throw new Error('Penutupan belum terkonfirmasi.');
   changed();
 }
 export async function deliveryEvidence(id:string,kind:'photo'|'signature'):Promise<string>{
   const data=await rpc('delivery_evidence',{p_id:id,p_kind:kind});
+  if(typeof data!=='string'||!/^data:image\/(png|jpeg|webp);base64,[a-zA-Z0-9+/]+=*$/u.test(data))throw new Error('Bukti tidak tersedia.');
+  return data;
+}
+export async function receiptEvidence(id:string,kind:'photo'|'signature'):Promise<string>{
+  const data=await rpc('delivery_receipt_evidence',{p_id:id,p_kind:kind});
   if(typeof data!=='string'||!/^data:image\/(png|jpeg|webp);base64,[a-zA-Z0-9+/]+=*$/u.test(data))throw new Error('Bukti tidak tersedia.');
   return data;
 }

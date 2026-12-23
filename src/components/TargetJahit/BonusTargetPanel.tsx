@@ -179,6 +179,12 @@ export function BonusTargetPanel({ entries, payments }: BonusTargetPanelProps) {
 
       <SummaryMetrics values={totals} periods={totals.periods} />
 
+      {ledger.length > 0 && totals.earned === 0 && (
+        <p className="mb-3 rounded-md bg-slate-50 px-3 py-2 text-[11px] text-slate-500">
+          {ledger.length} penjahit di roster tercatat, belum ada bonus pada periode ini.
+        </p>
+      )}
+
       <Card className="overflow-hidden rounded-xl border-slate-200 shadow-none">
         <div className="hidden grid-cols-[1.25fr_1fr_1fr_1fr_.95fr_18px] items-center gap-2.5 bg-slate-50 px-4 py-2.5 text-[11px] font-medium text-slate-500 sm:grid">
           <span>Nama Penjahit</span>
@@ -190,7 +196,9 @@ export function BonusTargetPanel({ entries, payments }: BonusTargetPanelProps) {
         </div>
 
         {visible.length === 0 ? (
-          <div className="px-4 py-8 text-center text-xs text-muted-foreground">Tidak ada data</div>
+          <div className="px-4 py-8 text-center text-xs text-muted-foreground">
+            {ledger.length === 0 ? 'Belum ada roster penjahit.' : 'Tidak ada penjahit yang cocok dengan filter.'}
+          </div>
         ) : (
           <div>
             {visible.map((person) => (

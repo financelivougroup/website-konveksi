@@ -4,7 +4,6 @@ import { readFileSync } from 'node:fs';
 
 const pages = [
   ['SewingEntryForm', 'sewing-scan'],
-  ['KancingEntryForm', 'kancing-scan'],
   ['FinishingEntryForm', 'finishing-scan'],
 ] as const;
 const source = (name: string) => readFileSync(new URL(`../src/pages/${name}.tsx`, import.meta.url), 'utf8');

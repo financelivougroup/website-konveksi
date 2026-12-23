@@ -115,7 +115,6 @@ export type ModuleId =
   | 'production-monitoring'
   | 'sewing-entry'
   | 'finishing-entry'
-  | 'kancing-entry'
   | 'invoicing'
   | 'laporan-target-jahit'
   | 'stock-monitoring'

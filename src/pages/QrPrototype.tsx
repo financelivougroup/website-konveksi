@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ScanLine } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
+import { MobilePageTitle } from '@/components/Layout/MobilePageTitle';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { QrPrototypeCustomer, QrPrototypeOperator, type QrCustomerScan } from './QrPrototypeMobile';
 
@@ -12,7 +13,7 @@ export default function QrPrototype() {
   return <section aria-label="Prototipe QR produksi" className="w-full flex-1 bg-white text-slate-950">
     <div className="mx-auto max-w-[1440px] space-y-4 px-3 pb-8 pt-3 sm:px-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold tracking-tight">Stasiun QR</h1>
+        <h1 className="text-xl font-semibold tracking-tight"><MobilePageTitle>Stasiun QR</MobilePageTitle></h1>
         <Badge variant="outline" className="border-slate-300 bg-white text-slate-700"><ScanLine aria-hidden="true" />Prototipe · Data contoh</Badge>
       </header>
       <Tabs value={tab} onValueChange={setTab} className="gap-4">

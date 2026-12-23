@@ -13,6 +13,7 @@ import * as expenseList from '../src/lib/expenseList.ts';
 import * as approval from '../src/lib/expenseApproval.ts';
 import * as totals from '../src/lib/expenseTotals.ts';
 import * as expenseLib from '../src/lib/expenseEntries.ts';
+import * as expenseCategories from '../src/lib/expenseCategories.ts';
 
 interface Element { type: unknown; props: Record<string, unknown> }
 function nodes(node: unknown): Element[] {
@@ -165,12 +166,18 @@ function harness(rows: Array<Record<string, unknown>> = [entry], role = 'owner',
     assert.ok(table, 'DataTable dirender ExpensePage');
     return table.props.columns as Column[];
   };
+  const tableProps = (): Record<string, unknown> => {
+    columns();
+    const table = nodes(render()).find(node => node.type === 'DataTable');
+    assert.ok(table, 'DataTable dirender ExpensePage');
+    return table!.props;
+  };
   const renderColumn = (key: string, row: Record<string, unknown>) => {
     const column = columns().find(c => c.key === key);
     assert.ok(column?.render, `kolom ${key} punya render`);
     return text(column.render(row));
   };
-  return { render, columns, renderColumn };
+  return { render, columns, tableProps, renderColumn };
 }
 
 test('Ongkir + Admin nol tampil sebagai rupiah nol, bukan sel kosong', async () => {
@@ -244,7 +251,7 @@ test('receipt tasks allow financial review and downloads independently of edit p
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
     }).outputText, { exports: components, require: (path: string) => {
       if (path === 'react/jsx-runtime') return jsx;
-      if (path === 'react') return { useState: (value: unknown) => [value, () => undefined], useRef: () => ({ current: false }) };
+      if (path === 'react') return { useState: (value: unknown) => [value, () => undefined], useRef: () => ({ current: false }), useEffect: () => undefined };
       if (path === './ApprovalDetail') return components;
       if (path === '@/lib/expenseList') return expenseList;
       if (path === '@/lib/expenseApproval') return approval;
@@ -281,8 +288,13 @@ test('receipt tasks allow financial review and downloads independently of edit p
     assert.match(body, /Kain.*Kain/);
     assert.match(body, /EXP-2026-0001Toko Kain MakmurMain CategoryMOBILITYSub CategoryDELIVERYTotalRp 104Invoice terlampir/);
     assert.match(body, /26 Sep 2026JSJan Chun Siong/);
-    assert.match(body, /Payment TypeTransfer.*Flow TransactionREIMBURSEMENT/);
-    assert.match(body, /Nama BarangKainQuantity2Harga per ItemRp 50SubtotalRp 100Ongkir \+ AdminRp 5Discount\/CashbackRp 1Grand TotalRp 104/);
+    const fields = nodes(rendered).filter(node => node.type === 'dd').map(node => text(node));
+    const labels = nodes(rendered).filter(node => node.type === 'dt').map(node => text(node));
+    for (const [label, expected] of Object.entries({
+      'Payment Type': 'Transfer', 'Flow Transaction': 'REIMBURSEMENT',
+      'Nama Barang': 'Kain', Quantity: '2', 'Harga per Item': 'Rp 50', Subtotal: 'Rp 100',
+      'Ongkir + Admin': 'Rp 5', 'Discount/Cashback': 'Rp 1', 'Grand Total': 'Rp 104',
+    })) assert.equal(fields[labels.findIndex(key => key.startsWith(label))], expected, label);
     assert.match(body, /Attachment Invoice.*Invoice · invoice.pdf.*Bukti Pembayaran.*Bukti pembayaran · proof.pdf/);
     assert.doesNotMatch(body, /\bNotes\b|\bTahap\b/);
     downloads.length = 0;
@@ -309,7 +321,7 @@ test('only the original editor can process a returned request, including their o
     assert.equal(h.renderColumn('stageLabel', { stageLabel: 'Perlu Revisi', approval: { stage: 'REVISION', creatorId } }), `Perlu Revisi${action}`);
   }
 });
-test('revision form keeps saved IDs and evidence; only Finance can replace proof and post', async () => {
+test('revision form keeps saved IDs; Finance has no manual payment upload and can post', async () => {
   const source = readFileSync(new URL('../src/components/Expense/ExpenseRequestDialog.tsx', import.meta.url), 'utf8');
   const code = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
@@ -337,6 +349,7 @@ test('revision form keeps saved IDs and evidence; only Finance can replace proof
       if (name === '@/lib/expenseApproval') return approval;
       if (name === '@/lib/expenseTotals') return totals;
       if (name === '@/lib/expenseEntries') return expenseLib;
+      if (name === '@/lib/expenseCategories') return expenseCategories;
       if (name === '@/lib/expenseCategorySelection') return {
         EMPTY_SELECTION: { typeId: null, mainId: null, subId: null, itemId: null },
         selectionFromEntry: () => ({ typeId: null, mainId: null, subId: null, itemId: null }),
@@ -355,9 +368,8 @@ test('revision form keeps saved IDs and evidence; only Finance can replace proof
     assert.match(text(tree), /saved.pdf.*Rp 104/);
     assert.equal(text(tree).includes('Simpan & validasi'), stage === 'FINANCE');
     const proof = nodes(tree).find(node => node.props.id === 'request-proof');
-    assert.equal(!!proof, stage === 'FINANCE');
-    const file = new File(['replacement'], 'new.pdf');
-    if (post && proof) (proof.props.onChange as (e: unknown) => void)({ target: { files: [file] } });
+    assert.equal(proof, undefined, 'tidak ada unggah bukti pembayaran manual');
+    assert.equal(text(tree).includes('Bukti pembayaran'), false);
     const form = nodes(render()).find(node => node.type === 'form')!;
     await (form.props.onSubmit as (e: unknown) => Promise<void>)({ preventDefault() {}, nativeEvent: {
       submitter: { getAttribute: () => post || stage === 'REVISION' ? 'post' : null },
@@ -366,7 +378,7 @@ test('revision form keeps saved IDs and evidence; only Finance can replace proof
     const [row, input, invoice, payment, posted] = calls[0];
     assert.equal(row, request);
     assert.equal(invoice, null);
-    assert.equal(payment, post ? file : null);
+    assert.equal(payment, null);
     assert.equal(posted, post);
     const result = input as { payload: typeof request.payload; paymentType: string };
     assert.equal(result.paymentType, 'Cash');
@@ -374,5 +386,33 @@ test('revision form keeps saved IDs and evidence; only Finance can replace proof
     assert.equal(result.payload.category_id, 12);
     assert.equal(result.payload.item_id, 32);
     assert.equal(result.payload.invoice_number, 'N-2');
+  }
+});
+
+test('owner dapat mengedit baris hasil approval lewat menu baris; role lain tetap View', async () => {
+  const row = { ...entry, approvalId: 'approval-1' };
+  const owner = harness([], 'owner', 'full');
+  owner.render();
+  await tick();
+  const ownerActions = owner.tableProps().rowActions as (r: Record<string, unknown>) => unknown;
+  const menu = nodes(ownerActions(row));
+  assert.ok(menu.some(node => node.type === 'DropdownMenuItem' && text(node).trim() === 'View'), 'owner melihat View');
+  const edit = menu.find(node => node.type === 'DropdownMenuItem' && text(node).trim() === 'Edit');
+  assert.ok(edit, 'owner melihat Edit');
+  assert.equal(menu.some(node => node.type === 'DropdownMenuItem' && text(node).trim() === 'Delete'), false, 'Delete tidak tersedia untuk baris approval');
+  (edit!.props.onClick as () => void)();
+  const dialog = nodes(owner.render()).find(node => node.type === 'ExpenseDialog');
+  assert.ok(dialog, 'ExpenseDialog terbuka');
+  assert.deepEqual(dialog!.props.initial, row);
+  assert.notEqual(dialog!.props.readOnly, true);
+
+  for (const role of ['finance', 'inventory', 'staff']) {
+    const other = harness([], role, 'full');
+    other.render();
+    await tick();
+    const actions = other.tableProps().rowActions as (r: Record<string, unknown>) => unknown;
+    const tree = actions(row);
+    assert.equal(nodes(tree).some(node => node.type === 'DropdownMenu'), false, `${role} hanya View`);
+    assert.match(text(tree), /View/);
   }
 });

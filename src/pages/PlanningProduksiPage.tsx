@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
+import { MobilePageTitle } from '@/components/Layout/MobilePageTitle';
 import { Plus, Search, Sparkles, Trash2, Upload } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatMonthYearFromYm } from '@/lib/monthYear';
@@ -20,8 +21,6 @@ import { fetchAll as fetchAllPenjahit, activePenjahitNames, type RegisterPenjahi
 import { generateTargetsFromPlanning } from '@/services/staffDebt';
 import { AppSelect } from '@/components/AppSelect';
 import {
-  clientCodeChoices,
-  konveksiCodeFor,
   sizeChoicesFor,
   warnaChoicesFor,
   type ClientVariant,
@@ -39,6 +38,18 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { formatDateForFilename } from '@/lib/dateFormat';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
+import { TailorDesignPanel } from '@/components/TailorDesign/TailorDesignPanel';
+import { listTailorDesigns, type TailorDesignBundle } from '@/services/tailorDesign';
+import {
+  describeDesignError,
+  eligiblePoOptions,
+  isTailorEligible,
+  normalizeDesignCode,
+  normalizeDesignName,
+  requiresDraftReset,
+  unqualifiedApprovalRows,
+} from '@/lib/planningDesignGate';
 
 function currentMonth(): string {
   return new Date().toISOString().slice(0, 7); // 'YYYY-MM'
@@ -111,6 +122,19 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
   const [codeOptions, setCodeOptions] = useState<ComplainProductionOption[]>([]);
   const [codeVariants, setCodeVariants] = useState<ClientVariant[]>([]);
 
+  // Tab halaman: Planning Jahit (tabel yang sudah ada) dan Register Design
+  // (panel review tes jahit). Tanpa simulasi scan.
+  const [activeTab, setActiveTab] = useState<'planning' | 'design'>('planning');
+
+  // Snapshot desain penjahit untuk gerbang PO/approval. Gagal memuat = gate
+  // tertutup (approval diblokir), bukan diam-diam meloloskan.
+  const [designBundle, setDesignBundle] = useState<TailorDesignBundle | null>(null);
+  const [designsLoading, setDesignsLoading] = useState(true);
+  const [designError, setDesignError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  // Prefill dari tombol "Buat planning" di Register Design.
+  const [planSeed, setPlanSeed] = useState<{ tailor: string; designKey: string } | null>(null);
+
   // Generate Target controls. Bulan target tidak lagi dipilih di toolbar: tiap
   // baris planning membawa `bulanTarget`-nya sendiri, jadi generate mengikuti
   // baris yang dicentang. Lihat `handleGenerate`.
@@ -124,6 +148,29 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
   }, []);
 
   useEffect(() => { refresh(); }, [refresh]);
+
+  const flashMessage = useCallback((text: string, ms = 4000) => {
+    setMessage(text);
+    setTimeout(() => setMessage(null), ms);
+  }, []);
+
+  const refreshDesigns = useCallback(async (): Promise<TailorDesignBundle | null> => {
+    setDesignsLoading(true);
+    try {
+      const bundle = await listTailorDesigns();
+      setDesignBundle(bundle);
+      setDesignError(null);
+      return bundle;
+    } catch (e: unknown) {
+      setDesignBundle(null);
+      setDesignError(e instanceof Error ? e.message : String(e));
+      return null;
+    } finally {
+      setDesignsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { void refreshDesigns(); }, [refreshDesigns]);
 
   const loadPenjahit = useCallback(async () => {
     const { data } = await fetchAllPenjahit();
@@ -143,10 +190,10 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
    *
    * Dipanggil saat dialog dibuka supaya daftarnya selalu mengikuti produksi
    * terbaru — pola yang sama dengan `loadPenjahit`. Yang disimpan adalah daftar
-   * mentahnya, bukan hasil turunan: pemulihan kode konveksi saat Edit memakai
-   * `konveksiCodeFor` yang mencari di daftar ini, sedangkan bentuk pilihan
-   * dropdown-nya disusun terpisah di `codeChoiceOptions` / `warnaChoiceOptions` /
-   * `sizeChoiceOptions`.
+   * mentahnya, bukan hasil turunan: Kode Produksi Client dan varian Warna/Size
+   * diturunkan dari daftar ini lewat `clientCodeForPo` / `warnaChoiceOptions` /
+   * `sizeChoiceOptions`, sedangkan pilihan PO sendiri disusun oleh
+   * `eligiblePoOptions` (PO internal sebagai kunci).
    */
   const loadCodeOptions = useCallback(async () => {
     const { options, variants } = await fetchProductionCodeData();
@@ -157,15 +204,20 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
   const openCreate = useCallback(() => {
     if (!canManage) return;
     setEditTarget(null);
+    setFormError(null);
+    setPlanSeed(null);
     setForm(EMPTY_FORM);
     loadPenjahit();
     loadCodeOptions();
+    void refreshDesigns();
     setModalOpen(true);
-  }, [canManage, loadPenjahit, loadCodeOptions]);
+  }, [canManage, loadPenjahit, loadCodeOptions, refreshDesigns]);
 
   const openEdit = useCallback((item: PlanningProduksiRow) => {
     if (!canManage) return;
     setEditTarget(item);
+    setFormError(null);
+    setPlanSeed(null);
     setForm({
       namaPenjahit: item.namaPenjahit,
       clientCode: item.clientProductionCode ?? '',
@@ -178,8 +230,44 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
     });
     loadPenjahit();
     loadCodeOptions();
+    void refreshDesigns();
     setModalOpen(true);
-  }, [canManage, loadPenjahit, loadCodeOptions]);
+  }, [canManage, loadPenjahit, loadCodeOptions, refreshDesigns]);
+
+  /**
+   * Tombol "Buat planning" dari Register Design: pindah ke tab Planning Jahit,
+   * buka dialog dengan penjahit + PO pertama desain itu sudah terisi. Pilihan
+   * PO tetap disaring ke desain ini sampai penjahit/PO diganti manual.
+   */
+  const openPlanForDesign = useCallback(async (tailor: string, designKey: string) => {
+    if (!canManage) return;
+    setActiveTab('planning');
+    setEditTarget(null);
+    setFormError(null);
+    setPlanSeed({ tailor, designKey });
+    const [codes, penjahitRows] = await Promise.all([fetchProductionCodeData(), fetchAllPenjahit()]);
+    setCodeOptions(codes.options);
+    setCodeVariants(codes.variants);
+    const activeNames = activePenjahitNames(penjahitRows.data ?? []);
+    setPenjahitList((penjahitRows.data ?? []).filter((p) => activeNames.includes(p.picPenjahit)));
+
+    const bundle = designBundle ?? (await refreshDesigns());
+    const clientCodeFor = (productNote: string) =>
+      codes.options.find(
+        (option) => normalizeDesignCode(option.productionCode) === normalizeDesignCode(productNote),
+      )?.clientCode ?? '';
+    const option = eligiblePoOptions(bundle, tailor, clientCodeFor).find(
+      (candidate) => candidate.designKey === designKey,
+    );
+    setForm({
+      ...EMPTY_FORM,
+      namaPenjahit: tailor,
+      productionCode: option?.value ?? '',
+      clientCode: option?.clientCode ?? '',
+      product: option?.product ?? '',
+    });
+    setModalOpen(true);
+  }, [canManage, designBundle, refreshDesigns]);
 
   // `productionCode` ikut wajib: baris planning tanpa kode konveksi akan
   // ditagih 0 rupiah oleh `generateTargetsFromPlanning` tanpa error apa pun
@@ -190,15 +278,20 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
 
   async function handleSave() {
     if (!canManage) return;
+    setFormError(null);
     if (!isValid) {
-      setMessage('❌ Lengkapi Nama Penjahit, Kode Produksi Client, Produk, Qty, dan Bulan Target.');
+      const invalid = '❌ Lengkapi Nama Penjahit, Kode Produksi Client, Produk, Qty, dan Bulan Target.';
+      setFormError(invalid);
+      setMessage(invalid);
       setTimeout(() => setMessage(null), 3000);
       return;
     }
     setSaving(true);
     // 'status' is not user-editable (brief field list excludes it). Its only
     // documented value is 'draft' (DB default). Send it only on create to
-    // satisfy the service input; omit it on update so it stays as stored.
+    // satisfy the service input; omit it on update so it stays as stored —
+    // kecuali PO, bulan, produk, kode client, atau penjahit berubah pada baris
+    // approved: approval lama tidak berlaku lagi, jadi statusnya ke draft.
     const payload = {
       namaPenjahit: form.namaPenjahit,
       // Kedua kode tersimpan berdampingan: `product_note` tetap kode konveksi
@@ -212,18 +305,25 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
       bulanTarget: form.bulanTarget,
     };
     if (editTarget) {
-      const { error } = await updatePlanning(editTarget.id, payload);
+      const resetDraft = requiresDraftReset(editTarget, payload);
+      const { error } = await updatePlanning(
+        editTarget.id,
+        resetDraft ? { ...payload, status: 'draft' } : payload,
+      );
       if (error) {
-        setMessage(`❌ Error: ${error.message}`);
+        setFormError(describeDesignError(error.message));
       } else {
-        setMessage(`✅ Planning Produksi untuk "${form.namaPenjahit}" berhasil diupdate!`);
+        setMessage(
+          `✅ Planning Produksi untuk "${form.namaPenjahit}" berhasil diupdate!` +
+            (resetDraft ? ' Status dikembalikan ke draft karena PO, bulan target, produk, kode client, atau penjahit berubah.' : ''),
+        );
         setModalOpen(false);
         refresh();
       }
     } else {
       const { error } = await createPlanning({ ...payload, status: 'draft' });
       if (error) {
-        setMessage(`❌ Error: ${error.message}`);
+        setFormError(describeDesignError(error.message));
       } else {
         setMessage(`✅ Planning Produksi untuk "${form.namaPenjahit}" berhasil ditambahkan!`);
         setModalOpen(false);
@@ -231,7 +331,7 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
       }
     }
     setSaving(false);
-    setTimeout(() => setMessage(null), 3000);
+    setTimeout(() => setMessage(null), 4000);
   }
 
   // `previousStatus` datang dari baris yang diklik (selnya sudah memegang baris
@@ -241,33 +341,87 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
   // hanya baris itu yang dikembalikan, bukan snapshot seluruh tabel.
   const handleStatusChange = useCallback(async (id: number, status: string, previousStatus: string) => {
     if (!canManage) return;
+    // Approval wajib punya desain lolos tes untuk penjahit + PO + produk baris
+    // ini. Diblokir sebelum update optimistis supaya badge tidak sempat berubah.
+    if (status === 'approved') {
+      const row = items.find((item) => item.id === id);
+      if (!row) return;
+      if (designsLoading) {
+        flashMessage('❌ Data desain penjahit masih dimuat — coba lagi sebentar.');
+        return;
+      }
+      if (!designBundle) {
+        flashMessage(
+          `❌ Data desain penjahit gagal dimuat${designError ? `: ${designError}` : ''}. Approval diblokir.`,
+        );
+        return;
+      }
+      if (!isTailorEligible(designBundle, row.namaPenjahit, row.productNote, row.product)) {
+        flashMessage(
+          `❌ ${row.namaPenjahit} belum punya desain lolos tes untuk PO ${row.productNote ?? '—'} (${row.product}). Approval diblokir.`,
+        );
+        return;
+      }
+    }
     // Optimistic: badge berubah di layar saat itu juga.
     setItems(p => p.map(r => (r.id === id ? { ...r, status } : r)));
     const { error } = await updatePlanning(id, { status });
     if (error) {
       setItems(p => p.map(r => (r.id === id ? { ...r, status: previousStatus } : r)));
-      setMessage(`❌ Error: ${error.message}`);
-      setTimeout(() => setMessage(null), 3000);
+      flashMessage(describeDesignError(error.message), 6000);
     }
-  }, [canManage]);
+  }, [canManage, items, designBundle, designsLoading, designError, flashMessage]);
 
   // Bulk status: apply ke semua baris terpilih sekaligus, lalu sinkron state lokal.
   const handleBulkStatus = useCallback(async (status: string) => {
     if (!canManage) return;
     const ids = [...selectedRows];
+    if (ids.length === 0) return;
+    // Bulk approval tidak boleh meloloskan baris yang belum punya desain lolos.
+    // Satu baris tidak layak = seluruh aksi dibatalkan, pilihan tetap utuh.
+    if (status === 'approved') {
+      if (designsLoading) {
+        flashMessage('❌ Data desain penjahit masih dimuat — coba lagi sebentar.');
+        return;
+      }
+      if (!designBundle) {
+        flashMessage(
+          `❌ Data desain penjahit gagal dimuat${designError ? `: ${designError}` : ''}. Approval diblokir.`,
+        );
+        return;
+      }
+      const selected = items.filter((item) => selectedRows.has(item.id));
+      const blocked = unqualifiedApprovalRows(designBundle, selected);
+      if (blocked.length > 0) {
+        const names = blocked
+          .slice(0, 3)
+          .map((row) => `${row.namaPenjahit} (${row.productNote ?? '—'})`)
+          .join(', ');
+        flashMessage(
+          `❌ ${blocked.length} planning belum lolos desain untuk penjahit/PO-nya: ${names}${blocked.length > 3 ? ', …' : ''}. Approval dibatalkan.`,
+          6000,
+        );
+        return;
+      }
+    }
+    const done: number[] = [];
     for (const id of ids) {
       const { error } = await updatePlanning(Number(id), { status });
       if (error) {
-        setMessage(`❌ Error: ${error.message}`);
-        setTimeout(() => setMessage(null), 3000);
+        if (done.length > 0) {
+          setItems(prev => prev.map(r => (done.includes(r.id) ? { ...r, status } : r)));
+        }
+        setSelectedRows(new Set(ids.filter(id => !done.includes(Number(id)))));
+        flashMessage(describeDesignError(error.message), 6000);
         return;
       }
+      done.push(Number(id));
     }
     setItems(prev => prev.map(r => (selectedRows.has(r.id) ? { ...r, status } : r)));
     setSelectedRows(new Set());
     setMessage(`✅ ${ids.length} planning di-update ke "${status}"`);
     setTimeout(() => setMessage(null), 3000);
-  }, [canManage, selectedRows]);
+  }, [canManage, selectedRows, items, designBundle, designsLoading, designError, flashMessage]);
 
   // Generate Target handler — hanya baris yang DICENTANG yang diproses.
   //
@@ -475,10 +629,31 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
     setMessage(`${result.deletedIds.length} planning dihapus permanen.${result.cleanupPending > 0 || result.cleanupError ? ' Pembersihan media masih tertunda; periksa status pembersihan.' : ''}`);
   };
 
-  const codeChoiceOptions = useMemo(
-    () => clientCodeChoices(codeOptions).map((c) => ({ value: c.value, label: c.label })),
+  // Kunci pilihan PO = `product_note` (PO internal), bukan kode client: satu
+  // kode client bisa punya beberapa PO (B01/B02/B03) yang harus tetap terpisah.
+  const clientCodeForPo = useCallback(
+    (productNote: string) =>
+      codeOptions.find(
+        (option) => normalizeDesignCode(option.productionCode) === normalizeDesignCode(productNote),
+      )?.clientCode ?? '',
     [codeOptions],
   );
+
+  const eligibleOptions = useMemo(
+    () => eligiblePoOptions(designBundle, form.namaPenjahit, clientCodeForPo),
+    [designBundle, form.namaPenjahit, clientCodeForPo],
+  );
+
+  const poChoiceOptions = useMemo(() => {
+    // Dari Register Design: sampai user mengganti penjahit/PO, tawarkan hanya
+    // PO milik desain yang diklik agar tidak salah pilih antar-PO satu produk.
+    const seeded = planSeed && normalizeDesignName(planSeed.tailor) === normalizeDesignName(form.namaPenjahit);
+    const list = seeded ? eligibleOptions.filter((option) => option.designKey === planSeed?.designKey) : eligibleOptions;
+    return list.map((option) => ({
+      value: option.value,
+      label: `${option.product || option.productNote} · ${option.productNote}`,
+    }));
+  }, [eligibleOptions, planSeed, form.namaPenjahit]);
 
   // Warna & Size mengikuti Kode Produksi Client, bukan diketik manual. Keduanya
   // diturunkan dari varian work order milik kode itu; Size menyempit lagi setelah
@@ -506,37 +681,50 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
   const setField = (k: keyof PlanningForm, v: string) => setForm((f) => ({ ...f, [k]: v }));
 
   /**
-   * Pilih Kode Produksi Client -> Kode Produksi Konveksi ikut terisi, dan
-   * Warna/Size berganti daftar.
+   * Pilih PO (product_note) -> Kode Produksi Client diturunkan dari work order
+   * pasangannya, dan Warna/Size berganti daftar.
    *
-   * Pasangannya diturunkan lewat `konveksiCodeFor` (relasi 1:1, diverifikasi
-   * lewat Supabase MCP), **bukan** disimpan di state pilihan: menyimpan kedua
-   * kode di daftar opsi berarti dua sumber kebenaran yang bisa berbeda —
-   * alasan yang sama dengan ComplainPenaltiPage.
+   * Yang dipilih user adalah PO internal, bukan kode client: satu kode client
+   * bisa menaungi beberapa PO (Lily Dress B01/B02/B03) sehingga kode client
+   * saja tidak cukup untuk menentukan penugasan. Produk ikut diambil dari
+   * snapshot desain yang lolos supaya pencocokan nama produk tetap persis.
    *
-   * Warna dan Size **dikosongkan**, bukan dipertahankan: keduanya milik kode
-   * lama, dan membiarkannya terisi menghasilkan kombinasi yang tidak ada di work
-   * order mana pun — persis yang ingin dicegah dengan menjadikannya dropdown.
-   * Auto-pilih dipakai bila kode itu hanya punya satu warna/size, supaya user
-   * tidak perlu mengklik dropdown yang isinya satu.
-   *
-   * Product ikut terisi bila masih kosong, karena satu kode client memang
-   * menunjuk satu produk. Yang sudah diketik user tidak ditimpa.
+   * Warna dan Size **dikosongkan**, bukan dipertahankan: keduanya milik PO
+   * lama, dan membiarkannya terisi menghasilkan kombinasi yang tidak ada di
+   * work order mana pun. Auto-pilih dipakai bila hanya ada satu warna/size.
    */
-  const selectClientCode = (code: string) => {
-    if (form.clientCode === code) return;
-    const konveksi = konveksiCodeFor(codeOptions, code) ?? '';
-    const produk = codeOptions.find((o) => o.clientCode === code)?.product ?? '';
-    const warnas = warnaChoicesFor(codeVariants, code);
+  const selectPo = (note: string) => {
+    if (form.productionCode === note) return;
+    const option = eligibleOptions.find((candidate) => candidate.value === note);
+    const row = codeOptions.find(
+      (candidate) => normalizeDesignCode(candidate.productionCode) === normalizeDesignCode(note),
+    );
+    const clientCode = option?.clientCode || row?.clientCode || '';
+    const product = option?.product || row?.product || '';
+    const warnas = warnaChoicesFor(codeVariants, clientCode);
     const warnaBaru = warnas.length === 1 ? warnas[0] : '';
-    const sizes = sizeChoicesFor(codeVariants, code, warnaBaru);
+    const sizes = sizeChoicesFor(codeVariants, clientCode, warnaBaru);
     setForm((f) => ({
       ...f,
-      clientCode: code,
-      productionCode: konveksi,
-      product: f.product.trim() ? f.product : produk,
+      productionCode: note,
+      clientCode,
+      product: product || f.product,
       warna: warnaBaru,
       size: sizes.length === 1 ? sizes[0] : '',
+    }));
+  };
+
+  /** Ganti penjahit = daftar PO berubah; kosongkan pilihan PO turunannya. */
+  const selectTailor = (name: string) => {
+    setPlanSeed(null);
+    setForm((f) => ({
+      ...f,
+      namaPenjahit: name,
+      clientCode: '',
+      productionCode: '',
+      product: '',
+      warna: '',
+      size: '',
     }));
   };
 
@@ -562,39 +750,51 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
         <PermanentDeleteDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}
           module="planning_produksi" ids={deleteIds} onDeleted={handleDeleted} />
       )}
+      <Tabs
+        value={activeTab}
+        onValueChange={(value) => setActiveTab(value === 'design' ? 'design' : 'planning')}
+        className="flex-1 flex flex-col min-h-0 min-w-0"
+      >
       <div className="shrink-0 px-6 pt-3 pb-0">
         <div className="flex flex-col gap-2 mb-1">
-          <div>
-            <h1 className="text-[17px] font-semibold tracking-tight text-slate-900">Planning Produksi</h1>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h1 className="text-[17px] font-semibold tracking-tight text-slate-900"><MobilePageTitle>Planning Produksi</MobilePageTitle></h1>
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {activeTab === 'planning' && canManage && (
+                <>
+                  <Button
+                    onClick={handleGenerate}
+                    disabled={generating || selectedRows.size === 0}
+                    size="sm"
+                    className="h-8 px-3.5 bg-primary hover:bg-primary/90 disabled:opacity-100"
+                    title={
+                      selectedRows.size === 0
+                        ? 'Centang planning yang mau digenerate dulu'
+                        : `Generate ${selectedRows.size} planning terpilih`
+                    }
+                  >
+                    <Sparkles className="w-3.5 h-3.5 mr-2" />{' '}
+                    {generating ? 'Generating…' : `Generate Target${selectedRows.size > 0 ? ` (${selectedRows.size})` : ''}`}
+                  </Button>
+                  <Button onClick={openCreate} size="sm" className="h-8 px-3.5 bg-primary hover:bg-primary/90">
+                    <Plus className="w-3.5 h-3.5 mr-2" /> Add
+                  </Button>
+                </>
+              )}
+              <ActivityLogButton />
+            </div>
           </div>
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            {canManage && (
-              <>
-                <Button
-                  onClick={handleGenerate}
-                  disabled={generating || selectedRows.size === 0}
-                  size="sm"
-                  className="h-8 px-3.5 bg-primary hover:bg-primary/90 disabled:opacity-100"
-                  title={
-                    selectedRows.size === 0
-                      ? 'Centang planning yang mau digenerate dulu'
-                      : `Generate ${selectedRows.size} planning terpilih`
-                  }
-                >
-                  <Sparkles className="w-3.5 h-3.5 mr-2" />{' '}
-                  {generating ? 'Generating…' : `Generate Target${selectedRows.size > 0 ? ` (${selectedRows.size})` : ''}`}
-                </Button>
-                <Button onClick={openCreate} size="sm" className="h-8 px-3.5 bg-primary hover:bg-primary/90">
-                  <Plus className="w-3.5 h-3.5 mr-2" /> Add
-                </Button>
-              </>
-            )}
-            <ActivityLogButton />
-          </div>
+          <TabsList className="self-start h-8 p-0.5 bg-slate-100">
+            <TabsTrigger value="planning" className="h-7 px-3 text-[12px]">Planning Jahit</TabsTrigger>
+            <TabsTrigger value="design" className="h-7 px-3 text-[12px]">Register Design</TabsTrigger>
+          </TabsList>
         </div>
         {message && <div className="shrink-0 mb-2 px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-sm text-blue-700">{message}</div>}
       </div>
 
+      <TabsContent value="planning" className="flex-1 flex flex-col min-h-0 overflow-hidden mt-0">
       <div className={cn('flex flex-col flex-1 min-h-0 pt-2 pb-3 overflow-hidden', TABLE_TEMPLATE_EDGE_PAD)}>
         <div className="shrink-0 flex items-center gap-2 mb-2">
           <div className="relative flex-1 max-w-xs"><Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" /><input type="text" placeholder="Cari planning..." value={search} onChange={e => setSearch(e.target.value)} className="w-full h-8 pl-8 pr-3 text-sm border border-gray-200 rounded-lg outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-200" /></div>
@@ -661,6 +861,16 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
           />
         </div>
       </div>
+      </TabsContent>
+
+      <TabsContent value="design" className="flex-1 flex flex-col min-h-0 overflow-hidden mt-0">
+        <TailorDesignPanel
+          canManage={canManage}
+          onChange={() => { void refreshDesigns(); }}
+          onPlan={(tailor: string, designKey: string) => { void openPlanForDesign(tailor, designKey); }}
+        />
+      </TabsContent>
+      </Tabs>
 
       <Dialog open={canManage && modalOpen} onOpenChange={setModalOpen}>
         <DialogContent className="sm:max-w-xl p-4 sm:p-6">
@@ -671,7 +881,7 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
           <div className="space-y-3 py-2 sm:py-3">
             <div className="space-y-1.5">
               <Label htmlFor="namaPenjahit">Nama Penjahit</Label>
-              <Select value={form.namaPenjahit} onValueChange={(v) => setField('namaPenjahit', v)}>
+              <Select value={form.namaPenjahit} onValueChange={selectTailor}>
                 <SelectTrigger id="namaPenjahit" className="h-9 text-[12px]">
                   <SelectValue placeholder="Pilih Penjahit" />
                 </SelectTrigger>
@@ -700,14 +910,26 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
                 <AppSelect
                   id="clientCode"
                   className="mt-1"
-                  value={form.clientCode}
-                  onValueChange={selectClientCode}
-                  options={codeChoiceOptions}
-                  placeholder="Pilih Kode Produksi Client"
+                  value={form.productionCode}
+                  onValueChange={selectPo}
+                  options={poChoiceOptions}
+                  placeholder={form.namaPenjahit ? 'Pilih PO yang desainnya lolos tes' : 'Pilih Penjahit dulu'}
                   showPlaceholderOption={false}
-                  emptyMessage="No Data"
+                  emptyMessage={
+                    designsLoading
+                      ? 'Memuat desain penjahit…'
+                      : designError
+                        ? 'Data desain penjahit gagal dimuat.'
+                        : form.namaPenjahit
+                          ? 'Belum ada desain lolos tes untuk penjahit ini.'
+                          : 'Pilih Penjahit dulu.'
+                  }
+                  disabled={!form.namaPenjahit}
                   allowUnlistedValue
                 />
+                <p className="mt-1 text-[11px] text-slate-400">
+                  Hanya PO dari desain yang lolos tes untuk penjahit ini. PO internal (bukan kode client) jadi kunci pilihan.
+                </p>
               </div>
               <div>
                 {/* Kode Produksi Konveksi — read-only, menyalin gaya kolom
@@ -769,6 +991,16 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
                 <Input id="bulanTarget" type="month" value={form.bulanTarget} onChange={(e) => setField('bulanTarget', e.target.value)} className="mt-1 text-[12px] md:text-[12px]" />
               </div>
             </div>
+            {editTarget?.status === 'approved' && (
+              <p className="text-[11px] text-slate-500">
+                Baris ini sudah approved. Mengubah PO, bulan target, produk, kode client, atau penjahit akan mengembalikan status ke draft.
+              </p>
+            )}
+            {formError && (
+              <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700">
+                {formError}
+              </div>
+            )}
           </div>
 
           <DialogFooter>

@@ -221,6 +221,7 @@ function loadPanel(initialRows: Row[]) {
       if (name === 'react/jsx-runtime') return jsx;
       if (name === 'lucide-react') return new Proxy({}, { get: (_target, key) => String(key) });
       if (name === '@/components/AppSelect') return { AppSelect: 'AppSelect' };
+      if (name === '@/components/Layout/MobilePageTitle') return { MobilePageTitle: 'MobilePageTitle' };
       if (name === '@/components/Control/ActivityLogButton') return { ActivityLogButton: 'ActivityLogButton' };
       if (name === '@/components/Table/DataTable') return { DataTable };
       if (name === '@/components/Table/PageFooter') return { PageFooter: 'PageFooter' };

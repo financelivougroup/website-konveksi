@@ -10,7 +10,13 @@ export default defineConfig(({ command, mode, isPreview }) => {
 
   return {
     base: '/',
-    plugins: [inspectAttr(), react()],
+    plugins: [inspectAttr({ predicate: (node) => {
+      // Plugin dev menyuntikkan `code-path` ke setiap JSXElement. `<Fragment>`
+      // hanya menerima `key` dan `children`, jadi lewati agar React tidak
+      // mencetak "Invalid prop `code-path` supplied to React.Fragment".
+      const element = node as unknown as { type?: string; openingElement?: { name?: { type?: string; name?: string } } };
+      return !(element.type === 'JSXElement' && element.openingElement?.name?.type === 'JSXIdentifier' && element.openingElement?.name?.name === 'Fragment');
+    } }), react()],
     server: {
       port: 3000,
       watch: {

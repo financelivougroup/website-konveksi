@@ -59,6 +59,7 @@ describe('Target Jahit — cakupan Bonus Target & isolasi staf', () => {
     assert.match(page, /const month = monthKey\(row\.bulan_tahun\);/);
     assert.match(page, /const rawAmount = Number\(row\.benefitAmount\);/);
     assert.match(page, /out\.push\(\{ staffId: person\.staffId, name, month, amount \}\);/);
+    assert.match(page, /if \(fallbackMonth\) \{\s*out\.push\(\{ staffId: person\.staffId, name, month: fallbackMonth, amount: 0 \}\);/);
     assert.doesNotMatch(page, /out\.push\(\{[^}]*salary/);
     assert.match(page, /const allowed = new Set\(scope\.entries\.map\(\(entry\) => entry\.staffId\)\);/);
     assert.match(page, /return scope\.payments\.filter\(\(payment\) => allowed\.has\(payment\.staffId\)\);/);

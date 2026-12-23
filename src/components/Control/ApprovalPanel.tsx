@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
+import { MobilePageTitle } from '@/components/Layout/MobilePageTitle';
 import { Plus, RefreshCw, Search } from 'lucide-react';
 import { AppSelect } from '@/components/AppSelect';
 import { DataTable } from '@/components/Table/DataTable';
@@ -355,7 +356,7 @@ export function ApprovalPanel({ onOpen }: { onOpen: (item: ApprovalRow) => void 
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 p-3">
       <div className="flex flex-wrap items-center gap-2">
         <div className="mr-auto min-w-0">
-          <h1 className="text-lg font-semibold">Kontrol &amp; Persetujuan</h1>
+          <h1 className="text-lg font-semibold"><MobilePageTitle>Kontrol &amp; Persetujuan</MobilePageTitle></h1>
           <p className="max-w-2xl text-xs text-muted-foreground">
             Antrean sesuai peran Anda. Persetujuan hanya mencatat otorisasi dan tidak mengubah nilai uang secara otomatis.
           </p>

@@ -18,7 +18,6 @@ BEGIN
   INSERT INTO public.work_orders(id,source_order_id,source_variation_id,quantity,prod_status,invoice_status) VALUES(p||i,p,v,5,'FINISHED','NONE');
   INSERT INTO public.cutting_records(id,work_order_id,total_cutting) VALUES(p||i,p||i,5);
   INSERT INTO public.sewing_records(id,work_order_id,qty_selesai) VALUES(p||i,p||i,5);
-  INSERT INTO public.kancing_records(id,work_order_id,qty_kancing,pic_kancing,tgl_laporan) VALUES(p||i,p||i,5,'test',current_date);
   INSERT INTO public.finishing_records(id,work_order_id,qty_finishing) VALUES(p||i,p||i,6-i);
  END LOOP;
  SET LOCAL ROLE authenticated;

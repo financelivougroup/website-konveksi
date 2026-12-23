@@ -261,7 +261,7 @@ test('receipt proof stays behind dispatch and create requires an explicit bookin
   assert.ok(nodes(dispatched).some(node => node.props.id === 'signature'));
 
   const createDialog = loadDialog();
-  const line = { ...shipment().lines[0], client: 'PT Contoh', address: 'Jl. Merdeka No. 10', plan: 20, cutting: 20, sewing: 20, kancing: 20,
+  const line = { ...shipment().lines[0], client: 'PT Contoh', address: 'Jl. Merdeka No. 10', plan: 20, cutting: 20, sewing: 20,
     finished: 20, delivered: 0, received: 0, available: 20, invoiceQty: 20, invoiceStatus: 'Terbuka', paymentStatus: 'Belum', status: 'READY', reason: null };
   let create = createDialog.render({ task: { type: 'create' }, available: [line], write: true, saved: () => {} });
   const select = byId(create, 'AppSelect', 'delivery-booked-by');

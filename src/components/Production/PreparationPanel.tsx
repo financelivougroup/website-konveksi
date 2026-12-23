@@ -145,6 +145,19 @@ export function PreparationPanel({ value, role, people, onSubmitCutting, submitt
     savedGelar.rows.some(row => row.color.toLowerCase() === color.toLowerCase()
       && !!row.markerId && row.panjangPerGelar > 0 && row.jumlahGelar > 0));
   const canSubmit = !locked && gelarReady && !photoBusy && !remnantsPending && !accessoryBusy;
+  const submitBlockReason = submitting ? '' : loading ? 'Memuat gelar kain…'
+    : loadError ? 'Gelar kain gagal dimuat. Muat ulang halaman.'
+      : busy ? 'Menyimpan gelar…'
+        : photoBusy ? 'Menyimpan foto…'
+          : accessoryBusy ? 'Menyimpan BOM aksesori…'
+            : !planComplete ? 'Lengkapi Qty Planning setiap variasi.'
+              : !savedGelar ? 'Simpan gelar kain terlebih dahulu.'
+                : dirty ? 'Simpan perubahan gelar kain terlebih dahulu.'
+                  : !picId.trim() ? 'Pilih person in charge gelar.'
+                    : !date ? 'Isi tanggal gelar.'
+                      : !gelarReady ? 'Lengkapi baris gelar untuk setiap warna lalu simpan.'
+                        : remnantsPending ? 'Simpan sisa kain terlebih dahulu.'
+                          : '';
 
   function markDirty() {
     setDirty(true);
@@ -294,8 +307,7 @@ export function PreparationPanel({ value, role, people, onSubmitCutting, submitt
 
     {onSubmitCutting && !readOnly && ['owner', 'inventory'].includes(role) && <div className="flex flex-wrap items-center justify-end gap-3">
       {!canSubmit && !submitting && <span role="status" className="text-xs text-muted-foreground">
-        {loading || busy || photoBusy || accessoryBusy ? 'Memproses…' : !planComplete ? 'Lengkapi Qty Planning setiap variasi.'
-          : !gelarReady ? 'Simpan gelar untuk setiap warna terlebih dahulu.' : 'Simpan sisa kain terlebih dahulu.'}
+        {submitBlockReason}
       </span>}
       <Button type="button" disabled={!canSubmit} onClick={() => { if (canSubmit) onSubmitCutting(); }}>
         {submitting ? 'Mengirim…' : 'Submit ke Cutting'}

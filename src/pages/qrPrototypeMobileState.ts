@@ -6,10 +6,10 @@ export const qrPrototypeTailors = {
   'PNJ-02': { name: 'Penjahit Demo B', labelDate: '20/05/2025 10:30' },
 } as const;
 export type QrTailorId = keyof typeof qrPrototypeTailors;
-export const qrPrototypeStageLabels = { sewing: 'Selesai Jahit', kancing: 'Kancing', finishing: 'Finishing' } as const;
+export const qrPrototypeStageLabels = { sewing: 'Selesai Jahit', finishing: 'Finishing' } as const;
 export type QrStage = keyof typeof qrPrototypeStageLabels;
 export type QrPrototypeClip = Readonly<{ savedAt: string; durationSeconds: number }>;
-export type QrPrototypeRecord = Readonly<{ tailorId: QrTailorId; sewing: QrPrototypeClip; kancing?: QrPrototypeClip; finishing?: QrPrototypeClip; published: boolean }>;
+export type QrPrototypeRecord = Readonly<{ tailorId: QrTailorId; sewing: QrPrototypeClip; finishing?: QrPrototypeClip; published: boolean }>;
 export type QrPrototypeSnapshot = Readonly<Partial<Record<string, QrPrototypeRecord>>>;
 const seed: QrPrototypeSnapshot = Object.freeze({
   'G0005-001': { tailorId: 'PNJ-01', sewing: { savedAt: '2026-11-16T08:10:00+07:00', durationSeconds: 79 }, published: false },
@@ -35,9 +35,6 @@ export function qrProductScanIssue(serial: string, stage: QrStage) {
   const record = snapshot[serial];
   if (record?.[stage]) return `${serial} sudah tersimpan. Tidak dihitung ulang.`;
   if (stage !== 'sewing' && !record?.sewing) return `${serial} belum selesai jahit. Simpan Selesai Jahit dahulu.`;
-  // The already-published fixture predates this station; keep it as-is.
-  if (stage === 'kancing' && record?.finishing) return `${serial} sudah melewati Finishing. Kancing tidak dicatat ulang.`;
-  if (stage === 'finishing' && !record?.kancing) return `${serial} belum melewati Kancing. Simpan Kancing dahulu.`;
   return undefined;
 }
 export function qrTailorScanIssue(serial: string, tailorId: QrTailorId) {

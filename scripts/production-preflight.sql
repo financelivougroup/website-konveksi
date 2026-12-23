@@ -42,7 +42,7 @@ WITH funcs AS (SELECT sig,to_regprocedure('public.'||sig) AS f FROM unnest(ARRAY
  FROM funcs WHERE f IS NULL OR NOT has_function_privilege('authenticated',f,'EXECUTE')
  UNION ALL SELECT t,'missing table' FROM relations WHERE to_regclass('public.'||t) IS NULL
  UNION ALL SELECT 'production_quantity_guard','missing or disabled trigger' WHERE
- (SELECT count(*) FROM pg_trigger WHERE tgrelid IN (to_regclass('public.cutting_records'),to_regclass('public.sewing_records'),to_regclass('public.kancing_records'),to_regclass('public.finishing_records')) AND tgname IN ('production_quantity_limit','production_quantity_reduction') AND tgenabled IN ('O','A') AND tgfoid=to_regprocedure('public.production_quantity_guard()'))<>8
+ (SELECT count(*) FROM pg_trigger WHERE tgrelid IN (to_regclass('public.cutting_records'),to_regclass('public.sewing_records'),to_regclass('public.finishing_records')) AND tgname IN ('production_quantity_limit','production_quantity_reduction') AND tgenabled IN ('O','A') AND tgfoid=to_regprocedure('public.production_quantity_guard()'))<>6
  UNION ALL SELECT 'production_invoice_guard','invoice checks absent' WHERE NOT EXISTS
  (SELECT FROM pg_trigger WHERE tgrelid=to_regclass('public.invoices') AND tgname='production_invoice_limit' AND tgenabled IN ('O','A') AND tgfoid=to_regprocedure('public.production_invoice_guard()'))
  OR NOT EXISTS (SELECT FROM pg_index WHERE indexrelid=to_regclass('public.invoices_one_per_production_order') AND indisvalid AND indisunique)

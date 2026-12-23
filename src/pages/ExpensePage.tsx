@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
+import { MobilePageTitle } from '@/components/Layout/MobilePageTitle';
 import {
   Columns3,
   List,
@@ -211,7 +212,7 @@ export function ExpensePage({ access, initialApproval }: { access: AccessLevel; 
    * Nama karyawan AKTIF untuk dropdown PIC.
    *
    * Diambil dari Contact → tab Karyawan, bukan daftar hardcoded seperti di form
-   * Sewing/Kancing/Finishing — supaya PIC selalu mencerminkan karyawan yang
+   * Sewing/Finishing — supaya PIC selalu mencerminkan karyawan yang
    * benar-benar terdaftar. Difilter `status === 'Aktif'` di klien, mengikuti
    * pola PlanningProduksiPage.
    */
@@ -559,7 +560,7 @@ export function ExpensePage({ access, initialApproval }: { access: AccessLevel; 
     <main className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden">
       <div className="px-6 pt-3 pb-0">
         <div className="flex flex-wrap items-center gap-2">
-          <h1 className="mr-auto text-[17px] font-semibold tracking-tight">Expense</h1>
+          <h1 className="mr-auto text-[17px] font-semibold tracking-tight"><MobilePageTitle>Expense</MobilePageTitle></h1>
           {returned.length > 0 && <Button variant="outline" size="sm" onClick={() => {
             setView('kanban'); setMine(canManage); setPage(1); clearSelection();
             if (returned.length === 1) setSelected(returned[0].id);
@@ -653,7 +654,10 @@ export function ExpensePage({ access, initialApproval }: { access: AccessLevel; 
             onToggleRow={handleToggleRow}
             onRowClick={openRow}
             rowActions={(row) => {
-              if (row.approvalId || !canEdit || !canManage || typeof row.id !== 'number') {
+              const approvalRow = Boolean(row.approvalId);
+              // Baris pengajuan yang belum diposting punya id string dan tetap
+              // hanya bisa dilihat. Baris hasil approval boleh diubah owner.
+              if (typeof row.id !== 'number' || !canEdit || !canManage || (approvalRow && profile.role !== 'owner')) {
                 return <Button variant="ghost" size="sm" onClick={() => openRow(row)}><Eye /> View</Button>;
               }
               const entry = row as unknown as ExpenseEntry;
@@ -697,15 +701,15 @@ export function ExpensePage({ access, initialApproval }: { access: AccessLevel; 
                     >
                       <Copy className="w-3.5 h-3.5" /> Duplicate
                     </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    {canDelete && (
+                    {canDelete && !approvalRow && <>
+                      <DropdownMenuSeparator />
                       <DropdownMenuItem
                         onClick={() => openPermanentDelete([String(entry.id)])}
                         className="text-[12px] gap-2 text-rose-600 focus:text-rose-700"
                       >
                         <Trash2 className="w-3.5 h-3.5" /> Delete
                       </DropdownMenuItem>
-                    )}
+                    </>}
                   </DropdownMenuContent>
                 </DropdownMenu>
               );

@@ -73,6 +73,40 @@ test('malformed sourcing payloads are rejected instead of rendered', async () =>
   }
 });
 
+test('unsaved Request sourcing accepts null rate and supplier', async () => {
+  const payload = { orderId: 'PO-1', saved: false, rows: [{ materialId: 'KAIN-01', category: 'fabric', unit: 'm', qtyPerPiece: null, providedBy: null, unitPrice: null }] };
+  const { service } = harness(() => payload);
+  const result = await service.fetchMaterialSourcing('PO-1') as { data: unknown; error: unknown };
+  assert.equal(result.error, null);
+  assert.deepEqual(JSON.parse(JSON.stringify(result.data)), payload);
+});
+
+test('saved sourcing rows reject null rate or supplier', async () => {
+  for (const row of [
+    { materialId: 'KAIN-01', category: 'fabric', unit: 'm', qtyPerPiece: null, providedBy: 'CLIENT', unitPrice: null },
+    { materialId: 'KAIN-01', category: 'fabric', unit: 'm', qtyPerPiece: 1.5, providedBy: null, unitPrice: null },
+  ]) {
+    const { service } = harness(() => ({ orderId: 'PO-1', saved: true, rows: [row] }));
+    const result = await service.fetchMaterialSourcing('PO-1') as { data: unknown; error: Error | null };
+    assert.equal(result.data, null);
+    assert.match(result.error!.message, /Invalid production material sourcing response/);
+  }
+});
+
+test('save rejects null rate/supplier and an empty row list before the RPC', async () => {
+  const { service, calls } = harness();
+  for (const rows of [
+    [],
+    [{ materialId: 'KAIN-01', category: 'fabric', unit: 'm', qtyPerPiece: null, providedBy: 'CLIENT', unitPrice: null }],
+    [{ materialId: 'KAIN-01', category: 'fabric', unit: 'm', qtyPerPiece: 1.5, providedBy: null, unitPrice: null }],
+  ]) {
+    const result = await service.saveMaterialSourcing({ orderId: 'PO-1', rows }) as { data: unknown; error: Error | null };
+    assert.equal(result.data, null);
+    assert.ok(result.error);
+  }
+  assert.equal(calls.length, 0);
+});
+
 test('save sends exactly {orderId, rows} with client prices nulled and normalized text', async () => {
   const { service, calls } = harness();
   const result = await service.saveMaterialSourcing({
@@ -127,7 +161,7 @@ test('server refusals are propagated unchanged and a minimal ack is accepted', a
 
 function dialogFns() {
   const ast = ts.createSourceFile('dialog.tsx', dialogSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  const names = ['defaultMaterialProvidedBy', 'newSourcingRow', 'sourcingRowsFromBom', 'sourcingRowsFromServer'];
+  const names = ['newSourcingRow', 'positiveRate', 'sourcingRowsFromBom', 'sourcingRowsFromServer', 'rateForSize', 'materialSourcingPayload'];
   const declarations: string[] = [];
   function visit(node: ts.Node) {
     if (ts.isFunctionDeclaration(node) && node.name && names.includes(node.name.text)) declarations.push(node.getText(ast));
@@ -143,16 +177,41 @@ function dialogFns() {
   return context;
 }
 
-test('BOM lines default fabric to CLIENT and accessories to KONVEKSI', () => {
+test('BOM lines preload names only with blank rate and supplier', () => {
   const fns = dialogFns();
   const rows = fns.sourcingRowsFromBom([
-    { id: '1', materialId: 'KAIN-01', category: 'fabric', quantity: 1.75, unit: 'm' },
-    { id: '2', materialId: 'BENANG-01', category: 'Accessories', quantity: 4, unit: 'pcs' },
-    { id: '3', materialId: 'LABEL-01', quantity: 1, unit: 'pcs' },
+    { id: '1', materialId: 'KAIN-01', category: 'fabric', quantity: null, unit: 'm' },
+    { id: '2', materialId: 'BENANG-01', category: 'Accessories', unit: 'pcs' },
+    { id: '3', materialId: 'LABEL-01', unit: 'pcs' },
   ]) as Array<Record<string, unknown>>;
-  assert.deepEqual(rows.map(row => row.providedBy), ['CLIENT', 'KONVEKSI', 'KONVEKSI']);
-  assert.equal(rows[0].qtyPerPiece, '1.75');
+  assert.deepEqual(rows.map(row => row.providedBy), ['', '', '']);
+  assert.deepEqual(rows.map(row => row.qtyPerPiece), ['', '', '']);
   assert.equal(rows[0].manual, false);
+  assert.equal(rows[0].unit, 'm');
+  assert.equal(rows[1].category, 'Accessories');
+});
+
+test('unsaved Request rows keep null rate/supplier as blank inputs', () => {
+  const fns = dialogFns();
+  const rows = fns.sourcingRowsFromServer([
+    { materialId: 'KAIN-01', category: 'fabric', unit: 'm', qtyPerPiece: null, providedBy: null, unitPrice: null },
+  ]) as Array<Record<string, unknown>>;
+  assert.equal(rows[0].qtyPerPiece, '');
+  assert.equal(rows[0].providedBy, '');
+});
+
+test('Request payload requires a positive rate and an explicit supplier', () => {
+  const fns = dialogFns();
+  const base = { key: 'a', materialId: 'KAIN-01', category: 'fabric', unit: 'm', qtyPerPiece: '1.5', shippedQty: '', shippedUnit: '', providedBy: 'CLIENT', unitPrice: '', manual: false };
+  const blankRate = fns.materialSourcingPayload([{ ...base, qtyPerPiece: '' }]) as { error: string | null };
+  assert.match(blankRate.error!, /Qty\/pcs baris 1/);
+  const blankSupplier = fns.materialSourcingPayload([{ ...base, providedBy: '' }]) as { error: string | null };
+  assert.match(blankSupplier.error!, /Pilih penyedia material baris 1/);
+  const empty = fns.materialSourcingPayload([]) as { error: string | null };
+  assert.match(empty.error!, /minimal satu material/);
+  const saved = fns.materialSourcingPayload([base]) as { rows: unknown[]; error: string | null };
+  assert.equal(saved.error, null);
+  assert.equal(saved.rows.length, 1);
 });
 
 test('saved sourcing rows keep their provider, price and per-piece quantity', () => {
@@ -169,6 +228,7 @@ test('saved sourcing rows keep their provider, price and per-piece quantity', ()
 });
 
 test('the Request table exposes provide-by without prices or receipt', () => {
+  assert.match(dialogSource, /\{!isNewOrder && \(\s*<Section\s+title="Sumber material"/);
   assert.match(dialogSource, />Penyedia</);
   assert.doesNotMatch(dialogSource, />Harga</);
   assert.doesNotMatch(dialogSource, />Qty diterima</);

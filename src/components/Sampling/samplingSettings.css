@@ -47,6 +47,15 @@
   @apply max-w-full whitespace-normal;
 }
 
+/* New Request compact rows: label + helper left, equal-width controls right. */
+.sampling-settings .sampling-row.sampling-compact-row {
+  @apply py-3.5;
+}
+
+.sampling-settings .sampling-compact-row :is(input:not([type=file]), [role=combobox], button:not([role=checkbox])) {
+  @apply h-9 rounded-[10px];
+}
+
 @container (min-width: 25rem) {
   .sampling-settings :is(.sampling-row, .sampling-slot > div) {
     grid-template-columns: minmax(0, 42fr) minmax(0, 58fr);
@@ -60,24 +69,27 @@
   .sampling-settings :is(.sampling-row, .sampling-slot > div) > :not(:first-child) {
     grid-column: 2;
   }
-}
-/* Override the shared wide BOM table only inside the Sampling editor. */
-.sampling-settings table.sampling-bom {
-  min-width: 0;
-  table-layout: fixed;
+
 }
 
-.sampling-settings .sampling-bom :is(th, td) {
-  padding-inline: clamp(2px, 1cqi, 6px);
-  white-space: normal;
-  overflow-wrap: anywhere;
+@container (min-width: 22rem) {
+  .sampling-settings .sampling-row.sampling-compact-row {
+    grid-template-columns: minmax(160px, 44fr) minmax(0, 56fr);
+    column-gap: 1rem;
+    align-items: center;
+  }
+
+  .sampling-settings .sampling-row.sampling-compact-row > :first-child {
+    padding-top: 0;
+  }
+}
+/* Compact editable controls inside the shared final-template BOM grid. */
+.sampling-settings .sampling-bom-grid :is(input:not([type=file]), [role=combobox], button:not([role=checkbox])) {
+  @apply h-8 min-w-0 rounded-md px-2 text-xs shadow-none;
 }
 
-.sampling-settings .sampling-bom th:first-child { width: 30%; }
-.sampling-settings .sampling-bom th:last-child { width: clamp(36%, 9.5rem, 43%); }
-
-.sampling-settings table.sampling-bom :is(input:not([type=file]), button:not([role=checkbox])) {
-  @apply h-8 min-w-0 rounded-md px-1 text-xs;
+.sampling-settings .sampling-bom-grid table :is(th, td) {
+  padding-inline: 8px;
 }
 
 .sampling-settings .sampling-bom-qty {
@@ -88,8 +100,6 @@
 }
 
 .sampling-settings .sampling-bom-qty button { width: 100%; }
-.sampling-settings .sampling-bom-qty input[type=number] { appearance: textfield; }
-.sampling-settings .sampling-bom-qty input::-webkit-inner-spin-button { appearance: none; }
 
 /* Keep overlay controls smaller than the standard 40px settings inputs. */
 .sampling-settings .sampling-media-tile > button {

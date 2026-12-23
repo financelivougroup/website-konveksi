@@ -50,7 +50,7 @@ async function renderCosting(readOnly = false) {
     if (name === '@/services/productionOrders') return service;
     if (name === '@/types/pipeline') return { ORDER_PRICE_COMPONENTS };
     if (name === '@/contexts/AuthContext') return { useAuth: () => ({ profile: { role: 'owner' } }) };
-    if (name === '@/lib/productionBoardLifecycle') return { PRODUCTION_LIFECYCLE_WRITE_ROLES: ['owner'] };
+    if (name === '@/lib/productionBoardLifecycle') return { PRODUCTION_LIFECYCLE_WRITE_ROLES: ['owner'], canApproveProductionCosting: () => true };
     if (name === '@/lib/costingErrors' || name === '@/lib/tableStyles') return {};
     if (name === 'lucide-react' || name.startsWith('@/components/ui/')) return new Proxy({}, { get: (_, key) => String(key) });
     throw new Error(name);
@@ -79,9 +79,12 @@ test('Sejajar places sourced material before the separate component editor and p
   assert.match(rowFor('Karet'), /Belum ada harga/);
   const fields = elements(columns[right]).filter(node => node.props.inputMode === 'numeric');
   assert.deepEqual(fields.map(field => field.props['aria-label']).sort(), ORDER_PRICE_COMPONENTS.map(row => `${row.label} per pcs`).sort());
-  assert.ok(fields.every(field => !field.props.disabled));
-  assert.match(text(tree), /Total biaya per pcs\s*Rp\s*12\.500/);
-  assert.ok(elements(tree).some(node => node.type === 'Button' && text(node).trim() === 'Simpan costing'));
+  const materialBasic = fields.find(field => field.props['aria-label'] === 'Material Basic per pcs');
+  assert.ok(materialBasic?.props.disabled, 'Material basic dihitung dari tabel material');
+  assert.ok(fields.filter(field => field !== materialBasic).every(field => !field.props.disabled));
+  assert.match(text(tree), /Total biaya per pcs\s*Rp\s*18\.500/);
+  assert.ok(elements(tree).some(node => node.type === 'Button' && text(node).trim() === 'Submit'));
+  assert.ok(elements(tree).some(node => node.type === 'Button' && text(node).trim() === 'ACC Costing'));
 });
 
 test('read-only Costing retains stored prices without a save action', async () => {

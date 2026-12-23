@@ -3,12 +3,13 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
+import { productIdFromClientCode } from '../src/lib/clientProductionCodes.ts';
 
 function harness() {
   const source = readFileSync(new URL('../src/components/OrderEntry/OrderEntryDialog.tsx', import.meta.url), 'utf8');
   const ast = ts.createSourceFile('dialog.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const methods: string[] = [];
-  const names = ['defaultMaterialProvidedBy', 'newSourcingRow', 'sourcingRowsFromBom', 'sampleBlocker', 'eligibleSample', 'loadSamplePage', 'chooseSample', 'changeClientIdentity', 'choosePdff'];
+  const names = ['defaultMaterialProvidedBy', 'newSourcingRow', 'positiveRate', 'sourcingRowsFromBom', 'mergeSourcingRowsWithBom', 'sampleBlocker', 'eligibleSample', 'loadSamplePage', 'chooseSample', 'changeClientIdentity', 'choosePdff'];
   function visit(node: ts.Node) {
     if (ts.isFunctionDeclaration(node) && node.name && names.includes(node.name.text)) methods.push(node.getText(ast));
     ts.forEachChild(node, visit);
@@ -21,7 +22,7 @@ function harness() {
     readOnly: false, saving: false,
     setPickerOpen: () => {}, setPdff: (value: unknown) => { context.pdff = value; },
     setError: () => {}, refreshProductionCode: (brand: string) => { context.previewBrand = brand; },
-    setSourcingRows: (value: unknown) => { context.sourcingRows = value; },
+    setSourcingRows: (value: unknown) => { context.sourcingRows = typeof value === 'function' ? value(context.sourcingRows ?? []) : value; },
     sampleLoadGeneration: { current: 1 },
     samplingSvc: { list: async (input: unknown) => { calls.push(input); return { data: { items: [], nextRequestId: null }, error: null }; } },
     setSamples: (value: unknown) => { context.samples = typeof value === 'function' ? value(context.samples) : value; },
@@ -31,6 +32,7 @@ function harness() {
     setSampleError: (value: unknown) => { context.error = value; },
     setSampleLoading: () => {},
     setSourcingError: () => {}, form: { getValues: () => '', setValue: (...args: unknown[]) => changes.push(args) },
+    galleryProducts: [], setGalleryClientFilter: () => {}, productIdFromClientCode,
   });
   const joined = 'let sourcingRowSequence = 0;\n' + methods.join('\n');
   vm.runInContext(ts.transpileModule(joined, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, context);
@@ -50,10 +52,22 @@ test('client-scoped pages retain eligible confirmed samples, paginate, and auto-
   h.context.chooseSample('sample');
   assert.deepEqual(plain(h.context.sampleSelection), { clientId: '42', requestId: 'sample', attemptId: 'attempt', bomRevision: 2 });
   assert.deepEqual(plain(h.changes[0]), ['product', 'Shirt', { shouldValidate: true, shouldDirty: true }]);
-  assert.deepEqual(plain((h.context.sourcingRows as Array<Record<string, unknown>>).map(row => [row.materialId, row.providedBy])), [['cotton', 'KONVEKSI']]);
+  // Create hides the material section and must not preload sourcing.
+  assert.equal(h.context.sourcingRows, undefined);
   await h.context.loadSamplePage('42', 'cursor', 1);
   assert.equal(h.context.samples.length, 2);
   assert.equal((h.calls[1] as { afterRequestId: string }).afterRequestId, 'cursor');
+});
+
+test('reopened Request preloads BOM names with inherited quantity and blank supplier', () => {
+  const h = harness();
+  h.context.isNewOrder = false;
+  h.context.form.getValues = () => 'Shirt';
+  h.context.samples = [completed];
+  h.context.chooseSample('sample');
+  assert.equal(h.context.sampleSelection.requestId, 'sample');
+  const rows = h.context.sourcingRows as Array<Record<string, unknown>>;
+  assert.deepEqual(plain(rows.map(row => [row.materialId, row.qtyPerPiece, row.providedBy])), [['cotton', '1.5', '']]);
 });
 
 test('unapproved/unconfirmed samples and stale client responses cannot become a selection', async () => {
@@ -107,6 +121,7 @@ test('choosing PDFF fills identity, not qty or sample, and reselect keeps manual
   assert.equal(h.context.sampleSelection, undefined);
   assert.equal(h.context.previewBrand, 'Cassca');
   h.context.sampleSelection = { requestId: 'sample' };
+  h.context.samples = [{ id: 'sample', clientId: '42', product: 'Noir Pants' }];
   h.context.choosePdff(row);
   assert.equal(h.context.sampleSelection.requestId, 'sample');
 });
