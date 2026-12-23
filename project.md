@@ -165,6 +165,8 @@ Dependency/script versions follow `package.json` and `package-lock.json`; exact 
 
 ## Latest Progress
 
+- **2026-12-23 — Deploy live `cd82bb8` (release `dep_moZrZiEC7pWIrpKG`).** Fitur Sampling/Production/Approval/Material Inventory sudah live di konveksi.livougroup.com; bundle live memakai env live (tanpa URL DB lokal), login page load tanpa error. DB live menerima 11 migrasi (delivery partial receipts, request materials after intake, tailor design qualification, costing owner submission, approval material price sync, receive employee dropdown, approval receive proof + owner edit, material purchase register ledger, purchase unit conversion, receive owner photo + Shopee skip payment, auto-post after receive) dalam satu transaksi setelah backup pg_dump. Migrasi `20261223024256_retire_kancing_stage.sql` TIDAK diterapkan di live karena masih ada bukti QR/discussion kancing (migrasi menolak menghapus bukti); tabel/fungsi kancing lama dibiarkan utuh, UI kancing sudah dihapus. Tests 2207 lulus, build sukses.
+
 - Register Design Penjahit integrated in Planning Produksi, no simulation tab. Local migration 20261223105310 gates sewing on approved design and matching current Jakarta-month PO. Seed real qualifications and approved plans before operational use. Rollback SQL passed; browser checked two photo previews and dialog widths 1280/390 (no persisted submission); 57 targeted tests passed.
 
 - Expense/Procurement ApprovalDetail: grouped label/value rows with helper text, compact 38px values and 10px row gaps on desktop, stacked 36px values on phones. Local browser check at 1440 and 390px, 14 detail/page tests passed. Approval logic unchanged.
