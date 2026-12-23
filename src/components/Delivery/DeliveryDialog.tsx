@@ -12,6 +12,7 @@ import { randomUuid } from '@/lib/utils';
 import { closeDelivery, createDelivery, receiveDelivery, type DeliveryLine } from '@/services/delivery';
 import { DispatchPanel } from './DispatchPanel';
 import { imageTypes, shipmentLines, validImage, type Order, type ShipmentView } from './model';
+import { ReceiptForm, ReceiptHistory } from './ReceiptForm';
 import { DeliveryDocument, ShipmentDetail } from './ShipmentDetail';
 
 // TanStack renders cell functions as components. Keep their identities stable while typing.
@@ -31,7 +32,7 @@ const closeColumns = [
   { key: 'difference', label: 'Selisih (Terkirim − Planning)', width: '220px' },
 ];
 
-export type Task = { type: 'create' } | { type: 'detail'; shipment: ShipmentView } | { type: 'close'; order: Order };
+export type Task = { type: 'create' } | { type: 'detail'; shipment: ShipmentView } | { type: 'receivePartial'; shipment: ShipmentView } | { type: 'close'; order: Order };
 interface Props {
   task: Task;
   available: DeliveryLine[];
@@ -59,9 +60,11 @@ export function DeliveryDialog({ task, available, write, dismiss, saved }: Props
   const [query, setQuery] = useState('');
   const selected = shipmentLines(available, client, quantities);
   const shipment = task.type === 'detail' ? task.shipment : null;
+  const partial = task.type === 'receivePartial' ? task.shipment : null;
+  const shown = shipment ?? partial;
   const order = task.type === 'close' ? task.order : null;
-  const canReceive = write && shipment && !shipment.partialView && !!shipment.dispatchedDate && !shipment.receivedDate && !shipment.receiver;
-  const title = order ? `Tutup Order · ${order.code}` : shipment ? `Surat Jalan · ${shipment.number}` : 'Buat Surat Jalan';
+  const canReceive = write && shipment && !shipment.partialView && !shipment.receipts?.length && !!shipment.dispatchedDate && !shipment.receivedDate && !shipment.receiver;
+  const title = order ? `Tutup Order · ${order.code}` : partial ? `Terima Sebagian · ${partial.number}` : shipment ? `Surat Jalan · ${shipment.number}` : 'Buat Surat Jalan';
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta' }).format(new Date());
   const earliest = shipment?.dispatchedDate ?? shipment?.date ?? '';
   const validDate = date && date <= today && (!shipment || date >= earliest);
@@ -102,9 +105,10 @@ export function DeliveryDialog({ task, available, write, dismiss, saved }: Props
   }
 
   return <Dialog open onOpenChange={open => { if (!open && !locked.current) dismiss(); }}>
-    <DialogContent aria-describedby={undefined} showCloseButton={!busy} className="flex max-h-[92dvh] flex-col gap-3 overflow-hidden p-4 text-sm sm:max-w-5xl">
-      <DialogHeader className="pr-6"><DialogTitle className="break-words">{title}</DialogTitle></DialogHeader>
-      <fieldset disabled={busy} className="min-h-0 min-w-0 space-y-3 overflow-y-auto p-1">
+    <DialogContent aria-describedby={undefined} showCloseButton={!busy} className="flex max-h-[92dvh] min-h-0 flex-col gap-3 overflow-hidden p-4 text-sm sm:max-w-5xl">
+      <DialogHeader className="shrink-0 pr-6"><DialogTitle className="break-words">{title}</DialogTitle></DialogHeader>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      <fieldset disabled={busy} className="min-w-0 space-y-3 p-1">
         {order && <>
           <p>{order.client} · {order.product}</p>
           <p>Planning: {order.plan} · Terkirim: {order.delivered} · Diterima: {order.received}</p>
@@ -120,7 +124,9 @@ export function DeliveryDialog({ task, available, write, dismiss, saved }: Props
           <Label htmlFor="delivery-reason">Alasan selisih{order.needsReason ? ' *' : ' (opsional)'}</Label>
           <Input id="delivery-reason" maxLength={1000} value={reason} required={order.needsReason} onChange={e => setReason(e.target.value)} />
         </>}
-        {shipment && <ShipmentDetail shipment={shipment} />}
+        {shown && <ShipmentDetail shipment={shown} />}
+        {shown && <ReceiptHistory shipment={shown} />}
+        {partial && <ReceiptForm shipment={partial} saved={saved} />}
         {shipment && !shipment.partialView && <DispatchPanel shipment={shipment} write={write} saved={saved} />}
         {(task.type === 'create' || receiving) && <div className="grid items-end gap-3 sm:grid-cols-2">
           {!shipment && <AppSelect id="delivery-client" label="Client" placeholder="Pilih Client" value={client} required disabled={busy}
@@ -169,18 +175,19 @@ export function DeliveryDialog({ task, available, write, dismiss, saved }: Props
         </>}
         {preview && <DeliveryDocument shipment={preview} />}
       </fieldset>
-      {task.type === 'create' && selected && <p className="text-xs font-medium">{selected.length} variasi · {selected.reduce((n, l) => n + l.qty, 0)} pcs</p>}
-      {task.type === 'create' && !selected && Object.values(quantities).some(Boolean) && <p role="alert">Isi Qty Kirim dari 1 sampai jumlah siap kirim, atau kosongkan.</p>}
-      {selected && selected.length > 500 && <p role="alert">Maksimal 500 variasi per surat jalan.</p>}
-      {error && <p role="alert" className="text-destructive">{error}</p>}
-      <DialogFooter>
+      </div>
+      {task.type === 'create' && selected && <p className="shrink-0 text-xs font-medium">{selected.length} variasi · {selected.reduce((n, l) => n + l.qty, 0)} pcs</p>}
+      {task.type === 'create' && !selected && Object.values(quantities).some(Boolean) && <p role="alert" className="shrink-0">Isi Qty Kirim dari 1 sampai jumlah siap kirim, atau kosongkan.</p>}
+      {selected && selected.length > 500 && <p role="alert" className="shrink-0">Maksimal 500 variasi per surat jalan.</p>}
+      {error && <p role="alert" className="shrink-0 text-destructive">{error}</p>}
+      {!partial && <DialogFooter className="shrink-0">
         {shipment && !shipment.partialView && !receiving && <Button variant="outline" size="sm" onClick={() => window.print()}><Printer />Cetak / PDF</Button>}
         {canReceive && !receiving && <Button size="sm" onClick={() => setReceiving(true)}>Konfirmasi Penerimaan</Button>}
         {(!shipment || receiving) && <>
           <Button variant="outline" size="sm" disabled={busy} onClick={dismiss}>Batal</Button>
           <Button size="sm" disabled={busy || !ready} onClick={() => void submit()}>{busy ? 'Menyimpan…' : order ? 'Tutup Order' : shipment ? 'Simpan Penerimaan' : 'Simpan Surat Jalan'}</Button>
         </>}
-      </DialogFooter>
+      </DialogFooter>}
     </DialogContent>
   </Dialog>;
 }

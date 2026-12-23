@@ -1,5 +1,5 @@
 /**
- * SSR smoke test for the log-tab panels (Sewing / Kancing / Finishing).
+ * SSR smoke test for the log-tab panels (Sewing / Finishing).
  *
  * Guards the 2026-09-28 layout change:
  *   - the "KODE PRODUKSI" / "SELURUH KODE PRODUKSI" / "Semua" labels are gone
@@ -57,7 +57,7 @@ const list = renderToStaticMarkup(
 check('left panel "KODE PRODUKSI" header is gone', !/Kode Produksi<\/span>/.test(list));
 check('left panel still renders its "Semua" row', list.includes('>Semua<'));
 
-for (const kind of ['jahit','kancing','finishing'] as const) {
+for (const kind of ['jahit','finishing'] as const) {
   const html = renderToStaticMarkup(<LogDashboardPanel {...base} kind={kind} scopedRows={rows} filters={{bulan:'2026-09',produk:'',pic:'Budi'}} targets={[{id:1,nama:'Budi',bulan_tahun:'2026-09',target_monthly:20}]} today={new Date(2026,9,21)} />);
   check(`${kind}: requested subtitles removed`, !html.includes('pcs dikerjakan') && !html.includes('work order'));
   check(`${kind}: gauge shows percentage and missing qty`,html.includes('Realisasi vs Target')&&html.includes('50%')&&html.includes('Kurang 10 pcs')&&html.includes('aria-label="Realisasi 50'));

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
+import { MobilePageTitle } from '@/components/Layout/MobilePageTitle';
 import {
   ArrowRight,
   Ban,
@@ -379,7 +380,7 @@ export default function OrderEntry({ poJump, onClearPoJump }: { poJump?: PoJump 
       <div className="px-6 py-4">
         <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
-            <h1 className="text-[17px] font-semibold tracking-tight text-slate-800">Order Entry</h1>
+            <h1 className="text-[17px] font-semibold tracking-tight text-slate-800"><MobilePageTitle>Order Entry</MobilePageTitle></h1>
           </div>
           <div className="flex items-center gap-2">
             <Button className="h-8 px-3 text-[13px]" onClick={() => openDialog('create')}>
@@ -424,13 +425,17 @@ export default function OrderEntry({ poJump, onClearPoJump }: { poJump?: PoJump 
         <section className="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
           <div className="flex flex-col gap-3 border-b border-gray-200 px-4 py-3 lg:flex-row lg:items-center">
             <div className="relative w-full max-w-md">
-              <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
               <Input
+                type="search"
+                aria-label="Cari order"
+                data-search-input
                 value={searchQuery}
                 onChange={(event) => setSearchQuery(event.target.value)}
                 placeholder="Cari kode produksi, kode client, buyer, article…"
-                className="h-8 pl-9 text-[13px]"
+                className="h-8 pl-9 pr-8 text-[13px]"
               />
+              {searchQuery && <button type="button" aria-label="Bersihkan pencarian" onClick={() => setSearchQuery('')} className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:text-slate-700"><X className="h-3.5 w-3.5" /></button>}
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {STATUS_OPTIONS.map((option) => {

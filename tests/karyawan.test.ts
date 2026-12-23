@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   activePenjahitNames,
-  activeKancingNames,
   activeFinishingNames,
   isActivePenjahit,
   type KaryawanSelectionRow,
@@ -75,10 +74,6 @@ const PIC_ROWS: KaryawanSelectionRow[] = [
   { picPenjahit: 'Tanpa Posisi', posisi: null, status: 'Aktif' },
 ];
 
-test('PIC Kancing berasal dari Penjahit dan Finishing aktif, bukan Leader/nonaktif', () => {
-  assert.deepEqual(activeKancingNames(PIC_ROWS), ['Jahit Aktif', 'Finish Aktif']);
-});
-
 test('PIC Finishing hanya berasal dari Finishing aktif', () => {
   assert.deepEqual(activeFinishingNames(PIC_ROWS), ['Finish Aktif']);
   assert.deepEqual(activePenjahitNames(PIC_ROWS), ['Jahit Aktif']);
@@ -86,9 +81,7 @@ test('PIC Finishing hanya berasal dari Finishing aktif', () => {
 
 test('PIC baru menerima kapitalisasi berbeda dan daftar kosong', () => {
   const rows = [{ picPenjahit: 'Finisher', posisi: 'FINISHING', status: 'aktif' }];
-  assert.deepEqual(activeKancingNames(rows), ['Finisher']);
   assert.deepEqual(activeFinishingNames(rows), ['Finisher']);
-  assert.deepEqual(activeKancingNames([]), []);
   assert.deepEqual(activeFinishingNames([]), []);
 });
 

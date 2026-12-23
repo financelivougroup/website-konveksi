@@ -37,7 +37,10 @@ export interface SamplingBomLine {
   readonly category?: string;
   readonly id: string;
   readonly materialId: string;
-  readonly quantity: number;
+  /** Null for names-only Sampling; production Request assigns rates later. */
+  readonly quantity: number | null;
+  /** Legacy/optional per-size rates when Sampling stored them. */
+  readonly sizeRates?: readonly { readonly size: string; readonly qtyPerPiece: number | null }[];
   readonly unit: string;
 }
 

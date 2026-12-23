@@ -1,0 +1,33 @@
+BEGIN;
+DO $test$
+DECLARE a uuid; w text; w2 text; sid uuid:=gen_random_uuid(); sid2 uuid:=gen_random_uuid(); rid uuid:=gen_random_uuid(); dt date:=(now() at time zone 'Asia/Jakarta')::date; req jsonb; snap jsonb; slip jsonb; vqty int; initial int;
+BEGIN
+ IF current_database()<>'konveksi_local' THEN RAISE EXCEPTION 'local test only'; END IF;
+ SELECT id INTO STRICT a FROM public.profiles WHERE username='admin';
+ PERFORM set_config('request.jwt.claim.sub',a::text,true);PERFORM set_config('request.jwt.claims',json_build_object('sub',a,'role','authenticated')::text,true);
+ SELECT b.wo,c.wo,v.quantity,b.received INTO STRICT w,w2,vqty,initial FROM delivery_balance b JOIN delivery_balance c ON c.po=b.po AND c.wo<>b.wo JOIN work_orders wo ON wo.id=b.wo JOIN production_order_variations v ON v.id=wo.source_variation_id WHERE b.available>=6 AND c.available>=3 AND b.plan<>v.quantity LIMIT 1;
+ SET LOCAL ROLE authenticated;
+ PERFORM delivery_create(jsonb_build_object('id',sid,'date',dt,'bookedBy','CLIENT','address','QA','lines',jsonb_build_array(jsonb_build_object('woId',w,'qty',4,'note',''),jsonb_build_object('woId',w2,'qty',3,'note',''))));
+ PERFORM delivery_create(jsonb_build_object('id',sid2,'date',dt,'bookedBy','CLIENT','address','QA','lines',jsonb_build_array(jsonb_build_object('woId',w,'qty',2,'note',''))));
+ req:=jsonb_build_object('id',rid,'noteId',sid,'receiver','QA','date',dt,'lines',jsonb_build_array(jsonb_build_object('woId',w,'qty',2)));
+ BEGIN PERFORM delivery_receive_partial(req); RAISE EXCEPTION 'undispatched'; EXCEPTION WHEN OTHERS THEN IF sqlerrm<>'DELIVERY_RECEIPT' THEN RAISE; END IF; END;
+ PERFORM delivery_dispatch(sid,'CLIENT',dt,'QA',NULL,NULL);PERFORM delivery_dispatch(sid2,'CLIENT',dt,'QA',NULL,NULL);
+ PERFORM delivery_receive_partial(req);PERFORM delivery_receive_partial(req);
+ BEGIN PERFORM delivery_receive(sid,'QA',dt,NULL,NULL);RAISE EXCEPTION 'legacy bypass';EXCEPTION WHEN OTHERS THEN IF sqlerrm<>'DELIVERY_CONFLICT' THEN RAISE; END IF;END;
+ BEGIN PERFORM delivery_receive_partial(req||jsonb_build_object('id',gen_random_uuid(),'lines',jsonb_build_array(jsonb_build_object('woId',w2,'qty',1),jsonb_build_object('woId',w,'qty',3))));RAISE EXCEPTION 'over';EXCEPTION WHEN OTHERS THEN IF sqlerrm<>'DELIVERY_CONFLICT' THEN RAISE; END IF;END;
+ snap:=delivery_read(); SELECT x INTO STRICT slip FROM jsonb_array_elements(snap->'shipments') x WHERE x->>'id'=sid::text;
+ IF slip->>'receivedDate' IS NOT NULL OR jsonb_array_length(slip->'receipts')<>1 OR (SELECT sum((x->>'received')::int) FROM jsonb_array_elements(slip->'lines') x) IS DISTINCT FROM 2::bigint THEN RAISE EXCEPTION 'partial receipt mismatch';END IF;
+ IF NOT EXISTS(SELECT FROM jsonb_array_elements(snap->'lines') x WHERE x->>'woId'=w AND (x->>'ordered')::int=vqty AND (x->>'received')::int=initial+2) THEN RAISE EXCEPTION 'ordered mismatch';END IF;
+ PERFORM delivery_receive_partial(req||jsonb_build_object('id',gen_random_uuid(),'noteId',sid2));
+ PERFORM delivery_receive_partial(req||jsonb_build_object('id',gen_random_uuid(),'lines',jsonb_build_array(jsonb_build_object('woId',w,'qty',2),jsonb_build_object('woId',w2,'qty',3))));
+ snap:=delivery_read();IF NOT EXISTS(SELECT FROM jsonb_array_elements(snap->'lines') x WHERE x->>'woId'=w AND (x->>'received')::int=initial+6) OR NOT EXISTS(SELECT FROM jsonb_array_elements(snap->'shipments') x WHERE x->>'id'=sid::text AND x->>'receivedDate'=dt::text AND jsonb_array_length(x->'receipts')=2) THEN RAISE EXCEPTION 'final mismatch';END IF;
+ RESET ROLE;
+ SELECT id INTO STRICT a FROM profiles WHERE role='finance' LIMIT 1;
+ PERFORM set_config('request.jwt.claim.sub',a::text,true);PERFORM set_config('request.jwt.claims',json_build_object('sub',a,'role','authenticated')::text,true);
+ SET LOCAL ROLE authenticated;
+ BEGIN PERFORM delivery_receive_partial(req);RAISE EXCEPTION 'finance bypass';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ BEGIN PERFORM 1 FROM delivery_receipts; RAISE EXCEPTION 'direct read';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ RESET ROLE;
+END $test$;
+SELECT 'PASS' AS result, count(*) AS receipts FROM delivery_receipts;
+ROLLBACK;

@@ -26,7 +26,7 @@ const COUNT_LABELS: Record<string, string> = {
   production_orders: 'Order produksi', production_order_variations: 'Variasi order',
   production_order_prices: 'Harga order', production_order_price_components: 'Komponen harga',
   work_orders: 'Work order', cutting_records: 'Laporan cutting', sewing_records: 'Laporan jahit',
-  kancing_records: 'Laporan kancing', finishing_records: 'Laporan finishing',
+  finishing_records: 'Laporan finishing',
   invoices: 'Invoice', invoice_payments: 'Alokasi pembayaran invoice', payments: 'Pembayaran',
   invoice_payment_files: 'Bukti pembayaran invoice', complain_penalti: 'Komplain dan penalti',
   complain_files: 'Bukti komplain', planning_produksi: 'Planning produksi',

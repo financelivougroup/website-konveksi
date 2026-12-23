@@ -16,7 +16,7 @@ await build({
   alias: Object.fromEntries([
     ['@', path.join(root, 'src')], ['@/lib/supabase', path.join(root, 'scripts/stubs/supabase.ts')],
     ...['@/contexts/AuthContext', '@/services/workOrders', '@/services/cuttingRecords', '@/services/sewingRecords',
-      '@/services/kancingRecords', '@/services/finishingRecords', '@/services/autoInvoice', '@/services/registerPenjahit'].map((name) => [name, stub]),
+      '@/services/finishingRecords', '@/services/autoInvoice', '@/services/registerPenjahit'].map((name) => [name, stub]),
   ]),
   define: { 'import.meta.env': '{}' }, logLevel: 'error',
 });

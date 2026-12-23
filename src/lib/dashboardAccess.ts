@@ -36,7 +36,7 @@ export function moduleLimit(access: Access, view: string): AccessLevel {
     return access.role === 'finance' && ceiling !== 'none' ? 'view' : ceiling;
   }
   if (view === 'atur-akses') return 'none';
-  const key = ['order-entry','sewing-entry','kancing-entry','finishing-entry'].includes(view)
+  const key = ['order-entry','sewing-entry','finishing-entry'].includes(view)
     ? 'production-monitoring' : view === 'qr-prototype' ? 'qr-operator' : view;
   return access.rules[key] ?? 'full';
 }

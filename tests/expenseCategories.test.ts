@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   buildCategoryTree,
+  categoriesForType,
   childLevel,
   childrenOf,
   findDuplicateName,
@@ -211,6 +212,44 @@ test('baris yang sedang diganti nama tidak dianggap bentrok dengan dirinya sendi
 
 test('nama kosong tidak pernah dianggap kembar', () => {
   assert.equal(findDuplicateName(ROWS, { name: '   ', parentId: 24 }), null);
+});
+
+// ===== Cabang per Type untuk form pengajuan =====
+
+test('categoriesForType mengembalikan root Type beserta seluruh turunannya', () => {
+  const expense = categoriesForType(ROWS, 'EXPENSE');
+  assert.equal(expense[0].name, 'EXPENSE');
+  assert.ok(expense.some((row) => row.name === 'MOBILITY'));
+  assert.ok(expense.some((row) => row.name === 'Visit Offline Purchase'));
+  assert.ok(expense.some((row) => row.name === 'SALARY'));
+  assert.ok(expense.every((row) => row.name !== 'PRODUCTION'), 'cabang PURCHASE tidak ikut');
+});
+
+test('categoriesForType tidak peka huruf besar', () => {
+  assert.deepEqual(
+    categoriesForType(ROWS, 'expense').map((row) => row.id),
+    categoriesForType(ROWS, 'EXPENSE').map((row) => row.id),
+  );
+});
+
+test('categoriesForType menerima PROCUREMENT untuk cabang pengadaan', () => {
+  const procurement = categoriesForType(ROWS, 'PROCUREMENT');
+  assert.equal(procurement[0].name, 'PURCHASE');
+  assert.deepEqual(
+    procurement.filter((row) => row.level === 'main').map((row) => row.name),
+    ['PRODUCTION'],
+  );
+  assert.ok(procurement.some((row) => row.name === 'SEWING'));
+  assert.ok(procurement.every((row) => row.name !== 'MOBILITY'));
+});
+
+test('categoriesForType mengembalikan array kosong bila Type tidak ada', () => {
+  assert.deepEqual(categoriesForType(ROWS, 'NOPE'), []);
+  assert.deepEqual(categoriesForType(ROWS, ''), []);
+});
+
+test('categoriesForType tidak memasukkan kategori non-aktif', () => {
+  assert.ok(!categoriesForType(ROWS, 'PURCHASE').some((row) => row.name === 'Kancing'));
 });
 
 // ===== Pohon =====

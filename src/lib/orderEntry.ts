@@ -85,6 +85,34 @@ export function isOrderPriceComplete(
 }
 
 /**
+ * Variasi untuk order yang lahir dari sample wajib punya Qty Planning > 0.
+ *
+ * Server `order_entry_save_with_sample` menolak variasi tanpa Qty Planning
+ * positif. Baris tambahan yang belum disentuh (tanpa id, warna, size, qty)
+ * diabaikan agar tidak memblokir form yang masih bersih.
+ */
+export function sampleOrderVariationIssue(
+  variations: Array<Pick<ProductionOrderVariation, 'id' | 'color' | 'size' | 'plannedQuantity'>>,
+): string | null {
+  const filled = variations.filter(variation => variation.id
+    || (variation.color ?? '').trim()
+    || (variation.size ?? '').trim()
+    || variation.plannedQuantity != null);
+  if (filled.length === 0) {
+    return 'Isi minimal satu variasi warna, size, dan Qty Planning lebih dari 0.';
+  }
+  for (const [index, variation] of filled.entries()) {
+    if (!(variation.color ?? '').trim() || !(variation.size ?? '').trim()) {
+      return `Warna dan size variasi ${index + 1} wajib diisi.`;
+    }
+    if (variation.plannedQuantity == null || !Number.isSafeInteger(variation.plannedQuantity) || variation.plannedQuantity <= 0) {
+      return `Qty Planning variasi ${index + 1} harus bilangan bulat lebih dari 0.`;
+    }
+  }
+  return null;
+}
+
+/**
  * Nilai awal form Create New Order.
  *
  * `variations` hanya berisi warna + size — **tanpa quantity**. Kolom qty dihapus
@@ -183,6 +211,12 @@ export function orderEntryErrorMessage(error: Error): string {
   const message = error.message;
   if (/PDFF_ALREADY_USED|production_orders_client_pdff_unique/.test(message)) return 'PDFF sudah masuk produksi. Pilih PDFF lain.';
   if (/SAMPLE_IDENTITY_MISMATCH|INELIGIBLE_SAMPLE/.test(message)) return 'Pilih sample Completed yang sesuai dengan client dan produk.';
+  if (message.includes('ORDER_REQUEST_STAGE_REQUIRED')) {
+    return 'Order hanya dapat diubah selama tahap Request.';
+  }
+  if (message.includes('REQUEST_MATERIALS_REQUIRED')) {
+    return 'Lengkapi sumber material Request (penyedia dan Qty/pcs lebih dari 0) sebelum Costing.';
+  }
   if (message.includes('ORDER_EDIT_BLOCKED_BY_PROGRESS')) {
     return 'Order berubah menjadi view-only karena progres produksi atau invoice sudah tercatat.';
   }

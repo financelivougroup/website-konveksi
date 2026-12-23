@@ -15,12 +15,15 @@ function text(node: unknown): string {
   if (node && typeof node === 'object' && 'props' in node) return text((node as Element).props.children);
   return typeof node === 'string' || typeof node === 'number' ? String(node) : '';
 }
-const row = { id: '11111111-1111-4111-8111-111111111111', materialId: 'MAT-a1', name: 'Cotton', category: 'Fabric', unit: 'meter', active: true, revision: 4 };
+const row = {
+  id: '4f0a6178-4f81-4803-8a66-de54b67c5c55', name: 'Cotton', category: 'Fabric', unit: 'm',
+  qty: 150, totalValue: 180000, avgPrice: 1200, usedQty: 30, usedValue: 36000, remainingQty: 120, remainingValue: 144000,
+};
 const tick = () => new Promise(resolve => setImmediate(resolve));
-function harness(role = 'owner', fail = false) {
+function harness(role = 'owner', fail = false, access?: string) {
   const states: unknown[] = []; let cursor = 0; const effects: (() => void)[] = [];
   const calls: { method: string; input: unknown }[] = [];
-  const exports: Record<string, () => Element> = {};
+  const exports: Record<string, (props?: Record<string, unknown>) => Element> = {};
   vm.runInNewContext(ts.transpileModule(readFileSync(new URL('../src/pages/RegisterMaterialPage.tsx', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText, {
     exports, require(name: string) {
       if (name === 'react/jsx-runtime') return jsx;
@@ -31,49 +34,61 @@ function harness(role = 'owner', fail = false) {
       };
       if (name === '@/contexts/AuthContext') return { useAuth: () => ({ profile: { role } }) };
       if (name === '@/services/materialCatalog') return {
-        list: async (input: unknown) => { calls.push({ method: 'list', input }); return { data: [row, { ...row, id: 'other', materialId: 'MAT-2', name: 'Button', active: false }], error: null }; },
-        save: async (input: Record<string, unknown>) => { calls.push({ method: 'save', input }); return fail ? { data: null, error: new Error('revision conflict') } : { data: { ...row, ...input, id: row.id, revision: 5 }, error: null }; },
+        listRegister: async () => {
+          calls.push({ method: 'listRegister', input: undefined });
+          return fail ? { data: null, error: new Error('rpc down') } : { data: [row, { ...row, id: 'e4c5f69e-6994-4235-88b7-9eea2cbd90f2', name: 'Button', category: 'Aksesoris', qty: 200, totalValue: 40000, avgPrice: 200, usedQty: 50, usedValue: 10000, remainingQty: 150, remainingValue: 30000 }], error: null };
+        },
       };
       if (name === 'lucide-react' || name.startsWith('@/components/')) return new Proxy({}, { get: (_, key) => String(key) });
       throw new Error(name);
     },
   });
-  const render = () => { cursor = 0; const tree = exports.RegisterMaterialPage(); effects.splice(0).forEach(effect => effect()); return tree; };
+  const render = () => { cursor = 0; const tree = exports.RegisterMaterialPage(access === undefined ? undefined : { access }); effects.splice(0).forEach(effect => effect()); return tree; };
   const find = (type: string, label: string) => { const node = nodes(render()).find(n => n.type === type && (text(n).includes(label) || n.props['aria-label'] === label || n.props.id === label)); assert.ok(node, `${type} ${label}`); return node; };
   const click = (label: string) => (find('Button', label).props.onClick as () => void)();
   const change = (id: string, value: string) => (find('Input', id).props.onChange as (e: unknown) => void)({ target: { value } });
-  const submit = () => { const form = nodes(render()).find(n => n.type === 'form'); assert.ok(form); (form.props.onSubmit as (e: unknown) => void)({ preventDefault() {} }); };
-  return { render, find, click, change, submit, calls };
+  return { render, find, click, change, calls };
 }
-for (const role of ['staff', 'supervisor']) test(`${role} can read/search but cannot create/edit`, async () => {
+for (const role of ['owner', 'inventory', 'finance', 'staff', 'supervisor']) test(`${role} reads the purchase ledger without add/edit controls`, async () => {
   const h = harness(role); h.render(); await tick();
-  assert.ok(text(h.render()).includes('Cotton'));
-  assert.equal(nodes(h.render()).some(n => n.type === 'Button' && text(n).includes('Tambah')), false);
-  assert.equal(nodes(h.render()).some(n => n.type === 'Button' && String(n.props['aria-label']).startsWith('Edit')), false);
+  const view = text(h.render());
+  for (const label of ['Nama Material', 'Kategori', 'Satuan', 'Qty', 'Harga/Qty', 'Total Nilai', 'Terpakai Qty', 'Terpakai Nilai', 'Sisa Qty', 'Sisa Nilai']) assert.ok(view.includes(label), label);
+  assert.equal(view.includes('Material ID'), false);
+  assert.equal(nodes(h.render()).some(n => n.type === 'Switch'), false);
+  assert.equal(nodes(h.render()).some(n => n.type === 'Button' && (text(n).includes('Tambah') || String(n.props['aria-label']).startsWith('Edit'))), false);
+  assert.equal(h.calls.filter(c => c.method === 'listRegister').length, 1);
+});
+test('ledger shows weighted average price and derived terpakai/sisa quantities and values', async () => {
+  const h = harness('staff'); h.render(); await tick();
+  const view = text(h.render());
+  assert.ok(view.includes('Cotton'));
+  assert.ok(view.includes('m'));
+  assert.equal(nodes(h.render()).filter(n => n.type === 'TableHead').length, 10, 'kolom Satuan ditambahkan setelah Kategori');
+  assert.ok(view.includes('Rp 1.200'));
+  assert.ok(view.includes('Rp 180.000'));
+  assert.ok(view.includes('Rp 36.000'));
+  assert.ok(view.includes('Rp 144.000'));
+  assert.ok(view.includes('120'));
+  assert.ok(view.includes('30'));
+});
+test('search filters by material, category or numeric text and shows the empty state', async () => {
+  const h = harness('staff'); h.render(); await tick();
+  h.change('Cari material', 'aksesoris'); assert.ok(text(h.render()).includes('Button'));
+  assert.equal(text(h.render()).includes('Cotton'), false);
   h.change('Cari material', 'missing'); assert.ok(text(h.render()).includes('Tidak ada material.'));
 });
-for (const role of ['owner', 'inventory', 'finance']) test(`${role} edits exact immutable ID/revision and active status`, async () => {
-  const h = harness(role); h.render(); await tick(); h.click('Edit MAT-a1');
-  assert.equal(h.find('Input', 'material-materialId').props.disabled, true);
-  h.change('material-name', 'Cotton revised');
-  (h.find('Switch', 'material-active').props.onCheckedChange as (v: boolean) => void)(false);
-  h.submit(); h.submit(); await tick();
-  assert.equal(h.calls.filter(c => c.method === 'save').length, 1);
-  assert.deepEqual(JSON.parse(JSON.stringify(h.calls.at(-1)?.input)), { materialId: 'MAT-a1', name: 'Cotton revised', category: 'Fabric', unit: 'meter', active: false, id: row.id, expectedRevision: 4 });
+test('refresh re-fetches the derived register', async () => {
+  const h = harness('owner'); h.render(); await tick();
+  h.click('Muat ulang material'); await tick();
+  assert.equal(h.calls.filter(c => c.method === 'listRegister').length, 2);
 });
-test('inactive filter includes inactive catalog entries', async () => {
-  const h = harness('staff'); h.render(); await tick(); assert.equal(text(h.render()).includes('Button'), false);
-  (h.find('Switch', 'material-inactive').props.onCheckedChange as (v: boolean) => void)(true);
-  assert.ok(text(h.render()).includes('Button'));
+test('load errors stay visible', async () => {
+  const h = harness('owner', true); h.render(); await tick();
+  assert.ok(text(h.render()).includes('Gagal memuat material: rpc down'));
 });
-test('owner cannot add material directly from Register Material', async () => {
-  const h = harness(); h.render(); await tick();
-  assert.equal(nodes(h.render()).some(n => n.type === 'Button' && text(n).includes('Tambah Material')), false);
-  assert.equal(h.calls.some(c => c.method === 'save'), false);
-});
-test('failed save stays visible and requires explicit refresh before another attempt', async () => {
-  const h = harness('owner', true); h.render(); await tick(); h.click('Edit MAT-a1'); h.submit(); await tick();
-  assert.ok(text(h.render()).includes('revision conflict')); assert.equal(h.find('Button', 'Simpan').props.disabled, true);
-  h.submit(); await tick(); assert.equal(h.calls.filter(c => c.method === 'save').length, 1);
-  h.click('Tutup'); h.click('Muat ulang material'); await tick(); assert.equal(h.find('Button', 'Edit MAT-a1').props.disabled, false);
+test('roles outside register-material and access none see the access error', async () => {
+  for (const h of [harness('client'), harness('owner', false, 'none')]) {
+    h.render(); await tick();
+    assert.ok(text(h.render()).includes('Akses Register Material tidak tersedia.'));
+  }
 });

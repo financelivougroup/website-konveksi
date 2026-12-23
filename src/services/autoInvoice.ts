@@ -53,7 +53,7 @@ async function loadGroupVariations(productionOrderId: string): Promise<Array<Pro
 }
 
 /**
- * Total keempat tahap satu Work Order, dihitung dari tabel recordnya
+ * Total ketiga tahap satu Work Order, dihitung dari tabel recordnya
  * masing-masing. Angka hilang/tidak valid dihitung 0.
  *
  * Dibuat sebagai satu tempat supaya aturan status tidak perlu tahu bentuk
@@ -62,18 +62,16 @@ async function loadGroupVariations(productionOrderId: string): Promise<Array<Pro
 export interface WorkOrderTotals {
   cutting: number;
   sewing: number;
-  kancing: number;
   finishing: number;
 }
 
 export async function loadWorkOrderTotals(workOrderId: string): Promise<WorkOrderTotals> {
-  const [cuttingRes, sewingRes, kancingRes, finishingRes] = await Promise.all([
+  const [cuttingRes, sewingRes, finishingRes] = await Promise.all([
     supabase.from('cutting_records').select('total_cutting').eq('work_order_id', workOrderId),
     supabase.from('sewing_records').select('qty_selesai').eq('work_order_id', workOrderId),
-    supabase.from('kancing_records').select('qty_kancing').eq('work_order_id', workOrderId),
     supabase.from('finishing_records').select('qty_finishing').eq('work_order_id', workOrderId),
   ]);
-  const firstError = cuttingRes.error ?? sewingRes.error ?? kancingRes.error ?? finishingRes.error;
+  const firstError = cuttingRes.error ?? sewingRes.error ?? finishingRes.error;
   if (firstError) throw firstError;
 
   const sum = (rows: unknown, key: string): number =>
@@ -85,14 +83,13 @@ export async function loadWorkOrderTotals(workOrderId: string): Promise<WorkOrde
   return {
     cutting: sum(cuttingRes.data, 'total_cutting'),
     sewing: sum(sewingRes.data, 'qty_selesai'),
-    kancing: sum(kancingRes.data, 'qty_kancing'),
     finishing: sum(finishingRes.data, 'qty_finishing'),
   };
 }
 
 /**
  * Hitung ulang status produksi satu Work Order dari **SELURUH laporannya**
- * (cutting, jahit, kancing, finishing), tulis bila berubah, lalu terbitkan
+ * (cutting, jahit, finishing), tulis bila berubah, lalu terbitkan
  * invoice bila WO menjadi FINISHED.
  *
  * ---------------------------------------------------------------------------
@@ -103,16 +100,16 @@ export async function loadWorkOrderTotals(workOrderId: string): Promise<WorkOrde
  * `SewingEntryForm` begitu laporan jahit mencapai qty order. Itu benar selama
  * FINISHED hanya butuh cutting + jahit.
  *
- * Setelah revisi user 2026-09-28, **FINISHED menunggu kancing & finishing juga**.
+ * Setelah revisi user 2026-09-28, **FINISHED menunggu finishing juga**.
  * Kalau pemicunya tetap di form jahit, rantainya putus: jahit mencapai qty →
- * status tidak boleh FINISHED → dan karena `KancingEntryForm` maupun
- * `FinishingEntryForm` **tidak pernah menyentuh status** (diverifikasi: tidak ada
- * `updateProdStatus` di keduanya), tidak ada lagi yang menaikkan WO ke FINISHED.
+ * status tidak boleh FINISHED → dan karena `FinishingEntryForm`
+ * **tidak pernah menyentuh status** (diverifikasi: tidak ada
+ * `updateProdStatus` di form entri), tidak ada lagi yang menaikkan WO ke FINISHED.
  * Akibatnya tidak ada invoice yang pernah terbit — kerusakan diam-diam pada
  * jalur uang.
  *
- * Karena itu pemicunya dipindah ke sini dan dipanggil dari **ketiga** form entri
- * produksi (jahit, kancing, finishing). Satu fungsi memiliki aturan "status
+ * Karena itu pemicunya dipindah ke sini dan dipanggil dari **kedua** form entri
+ * produksi (jahit, finishing). Satu fungsi memiliki aturan "status
  * diturunkan dari laporan", jadi tidak ada dua tempat yang bisa berbeda.
  *
  * Perilaku lama yang SENGAJA dipertahankan: status baru ditulis setelah harga
@@ -142,14 +139,13 @@ export async function syncWorkOrderStatus(workOrderId: string): Promise<Transiti
 
   // 3. Status diturunkan dari SELURUH laporan, bukan dari tahap yang baru saja
   //    diisi. Inilah yang membuat form jahit tidak bisa lagi "menyelesaikan"
-  //    order yang kancing/finishingnya belum jalan.
+  //    order yang finishingnya belum jalan.
   const totals = await loadWorkOrderTotals(workOrderId);
   const qty = Number(wo.quantity) || 0;
   const nextStatus = deriveStatus(
     totals.cutting,
     totals.sewing,
     qty,
-    totals.kancing,
     totals.finishing,
   );
 
@@ -228,8 +224,8 @@ export async function ensureInvoiceForProductionOrder(
   // Status tersimpan bisa tertinggal setelah koreksi laporan. Periksa per WO
   // agar kelebihan satu variasi tidak menutupi kekurangan variasi lain.
   for (const { id, quantity } of variations) {
-    const { cutting, sewing, kancing, finishing } = await loadWorkOrderTotals(id);
-    if (deriveStatus(cutting, sewing, Number(quantity), kancing, finishing) !== 'FINISHED') return null;
+    const { cutting, sewing, finishing } = await loadWorkOrderTotals(id);
+    if (deriveStatus(cutting, sewing, Number(quantity), finishing) !== 'FINISHED') return null;
   }
 
   const orderPrice = await fetchOrderPriceByProductionOrderId(productionOrderId);
@@ -342,6 +338,33 @@ export async function ensureInvoiceForProductionOrder(
   return createdInvoice ?? null;
 }
 
+// POS may arrive after the last production report. Recheck the whole group
+// before advancing a stale status; never infer a client quantity from delivery.
+async function reconcileProgress(poId: string): Promise<string | null> {
+  const rows = await loadGroupVariations(poId);
+  if (!rows.length || rows.some(row => row.status !== 'PROGRESS' && row.status !== 'FINISHED')) {
+    return 'Belum semua variasi selesai.';
+  }
+  if (rows.some(row => !(row.quantity > 0))) return 'Qty POS belum lengkap.';
+  for (const row of rows) {
+    const totals = await loadWorkOrderTotals(row.id);
+    if (deriveStatus(totals.cutting, totals.sewing, row.quantity, totals.finishing) !== 'FINISHED') {
+      return 'Periksa jumlah cutting, jahit dan finishing terhadap Qty POS.';
+    }
+  }
+  const price = await fetchOrderPriceByProductionOrderId(poId);
+  if (!price?.complete || !price.id || !(price.totalPerPiece > 0)) return 'Harga order belum lengkap.';
+  for (const row of rows) {
+    if (row.status !== 'PROGRESS') continue;
+    const { data, error } = await supabase.from('work_orders').update({ prod_status: 'FINISHED' })
+      .eq('id', row.id).eq('source_order_id', poId).eq('quantity', row.quantity)
+      .eq('prod_status', 'PROGRESS').eq('invoice_status', 'NONE').select('id');
+    if (error) throw error;
+    if (data?.length !== 1) return 'Status order berubah atau akses ditolak. Muat ulang.';
+  }
+  return null;
+}
+
 /**
  * Backfill: terbitkan invoice untuk kode produksi yang SEMUA variasinya sudah
  * selesai tetapi belum punya invoice.
@@ -349,27 +372,46 @@ export async function ensureInvoiceForProductionOrder(
  * Bekerja per **order produksi**, bukan per work order: mengulang per work
  * order akan memanggil `ensureInvoice…` berkali-kali untuk kode yang sama.
  */
-export async function backfillMissingInvoices(): Promise<number> {
+export async function backfillMissingInvoices(report?: (reason: string) => void): Promise<number> {
   const { data: finishedRows, error } = await supabase
     .from('work_orders')
-    .select('source_order_id')
-    .in('prod_status', ['FINISHED', 'INVOICED'])
+    .select('source_order_id, product_note, prod_status, quantity')
+    .in('prod_status', ['PROGRESS', 'FINISHED', 'INVOICED'])
     .not('source_order_id', 'is', null);
-  if (error || !finishedRows) return 0;
+  if (error) throw error;
+  if (!finishedRows) return 0;
 
-  const candidateIds = [
-    ...new Set((finishedRows as Array<{ source_order_id: string }>).map((r) => r.source_order_id)),
-  ];
+  const candidates = new Map<string, { code: string; pending: boolean; missing: boolean }>();
+  for (const row of finishedRows) {
+    const id = row.source_order_id;
+    const group = candidates.get(id) ?? { code: row.product_note || id, pending: false, missing: false };
+    group.pending ||= row.prod_status === 'PROGRESS';
+    group.missing ||= !(row.quantity > 0);
+    candidates.set(id, group);
+  }
 
   let created = 0;
-  for (const poId of candidateIds) {
+  for (const [poId, group] of candidates) {
     try {
       const existing = await lookupInvoice(poId);
       if (existing) continue;
+      if (group.missing) {
+        report?.(`${group.code}: Qty POS belum tersedia untuk semua variasi.`);
+        continue;
+      }
+      if (group.pending) {
+        const issue = await reconcileProgress(poId);
+        if (issue) {
+          report?.(`${group.code}: ${issue}`);
+          continue;
+        }
+      }
       const invoice = await ensureInvoiceForProductionOrder(poId);
       if (invoice) created += 1;
+      else report?.(`${group.code}: periksa kelengkapan harga dan hasil produksi tiap variasi.`);
     } catch (err) {
       // Satu kode produksi bermasalah tidak boleh menghentikan sisanya.
+      report?.(`${group.code}: gagal memproses invoice. Coba lagi.`);
       console.error('[backfill] gagal untuk', poId, err);
     }
   }

@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState } from 'react';
 import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
+import { MobilePageTitle } from '@/components/Layout/MobilePageTitle';
 import { PillTabs, type PillTabItem } from '@/components/Production/PillTabs';
 import { KaryawanTab } from '@/components/Contact/KaryawanTab';
 import { ClientTab } from '@/components/Contact/ClientTab';
@@ -56,7 +57,7 @@ export function ContactPage({ qrDemo = false, access = 'full' }: { qrDemo?: bool
       <div className="px-6 pt-3 pb-0">
         <div className="flex items-center justify-between mb-3">
           <div>
-            <h1 className="text-[17px] font-semibold tracking-tight text-slate-900">Contact</h1>
+            <h1 className="text-[17px] font-semibold tracking-tight text-slate-900"><MobilePageTitle>Contact</MobilePageTitle></h1>
           </div>
           <ActivityLogButton />
         </div>

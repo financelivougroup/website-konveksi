@@ -12,6 +12,7 @@ import {
   canApproveProductionCosting,
   canApproveProductionReceipt,
   productionAdvanceErrorMessage,
+  requestMaterialsIncomplete,
 } from '../src/lib/productionBoardLifecycle.ts';
 import { resolveProductionLifecycleStage } from '../src/lib/productionLifecycle.ts';
 import type { KanbanGroup } from '../src/lib/kanban.ts';
@@ -88,6 +89,13 @@ test('stage details have separate Prepare/Cutting slots and financial info is no
   assert.match(prep, /const locked = readOnly \|\|/);
   // Semua blok Prepare memakai satu status kunci yang sama (read-only saat stage lewat).
   assert.match(prep, /<GelarKainCard orderId=\{orderId\} rows=\{rows\} picId=\{picId\} date=\{date\} people=\{people\} locked=\{locked\}/);
+});
+
+test('board stage header counts every rendered lane including Completed', () => {
+  const page = readFileSync(new URL('../src/pages/ProductionMonitoring.tsx', import.meta.url), 'utf8');
+  assert.match(page, /\{productionLifecycleSteps\.length\} tahap/);
+  assert.match(page, /title=\{productionLifecycleSteps\.map\(step => step\.label\)\.join\(' → '\)\}/);
+  assert.doesNotMatch(page, />7 tahap</);
 });
 
 test('page renders every lifecycle lane even empty, creation only in Request and no drag mutation', () => {
@@ -249,15 +257,20 @@ function pageHandler() {
   }
   exports.make = make;`;
   const exports: { make?: (ctx: unknown) => (target: 'COSTING' | 'RECEIVE' | 'PREPARE') => Promise<void> } = {};
-  vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, { exports, Error });
+  vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, { exports, Error, requestMaterialsIncomplete });
   assert.ok(exports.make);
   return exports.make;
 }
 
 const plain = (value: unknown) => JSON.parse(JSON.stringify(value));
 
-function handlerContext(selectedGroup: KanbanGroup, reply: { data: { stage: string } | null; error: Error | null }, requestHasSample = true) {
+function handlerContext(selectedGroup: KanbanGroup, reply: { data: { stage: string } | null; error: Error | null }, requestHasSample = true,
+  sourcing: { data: { orderId: string; saved: boolean; rows: Array<{ materialId: string; category: string; unit: string; qtyPerPiece: number | null; providedBy: string | null; unitPrice: number | null }> } | null; error: Error | null } = {
+    data: { orderId: 'order-1', saved: true, rows: [{ materialId: 'KAIN-01', category: 'fabric', unit: 'm', qtyPerPiece: 1.5, providedBy: 'CLIENT', unitPrice: null }] },
+    error: null,
+  }) {
   const calls: unknown[] = [];
+  const sourcingCalls: string[] = [];
   const stages: Record<string, string>[] = [];
   const errors: (string | null)[] = [];
   const busy: boolean[] = [];
@@ -268,7 +281,10 @@ function handlerContext(selectedGroup: KanbanGroup, reply: { data: { stage: stri
     selectedGroup,
     stageBusy: false, requestHasSample, lifecycleBusy: false,
     currentLifecycleStage: 'REQUEST',
-    productionOrderSvc: { advanceLifecycle: async (input: unknown) => { calls.push(input); return reply; } },
+    productionOrderSvc: {
+      advanceLifecycle: async (input: unknown) => { calls.push(input); return reply; },
+      fetchMaterialSourcing: async (orderId: string) => { sourcingCalls.push(orderId); return sourcing; },
+    },
     productionAdvanceErrorMessage,
     setStageBusy: (value: boolean) => busy.push(value),
     setStageError: (value: string | null) => errors.push(value),
@@ -278,7 +294,7 @@ function handlerContext(selectedGroup: KanbanGroup, reply: { data: { stage: stri
     reloadLifecycleStages: async () => { reloaded += 1; },
     reloadIntake: () => {},
   });
-  return { handler, calls, stages, errors, busy, viewed, toasts, reloaded: () => reloaded };
+  return { handler, calls, sourcingCalls, stages, errors, busy, viewed, toasts, reloaded: () => reloaded };
 }
 
 test('clicking Ajukan ke Costing advances the selected order and pins the returned stage', async () => {
@@ -301,6 +317,30 @@ test('Costing requires a saved sample, not merely a local selection', async () =
   assert.match(ctx.errors.at(-1) ?? '', /sample.*Costing/i);
 });
 
+test('Costing is blocked before the RPC when Request materials are unsaved or blank', async () => {
+  const ctx = handlerContext(started(), { data: { stage: 'COSTING' }, error: null }, true, {
+    data: { orderId: 'order-1', saved: false, rows: [{ materialId: 'KAIN-01', category: 'fabric', unit: 'm', qtyPerPiece: null, providedBy: null, unitPrice: null }] },
+    error: null,
+  });
+  await ctx.handler('COSTING');
+  assert.deepEqual(ctx.calls, []);
+  assert.deepEqual(ctx.sourcingCalls, ['order-1']);
+  assert.match(ctx.errors.at(-1) ?? '', /sumber material Request/);
+  assert.deepEqual(ctx.busy, [true, false]);
+});
+
+test('REQUEST_MATERIALS_REQUIRED maps to a Request-material sentence', () => {
+  assert.match(productionAdvanceErrorMessage('REQUEST_MATERIALS_REQUIRED'), /sumber material Request/);
+});
+
+test('Request material completeness rejects blank rows and accepts positive rates with suppliers', () => {
+  assert.equal(requestMaterialsIncomplete([]), true);
+  assert.equal(requestMaterialsIncomplete([{ materialId: 'KAIN-01', unit: 'm', qtyPerPiece: null, providedBy: null }]), true);
+  assert.equal(requestMaterialsIncomplete([{ materialId: 'KAIN-01', unit: 'm', qtyPerPiece: 1.5, providedBy: null }]), true);
+  assert.equal(requestMaterialsIncomplete([{ materialId: 'KAIN-01', unit: 'm', qtyPerPiece: 0, providedBy: 'CLIENT' }]), true);
+  assert.equal(requestMaterialsIncomplete([{ materialId: 'KAIN-01', unit: 'm', qtyPerPiece: 1.5, providedBy: 'CLIENT' }]), false);
+});
+
 test('an approved receipt advances to Prepare with the stage the user saw', async () => {
   const ctx = handlerContext(started(), { data: { stage: 'PREPARE' }, error: null });
   await ctx.handler('PREPARE');
@@ -318,23 +358,32 @@ test('a refused advance surfaces the mapped message and leaves the lane map unto
   assert.equal(productionBoardStageForGroup(started(), { 'order-1': snapshot }, {}), 'PREPARE');
 });
 
-test('the page offers the three ordered actions, gated by helper and busy-safe', () => {
+test('header has no advance controls; Request auto-advances to Costing and Costing ACC is adjacent', () => {
   const page = readFileSync(new URL('../src/pages/ProductionMonitoring.tsx', import.meta.url), 'utf8');
   const actions = page.split('lifecycleActions={')[1].split('newContent={')[0];
-  assert.ok(actions.includes('canAdvanceProductionToCosting') && actions.includes("EDIT_ANY_STAGE ? 'owner' : profile.role"));
-  assert.match(actions, /Ajukan ke Costing/);
-  assert.ok(actions.includes('canApproveProductionCosting') && actions.includes("EDIT_ANY_STAGE ? 'owner' : profile.role"));
-  assert.match(actions, /ACC Costing/);
-  assert.ok(actions.includes('canApproveProductionReceipt') && actions.includes("EDIT_ANY_STAGE ? 'owner' : profile.role"));
-  assert.match(actions, /ACC Penerimaan/);
-  assert.match(actions, /disabled=\{stageBusy\}/);
+  // Header hanya berisi tombol diskusi; kontrol advance dipindah keluar header.
+  assert.doesNotMatch(actions, /Ajukan ke Costing/);
+  assert.doesNotMatch(actions, /ACC Costing/);
+  assert.doesNotMatch(actions, /ACC Penerimaan/);
+  assert.doesNotMatch(actions, /canAdvanceProductionToCosting/);
+  assert.doesNotMatch(actions, /canApproveProductionCosting/);
+  assert.doesNotMatch(actions, /canApproveProductionReceipt/);
   assert.match(actions, /role="alert"[\s\S]*stageError/);
-  // The page never calls the RPC or pulls production itself; the service does.
+  // Request submit menyimpan lalu otomatis mengajukan ke Costing.
+  assert.match(page, /currentLifecycleStage === 'REQUEST' && !readOnly\) void advanceRequestAfterSave\(detail\.id\)/);
+  assert.match(page, /const advanceRequestAfterSave = async[\s\S]*?target: 'COSTING',\s*expectedStage: 'REQUEST'/);
+  // Submit Costing menutup detail sehingga kartu kembali ke Kanban.
+  assert.match(page, /onSubmitted=\{\(\) => \{ setSelectedGroup\(null\); showToast\('Costing tersimpan\.'\); void refreshAfterOrderSave\(\); \}\}/);
+  // ACC Costing milik Owner ada di panel Costing (bersebelahan dengan Submit) dan maju ke Receive.
+  assert.match(page, /<CostingPanel[\s\S]*?onApprove=\{async \(\) => \{ await advanceSelectedStage\('RECEIVE'\); \}\}/);
+  const costing = readFileSync(new URL('../src/components/Production/CostingPanel.tsx', import.meta.url), 'utf8');
+  assert.match(costing, /canApproveProductionCosting\(stage, profile\.role\)/);
+  assert.match(costing, /ACC Costing/);
+  assert.ok(costing.indexOf('ACC Costing') < costing.indexOf("'Submit'"), 'ACC Costing bersebelahan dengan Submit');
+  assert.match(costing, /disabled=\{busy\}/, 'aksi Costing busy-safe');
   assert.doesNotMatch(page, /production_lifecycle_advance/);
   assert.doesNotMatch(page, /randomUUID/);
   assert.match(page, /fetchLifecycleStages\(\)/);
   assert.match(page, /await reloadLifecycleStages\(\)/);
-  assert.match(page, /<CostingPanel orderId=\{orderId\} readOnly=\{readOnly\} \/>/);
-  // Step Receive di kartu hanya baca-saja; pencatatan milik halaman Receive Barang.
   assert.match(page, /<ReceiveSummary key=\{orderId\} orderId=\{orderId\} clientName=\{selectedGroup\.brand\} onOpen=\{onOpenReceiveBarang\} \/>/);
 });

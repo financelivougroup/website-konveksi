@@ -2,11 +2,13 @@ import { useCallback, useEffect, useEffectEvent, useRef, useState, type ChangeEv
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
   AlertCircle,
+  Check,
   CloudDownload,
   Loader2,
   LockKeyhole,
   Plus,
   Save,
+  Shirt,
   Trash2,
   X,
 } from 'lucide-react';
@@ -14,9 +16,16 @@ import { useFieldArray, useForm } from 'react-hook-form';
 import { z } from 'zod';
 
 import { ClientCombobox } from '@/components/OrderEntry/ClientCombobox';
-import { requiresPdff, type PdffOrder } from '@/lib/clientProductionCodes';
+import { OrderProductGallery } from '@/components/OrderEntry/OrderProductGallery';
+import { productIdFromClientCode, requiresPdff, type PdffOrder } from '@/lib/clientProductionCodes';
 import * as registerClientSvc from '@/services/registerClient';
+import * as clientProductsSvc from '@/services/clientProducts';
+import * as materialCatalogSvc from '@/services/materialCatalog';
 import { ClientProductionCodePicker } from '@/components/OrderEntry/ClientProductionCodePicker';
+import { orderEntryProducts, type OrderEntryProduct } from '@/lib/orderEntryProducts';
+import { isSamplingMediaPath, isSamplingRequestMediaPath } from '@/lib/r2';
+import { resolveSamplingMediaUrl } from '@/services/samplingMedia';
+import { samplingRequestMediaUrl } from '@/services/samplingRequestMedia';
 import { SamplingMediaField } from '@/components/Sampling/SamplingMediaField';
 import {
   Dialog,
@@ -49,12 +58,13 @@ import {
   hasDuplicateVariations,
   orderEntryErrorMessage,
   orderEntryValuesFromDetail,
+  sampleOrderVariationIssue,
   variationCombinationKey,
 } from '@/lib/orderEntry';
 import { buildVariationId } from '@/lib/workOrderIdentity';
 import { productPhotoUrl } from '@/services/productPhotos';
 import * as productionOrderSvc from '@/services/productionOrders';
-import type { MaterialProvidedBy, MaterialSourcingRow } from '@/services/productionOrders';
+import type { MaterialProvidedBy, MaterialSourcingRow, MaterialSourcingSaveRow } from '@/services/productionOrders';
 import type {
   OrderEntryDetail,
   OrderEntrySaveInput,
@@ -153,11 +163,11 @@ interface SourcingDraftRow {
   category: string;
   unit: string;
   qtyPerPiece: string;
-  sampleSize?: string;
   sizeRates?: { size: string; qtyPerPiece: string }[];
   shippedQty: string;
   shippedUnit: string;
-  providedBy: MaterialProvidedBy;
+  /** Empty until the Request user explicitly chooses a supplier. */
+  providedBy: MaterialProvidedBy | '';
   unitPrice: string;
   /** Baris tambahan buatan user: materialId boleh diketik. */
   manual: boolean;
@@ -165,11 +175,7 @@ interface SourcingDraftRow {
 
 let sourcingRowSequence = 0;
 
-/** Default yang sama dengan server: fabric dari client, sisanya dari konveksi. */
-function defaultMaterialProvidedBy(category: string): MaterialProvidedBy {
-  return category.toLowerCase().includes('fabric') ? 'CLIENT' : 'KONVEKSI';
-}
-
+/** Baris baru tidak punya penyedia/rate bawaan: user harus mengisinya. */
 function newSourcingRow(seed: Partial<Omit<SourcingDraftRow, 'key'>> = {}): SourcingDraftRow {
   sourcingRowSequence += 1;
   return {
@@ -180,24 +186,88 @@ function newSourcingRow(seed: Partial<Omit<SourcingDraftRow, 'key'>> = {}): Sour
     qtyPerPiece: '',
     shippedQty: '',
     shippedUnit: '',
-    providedBy: 'KONVEKSI',
+    providedBy: '',
     unitPrice: '',
     manual: true,
     ...seed,
   };
 }
 
-/** Baris dari BOM sample yang dipilih, dipakai sebelum order baru punya id. */
-function sourcingRowsFromBom(lines: readonly SamplingBomLine[], sampleSize?: string): SourcingDraftRow[] {
-  return lines.map(line => newSourcingRow({
-    materialId: line.materialId,
-    category: line.category ?? '',
-    unit: line.unit,
-    qtyPerPiece: String(line.quantity),
-    ...(/fabric/i.test(line.category ?? '') ? { sampleSize: sampleSize?.trim().toUpperCase() ?? '', sizeRates: [] } : {}),
-    providedBy: defaultMaterialProvidedBy(line.category ?? ''),
-    manual: false,
-  }));
+function positiveRate(value: number | null | undefined): string {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? String(value) : '';
+}
+
+/** Baris dari BOM sample: isi Qty/pcs yang valid, abaikan data legacy yang kosong. */
+/** Harga katalog dipakai hanya untuk material Konveksi yang belum punya harga sendiri. */
+function catalogPriceText(prices: ReadonlyMap<string, number | null>, materialId: string): string {
+  const price = prices.get(materialId.trim().toLowerCase());
+  return price == null ? '' : String(price);
+}
+
+/** Register Material weighted average (by material name) wins over the raw catalog price. */
+function mergeCatalogPrices(
+  catalogRows: ReadonlyArray<{ materialId: string; unitPrice: number | null }>,
+  registerRows: ReadonlyArray<{ name: string; avgPrice: number }>,
+): Map<string, number | null> {
+  const prices = new Map<string, number | null>();
+  for (const row of catalogRows) prices.set(row.materialId.trim().toLowerCase(), row.unitPrice);
+  for (const row of registerRows) prices.set(row.name.trim().toLowerCase(), row.avgPrice);
+  return prices;
+}
+
+function applyCatalogPrices(rows: readonly SourcingDraftRow[], prices: ReadonlyMap<string, number | null>): SourcingDraftRow[] {
+  if (prices.size === 0) return [...rows];
+  let changed = false;
+  const next = rows.map(row => {
+    if (row.providedBy !== 'KONVEKSI' || row.unitPrice) return row;
+    const price = catalogPriceText(prices, row.materialId);
+    if (!price) return row;
+    changed = true;
+    return { ...row, unitPrice: price };
+  });
+  return changed ? next : [...rows];
+}
+
+function sourcingRowsFromBom(lines: readonly SamplingBomLine[]): SourcingDraftRow[] {
+  return lines.map(line => {
+    const rates = (line.sizeRates ?? [])
+      .map(rate => ({ size: rate.size.trim().toUpperCase(), qtyPerPiece: positiveRate(rate.qtyPerPiece) }))
+      .filter(rate => rate.size && rate.qtyPerPiece);
+    return newSourcingRow({
+      materialId: line.materialId,
+      category: line.category ?? '',
+      unit: line.unit,
+      qtyPerPiece: positiveRate(line.quantity) || rates[0]?.qtyPerPiece || '',
+      ...(rates.length ? { sizeRates: rates } : {}),
+      manual: false,
+    });
+  });
+}
+
+/**
+ * Gabungkan BOM ke baris yang sudah ada tanpa menimpa input/override user.
+ * Baris manual di luar BOM tetap dipertahankan.
+ */
+function mergeSourcingRowsWithBom(existing: readonly SourcingDraftRow[], lines: readonly SamplingBomLine[]): SourcingDraftRow[] {
+  const bomRows = sourcingRowsFromBom(lines);
+  const byMaterial = new Map(existing.map(row => [row.materialId.trim().toLowerCase(), row]));
+  const used = new Set<string>();
+  const merged = bomRows.map(bomRow => {
+    const key = bomRow.materialId.trim().toLowerCase();
+    const current = byMaterial.get(key);
+    if (!current) return bomRow;
+    used.add(key);
+    return {
+      ...current,
+      qtyPerPiece: current.qtyPerPiece || bomRow.qtyPerPiece,
+      sizeRates: current.sizeRates ?? bomRow.sizeRates,
+    };
+  });
+  const extras = existing.filter(row => {
+    const key = row.materialId.trim().toLowerCase();
+    return key && !used.has(key) && !bomRows.some(bomRow => bomRow.materialId.trim().toLowerCase() === key);
+  });
+  return [...merged, ...extras];
 }
 
 /** Sourcing rows as saved by the server; received qty lives in the Receive step. */
@@ -206,18 +276,18 @@ function sourcingRowsFromServer(rows: readonly MaterialSourcingRow[]): SourcingD
     materialId: row.materialId,
     category: row.category,
     unit: row.unit,
-    qtyPerPiece: String(row.qtyPerPiece),
+    qtyPerPiece: row.qtyPerPiece == null ? '' : String(row.qtyPerPiece),
     sizeRates: row.sizeRates?.map(rate => ({ size: rate.size.trim().toUpperCase(), qtyPerPiece: String(rate.qtyPerPiece) })),
-    shippedQty: row.shippedQty == null ? '' : String(row.shippedQty),
-    shippedUnit: row.shippedUnit ?? '',
-    providedBy: row.providedBy,
+    shippedQty: row.providedBy === 'KONVEKSI' || row.shippedQty == null ? '' : String(row.shippedQty),
+    shippedUnit: row.providedBy === 'KONVEKSI' ? '' : row.shippedUnit ?? '',
+    providedBy: row.providedBy ?? '',
     unitPrice: row.unitPrice == null ? '' : String(row.unitPrice),
     manual: false,
   }));
 }
 
 function rateForSize(row: SourcingDraftRow, size: string): string {
-  return row.sizeRates?.find(rate => rate.size === size)?.qtyPerPiece ?? (row.sampleSize === size ? row.qtyPerPiece : '');
+  return row.sizeRates?.find(rate => rate.size === size)?.qtyPerPiece ?? '';
 }
 
 function updateSourcingRow(
@@ -237,28 +307,26 @@ function removeSourcingRow(rows: readonly SourcingDraftRow[], key: string): Sour
  *
  * Pertahankan harga yang sudah tersimpan kecuali penyedia berubah menjadi CLIENT.
  */
-function materialSourcingPayload(rows: readonly SourcingDraftRow[], sizes: string[] = []): { rows: MaterialSourcingRow[]; error: string | null } {
-  const payload: MaterialSourcingRow[] = [];
+function materialSourcingPayload(rows: readonly SourcingDraftRow[], sizes: string[] = [], catalogPrices: ReadonlyMap<string, number | null> = new Map()): { rows: MaterialSourcingSaveRow[]; error: string | null } {
+  const payload: MaterialSourcingSaveRow[] = [];
   const seen = new Set<string>();
   for (const [index, row] of rows.entries()) {
     const materialId = row.materialId.trim();
     const unit = row.unit.trim();
-    const sizeRates: MaterialSourcingRow['sizeRates'] = [];
+    const sizeRates: MaterialSourcingSaveRow['sizeRates'] = [];
     if (row.sizeRates) {
       if (!sizes.length) return { rows: [], error: 'Isi size variasi produksi terlebih dahulu.' };
       for (const size of sizes) {
         const text = rateForSize(row, size).trim().replace(',', '.');
-        if (!text && row.sampleSize === undefined) continue;
         if (!/^(?:\d+\.?\d*|\.\d+)$/.test(text) || Number(text) > Number.MAX_SAFE_INTEGER || !(Number(text) > 0)) {
           return { rows: [], error: `Isi Qty/pcs ${materialId} size ${size} lebih dari 0` };
         }
         sizeRates.push({ size, qtyPerPiece: Number(text) });
       }
-      if (!sizeRates.length) return { rows: [], error: `Isi Qty/pcs minimal satu size untuk ${materialId}` };
     }
     const qtyText = (row.qtyPerPiece || String(sizeRates[0]?.qtyPerPiece ?? '')).trim().replace(',', '.');
-    const shippedText = row.shippedQty?.trim().replace(',', '.') ?? '';
-    const shippedUnit = row.shippedUnit?.trim() ?? '';
+    const shippedText = row.providedBy === 'KONVEKSI' ? '' : row.shippedQty?.trim().replace(',', '.') ?? '';
+    const shippedUnit = row.providedBy === 'KONVEKSI' ? '' : row.shippedUnit?.trim() ?? '';
     const shippedQty = Number(shippedText);
     if ((shippedText || shippedUnit) && (!shippedUnit || shippedUnit.length > 50 || !/^(?:\d+\.?\d*|\.\d+)$/.test(shippedText) || shippedQty > Number.MAX_SAFE_INTEGER)) {
       return { rows: [], error: `Isi Qty Kirim dan satuan kirim yang valid di baris ${index + 1}` };
@@ -273,13 +341,19 @@ function materialSourcingPayload(rows: readonly SourcingDraftRow[], sizes: strin
     if (!/^(?:\d+\.?\d*|\.\d+)$/.test(qtyText) || qtyPerPiece > Number.MAX_SAFE_INTEGER || qtyPerPiece <= 0) {
       return { rows: [], error: `Qty/pcs baris ${index + 1} harus angka lebih dari 0` };
     }
-    const unitPrice = row.providedBy === 'CLIENT' || !row.unitPrice ? null : Number(row.unitPrice);
+    if (row.providedBy !== 'CLIENT' && row.providedBy !== 'KONVEKSI') {
+      return { rows: [], error: `Pilih penyedia material baris ${index + 1}` };
+    }
+    const unitPrice = row.providedBy === 'CLIENT' ? null
+      : row.unitPrice ? Number(row.unitPrice)
+        : row.providedBy === 'KONVEKSI' ? (catalogPrices.get(materialId.toLowerCase()) ?? null) : null;
     payload.push({
       materialId, category: row.category.trim(), unit, qtyPerPiece, providedBy: row.providedBy, unitPrice,
       ...(sizeRates.length ? { sizeRates } : {}),
       ...(shippedText ? { shippedQty, shippedUnit } : {}),
     });
   }
+  if (!payload.length) return { rows: [], error: 'Tambahkan minimal satu material Request.' };
   return { rows: payload, error: null };
 }
 
@@ -335,6 +409,17 @@ export function OrderEntryDialog({
   const [effectiveMode, setEffectiveMode] = useState<OrderDialogMode>(mode);
   const [pdff, setPdff] = useState<PdffOrder | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
+
+  // ===== Create New Order V2: produk eligible lintas client =====
+  const [galleryProducts, setGalleryProducts] = useState<OrderEntryProduct[]>([]);
+  const [galleryClients, setGalleryClients] = useState<registerClientSvc.RegisterClientRow[]>([]);
+  const [galleryLoading, setGalleryLoading] = useState(false);
+  const [galleryError, setGalleryError] = useState<string | null>(null);
+  // Harga katalog material (unitPrice) untuk prefill penyedia Konveksi.
+  const [catalogPrices, setCatalogPrices] = useState<ReadonlyMap<string, number | null>>(new Map());
+  const catalogPricesRef = useRef<ReadonlyMap<string, number | null>>(new Map());
+  const [galleryClientFilter, setGalleryClientFilter] = useState<string | null>(null);
+  const galleryLoadGeneration = useRef(0);
 
   // ===== Sumber material (step Request) =====
   // Satu tabel per-material untuk penyedia. Penerimaan
@@ -409,12 +494,18 @@ export function OrderEntryDialog({
   const missingSample = isNewOrder && !sampleSelection && !saveUnverified;
 
   /**
-   * Sumber material hanya boleh diubah saat order masih Request (atau sebelum
-   * order baru disimpan) dan user memang boleh menulis. Penerimaan material
-   * tidak lagi hidup di sini; step Receive memilikinya.
+   * Sumber material hanya boleh diubah saat order sudah tersimpan dan masih
+   * Request. Create New Order tidak menyimpan source/rate/shipment sama
+   * sekali; semuanya diisi setelah Request dibuka kembali. Penerimaan
+   * material tetap milik step Receive.
    */
-  const sourcingEditable = !readOnly && (EDIT_ANY_STAGE || isNewOrder || (sourcingStage === 'REQUEST' && detail?.canEdit === true));
+  const sourcingStageIsRequest = sourcingStage === null || sourcingStage === 'REQUEST';
+  const sourcingEditable = !readOnly && !isNewOrder && detail?.canEdit === true && sourcingStageIsRequest;
   const sourcingIssue = sourcingEditable ? materialSourcingPayload(sourcingRows, sizes).error : null;
+  const variationIssue = !readOnly && (sampleBacked
+    || watchedVariations.some(variation => (variation.color ?? '').trim() || (variation.size ?? '').trim() || variation.plannedQuantity != null))
+    ? sampleOrderVariationIssue(watchedVariations)
+    : null;
 
   function sampleBlocker(sample: SamplingRequest): string | null {
     const attempt = sample.attempts.find(entry => entry.id === sample.activeAttemptId);
@@ -456,6 +547,56 @@ export function OrderEntryDialog({
     void loadSamplePage(identity, null, generation);
   });
 
+  /**
+   * Muat produk eligible lintas client untuk V2.
+   *
+   * Sumber kebenaran tetap Sampling (attempt aktif Completed + Approved, BOM
+   * terkonfirmasi) dan master product (identitas Product ID + attempt id).
+   * Tidak ada fixture pengganti saat RPC gagal.
+   */
+  const loadGallery = useEffectEvent(async (generation: number) => {
+    setGalleryLoading(true);
+    setGalleryError(null);
+    try {
+      const [requests, clientsResult, masterResult] = await Promise.all([
+        (async () => {
+          const collected: SamplingRequest[] = [];
+          let afterRequestId: string | null = null;
+          for (let page = 0; page < 20; page += 1) {
+            const result = await samplingSvc.list({ clientId: null, stage: 'COMPLETED', afterRequestId, limit: 100 });
+            if (result.error) throw result.error;
+            collected.push(...result.data.items);
+            if (!result.data.nextRequestId) break;
+            afterRequestId = result.data.nextRequestId;
+          }
+          return collected;
+        })(),
+        registerClientSvc.fetchAll(),
+        clientProductsSvc.listForOrderEntry(),
+      ]);
+      if (generation !== galleryLoadGeneration.current) return;
+      if (clientsResult.error || !clientsResult.data) {
+        throw clientsResult.error ?? new Error('Client tidak dapat dimuat');
+      }
+      const masterProducts = masterResult.error ? [] : masterResult.data ?? [];
+      setGalleryClients(clientsResult.data);
+      setGalleryProducts(orderEntryProducts({
+        requests,
+        clients: clientsResult.data,
+        masterProducts,
+      }));
+      // Simpan request asli agar verifikasi saat simpan memakai data yang sama.
+      setSamples(requests);
+    } catch (failure) {
+      if (generation !== galleryLoadGeneration.current) return;
+      setGalleryProducts([]);
+      setGalleryClients([]);
+      setGalleryError(failure instanceof Error ? failure.message : 'Produk eligible tidak dapat dimuat');
+    } finally {
+      if (generation === galleryLoadGeneration.current) setGalleryLoading(false);
+    }
+  });
+
   function changeClientIdentity(identity: string | null) {
     const generation = ++sampleLoadGeneration.current;
     setClientId(identity);
@@ -472,14 +613,32 @@ export function OrderEntryDialog({
   function choosePdff(order: PdffOrder) {
     setPickerOpen(false);
     if (!isNewOrder || readOnly || saving || order.code === pdff?.code) return;
+    // V2 boleh memilih produk dari galeri lebih dulu. PDFF yang cocok dengan
+    // client + produk itu tidak boleh menghapus pilihan sample yang sah.
+    const keepSample = Boolean(sampleSelection && samples.some(sample =>
+      sample.id === sampleSelection.requestId
+      && sample.clientId === order.clientId
+      && sample.product.trim().toLowerCase() === order.product.trim().toLowerCase(),
+    ));
+    setGalleryClientFilter(order.clientId);
+    const matches = galleryProducts.filter(item => item.clientId === order.clientId && item.name === order.product);
     setPdff(order);
     setError(null);
     const options = { shouldValidate: true, shouldDirty: true };
     form.setValue('clientProductionCode', order.code, options);
     form.setValue('brand', order.brand, options);
-    form.setValue('productId', order.productId, options);
+    form.setValue('productId', productIdFromClientCode(order.code), options);
     form.setValue('product', order.product, options);
-    changeClientIdentity(order.clientId);
+    if (keepSample || matches.length === 1) {
+      setClientId(order.clientId);
+      if (!keepSample) {
+        const match = matches[0];
+        setSampleSelection({ clientId: match.clientId, requestId: match.requestId, attemptId: match.attemptId, bomRevision: match.bomRevision });
+      }
+      setSampleError(null);
+    } else {
+      changeClientIdentity(order.clientId);
+    }
     void refreshProductionCode(order.brand);
   }
 
@@ -510,7 +669,61 @@ export function OrderEntryDialog({
     const bom = attempt.bomRevisions.at(-1)!;
     setSampleSelection({ clientId, requestId, attemptId: attempt.id, bomRevision: bom.revision });
     if (!expected) form.setValue('product', sample.product, { shouldValidate: true, shouldDirty: true });
-    setSourcingRows(sourcingRowsFromBom(bom.lines, sample.requestDetails?.size));
+    // A reopened Request fills valid BOM rates while keeping user overrides.
+    if (!isNewOrder) setSourcingRows(rows => mergeSourcingRowsWithBom(rows, bom.lines));
+  }
+
+  /** Kosongkan pilihan produk V2 beserta identitas yang diturunkan darinya. */
+  function clearGallerySelection() {
+    previewGeneration.current++;
+    setComposingCode(false);
+    setSampleSelection(undefined);
+    setClientId(null);
+    setPdff(null);
+    const options = { shouldValidate: true, shouldDirty: true };
+    form.setValue('brand', '', options);
+    form.setValue('product', '', options);
+    form.setValue('productId', '', options);
+    form.setValue('clientProductionCode', '', options);
+    form.setValue('productionCode', '', options);
+  }
+
+  /**
+   * Pilih satu produk eligible dari galeri/dropdown V2.
+   *
+   * Attempt aktif + BOM yang ditautkan di item menjadi sumber `sampleSelection`;
+   * identitas client/produk/Product ID diisi dari data nyata yang sama.
+   */
+  function applyGalleryProduct(id: string) {
+    if (readOnly || saving) return;
+    const product = galleryProducts.find(item => item.id === id);
+    if (!product || sampleSelection?.requestId === product.id) return;
+    setGalleryClientFilter(product.clientId);
+    setClientId(product.clientId);
+    setSampleSelection({
+      clientId: product.clientId,
+      requestId: product.requestId,
+      attemptId: product.attemptId,
+      bomRevision: product.bomRevision,
+    });
+    setSampleError(null);
+    if (pdff && pdff.clientId === product.clientId && pdff.product === product.name) return;
+    setPdff(null);
+    const options = { shouldValidate: true, shouldDirty: true };
+    form.setValue('clientProductionCode', '', options);
+    form.setValue('brand', product.brand, options);
+    form.setValue('productId', '', options);
+    form.setValue('product', product.name, options);
+    void refreshProductionCode(product.brand);
+  }
+
+  function changeGalleryClientFilter(value: string) {
+    const next = value === 'all' ? null : value;
+    setGalleryClientFilter(next);
+    if (sampleSelection) {
+      const selected = galleryProducts.find(product => product.id === sampleSelection.requestId);
+      if (!selected || (next && selected.clientId !== next)) clearGallerySelection();
+    }
   }
 
   /**
@@ -584,9 +797,32 @@ export function OrderEntryDialog({
 
   useEffect(() => {
     if (!open) return;
+    let active = true;
+    void Promise.all([materialCatalogSvc.list({ includeInactive: false }), materialCatalogSvc.listRegister()]).then(([catalogResult, registerResult]) => {
+      if (!active) return;
+      const prices = mergeCatalogPrices(
+        catalogResult.error || !catalogResult.data ? [] : catalogResult.data,
+        registerResult.error || !registerResult.data ? [] : registerResult.data,
+      );
+      if (prices.size === 0) return;
+      catalogPricesRef.current = prices;
+      setCatalogPrices(prices);
+    });
+    return () => { active = false; };
+  }, [open]);
+
+  useEffect(() => {
+    if (catalogPrices.size === 0) return;
+    setSourcingRows(rows => applyCatalogPrices(rows, catalogPrices));
+  }, [catalogPrices]);
+
+  useEffect(() => {
+    if (!open) return;
     let cancelled = false;
     const sampleGenerationRef = sampleLoadGeneration;
     sampleGenerationRef.current++;
+    const galleryGenerationRef = galleryLoadGeneration;
+    const galleryGeneration = ++galleryGenerationRef.current;
     previewGeneration.current++;
     setPickerOpen(false);
     setPdff(null);
@@ -597,6 +833,11 @@ export function OrderEntryDialog({
     setSampleCursor(null);
     setSampleLoading(false);
     setSampleError(null);
+    setGalleryProducts([]);
+    setGalleryClients([]);
+    setGalleryLoading(false);
+    setGalleryError(null);
+    setGalleryClientFilter(null);
     sampleSaveIntent.current = null;
     setSaveUnverified(false);
     setPendingStart(null);
@@ -608,7 +849,11 @@ export function OrderEntryDialog({
 
     if (mode === 'create' || !orderId) {
       form.reset(emptyOrderEntryValues());
-      return () => { sampleGenerationRef.current++; };
+      if (mode === 'create') void loadGallery(galleryGeneration);
+      return () => {
+        sampleGenerationRef.current++;
+        galleryGenerationRef.current++;
+      };
     }
 
     setLoading(true);
@@ -637,7 +882,11 @@ export function OrderEntryDialog({
           .then(([sourcingResult, stageResult]) => {
             if (cancelled) return;
             if (sourcingResult.data) {
-              setSourcingRows(sourcingRowsFromServer(sourcingResult.data.rows));
+              const rows = applyCatalogPrices(sourcingRowsFromServer(sourcingResult.data.rows), catalogPricesRef.current);
+              const snapshotLines = data.preparation?.snapshot?.lines ?? [];
+              setSourcingRows(!sourcingResult.data.saved && snapshotLines.length
+                ? applyCatalogPrices(mergeSourcingRowsWithBom(rows, snapshotLines), catalogPricesRef.current)
+                : rows);
             } else if (sourcingResult.error) {
               setSourcingError(sourcingResult.error.message);
             }
@@ -670,6 +919,7 @@ export function OrderEntryDialog({
     return () => {
       cancelled = true;
       sampleGenerationRef.current++;
+      galleryGenerationRef.current++;
       resetPhotoState();
     };
   }, [form, mode, open, orderId, resetPhotoState]);
@@ -682,6 +932,10 @@ export function OrderEntryDialog({
   const presentationProduct = form.watch('product');
   const presentationCode = form.watch('productionCode');
   const presentationClientCode = form.watch('clientProductionCode');
+  const selectedGalleryProduct = galleryProducts.find(product => product.id === sampleSelection?.requestId) ?? null;
+  const filteredGalleryProducts = galleryClientFilter
+    ? galleryProducts.filter(product => product.clientId === galleryClientFilter)
+    : galleryProducts;
   useEffect(() => {
     onPresentationChange?.({ product: presentationProduct, brand: watchedBrand, productionCode: presentationCode, clientProductionCode: presentationClientCode, displayedPhotoUrl,
       sample: presentationClientId && presentationSampleCode ? { clientId: presentationClientId, sampleCode: presentationSampleCode } : undefined });
@@ -748,7 +1002,7 @@ export function OrderEntryDialog({
    */
   async function persistMaterialSourcing(orderIdToUse: string): Promise<string | null> {
     if (!sourcingEditable) return null;
-    const parsed = materialSourcingPayload(sourcingRows, sizes);
+    const parsed = materialSourcingPayload(sourcingRows, sizes, catalogPrices);
     if (parsed.error) return parsed.error;
 
     setSourcingBusy(true);
@@ -827,20 +1081,53 @@ export function OrderEntryDialog({
   async function saveOrder(values: OrderFormValues) {
     setSaving(true);
     setError(null);
+    const creating = effectiveMode === 'create' && !detail;
 
     if (!sampleSaveIntent.current && !detail && requiresPdff(values.brand) &&
       (!pdff || pdff.code !== values.clientProductionCode || pdff.brand !== values.brand ||
-        pdff.productId !== values.productId || pdff.product !== values.product)) {
+        productIdFromClientCode(pdff.code) !== values.productId || pdff.product !== values.product)) {
       setError('Pilih PDFF Pancake terlebih dahulu.');
       return;
     }
-    if (!sampleSaveIntent.current && !detail && effectiveMode === 'create' && !sampleSelection) {
-      setError('Pilih sample dengan BOM terkonfirmasi terlebih dahulu.');
-      return;
+    if (!sampleSaveIntent.current && creating) {
+      if (!sampleSelection) {
+        setError('Pilih sample dengan BOM terkonfirmasi terlebih dahulu.');
+        return;
+      }
+      // Re-check the selected sample at submit time: the button state alone is
+      // not a guard, and a stale selection must never create an order.
+      const chosen = samples.find(sample => sample.id === sampleSelection.requestId);
+      const active = chosen?.attempts.find(attempt => attempt.id === sampleSelection.attemptId);
+      const bom = active?.bomRevisions.at(-1);
+      if (!chosen || !clientId || chosen.clientId !== clientId
+        || sampleSelection.clientId !== clientId
+        || chosen.product !== values.product.trim()
+        || !eligibleSample(chosen, clientId)
+        || active?.id !== chosen.activeAttemptId
+        || !bom || bom.revision !== sampleSelection.bomRevision) {
+        setError('Pilih sample Completed yang sesuai dengan client dan produk.');
+        return;
+      }
+    }
+    if (!sampleSaveIntent.current && (creating || sampleBacked)) {
+      const issue = sampleOrderVariationIssue(values.variations);
+      if (issue) {
+        setError(issue);
+        return;
+      }
     }
     if (!sampleSaveIntent.current && values.variations.some(v => v.plannedQuantity != null && (!Number.isSafeInteger(v.plannedQuantity) || v.plannedQuantity <= 0))) {
       setError('Qty rencana produksi yang diisi harus bilangan bulat positif (bukan qty POS client).');
       return;
+    }
+    // No bypass: Request material completeness is enforced at submit, not only
+    // by a disabled button. Create never saves sourcing, so it is skipped.
+    if (!sampleSaveIntent.current && sourcingEditable) {
+      const issue = materialSourcingPayload(sourcingRows, productionSizes(values.variations), catalogPrices).error;
+      if (issue) {
+        setError(issue);
+        return;
+      }
     }
     const retryingIntent = Boolean(sampleSaveIntent.current);
     const input: OrderEntrySaveInput = sampleSaveIntent.current ?? {
@@ -849,7 +1136,7 @@ export function OrderEntryDialog({
       id: detail?.id ?? (effectiveMode === 'edit' ? orderId ?? undefined : undefined),
       productionCode: values.productionCode.trim(),
       clientProductionCode: values.clientProductionCode,
-      productId: values.productId.trim(),
+      productId: creating ? (productIdFromClientCode(values.clientProductionCode) || null) : values.productId.trim(),
       product: values.product.trim(),
       brand: values.brand.trim(),
       variations: values.variations.filter(v => v.id || v.color.trim() || v.size.trim() || v.plannedQuantity != null).map((variation) => ({
@@ -924,10 +1211,10 @@ export function OrderEntryDialog({
       : null;
     setPhotoWarning(warning);
 
-    // Order sudah sah tersimpan. Sourcing tetap disimpan di sini; penerimaan
-    // material client dicatat terpisah di step Receive. Bila sourcing gagal,
-    // berhenti tanpa mengklaim submit selesai.
-    const sourcingFailure = await persistMaterialSourcing(data.id);
+    // Order sudah sah tersimpan. Sourcing hanya disimpan saat Request dibuka
+    // kembali; Create New Order tidak pernah mengirim source/rate/shipment.
+    // Bila sourcing gagal, berhenti tanpa mengklaim submit selesai.
+    const sourcingFailure = sourcingEditable ? await persistMaterialSourcing(data.id) : null;
     if (sourcingFailure) {
       setError(`Order tersimpan, tetapi sumber material gagal disimpan: ${sourcingFailure}`);
       return;
@@ -958,8 +1245,15 @@ export function OrderEntryDialog({
 
         <Form {...form}>
           <form onSubmit={form.handleSubmit(values => { if (!sourcingIssue) return submit(values); })} className="flex min-h-0 flex-1 flex-col bg-slate-50/60">
-            <div className={cn('min-h-0 flex-1 overflow-y-auto', embedded ? 'p-4' : 'px-5 py-5 sm:px-6')}>
-              <div className={cn('w-full', !embedded && 'mx-auto max-w-5xl')}>
+            <div className={cn(
+              'min-h-0 flex-1',
+              isNewOrder
+                ? 'grid grid-cols-1 grid-rows-[minmax(0,40dvh)_minmax(0,1fr)] md:[grid-template-columns:minmax(0,1fr)_min(34vw,clamp(294px,calc(70dvh_-_100px),370px))] md:grid-rows-1'
+                : 'flex flex-col',
+            )}>
+              <div className={cn('flex min-h-0 min-w-0 flex-col', isNewOrder && 'order-2 md:order-1')}>
+                <div className={cn('min-h-0 flex-1 overflow-y-auto', embedded ? 'p-4' : 'px-5 py-5 sm:px-6')}>
+                  <div className={cn('w-full', !embedded && !isNewOrder && 'mx-auto max-w-5xl')}>
                 {error && (
                   <Alert variant="destructive" className="mb-4 bg-red-50 py-3">
                     <AlertCircle className="h-4 w-4" />
@@ -974,6 +1268,158 @@ export function OrderEntryDialog({
                   </div>
                 ) : (
                   <div className="space-y-4">
+                    {isNewOrder && (
+                      <div className="space-y-4">
+                        {galleryError && (
+                          <Alert variant="destructive" className="bg-red-50 py-3">
+                            <AlertCircle className="h-4 w-4" />
+                            <AlertTitle className="text-[13px]">Produk eligible tidak dapat dimuat</AlertTitle>
+                            <AlertDescription className="text-[12px]">{galleryError}</AlertDescription>
+                          </Alert>
+                        )}
+                        {galleryLoading && (
+                          <p role="status" className="flex items-center gap-2 text-[12px] text-slate-500">
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" /> Memuat produk eligible…
+                          </p>
+                        )}
+
+                        <div className="grid gap-3.5 sm:grid-cols-2">
+                          <Field label="Client">
+                            <Select
+                              value={galleryClientFilter ?? 'all'}
+                              onValueChange={changeGalleryClientFilter}
+                              disabled={readOnly || saving || galleryLoading}
+                            >
+                              <SelectTrigger aria-label="Client"><SelectValue placeholder="Semua client" /></SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="all">Semua client</SelectItem>
+                                {galleryClients.map(client => (
+                                  <SelectItem key={client.id} value={String(client.id)}>{client.namaClient}</SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </Field>
+                          <Field label="Produk">
+                            <Select
+                              value={sampleSelection?.requestId ?? ''}
+                              onValueChange={applyGalleryProduct}
+                              disabled={readOnly || saving || galleryLoading || filteredGalleryProducts.length === 0}
+                            >
+                              <SelectTrigger aria-label="Produk">
+                                <SelectValue placeholder={
+                                  galleryLoading
+                                    ? 'Memuat produk…'
+                                    : filteredGalleryProducts.length > 0
+                                      ? 'Pilih produk'
+                                      : 'Belum ada produk eligible'
+                                } />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {filteredGalleryProducts.map(product => (
+                                  <SelectItem key={product.id} value={product.id}>{product.name}</SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </Field>
+                        </div>
+
+                        {selectedGalleryProduct ? (
+                          <div className="flex items-center gap-4 rounded-xl border border-gray-200 bg-white p-3">
+                            <OrderProductSummaryPhoto
+                              key={selectedGalleryProduct.photo ?? 'no-photo'}
+                              path={selectedGalleryProduct.photo}
+                              alt={selectedGalleryProduct.name}
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <strong className="block truncate text-[15px] text-slate-900">{selectedGalleryProduct.name}</strong>
+                                  <span className="text-[12px] text-slate-500">{orderEntryProductVersionLabel(selectedGalleryProduct)}</span>
+                                </div>
+                                {selectedGalleryProduct.approved && (
+                                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                                    <Check className="h-3 w-3" /> Approved
+                                  </span>
+                                )}
+                              </div>
+                              <div className="mt-2 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-3 gap-y-1 text-[12px]">
+                                <span className="text-slate-500">Product ID</span>
+                                <b className="min-w-0 break-words font-medium text-slate-800">
+                                  {productIdFromClientCode(presentationClientCode) || '-'}
+                                </b>
+                                <span className="text-slate-500">Kode Produksi Konveksi</span>
+                                <b className={cn('min-w-0 break-words font-medium text-slate-800', T_CODE)}>
+                                  {composingCode ? 'Menyusun kode…' : presentationCode || '—'}
+                                </b>
+                              </div>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="rounded-xl border border-dashed border-gray-300 bg-white px-4 py-5 text-center text-[12px] text-slate-500">
+                            {presentationClientCode.trim() ? (
+                              <div className="mb-2 flex justify-between gap-2">
+                                <span>Product ID</span>
+                                <b className="font-medium text-slate-900">{productIdFromClientCode(presentationClientCode) || '-'}</b>
+                              </div>
+                            ) : null}
+                            {pdff ? `Pilih produk yang sesuai dengan PDFF: ${pdff.product}.` : 'Pilih produk dari galeri atau dropdown.'}
+                            {!galleryLoading && galleryProducts.length === 0 ? ' Belum ada produk eligible.' : ''}
+                          </div>
+                        )}
+
+                        {(form.formState.errors.productionCode?.message || form.formState.errors.productId?.message) && (
+                          <p role="alert" className="text-[12px] text-red-600">
+                            {form.formState.errors.productionCode?.message || form.formState.errors.productId?.message}
+                          </p>
+                        )}
+
+                        <Field
+                          label="Kode Produksi Client"
+                          required={requiresPdff(watchedBrand)}
+                          optional={!requiresPdff(watchedBrand)}
+                        >
+                          <FormField control={form.control} name="clientProductionCode" render={({ field }) => (
+                            <FormItem className="gap-1">
+                              <FormControl>
+                                <div className="flex items-center gap-1.5">
+                                  <Input
+                                    {...field}
+                                    disabled={readOnly}
+                                    readOnly={identityLocked}
+                                    onChange={event => {
+                                      field.onChange(event);
+                                      const next = productIdFromClientCode(event.target.value);
+                                      if (next !== form.getValues('productId')) {
+                                        form.setValue('productId', next, { shouldValidate: true });
+                                        if (watchedBrand) void refreshProductionCode(watchedBrand);
+                                      }
+                                    }}
+                                    placeholder="Masukkan kode dari client"
+                                    data-compact-input
+                                    className={cn('h-9 flex-1 text-[13px] font-normal', T_CODE)}
+                                  />
+                                  {isNewOrder && <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    disabled={readOnly || saving}
+                                    onClick={() => setPickerOpen(true)}
+                                    title="Ambil kode produksi dari POS client"
+                                    className="h-9 shrink-0 px-2.5 text-[12px]"
+                                  >
+                                    <CloudDownload className="h-3.5 w-3.5" />
+                                    Pilih PDFF
+                                  </Button>}
+                                </div>
+                              </FormControl>
+                              <FormMessage className="text-[11px]" />
+                            </FormItem>
+                          )} />
+                        </Field>
+                      </div>
+                    )}
+
+                    {!isNewOrder && (
                     <Section title="Identitas kode produksi">
                       <div className="grid gap-3.5 sm:grid-cols-2">
                         <Field label="Kode produksi" required>
@@ -1078,7 +1524,7 @@ export function OrderEntryDialog({
 
                       {detail?.preparation?.snapshot && <Field label="Sample"><Input readOnly value={detail.preparation.snapshot.sampleCode} /></Field>}
                       {canChooseSample && (
-                        <div className="mt-4 space-y-2 border-t border-gray-100 pt-3.5">
+                        <div className="mt-3.5 space-y-2">
                           <Field label="Sample">
                             <Select value={sampleSelection?.requestId ?? ''} onValueChange={chooseSample} disabled={readOnly || !clientId || sampleLoading}>
                               <SelectTrigger aria-label="Sample" aria-required={isNewOrder}><SelectValue placeholder={sampleLoading ? 'Memuat sample…' : isNewOrder ? 'Pilih sample (wajib)' : 'Pilih sample client'} /></SelectTrigger>
@@ -1099,6 +1545,7 @@ export function OrderEntryDialog({
                         </div>
                       )}
                     </Section>
+                    )}
 
                     <Section
                       title="Variasi warna dan size"
@@ -1144,7 +1591,7 @@ export function OrderEntryDialog({
                                 Angka yang sudah tersimpan tetap tampil di
                                 kolom "Qty Diterima Client" pada Production
                                 Monitoring. */}
-                            <TableHead className={cn( 'hidden text-left md:table-cell')}>Variation ID</TableHead>
+                            {!isNewOrder && <TableHead className={cn( 'hidden text-left md:table-cell')}>Variation ID</TableHead>}
                           </TableRow></TableHeader>
                           <TableBody>
                             {variationFields.fields.map((field, index) => {
@@ -1232,14 +1679,20 @@ export function OrderEntryDialog({
                                   </TableCell>
                                   <TableCell className="px-3 py-1.5">
                                     <FormField control={form.control} name={`variations.${index}.plannedQuantity`} render={({ field: input }) => (
-                                      <FormItem className="gap-1"><FormControl><Input type="number" min={1} step={1} aria-label={`Qty rencana variasi ${index + 1}`} value={input.value ?? ''} onChange={event => input.onChange(event.target.value === '' ? undefined : Number(event.target.value))} disabled={readOnly} className="h-8 w-28 text-[13px]" /></FormControl><FormMessage className="text-[11px]" /></FormItem>
+                                      <FormItem className="gap-1"><FormControl><Input type="number" min={1} step={1} aria-label={`Qty rencana variasi ${index + 1}`} value={input.value ?? ''} onChange={event => input.onChange(event.target.value === '' ? undefined : Number(event.target.value))} disabled={readOnly} className="h-8 w-28 text-[13px]" /></FormControl><FormMessage className="text-[11px]" />
+                                        {input.value != null && (!Number.isSafeInteger(input.value) || input.value <= 0) && (
+                                          <p role="status" className="max-w-[140px] text-[11px] text-destructive">Qty Planning harus bilangan bulat lebih dari 0.</p>
+                                        )}
+                                      </FormItem>
                                     )} />
                                   </TableCell>
                                   {/* Sel input Quantity dihapus — lihat catatan
                                       pada <th> di atas. */}
+                                  {!isNewOrder && (
                                   <TableCell className="hidden max-w-[240px] truncate px-3 py-1.5 text-[12px] text-slate-500 md:table-cell">
                                     {buildVariationId(watchedProductId.trim() || presentationCode, variation?.color ?? '', variation?.size ?? '') || '—'}
                                   </TableCell>
+                                  )}
                                 </TableRow>
                               );
                             })}
@@ -1248,10 +1701,23 @@ export function OrderEntryDialog({
                       {form.formState.errors.variations?.root?.message && (
                         <p className="mt-2 text-[12px] text-red-600">{form.formState.errors.variations.root.message}</p>
                       )}
+                      {isNewOrder && (
+                        <div className="mt-2 flex items-center justify-between gap-2 text-[12px]">
+                          <span className="text-slate-500">{variationFields.fields.length} variasi</span>
+                          <strong className="text-slate-700">
+                            Total {watchedVariations.reduce((sum, variation) => sum + (Number(variation.plannedQuantity) || 0), 0).toLocaleString('id-ID')} pcs
+                          </strong>
+                        </div>
+                      )}
                     </Section>
 
                     
 
+                    {variationIssue && (
+                      <p role="status" className="text-[12px] text-amber-700">{variationIssue}</p>
+                    )}
+
+                    {!isNewOrder && (
                     <Section
                       title="Sumber material"
                       action={sourcingEditable ? (
@@ -1317,7 +1783,7 @@ export function OrderEntryDialog({
                                   const rowLabel = index + 1;
                                   const rates = sizes.map(size => ({ size, qtyPerPiece: rateForSize(row, size) }));
                                   const needed = row.sizeRates
-                                    ? sizedRequirement(row.sampleSize === undefined ? rates.filter(rate => rate.qtyPerPiece.trim()) : rates, watchedVariations)
+                                    ? sizedRequirement(rates, watchedVariations)
                                     : materialRequirement(row.qtyPerPiece, materialPlan);
                                   return (
                                     <TableRow key={row.key}>
@@ -1374,6 +1840,7 @@ export function OrderEntryDialog({
                                             aria-label={`Qty per pcs material ${rowLabel}`}
                                             inputMode="decimal"
                                             value={row.qtyPerPiece}
+                                            placeholder="—"
                                             disabled={sourcingBusy}
                                             className="px-2 text-right text-xs tabular-nums md:text-xs"
                                             onChange={event => setSourcingRows(rows => updateSourcingRow(rows, row.key, { qtyPerPiece: event.target.value }))}
@@ -1399,32 +1866,37 @@ export function OrderEntryDialog({
                                               providedBy: value as MaterialProvidedBy,
                                               // Harga milik konveksi; pindah ke client mengosongkannya.
                                               ...(value === 'CLIENT' ? { unitPrice: '' } : {}),
+                                              // Qty Kirim hanya untuk material yang dikirim client.
+                                              ...(value === 'KONVEKSI' ? {
+                                                shippedQty: '', shippedUnit: '',
+                                                unitPrice: row.unitPrice || catalogPriceText(catalogPrices, row.materialId),
+                                              } : {}),
                                             }))}
                                           >
-                                            <SelectTrigger aria-label={`Disediakan oleh material ${rowLabel}`} className="h-8 text-[12px]">
-                                              <SelectValue />
+                                            <SelectTrigger aria-label={`Disediakan oleh material ${rowLabel}`} className="h-8 text-[12px]" aria-required>
+                                              <SelectValue placeholder="Pilih penyedia" />
                                             </SelectTrigger>
                                             <SelectContent>
                                               <SelectItem value="CLIENT">Client</SelectItem>
                                               <SelectItem value="KONVEKSI">Konveksi</SelectItem>
                                             </SelectContent>
                                           </Select>
-                                        ) : (isClient ? 'Client' : 'Konveksi')}
+                                        ) : (isClient ? 'Client' : row.providedBy === 'KONVEKSI' ? 'Konveksi' : '—')}
                                       </TableCell>
                                       <TableCell className="text-right tabular-nums">
                                         {sourcingEditable ? (
                                           <Input aria-label={`Qty Kirim material ${rowLabel}`} inputMode="decimal"
-                                            className="px-2 text-right text-xs tabular-nums md:text-xs" value={row.shippedQty}
-                                            disabled={sourcingBusy} placeholder="—"
+                                            className="px-2 text-right text-xs tabular-nums md:text-xs" value={isClient ? row.shippedQty : ''}
+                                            disabled={sourcingBusy || !isClient} placeholder="—"
                                             onChange={event => setSourcingRows(rows => updateSourcingRow(rows, row.key, { shippedQty: event.target.value }))} />
-                                        ) : (row.shippedQty || '—')}
+                                        ) : (isClient ? (row.shippedQty || '—') : '—')}
                                       </TableCell>
                                       <TableCell>
                                         {sourcingEditable ? (
                                           <Input aria-label={`Satuan Kirim material ${rowLabel}`} list="shipment-units" maxLength={50}
-                                            className="px-2 text-xs md:text-xs" value={row.shippedUnit} disabled={sourcingBusy} placeholder="—"
+                                            className="px-2 text-xs md:text-xs" value={isClient ? row.shippedUnit : ''} disabled={sourcingBusy || !isClient} placeholder="—"
                                             onChange={event => setSourcingRows(rows => updateSourcingRow(rows, row.key, { shippedUnit: event.target.value }))} />
-                                        ) : (row.shippedUnit || '—')}
+                                        ) : (isClient ? (row.shippedUnit || '—') : '—')}
                                       </TableCell>
                                       {sourcingEditable && (
                                         <TableCell className="text-right">
@@ -1463,6 +1935,7 @@ export function OrderEntryDialog({
                         {(sourcingIssue || sourcingError) && <p role="alert" className="text-[12px] text-rose-600">{sourcingIssue || sourcingError}</p>}
                       </div>
                     </Section>
+                    )}
 
                     {detail?.editBlockReason && (
                       <Alert className="border-slate-200 bg-slate-50 py-3">
@@ -1473,10 +1946,10 @@ export function OrderEntryDialog({
                     )}
                   </div>
                 )}
-              </div>
-            </div>
+                  </div>
+                </div>
 
-            {(!embedded || !readOnly || pendingStart || saveUnverified) && <footer className={cn('shrink-0 border-t border-gray-200 bg-white py-3', embedded ? 'px-4' : 'px-5 sm:px-6')}>
+                {(!embedded || !readOnly || pendingStart || saveUnverified) && <footer className={cn('shrink-0 border-t border-gray-200 bg-white py-3', embedded ? 'px-4' : 'px-5 sm:px-6')}>
               <div className={cn('flex w-full justify-end', !embedded && 'mx-auto max-w-5xl')}>
                 <div className="flex items-center justify-end gap-2">
                   {(!embedded || !readOnly) && <Button type="button" variant="outline" className="h-8 px-4 text-[13px]" onClick={() => onOpenChange(false)} disabled={saving || uploadingPhoto}>
@@ -1487,20 +1960,89 @@ export function OrderEntryDialog({
                       {saving ? 'Memulai produksi…' : 'Coba lagi masuk produksi'}
                     </Button>
                   ) : (!readOnly || saveUnverified) && (
-                    <Button type={saveUnverified ? 'button' : 'submit'} onClick={saveUnverified ? () => void submit(form.getValues()) : undefined} className="h-8 px-4 text-[13px]" disabled={saving || uploadingPhoto || loading || composingCode || sourcingLoading || missingSample || (!!sourcingIssue && !saveUnverified)}>
+                    <Button type={saveUnverified ? 'button' : 'submit'} onClick={saveUnverified ? () => void submit(form.getValues()) : undefined} className="h-8 px-4 text-[13px]" disabled={saving || uploadingPhoto || loading || composingCode || sourcingLoading || missingSample || Boolean(variationIssue) || (!!sourcingIssue && !saveUnverified)}>
                       {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-                      {saving ? 'Menyimpan…' : saveUnverified ? 'Coba lagi simpan intent asli' : effectiveMode === 'create' ? 'Simpan Order' : 'Simpan perubahan'}
+                      {saving ? 'Menyimpan…' : saveUnverified ? 'Coba lagi simpan intent asli' : effectiveMode === 'create' ? 'Simpan Order' : sourcingEditable ? 'Submit' : 'Simpan perubahan'}
                     </Button>
                   )}
                 </div>
               </div>
             </footer>}
+              </div>
+
+              {isNewOrder && (
+                <aside
+                  aria-label="Pilih produk"
+                  className="order-1 flex min-h-0 min-w-0 flex-col overflow-hidden border-b border-gray-200 bg-white md:order-2 md:border-b-0 md:border-l"
+                >
+                  <OrderProductGallery
+                    items={galleryProducts}
+                    selectedId={sampleSelection?.requestId ?? null}
+                    onSelect={applyGalleryProduct}
+                    disabled={readOnly || saving || galleryLoading}
+                  />
+                </aside>
+              )}
+            </div>
           </form>
         </Form>
       </OrderContent>
 
       {pickerOpen && isNewOrder && <ClientProductionCodePicker onOpenChange={setPickerOpen} onSelect={choosePdff} />}
     </OrderShell>
+  );
+}
+
+function orderEntryProductVersionLabel(product: Pick<OrderEntryProduct, 'version' | 'attempt'>): string {
+  const parts: string[] = [];
+  if (product.version != null) parts.push(`V${product.version}`);
+  if (product.attempt != null) parts.push(`AT-${product.attempt}`);
+  return parts.length > 0 ? parts.join(' · ') : '—';
+}
+
+/**
+ * Foto ringkasan produk V2.
+ *
+ * Path produk memakai bucket product-photos; foto attempt/design Sampling
+ * memakai bucket dan resolver masing-masing. Tidak ada URL karangan bila
+ * path tidak dikenal.
+ */
+function OrderProductSummaryPhoto({ path, alt }: { path: string | null; alt: string }) {
+  const [resolved, setResolved] = useState<{ path: string; url: string | null } | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    if (!path || !isSamplingMediaPath(path)) return;
+    let active = true;
+    void resolveSamplingMediaUrl(path).catch(() => null).then(url => {
+      if (active) setResolved({ path, url });
+    });
+    return () => { active = false; };
+  }, [path]);
+
+  const src = path
+    ? isSamplingMediaPath(path)
+      ? (resolved?.path === path ? resolved.url : null)
+      : isSamplingRequestMediaPath(path)
+        ? samplingRequestMediaUrl(path)
+        : productPhotoUrl(path)
+    : null;
+
+  if (!src || failed) {
+    return (
+      <div aria-hidden="true" className="grid h-[104px] w-[84px] shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-400">
+        <Shirt className="h-8 w-8" strokeWidth={1.25} />
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt={alt}
+      onError={() => setFailed(true)}
+      className="h-[104px] w-[84px] shrink-0 rounded-lg border border-gray-200 object-cover"
+    />
   );
 }
 
@@ -1542,24 +2084,27 @@ function Section({
 function Field({
   label,
   required,
+  optional,
   children,
 }: {
   label: string;
   required?: boolean;
+  optional?: boolean;
   children: ReactNode;
 }) {
   return (
     <div>
-      <FormLabelStatic required={required}>{label}</FormLabelStatic>
+      <FormLabelStatic required={required} optional={optional}>{label}</FormLabelStatic>
       {children}
     </div>
   );
 }
 
-function FormLabelStatic({ required, children }: { required?: boolean; children: ReactNode }) {
+function FormLabelStatic({ required, optional, children }: { required?: boolean; optional?: boolean; children: ReactNode }) {
   return (
     <p className="mb-1 text-[12px] text-slate-500">
       {children}
+      {optional && <span className="text-slate-400"> (opsional)</span>}
       {required && <span className="sr-only"> (wajib diisi)</span>}
     </p>
   );

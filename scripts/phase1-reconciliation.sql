@@ -53,13 +53,12 @@ with orders as (
            or nullif(lower(trim(w.client_production_code)), '') is distinct from o.client_key as drift,
          (select sum(total_cutting) from public.cutting_records where work_order_id=w.id) as c,
          (select sum(qty_selesai) from public.sewing_records where work_order_id=w.id) as s,
-         (select sum(qty_kancing) from public.kancing_records where work_order_id=w.id) as k,
          (select sum(qty_finishing) from public.finishing_records where work_order_id=w.id) as f
   from public.work_orders w left join orders o on o.id=w.source_order_id
   left join public.production_order_variations v on v.id=w.source_variation_id
 ), checks as (
-  select *, (s>0 and c is null) or (k>0 and s is null) or (f>0 and k is null) as gap,
-         coalesce(s>c,false) or coalesce(k>s,false) or coalesce(f>k,false) as excess
+  select *, (s>0 and c is null) or (f>0 and s is null) as gap,
+         coalesce(s>c,false) or coalesce(f>s,false) as excess
   from stages
 ), anomalies as (
   select * from checks where gap or excess
@@ -89,8 +88,7 @@ select
   (select count(*) from (select variation_id from stages where nullif(trim(variation_id),'') is not null group by 1 having count(distinct source_order_id)>1) d) as reused_variation_ids_across_orders,
   (select count(*) from anomalies) as inconsistent_wo,
   (select count(*) from anomalies where s>coalesce(c,0)) as sewing_over_cutting,
-  (select count(*) from anomalies where k>coalesce(s,0)) as kancing_over_sewing,
-  (select count(*) from anomalies where f>coalesce(k,0)) as finishing_over_kancing,
+  (select count(*) from anomalies where f>coalesce(s,0)) as finishing_over_sewing,
   (select count(*) from anomalies where gap and not excess) as missing_upstream_only,
   (select count(*) from anomalies where excess and not gap) as recorded_excess_only,
   (select count(*) from anomalies where gap and excess) as both_gap_and_excess,

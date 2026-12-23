@@ -1,6 +1,6 @@
 export const PERMANENT_DELETION_MODULES = [
   'production_orders', 'work_orders', 'cutting_records', 'sewing_records',
-  'kancing_records', 'finishing_records', 'invoices', 'invoice_payments', 'payments',
+  'finishing_records', 'invoices', 'invoice_payments', 'payments',
   'complain_penalti', 'planning_produksi', 'target_jahit', 'target_jahit_detail',
   'selesai_jahit', 'daftar_libur', 'register_harga', 'expense_entries',
   'register_client', 'register_penjahit', 'vendors', 'expense_categories',

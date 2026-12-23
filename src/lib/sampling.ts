@@ -124,7 +124,7 @@ export function canConfirmSamplingBom(role: AppRole): boolean {
 function validBomLines(lines: readonly SamplingBomLine[]): boolean {
   return lines.length > 0 && new Set(lines.map(line => line.id)).size === lines.length &&
     lines.every(line => line.id.trim() && line.materialId.trim() && line.unit.trim() &&
-      Number.isFinite(line.quantity) && line.quantity > 0);
+      (line.quantity == null || (Number.isFinite(line.quantity) && line.quantity > 0)));
 }
 
 function waitingApprovedAttempt(request: SamplingRequest, attemptId: string): SamplingAttempt {

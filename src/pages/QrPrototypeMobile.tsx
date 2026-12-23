@@ -17,7 +17,6 @@ const exampleSerial = 'G0005-007';
 const retentionDays = 90;
 const stationAccent = {
   sewing: 'border-orange-600 text-orange-800 hover:border-orange-800 hover:text-orange-800 focus-visible:ring-orange-700',
-  kancing: 'border-violet-600 text-violet-800 hover:border-violet-800 hover:text-violet-800 focus-visible:ring-violet-700',
   finishing: 'border-emerald-600 text-emerald-800 hover:border-emerald-800 hover:text-emerald-800 focus-visible:ring-emerald-700',
 };
 const whiteControl = 'border border-slate-300 bg-white text-slate-950 hover:border-slate-500 hover:bg-white hover:text-slate-950 focus-visible:ring-slate-600 disabled:border-slate-200 disabled:text-slate-600 disabled:opacity-100';
@@ -145,8 +144,8 @@ export function QrPrototypeOperator() {
 
   return <div data-qr-operator-layout className="mx-auto grid w-full max-w-[880px] items-start gap-8 bg-white text-slate-950 lg:grid-cols-[minmax(0,1fr)_375px]">
     <aside aria-label="Langkah demo operator" className="hidden space-y-4 rounded-2xl border border-slate-200 bg-white p-5 lg:block">
-      <div><h2 className="text-lg font-bold">Mockup HP penjahit / operator</h2><p className="mt-1 text-sm text-slate-600">Tampilan saat operator QC, Kancing, atau Finishing memakai barcode. Coba tombol di layar HP atau pilih langkah untuk melihat contoh.</p></div>
-      <div className="grid grid-cols-3 gap-2">
+      <div><h2 className="text-lg font-bold">Mockup HP penjahit / operator</h2><p className="mt-1 text-sm text-slate-600">Tampilan saat operator QC atau Finishing memakai barcode. Coba tombol di layar HP atau pilih langkah untuk melihat contoh.</p></div>
+      <div className="grid grid-cols-2 gap-2">
         {(Object.keys(stages) as QrStage[]).map((key) => <Button key={key} disabled={recording} aria-pressed={stage === key} variant="ghost" className={cn(whiteControl, 'h-auto min-h-9 whitespace-normal px-2', stationAccent[key], stage === key && 'border-2')} onClick={() => begin(key)}>{stages[key]}</Button>)}
       </div>
       <ol className="space-y-2">{stepNames.map((name, index) => <li key={name}><Button variant="ghost" disabled={recording} aria-current={displayStep === index ? 'step' : undefined} className={cn(whiteControl, 'h-10 w-full justify-start rounded-lg px-3', displayStep === index && 'border-slate-600 font-semibold')} onClick={() => { setAuto(false); setPreviewStep(index); }}>{index + 1}. {name}</Button></li>)}</ol>

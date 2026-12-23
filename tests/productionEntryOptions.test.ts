@@ -24,12 +24,10 @@ test('downstream entries use only their adjacent-stage balance and allow a first
   const sewing = entryQuantitiesByWorkOrder([
     { workOrderId: 'ivory', qty: 80 }, { workOrderId: 'partial', qty: 12 }, { workOrderId: 'over', qty: 10 },
   ], (r) => r.qty);
-  const kancing = entryQuantitiesByWorkOrder([
+  const finishing = entryQuantitiesByWorkOrder([
     { workOrderId: 'ivory', qty: 20 }, { workOrderId: 'ivory', qty: 30 }, { workOrderId: 'over', qty: 11 },
   ], (r) => r.qty);
-  const finishing = entryQuantitiesByWorkOrder([{ workOrderId: 'over', qty: 11 }], (r) => r.qty);
-  assert.deepEqual(eligibleEntryWorkOrders(variants, sewing, kancing).map((w) => w.id), ['ivory', 'partial']);
-  assert.deepEqual(eligibleEntryWorkOrders(variants, kancing, finishing).map((w) => w.id), ['ivory']);
+  assert.deepEqual(eligibleEntryWorkOrders(variants, sewing, finishing).map((w) => w.id), ['ivory', 'partial']);
   assert.deepEqual(eligibleEntryWorkOrders(variants, new Map(), new Map()), []);
 });
 

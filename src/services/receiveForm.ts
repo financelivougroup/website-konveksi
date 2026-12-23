@@ -11,6 +11,7 @@ export interface ReceiveFormMaterial {
   target: number | null;
   remaining: number | null;
   received: number;
+  photoPath?: string | null;
 }
 
 export interface ReceiveFormLine {
@@ -20,13 +21,31 @@ export interface ReceiveFormLine {
   photoPath: string;
 }
 
+export interface ReceiveFormEmployee {
+  id: number;
+  name: string;
+}
+
 export interface ReceiveFormData {
   order: { id: string; product: string; productionCode: string; brand: string; stage: string | null; productId?: string; totalQuantity?: number };
   materials: ReceiveFormMaterial[];
+  /** Karyawan aktif dari Register Karyawan; hanya valid setelah akses/token lolos. */
+  employees?: ReceiveFormEmployee[];
+  /** PIC dan tanggal penerimaan tersimpan (organisasi lama/ringkasan). */
+  picId?: string | null;
+  date?: string | null;
   revision: number;
   complete: boolean;
   final: boolean;
   lastReceivedDate?: string | null;
+}
+
+export interface ReceiveFormSaveResult {
+  orderId: string;
+  revision: string;
+  final: boolean;
+  complete: boolean;
+  stage: string;
 }
 
 export interface ReceiveFormSaveInput {
@@ -54,6 +73,13 @@ export interface ReceiptHistoryLine {
   updatedAt: string | null;
 }
 
+/** Tanggal antrean/riwayat selalu ditampilkan dd/mm/yyyy. */
+export function formatReceiveDate(value: string | null | undefined): string {
+  if (!value) return '—';
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : value;
+}
+
 export async function fetchReceiveQueue() {
   const { data, error } = await supabase.rpc('receive_warehouse_queue');
   if (error || !Array.isArray(data)) throw new Error('Antrean penerimaan tidak dapat dimuat.');
@@ -72,13 +98,40 @@ export async function fetchReceiveForm(token: string) {
   return data as ReceiveFormData;
 }
 
-export async function saveReceiveForm(token: string | undefined, input: ReceiveFormSaveInput) {
+/** Internal warehouse form for one order; includes active employees only. */
+export async function fetchReceiveStage(orderId: string) {
+  const { data, error } = await supabase.rpc('receive_stage_get', { p_order_id: orderId });
+  if (error || !data) throw new Error('Penerimaan order tidak dapat dimuat.');
+  if ((data as ReceiveFormData).order?.id !== orderId) throw new Error('Penerimaan order tidak dapat dimuat.');
+  return data as ReceiveFormData;
+}
+
+/** Read-only progress for the embedded Receive step in the order card. */
+export async function fetchReceiveProgress(orderId: string) {
+  const { data, error } = await supabase.rpc('receive_progress_get', { p_order_id: orderId });
+  if (error || !data) throw new Error('Material client tidak dapat dimuat.');
+  if ((data as ReceiveFormData).order?.id !== orderId) throw new Error('Material client tidak dapat dimuat.');
+  return data as ReceiveFormData;
+}
+
+export async function saveReceiveForm(token: string | undefined, input: ReceiveFormSaveInput): Promise<ReceiveFormSaveResult> {
   const { data, error } = await supabase.rpc('receive_form_public_save', { p_token: token ?? null, p_input: input });
   if (error?.message === 'MATERIAL_NOT_RECEIVED') throw new Error('Material client belum lengkap.');
+  if (error?.message === 'INVALID_INPUT: picId') throw new Error('Pilih penerima dari daftar karyawan aktif.');
+  if (error?.message === 'NOT_FOUND') throw new Error('Tautan form tidak valid atau sudah dicabut.');
   if (error?.message === 'STALE_RECEIPT' || error?.message === 'STAGE_CHANGED') throw new Error('Penerimaan berubah. Muat ulang sebelum mencatat lagi.');
-  if (error || data?.orderId !== input.orderId || data?.revision !== input.revision + 1 || data?.final !== input.final) {
+  if (error || !data) throw new Error('Penerimaan belum terkonfirmasi. Periksa akses, foto dan jumlah lalu coba lagi.');
+  const result = data as Partial<ReceiveFormSaveResult>;
+  const revision = Number(result.revision);
+  if (result.orderId !== input.orderId || !Number.isFinite(revision) || revision !== input.revision + 1
+    || typeof result.final !== 'boolean' || typeof result.complete !== 'boolean'
+    || typeof result.stage !== 'string') {
     throw new Error('Penerimaan belum terkonfirmasi. Periksa akses, foto dan jumlah lalu coba lagi.');
   }
+  if (result.complete && result.stage !== 'PREPARE') {
+    throw new Error('Penerimaan lengkap belum dipindahkan ke Prepare.');
+  }
+  return { ...result, orderId: input.orderId, revision: String(revision), final: result.final, complete: result.complete, stage: result.stage };
 }
 
 export async function uploadReceiveProof(orderId: string, file: File, token?: string) {

@@ -141,28 +141,29 @@ test('accessory BOM shows only non-fabric lines', () => {
 });
 
 test('accessory BOM matches the sheet columns and has no TTD/Convert Yard', () => {
-  for (const header of ['Jenis aksesoris', 'Detail', 'Berlaku untuk', 'Qty / pcs', 'Total qty', 'Unit', 'Foto aksesoris']) {
+  for (const header of ['Jenis aksesoris', 'Detail', 'Berlaku untuk', 'Qty / pcs', 'Total qty', 'Unit']) {
     assert.ok(card.includes(`>${header}<`), `header ${header} hilang`);
   }
   assert.match(card, /Semua variasi/);
   assert.doesNotMatch(card, /<TableHead[^>]*>[^<]*(?:Ttd|TTD)/i);
+  assert.doesNotMatch(card, /<TableHead[^>]*>\s*Foto/i, 'kolom foto aksesoris sudah dihapus');
   assert.doesNotMatch(card, /<TableHead[^>]*>[^<]*Convert Yard/i);
   assert.match(card, /BOM_TABLE/);
 });
 
 test('total qty is qty/pcs x totalPcs and totalPcs null renders a dash', () => {
-  assert.match(card, /const total = line\.sizeRates \|\| totalPcs == null \? null : line\.quantity \* totalPcs;/);
+  assert.match(card, /const total = line\.sizeRates \|\| totalPcs == null \|\| line\.quantity == null \? null : line\.quantity \* totalPcs;/);
   assert.match(card, /sizedRequirement\(line\.sizeRates, plans\) : total == null \? '—' : formatQty\(total\)\}/);
   assert.equal(Number(0.3 * 152), 45.6);
 });
 
-test('photo cell uploads per row and is read-only when locked', () => {
-  assert.match(card, /uploadAccessoryPhoto\(orderId, line\.materialId, file\)/);
-  assert.match(card, /saveAccessoryPhotos\(\{ orderId, photos: next \}\)/);
-  assert.match(card, /<SamplingMediaField[^>]*photosOnly compact/);
-  assert.match(card, /Lihat foto/);
-  assert.match(card, /disabled=\{locked \|\| loadedId !== orderId \|\| busyId !== null\}/);
-  assert.match(card, /fetchAccessoryPhotos\(id\)/);
+test('accessory BOM has no photo column or upload controls', () => {
+  assert.doesNotMatch(card, /<TableHead[^>]*>\s*Foto/i);
+  assert.doesNotMatch(card, /uploadAccessoryPhoto/);
+  assert.doesNotMatch(card, /saveAccessoryPhotos/);
+  assert.doesNotMatch(card, /fetchAccessoryPhotos/);
+  assert.doesNotMatch(card, /<SamplingMediaField/);
+  assert.doesNotMatch(card, /Lihat foto/);
 });
 
 test('Prepare renders the accessory BOM last with orderId, lines, totalPcs and locked', () => {

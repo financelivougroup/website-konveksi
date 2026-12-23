@@ -2,9 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import SewingEntryForm from '@/pages/SewingEntryForm';
-import KancingEntryForm from '@/pages/KancingEntryForm';
 import FinishingEntryForm from '@/pages/FinishingEntryForm';
-import type { WorkOrder, CuttingRecord, SewingRecord, KancingRecord, FinishingRecord } from '@/types/pipeline';
+import type { WorkOrder, CuttingRecord, SewingRecord, FinishingRecord } from '@/types/pipeline';
 
 const orders = [
   { id: 'ivory', workCode: 'WORK-IVORY', product: 'Odette', productNote: 'PO/SAME', warna: 'Ivory', size: 'M', quantity: 80, productionStatus: 'PROGRESS' },
@@ -22,10 +21,6 @@ const sewing = [
   { workOrderId: 'ivory', qtySelesai: 30 }, { workOrderId: 'ivory', qtySelesai: 50 },
   { workOrderId: 'partial', qtySelesai: 10 },
 ] as SewingRecord[];
-const kancing = [
-  { workOrderId: 'ivory', qtyKancing: 20 }, { workOrderId: 'ivory', qtyKancing: 30 },
-  { workOrderId: 'partial', qtyKancing: 4 },
-] as KancingRecord[];
 const finishing = [{ workOrderId: 'partial', qtyFinishing: 4 }] as FinishingRecord[];
 
 function assertCards(html: string, expected: string[]) {
@@ -40,14 +35,9 @@ test('actual Sewing page shows only cutting balance per variation, including ord
   assert.ok(!html.includes('>Partial</button>'), 'ineligible product is not a recommendation');
 });
 
-test('actual Kancing page allows fully sewn and first partial sewing results', () => {
-  const html = renderToStaticMarkup(<KancingEntryForm workOrders={orders} existingSewingRecords={sewing} existingKancingRecords={kancing} />);
+test('actual Finishing page allows partially sewn work and excludes equal finishing balance', () => {
+  const html = renderToStaticMarkup(<FinishingEntryForm workOrders={orders} existingSewingRecords={sewing} existingFinishingRecords={finishing} />);
   assertCards(html, ['WORK-IVORY', 'WORK-PARTIAL']);
-});
-
-test('actual Finishing page allows partial kancing but excludes equal finishing balance', () => {
-  const html = renderToStaticMarkup(<FinishingEntryForm workOrders={orders} existingKancingRecords={kancing} existingFinishingRecords={finishing} />);
-  assertCards(html, ['WORK-IVORY']);
 });
 
 test('explicit empty upstream is authoritative even with nonempty injected orders', () => {
@@ -58,7 +48,7 @@ test('explicit empty upstream is authoritative even with nonempty injected order
 });
 
 test('explicit empty orders remains empty despite positive upstream records', () => {
-  const html = renderToStaticMarkup(<KancingEntryForm workOrders={[]} existingSewingRecords={sewing} existingKancingRecords={[]} />);
+  const html = renderToStaticMarkup(<FinishingEntryForm workOrders={[]} existingSewingRecords={sewing} existingFinishingRecords={[]} />);
   assertCards(html, []);
   assert.ok(html.includes('Tidak ada produksi yang tersedia'));
 });
@@ -66,7 +56,6 @@ test('explicit empty orders remains empty despite positive upstream records', ()
 test('missing upstream or own collections hides choices instead of assuming zero', () => {
   for (const page of [
     <SewingEntryForm workOrders={orders} existingSewingRecords={[]} />,
-    <KancingEntryForm workOrders={orders} existingSewingRecords={sewing} />,
     <FinishingEntryForm workOrders={orders} existingFinishingRecords={[]} />,
   ]) {
     const html = renderToStaticMarkup(page);

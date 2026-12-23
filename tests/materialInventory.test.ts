@@ -71,3 +71,32 @@ test('move returns RPC errors without retrying', async () => {
   assert.equal((await service.move(input)).error, error);
   assert.equal(calls.length, 1);
 });
+
+test('countStock sends one exact payload and requires a true receipt', async () => {
+  const countInput = { id: actionKey, lotId, expected: 10, actual: 9, reason: 'Hitung fisik' };
+  const { service, calls } = harness(true);
+  assert.deepEqual(structuredClone(await service.countStock(countInput)), { data: true, error: null });
+  assert.deepEqual(structuredClone(calls), [{ name: 'material_count_stock', args: { p_input: countInput } }]);
+
+  const rejected = harness(false);
+  assert.equal((await rejected.service.countStock(countInput)).error?.code, 'INVALID_RPC_RESPONSE');
+
+  for (const change of [{ reason: ' ' }, { reason: '' }, { actual: -1 }, { expected: -1 }, { id: 'x' }, { extra: true }]) {
+    const invalid = harness(true);
+    assert.equal((await invalid.service.countStock({ ...countInput, ...change })).error?.code, 'INVALID_INPUT');
+    assert.equal(invalid.calls.length, 0);
+  }
+});
+
+test('decideCount sends only the decision payload and validates its shape', async () => {
+  const decision = { id: actionKey, approve: false };
+  const { service, calls } = harness(true);
+  assert.deepEqual(structuredClone(await service.decideCount(decision)), { data: true, error: null });
+  assert.deepEqual(structuredClone(calls), [{ name: 'material_decide_count', args: { p_input: decision } }]);
+
+  for (const change of [{ id: 'x' }, { approve: 'yes' }, { approve: null }, { extra: true }]) {
+    const invalid = harness(true);
+    assert.equal((await invalid.service.decideCount({ ...decision, ...change })).error?.code, 'INVALID_INPUT');
+    assert.equal(invalid.calls.length, 0);
+  }
+});

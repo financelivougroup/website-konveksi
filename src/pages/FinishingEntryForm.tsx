@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
+import { MobilePageTitle } from '@/components/Layout/MobilePageTitle';
 import { format } from 'date-fns';
 import { createEntrySubmitGuard, remainingEntryQuantity, EMPTY_ENTRY_SELECTION, isEntryQuantityValid, selectEntryWorkOrder, entryQuantitiesByWorkOrder, eligibleEntryWorkOrders } from '@/lib/productionEntryOptions';
 import { ArrowLeft, CheckCircle } from 'lucide-react';
@@ -16,25 +17,25 @@ import { toOptions } from '@/components/selectOptions';
 import { useAuth } from '@/contexts/AuthContext';
 import * as finishingRecordSvc from '@/services/finishingRecords';
 import { syncWorkOrderStatus } from '@/services/autoInvoice';
-import * as upstreamRecordSvc from '@/services/kancingRecords';
+import * as upstreamRecordSvc from '@/services/sewingRecords';
 import * as workOrderSvc from '@/services/workOrders';
 import { fetchAll as fetchAllKaryawan, activeFinishingNames } from '@/services/registerPenjahit';
-import type { WorkOrder, FinishingRecord, KancingRecord } from '@/types/pipeline';
+import type { WorkOrder, FinishingRecord, SewingRecord } from '@/types/pipeline';
 import type { ScannedProduct } from '@/services/qrProductScan';
 
 interface FinishingEntryFormProps {
   onBack?: () => void;
   workOrders?: WorkOrder[];
   existingFinishingRecords?: FinishingRecord[];
-  existingKancingRecords?: KancingRecord[];
+  existingSewingRecords?: SewingRecord[];
 }
 
-export default function FinishingEntryForm({ onBack, workOrders: externalWorkOrders, existingFinishingRecords: externalFinishingRecords, existingKancingRecords: externalUpstreamRecords }: FinishingEntryFormProps) {
+export default function FinishingEntryForm({ onBack, workOrders: externalWorkOrders, existingFinishingRecords: externalFinishingRecords, existingSewingRecords: externalUpstreamRecords }: FinishingEntryFormProps) {
   const { profile } = useAuth();
   const currentDisplayName = profile.displayName;
   const [workOrders, setWorkOrders] = useState<WorkOrder[]>(externalWorkOrders ?? []);
   const [existingFinishingRecords, setExistingFinishingRecords] = useState<FinishingRecord[]>(externalFinishingRecords ?? []);
-  const [upstreamRecords, setUpstreamRecords] = useState<KancingRecord[]>(externalUpstreamRecords ?? []);
+  const [upstreamRecords, setUpstreamRecords] = useState<SewingRecord[]>(externalUpstreamRecords ?? []);
   const [selection, setSelection] = useState(EMPTY_ENTRY_SELECTION);
   const { woId } = selection;
   const [pic, setPic] = useState('');
@@ -86,7 +87,7 @@ export default function FinishingEntryForm({ onBack, workOrders: externalWorkOrd
   }, [externalWorkOrders, externalFinishingRecords, externalUpstreamRecords, reloadKey]);
 
   const upstreamTotals = useMemo(
-    () => entryQuantitiesByWorkOrder(upstreamRecords, (r) => r.qtyKancing),
+    () => entryQuantitiesByWorkOrder(upstreamRecords, (r) => r.qtySelesai),
     [upstreamRecords],
   );
   const ownTotals = useMemo(
@@ -143,8 +144,8 @@ export default function FinishingEntryForm({ onBack, workOrders: externalWorkOrd
     // Status diturunkan dari seluruh laporan lewat `syncWorkOrderStatus`.
     // Form ini adalah tahap terakhir, jadi di sinilah WO paling sering mencapai
     // FINISHED — dan FINISHED itulah yang memicu invoice. Lihat catatan di
-    // `KancingEntryForm`/`autoInvoice.ts`: pemicunya sengaja dipindah ke sini
-    // setelah revisi user 2026-09-28 (FINISHED menunggu kancing & finishing).
+    // `autoInvoice.ts`: FINISHED menunggu finishing — Sewing langsung ke
+    // Finishing, tanpa tahap perantara.
     try {
       await syncWorkOrderStatus(woId);
     } catch (e) {
@@ -162,7 +163,7 @@ export default function FinishingEntryForm({ onBack, workOrders: externalWorkOrd
         <header className="flex min-w-0 flex-wrap items-start justify-between gap-3">
           <div className="flex min-w-0 flex-col gap-2">
             <Button type="button" variant="link" onClick={() => onBack?.()} className="h-auto justify-start p-0 text-xs text-muted-foreground"><ArrowLeft /> Kembali ke Production Monitoring</Button>
-            <h1 className="text-lg font-semibold text-foreground">Entry Finishing Baru</h1>
+            <h1 className="text-lg font-semibold text-foreground"><MobilePageTitle>Entry Finishing Baru</MobilePageTitle></h1>
           </div>
           <div className="flex items-center gap-2">
             <span className="max-w-full break-words text-xs text-muted-foreground">{currentDisplayName}</span>
@@ -199,7 +200,7 @@ export default function FinishingEntryForm({ onBack, workOrders: externalWorkOrd
                 <dl className="grid grid-cols-1 gap-3 rounded-lg bg-muted p-4 text-sm sm:grid-cols-3">
                   <div><dt className="text-xs text-muted-foreground">Qty Order</dt><dd className="font-medium tabular-nums">{selectedWO.quantity > 0 ? `${selectedWO.quantity} pcs` : 'Belum dari POS'}</dd></div>
                   <div><dt className="text-xs text-muted-foreground">Terfinishing</dt><dd className="font-medium tabular-nums">{sudahFinishing} pcs</dd></div>
-                  <div><dt className="text-xs text-muted-foreground">Sisa Finishing (vs Kancing)</dt><dd className="font-medium tabular-nums">{sisaFinishing} pcs</dd></div>
+                  <div><dt className="text-xs text-muted-foreground">Sisa Finishing (vs Sewing)</dt><dd className="font-medium tabular-nums">{sisaFinishing} pcs</dd></div>
                 </dl>
               )}
               <Field data-invalid={qty !== '' && !isQtyValid}>

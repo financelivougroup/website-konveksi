@@ -96,6 +96,18 @@ test('BOM revisions reject stale confirmation and keep prior per-garment snapsho
   assert.equal(isSamplingProductionEligible(completed, { ...selection, bomRevision: 2 }), true);
 });
 
+test('names-only BOM lines accept null quantity while historical quantities remain valid', () => {
+  const namesOnly = [{ id: 'line-1', category: 'FABRIC', materialId: 'Katun', quantity: null, unit: 'm' }];
+  const draft = saveSamplingBomDraft(approvedRequest(), { expectedRevision: 4, attemptId: 'attempt-1', materialSource: 'CLIENT', expectedBomRevision: 0, lines: namesOnly });
+  assert.equal(draft.attempts[0].bomRevisions[0].lines[0].quantity, null);
+  const completed = confirmSamplingBom(draft, { expectedRevision: 5, attemptId: 'attempt-1', bomRevision: 1, role: 'owner', audit });
+  assert.equal(isSamplingProductionEligible(completed, selection), true);
+  assert.equal(completed.attempts[0].bomRevisions[0].lines[0].quantity, null);
+  assert.equal(completed.attempts[0].bomRevisions[0].lines[0].materialId, 'Katun');
+  const legacy = saveSamplingBomDraft(approvedRequest(), { expectedRevision: 4, attemptId: 'attempt-1', materialSource: 'CLIENT', expectedBomRevision: 0, lines });
+  assert.equal(legacy.attempts[0].bomRevisions[0].lines[0].quantity, 1.5);
+});
+
 test('invalid or empty BOM and undecided/rejected attempts cannot be confirmed', () => {
   const approved = approvedRequest();
   for (const invalid of [[], [{ ...lines[0], quantity: 0 }], [{ ...lines[0], quantity: -1 }], [{ ...lines[0], quantity: NaN }], [{ ...lines[0], quantity: Infinity }], [{ ...lines[0], unit: ' ' }], [{ ...lines[0], materialId: '' }], [lines[0], lines[0]]]) {

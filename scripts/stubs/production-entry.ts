@@ -1,4 +1,4 @@
-import type { CuttingRecord, SewingRecord, KancingRecord, FinishingRecord, WorkOrder } from '@/types/pipeline';
+import type { CuttingRecord, SewingRecord, FinishingRecord, WorkOrder } from '@/types/pipeline';
 
 export const calls: Array<{ stage: string; input: Record<string, unknown> }> = [];
 export const syncCalls: string[] = [];
@@ -18,11 +18,6 @@ function sewing(workOrderId: string, quantities: number[]): SewingRecord[] {
     workCode: `WORK-${workOrderId}`, qtySelesai, picPenjahit: 'Fixture Penjahit',
     tanggalLaporan: date, inputBy, inputAt: `${date}T12:00:00Z` }));
 }
-function kancing(workOrderId: string, quantities: number[]): KancingRecord[] {
-  return quantities.map((qtyKancing, i) => ({ id: `kan-${workOrderId}-${i}`, workOrderId,
-    workCode: `WORK-${workOrderId}`, qtyKancing, picKancing: inputBy,
-    tanggalLaporan: date, inputBy, inputAt: `${date}T12:00:00Z` }));
-}
 function finishing(workOrderId: string, quantities: number[]): FinishingRecord[] {
   return quantities.map((qtyFinishing, i) => ({ id: `fin-${workOrderId}-${i}`, workOrderId,
     qtyFinishing, tanggalImport: date, syncedAt: `${date}T12:00:00Z`, source: 'manual',
@@ -32,22 +27,21 @@ function finishing(workOrderId: string, quantities: number[]): FinishingRecord[]
 export function defaultUpstreamRecords(orders: WorkOrder[], stage: string) {
   // All seven WOs have real adjacent-stage output, including the WO awaiting POS qty.
   if (stage === 'sewing') return { existingCuttingRecords: orders.flatMap((wo) => cutting(wo.id, [100])), existingSewingRecords: [] };
-  if (stage === 'kancing') return { existingSewingRecords: orders.flatMap((wo) => sewing(wo.id, [40, 60])), existingKancingRecords: [] };
-  return { existingKancingRecords: orders.flatMap((wo) => kancing(wo.id, [40, 60])), existingFinishingRecords: [] };
+  return { existingSewingRecords: orders.flatMap((wo) => sewing(wo.id, [40, 60])), existingFinishingRecords: [] };
 }
 
 // Synthetic regression data, not a claim about the current database. The first pair
 // deliberately shares product/code and differs only by WO id, colour and size.
 const cases = [
-  { id: 'ivory', warna: 'Ivory', size: 'S', quantity: 80, cut: [80], sew: [30, 50], kan: [20, 30], fin: [] },
-  { id: 'champagne', warna: 'Champagne', size: 'M', quantity: 32, cut: [32], sew: [], kan: [], fin: [] },
-  { id: 'partial', warna: 'Partial', size: 'L', quantity: 100, cut: [100], sew: [25, 35], kan: [10, 20], fin: [4, 6] },
-  { id: 'equal', warna: 'Equal', size: 'L', quantity: 20, cut: [20], sew: [8, 12], kan: [5, 15], fin: [8, 12] },
-  { id: 'no-upstream', warna: 'No upstream', size: 'L', quantity: 100, cut: [], sew: [], kan: [], fin: [] },
-  { id: 'qty-zero', warna: 'Awaiting POS', size: 'L', quantity: 0, cut: [10], sew: [2, 3], kan: [1, 1], fin: [1] },
-  { id: 'latest-cut-equal', warna: 'Latest cutting', size: 'L', quantity: 100, cut: [40, 100], sew: [15, 25], kan: [], fin: [] },
-  { id: 'zero-output', warna: 'Zero output', size: 'L', quantity: 100, cut: [0], sew: [0], kan: [0], fin: [0] },
-  { id: 'over-own', warna: 'Over own', size: 'L', quantity: 12, cut: [12], sew: [7, 8], kan: [9, 9], fin: [10, 10] },
+  { id: 'ivory', warna: 'Ivory', size: 'S', quantity: 80, cut: [80], sew: [30, 50], fin: [] },
+  { id: 'champagne', warna: 'Champagne', size: 'M', quantity: 32, cut: [32], sew: [], fin: [] },
+  { id: 'partial', warna: 'Partial', size: 'L', quantity: 100, cut: [100], sew: [25, 35], fin: [4, 6] },
+  { id: 'equal', warna: 'Equal', size: 'L', quantity: 20, cut: [20], sew: [8, 12], fin: [8, 12] },
+  { id: 'no-upstream', warna: 'No upstream', size: 'L', quantity: 100, cut: [], sew: [], fin: [] },
+  { id: 'qty-zero', warna: 'Awaiting POS', size: 'L', quantity: 0, cut: [10], sew: [2, 3], fin: [1] },
+  { id: 'latest-cut-equal', warna: 'Latest cutting', size: 'L', quantity: 100, cut: [40, 100], sew: [15, 25], fin: [] },
+  { id: 'zero-output', warna: 'Zero output', size: 'L', quantity: 100, cut: [0], sew: [0], fin: [0] },
+  { id: 'over-own', warna: 'Over own', size: 'L', quantity: 12, cut: [12], sew: [7, 8], fin: [10, 10] },
 ];
 export const eligibilityFixture = {
   orders: cases.map((row, i): WorkOrder => ({ id: row.id, workCode: `ELIG-${row.id}`, sourceOrderId: 'po-eligibility',
@@ -57,7 +51,6 @@ export const eligibilityFixture = {
     productionStatus: 'PROGRESS', invoiceStatus: 'NONE', createdBy: inputBy, createdAt: `${date}T00:00:00Z` })),
   cuttingRecords: cases.flatMap((row) => cutting(row.id, row.cut)),
   sewingRecords: cases.flatMap((row) => sewing(row.id, row.sew)),
-  kancingRecords: cases.flatMap((row) => kancing(row.id, row.kan)),
   finishingRecords: cases.flatMap((row) => finishing(row.id, row.fin)),
 };
 
@@ -72,7 +65,7 @@ export async function fetchAllForService(service: string) {
   if (mode === 'loading') await new Promise((resolve) => setTimeout(resolve, 1200));
   // WO is injected; each stage fetches employees plus own/upstream records.
   const firstLoadCount = 3;
-  const upstreamService = stage === 'sewing' ? 'cuttingRecords' : stage === 'kancing' ? 'sewingRecords' : 'kancingRecords';
+  const upstreamService = stage === 'sewing' ? 'cuttingRecords' : 'sewingRecords';
   const failUpstream = mode === 'failed-upstream' && service === upstreamService && !upstreamFailed;
   if (failUpstream) upstreamFailed = true;
   if ((mode === 'error' && fetchCount <= firstLoadCount) || failUpstream) {
@@ -87,7 +80,6 @@ export async function fetchAllForService(service: string) {
   if (mode === 'failed-upstream') {
     const records = service === 'cuttingRecords' ? eligibilityFixture.cuttingRecords
       : service === 'sewingRecords' ? eligibilityFixture.sewingRecords
-      : service === 'kancingRecords' ? eligibilityFixture.kancingRecords
       : service === 'finishingRecords' ? eligibilityFixture.finishingRecords : [];
     return { data: records, error: null };
   }
@@ -95,11 +87,11 @@ export async function fetchAllForService(service: string) {
 }
 export async function fetchAll() { return fetchAllForService('generic'); }
 export async function create(input: Record<string, unknown>) {
-  calls.push({ stage: 'tanggalImport' in input ? 'finishing' : 'picKancing' in input ? 'kancing' : 'sewing', input });
+  calls.push({ stage: 'tanggalImport' in input ? 'finishing' : 'sewing', input });
   if (failNext) { failNext = false; return { data: null, error: new Error('fixture failure') }; }
   return { data: { id: 'fixture-record', ...input }, error: null };
 }
 export async function syncWorkOrderStatus(id: string) { syncCalls.push(id); }
 export function activePenjahitNames() { return ['Fixture Penjahit']; }
-export { activeKancingNames, activeFinishingNames } from '../../src/lib/karyawan';
+export { activeFinishingNames } from '../../src/lib/karyawan';
 export function useAuth() { return { profile: { displayName: 'Fixture Operator' } }; }

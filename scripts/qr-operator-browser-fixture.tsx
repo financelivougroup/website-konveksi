@@ -11,10 +11,8 @@ const tailorToken = '00000000-0000-4000-8000-000000000002';
 const actorId = '00000000-0000-4000-8000-000000000003';
 const sewingReservation = '00000000-0000-4000-8000-000000000004';
 const finishingReservation = '00000000-0000-4000-8000-000000000005';
-const kancingReservation = '00000000-0000-4000-8000-000000000006';
 const stationData = {
   sewing: { reservation: sewingReservation, pics: [null] },
-  kancing: { reservation: kancingReservation, pics: [7, 8] },
   finishing: { reservation: finishingReservation, pics: [7] },
 } as const;
 type Station = keyof typeof stationData;
@@ -84,7 +82,7 @@ window.fetch = async (input, request) => {
   const entry = stationData[station];
   const denied = () => Response.json({ message: 'QR_PAIR_DENIED', code: '42501' }, { status: 403 });
   function allowed() {
-    const prerequisite = { sewing: null, kancing: sewingReservation, finishing: kancingReservation }[station];
+    const prerequisite = { sewing: null, finishing: sewingReservation }[station];
     return entry && (entry.pics as readonly unknown[]).includes(args.p_finishing_pic_id)
       && !committed.has(entry.reservation) && (!prerequisite || committed.has(prerequisite));
   }
@@ -118,7 +116,6 @@ window.fetch = async (input, request) => {
       { id: 8, pic_penjahit: 'TEST Karyawan Periksa Label', posisi: 'Penjahit', status: 'Aktif', tanggal_mulai_bekerja: '2026-01-12' },
     ] : [
       { id: 7, pic_penjahit: 'TEST Finishing PIC', posisi: 'Finishing', status: 'Aktif' },
-      { id: 8, pic_penjahit: 'TEST Kancing PIC', posisi: 'Penjahit', status: 'Aktif' },
       { id: 9, pic_penjahit: 'TEST Inactive PIC', posisi: 'Penjahit', status: 'Nonaktif' },
     ]);
     default:

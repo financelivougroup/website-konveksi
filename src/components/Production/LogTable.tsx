@@ -13,7 +13,7 @@ import {
   type LaporanRow,
 } from '@/lib/laporanCompute';
 
-// Tabel laporan di panel kanan tab log (Sewing / Kancing / Finishing).
+// Tabel laporan di panel kanan tab log (Sewing / Finishing).
 //
 // Bentuk kolomnya mengikuti tabel laporan yang sudah ada
 // (LaporanReportPage: Tanggal / Produk / Warna / Size / Qty / PIC / Bukti) —

@@ -4,6 +4,8 @@ import { AppDatePicker } from '@/components/AppDatePicker';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { randomUuid } from '@/lib/utils';
 import { fetchReceiveForm, saveReceiveForm, uploadReceiveProof, type ReceiveFormData } from '@/services/receiveForm';
@@ -40,11 +42,11 @@ export default function PublicReceiveForm({ token, entry, onBack }: { token?: st
   const [reload, setReload] = useState(0);
   const [qty, setQty] = useState<Record<string, string>>({});
   const [files, setFiles] = useState<Record<string, File | undefined>>({});
-  const [pic, setPic] = useState('');
-  const [date, setDate] = useState(() => format(new Date(), 'yyyy-MM-dd'));
-  const [final, setFinal] = useState(false);
+  const [pic, setPic] = useState(entry?.picId ?? '');
+  const [date, setDate] = useState(entry?.date ?? format(new Date(), 'yyyy-MM-dd'));
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [completed, setCompleted] = useState(false);
   const pending = useRef(false);
   const uploads = useRef(new WeakMap<File, string>());
   const [actionKey, setActionKey] = useState(randomUuid);
@@ -52,16 +54,21 @@ export default function PublicReceiveForm({ token, entry, onBack }: { token?: st
   useEffect(() => {
     if (!token) return;
     let active = true;
-    void fetchReceiveForm(token).then(result => { if (active) setData(result); })
-      .catch(e => { if (active) setError(e.message); });
+    void fetchReceiveForm(token).then(result => {
+      if (!active) return;
+      setData(result);
+      setPic(result.picId ?? '');
+      if (result.date) setDate(result.date);
+    }).catch(e => { if (active) setError(e.message); });
     return () => { active = false; };
   }, [token, reload]);
 
+  const employees = data?.employees ?? [];
   const rows = (data?.materials ?? []).map((row, i) => ({ ...row, amount: Number(qty[i] ?? ''), file: files[i] }));
-  const filled = rows.filter(row => row.amount > 0);
   const complete = rows.length > 0 && rows.every(row => row.remaining !== null && row.amount >= row.remaining);
+  const filled = rows.filter(row => row.amount > 0);
   const invalid = rows.some(row => !Number.isFinite(row.amount) || row.amount < 0 || row.amount > 1e9 || (!!row.file !== (row.amount > 0)));
-  const canSave = !busy && !invalid && !!pic.trim() && !!date && (filled.length > 0 || (complete && final));
+  const canSave = !busy && !invalid && !!pic.trim() && !!date && filled.length > 0;
 
   async function submit() {
     if (!canSave || pending.current || !data) return;
@@ -76,13 +83,15 @@ export default function PublicReceiveForm({ token, entry, onBack }: { token?: st
         uploads.current.set(row.file, photoPath);
         lines.push({ material: row.material, unit: row.unit, qty: row.amount, photoPath });
       }
-      await saveReceiveForm(token, { orderId: data.order.id, actionKey, revision: data.revision, lines, picId: pic.trim(), date, final: complete && final });
+      const result = await saveReceiveForm(token, { orderId: data.order.id, actionKey, revision: data.revision, lines, picId: pic.trim(), date, final: complete });
+      setData({ ...data, revision: Number(result.revision), final: result.final, complete: result.complete, order: { ...data.order, stage: result.stage } });
+      setCompleted(result.complete);
       setSaved(true);
     } catch (e) { setError(e instanceof Error ? e.message : 'Penerimaan belum tersimpan.'); }
     finally { pending.current = false; setBusy(false); }
   }
 
-  return <main className="mx-auto w-full max-w-md space-y-4 px-4 py-5 text-foreground">
+  return <main className="mx-auto w-full max-w-2xl space-y-4 px-4 py-5 text-foreground">
     {onBack && <Button variant="outline" disabled={busy} onClick={onBack}>Kembali ke antrean</Button>}
     <header>
       <h1 className="text-lg font-semibold">{data?.order.product ?? 'Penerimaan Barang'}</h1>
@@ -90,39 +99,57 @@ export default function PublicReceiveForm({ token, entry, onBack }: { token?: st
     </header>
     {!data && !error && <p role="status">Memuat material client…</p>}
     {saved ? <div className="space-y-3">
-      <p role="status">{final && complete ? 'Penerimaan lengkap. Menunggu persetujuan owner.' : 'Penerimaan tersimpan.'}</p>
-      {!onBack && !final && <Button onClick={() => {
+      <p role="status">{completed ? 'MATERIAL BERHASIL DITERIMA LENGKAP' : 'Penerimaan tersimpan.'}</p>
+      {!onBack && !completed && <Button onClick={() => {
         setSaved(false); setData(undefined); setFiles({}); setQty({}); setActionKey(randomUuid()); setReload(n => n + 1);
       }}>Catat pengiriman berikutnya</Button>}
     </div> : data && (data.order.stage !== 'RECEIVE' || data.final ? <p>Penerimaan ditutup.</p> : !rows.length ? <p>Tidak ada material client.</p> :
       <fieldset disabled={busy} className="min-w-0 space-y-4">
         <legend className="text-sm font-semibold">Material dari client</legend>
-        {rows.map((row, i) => <section key={row.material} className="space-y-2 rounded-lg border p-3 text-sm tabular-nums">
-          <h2 className="break-words font-semibold">{row.material}</h2>
-          <div className="grid grid-cols-2 gap-2 text-xs">
-            <span>Kebutuhan: {row.required ?? '—'} {row.bomUnit}</span>
-            <span>Qty kirim: {row.shipped === null ? '—' : `${row.shipped} ${row.unit}`}</span>
-            <span>Diterima: {row.received} {row.unit}</span>
-            <strong>Sisa: {row.remaining === null ? 'Belum diketahui' : `${row.remaining} ${row.unit}`}</strong>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Label htmlFor={`qty-${i}`}>Qty diterima</Label>
-            <Input id={`qty-${i}`} type="number" inputMode="decimal" min={0} max={1e9} step="any" aria-label={`Qty diterima ${row.material}`}
-              value={qty[i] ?? ''} onChange={event => { setFinal(false); setQty({ ...qty, [i]: event.target.value }); }} className="h-10 w-28 text-right" />
-            <span>{row.unit}</span>
-          </div>
-          <ProofPicker material={row.material} file={row.file} change={file => setFiles({ ...files, [i]: file })} />
-          {row.amount > 0 && !row.file && <p className="text-xs text-destructive">Bukti foto wajib diisi.</p>}
-          {((row.file && !row.amount) || row.amount < 0 || row.amount > 1e9) && <p className="text-xs text-destructive">Periksa qty diterima.</p>}
-        </section>)}
-        <div className="grid grid-cols-2 gap-3">
+        <div className="overflow-x-auto rounded-lg border">
+          <Table className="min-w-[720px] text-[12px] tabular-nums">
+            <TableHeader><TableRow>
+              <TableHead>Material</TableHead>
+              <TableHead className="w-28 !text-right">Kebutuhan</TableHead>
+              <TableHead className="w-28 !text-right">Qty Kirim</TableHead>
+              <TableHead className="w-24">Satuan Kirim</TableHead>
+              <TableHead className="w-32 !text-right">Qty diterima</TableHead>
+              <TableHead className="w-40">Bukti</TableHead>
+            </TableRow></TableHeader>
+            <TableBody>
+              {rows.map((row, i) => <TableRow key={row.material}>
+                <TableCell className="align-top">
+                  <h2 className="break-words font-semibold">{row.material}</h2>
+                  <p className="text-[11px] text-muted-foreground">Diterima {row.received} · Sisa {row.remaining === null ? 'belum diketahui' : row.remaining}</p>
+                </TableCell>
+                <TableCell className="align-top text-right">{row.required == null ? '—' : `${row.required} ${row.bomUnit}`}</TableCell>
+                <TableCell className="align-top text-right">{row.shipped == null ? '—' : row.shipped}</TableCell>
+                <TableCell className="align-top">{row.unit}</TableCell>
+                <TableCell className="align-top text-right">
+                  <Input id={`qty-${i}`} type="number" inputMode="decimal" min={0} max={1e9} step="any" aria-label={`Qty diterima ${row.material}`}
+                    value={qty[i] ?? ''} onChange={event => { setQty({ ...qty, [i]: event.target.value }); }} className="ml-auto h-9 w-24 text-right" />
+                  {row.amount > 0 && !row.file && <p className="text-[11px] text-destructive">Bukti foto wajib diisi.</p>}
+                  {((row.file && !row.amount) || row.amount < 0 || row.amount > 1e9) && <p className="text-[11px] text-destructive">Periksa qty diterima.</p>}
+                </TableCell>
+                <TableCell className="align-top">
+                  <ProofPicker material={row.material} file={row.file} change={file => setFiles({ ...files, [i]: file })} />
+                </TableCell>
+              </TableRow>)}
+            </TableBody>
+          </Table>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1.5"><Label htmlFor="pic">Diterima Oleh</Label>
-            <Input id="pic" maxLength={200} value={pic} onChange={event => setPic(event.target.value)} placeholder="Nama penerima" /></div>
+            <Select value={pic} onValueChange={setPic}>
+              <SelectTrigger id="pic" aria-label="Diterima Oleh"><SelectValue placeholder="Pilih penerima" /></SelectTrigger>
+              <SelectContent>
+                {employees.map(employee => <SelectItem key={employee.id} value={String(employee.id)}>{employee.name}</SelectItem>)}
+              </SelectContent>
+            </Select></div>
           <div className="space-y-1.5"><Label htmlFor="date">Tanggal</Label>
             <AppDatePicker id="date" value={date} onChange={setDate} /></div>
         </div>
-        <Label><input type="checkbox" disabled={!complete} checked={complete && final} onChange={e => setFinal(e.target.checked)} />Semua material client sudah lengkap</Label>
-        <Button className="h-11 w-full" disabled={!canSave} onClick={() => void submit()}>{busy ? 'Menyimpan…' : final && complete ? 'Konfirmasi lengkap' : 'Simpan penerimaan'}</Button>
+        <Button className="h-11 w-full" disabled={!canSave} onClick={() => void submit()}>{busy ? 'Menyimpan…' : complete ? 'Konfirmasi lengkap' : 'Simpan penerimaan'}</Button>
       </fieldset>)}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
   </main>;

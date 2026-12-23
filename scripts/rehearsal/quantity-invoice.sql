@@ -8,7 +8,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $guard$
 DECLARE
   w text; stage int:=TG_ARGV[0]::int; key_name text:=TG_ARGV[1];
   was bigint:=0; now_qty bigint:=0; delta bigint; qty bigint[];
-  parent_order text; no_button boolean;
+  parent_order text;
 BEGIN
   IF TG_OP <> 'INSERT' THEN
     w:=OLD.work_order_id;
@@ -43,20 +43,17 @@ BEGIN
     END IF;
     IF delta<=0 THEN RETURN NEW; END IF;
   END IF;
-  SELECT EXISTS(SELECT FROM public.qr_operator_enrolled_orders WHERE order_id=parent_order AND requires_kancing IS FALSE) INTO no_button;
   qty:=ARRAY[
     (SELECT coalesce(sum(total_cutting),0) FROM public.cutting_records WHERE work_order_id=w),
     (SELECT coalesce(sum(qty_selesai),0) FROM public.sewing_records WHERE work_order_id=w),
-    (SELECT coalesce(sum(qty_kancing),0) FROM public.kancing_records WHERE work_order_id=w),
     (SELECT coalesce(sum(qty_finishing),0) FROM public.finishing_records WHERE work_order_id=w)];
   IF TG_WHEN='BEFORE' THEN
-    IF qty[stage]+delta>qty[CASE WHEN stage=4 AND no_button THEN 2 ELSE stage-1 END] THEN
+    IF qty[stage]+delta>qty[stage-1] THEN
       RAISE EXCEPTION 'PRODUCTION_QTY_EXCEEDED' USING ERRCODE='23514';
     END IF;
     RETURN NEW;
   END IF;
-  IF (stage<4 AND qty[stage]<qty[stage+1] AND NOT(stage=3 AND no_button))
-     OR (stage=2 AND no_button AND qty[4]>qty[2]) THEN
+  IF stage<3 AND qty[stage]<qty[stage+1] THEN
     RAISE EXCEPTION 'PRODUCTION_QTY_EXCEEDED' USING ERRCODE='23514';
   END IF;
   RETURN NULL;
@@ -67,7 +64,7 @@ DECLARE s record;
 BEGIN
   FOR s IN SELECT * FROM (VALUES
     ('cutting_records',1,'total_cutting'),('sewing_records',2,'qty_selesai'),
-    ('kancing_records',3,'qty_kancing'),('finishing_records',4,'qty_finishing')
+    ('finishing_records',3,'qty_finishing')
   ) stages(tbl,n,col) LOOP
     EXECUTE format('CREATE TRIGGER production_quantity_limit BEFORE INSERT OR UPDATE OR DELETE ON public.%I FOR EACH ROW EXECUTE FUNCTION public.production_quantity_guard(%L,%L)',s.tbl,s.n,s.col);
     EXECUTE format('CREATE CONSTRAINT TRIGGER production_quantity_reduction AFTER UPDATE OR DELETE ON public.%I DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.production_quantity_guard(%L,%L)',s.tbl,s.n,s.col);
@@ -116,11 +113,10 @@ BEGIN
   SELECT w.id, w.quantity, w.prod_status,w.source_variation_id,
     (SELECT sum(total_cutting) FROM public.cutting_records WHERE work_order_id=w.id) c,
     (SELECT sum(qty_selesai) FROM public.sewing_records WHERE work_order_id=w.id) s,
-    (SELECT sum(qty_kancing) FROM public.kancing_records WHERE work_order_id=w.id) k,
     (SELECT sum(qty_finishing) FROM public.finishing_records WHERE work_order_id=w.id) f
   FROM public.work_orders w WHERE w.source_order_id=p
  ) SELECT count(*),sum(quantity),bool_and((prod_status IN ('FINISHED','INVOICED') AND quantity>0
-   AND c>=s AND s>=k AND k>=f AND f>=quantity AND EXISTS(
+   AND c>=s AND s>=f AND f>=quantity AND EXISTS(
     SELECT FROM public.production_order_variations v WHERE v.production_order_id=p AND v.id=progress.source_variation_id)) IS TRUE)
    AND count(DISTINCT source_variation_id)=count(*) INTO n,pcs,ok FROM progress;
  IF ok IS NOT TRUE OR n=0 OR n<>(SELECT count(*) FROM public.production_order_variations WHERE production_order_id=p) THEN
@@ -145,13 +141,12 @@ BEGIN
   SET LOCAL ROLE authenticated;
   INSERT INTO public.cutting_records(id,work_order_id,total_cutting) VALUES(w,w,100);
   INSERT INTO public.sewing_records(id,work_order_id,qty_selesai) VALUES(w,w,80);
-  INSERT INTO public.kancing_records(id,work_order_id,qty_kancing,pic_kancing,tgl_laporan) VALUES(w,w,65,'test',current_date);
+  INSERT INTO public.finishing_records(id,work_order_id,qty_finishing) VALUES(w,w,65);
   BEGIN
-    INSERT INTO public.kancing_records(id,work_order_id,qty_kancing,pic_kancing,tgl_laporan) VALUES(w||'over',w,16,'test',current_date);
+    INSERT INTO public.finishing_records(id,work_order_id,qty_finishing) VALUES(w||'over',w,16);
     RAISE EXCEPTION 'accepted 16 with 15 remaining';
   EXCEPTION WHEN check_violation THEN IF SQLERRM <> 'PRODUCTION_QTY_EXCEEDED' THEN RAISE; END IF; END;
-  INSERT INTO public.kancing_records(id,work_order_id,qty_kancing,pic_kancing,tgl_laporan) VALUES(w||'rest',w,15,'test',current_date);
-  INSERT INTO public.finishing_records(id,work_order_id,qty_finishing) VALUES(w,w,80);
+  INSERT INTO public.finishing_records(id,work_order_id,qty_finishing) VALUES(w||'rest',w,15);
   BEGIN
     UPDATE public.finishing_records SET qty_finishing=81 WHERE id=w;
     RAISE EXCEPTION 'accepted finish over';
@@ -165,7 +160,7 @@ BEGIN
     SET CONSTRAINTS ALL IMMEDIATE;
     RAISE EXCEPTION 'accepted orphaned next stage';
   EXCEPTION WHEN check_violation THEN IF SQLERRM <> 'PRODUCTION_QTY_EXCEEDED' THEN RAISE; END IF; END;
-  SELECT sum(qty_kancing) INTO n FROM public.kancing_records WHERE work_order_id=w;
+  SELECT sum(qty_finishing) INTO n FROM public.finishing_records WHERE work_order_id=w;
   IF n IS DISTINCT FROM 80 THEN RAISE EXCEPTION 'bad readback'; END IF;
   RESET ROLE;
   SET CONSTRAINTS ALL IMMEDIATE;
@@ -188,7 +183,6 @@ BEGIN
   INSERT INTO public.work_orders(id,source_order_id,source_variation_id,quantity,prod_status,invoice_status) VALUES(p||i,p,v,5,'FINISHED','NONE');
   INSERT INTO public.cutting_records(id,work_order_id,total_cutting) VALUES(p||i,p||i,5);
   INSERT INTO public.sewing_records(id,work_order_id,qty_selesai) VALUES(p||i,p||i,5);
-  INSERT INTO public.kancing_records(id,work_order_id,qty_kancing,pic_kancing,tgl_laporan) VALUES(p||i,p||i,5,'test',current_date);
   INSERT INTO public.finishing_records(id,work_order_id,qty_finishing) VALUES(p||i,p||i,6-i);
  END LOOP;
  SET LOCAL ROLE authenticated;

@@ -125,7 +125,7 @@ try {
   assert.equal(await disabled('Simpan hasil QR'), true);
   assert.deepEqual((await js('fixture.snapshots()')).live, [false]);
   assert.doesNotMatch(await text(), /Mulai rekam|Berhasil disimpan|\+1 pcs/);
-  for (const stage of ['KANCING', 'FINISHING']) {
+  for (const stage of ['FINISHING']) {
     await button('Kembali ke pilih form');
     await button(stage);
     await see('Arahkan kamera ke QR produk');
@@ -148,7 +148,7 @@ try {
   await see('Penerbitan dan cetak label produk belum tersedia.');
   assert.equal(await disabled('Terbitkan label produk'), true);
   await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-  for (const stage of ['Sewing', 'Kancing', 'Finishing']) {
+  for (const stage of ['Sewing', 'Finishing']) {
     await button(stage);
     await see('Output QR belum tersedia di tabel ini.');
     await see('➕ Create');
@@ -158,7 +158,7 @@ try {
   assert.deepEqual(offCalls.filter(call => /qr[_-]/.test(call.path) || !['GET', 'HEAD'].includes(call.method) && ![
     '/rest/v1/rpc/order_entry_list', '/rest/v1/rpc/production_lifecycle_states',
   ].includes(call.path)), [], JSON.stringify(offCalls));
-  console.log(JSON.stringify({ devBackendOff: 'passed', station: '/qr-operator', surfaces: ['Contact', 'Cutting', 'Sewing', 'Kancing', 'Finishing'], qrCalls: 0 }));
+  console.log(JSON.stringify({ devBackendOff: 'passed', station: '/qr-operator', surfaces: ['Contact', 'Cutting', 'Sewing', 'Finishing'], qrCalls: 0 }));
   await cdp('Page.navigate', { url: `${url}/?prototype=qr` });
   await see('Prototipe · Data contoh');
   assert.equal(await js(`!!document.querySelector('button[aria-label="Stasiun QR (Demo)"]')`), true);
@@ -168,7 +168,7 @@ try {
   await until(() => js(`!!document.querySelector('section[aria-label="Stasiun QR"]')`), 'mounted operator station');
   await see('Pilih form');
   assert.equal(await js('location.pathname'), '/qr-operator');
-  assert.deepEqual(await js(`[...document.querySelectorAll('section[aria-label="Stasiun QR"] button')].map(button => button.textContent.trim())`), ['SELESAI JAHIT', 'KANCING', 'FINISHING']);
+  assert.deepEqual(await js(`[...document.querySelectorAll('section[aria-label="Stasiun QR"] button')].map(button => button.textContent.trim())`), ['SELESAI JAHIT', 'FINISHING']);
   await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   assert.deepEqual(await js(`(() => {const section = document.querySelector('section[aria-label="Stasiun QR"]'); return [getComputedStyle(section).backgroundColor, document.documentElement.scrollWidth <= innerWidth];})()`), ['rgb(255, 255, 255)', true]);
   const fill = payload => js(`(() => {const input = document.querySelector('section[aria-label="Stasiun QR"] input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(payload)}); input.dispatchEvent(new Event('input', { bubbles:true }));})()`);
@@ -187,7 +187,7 @@ try {
     await js(`document.querySelector('[role=combobox]').focus()`);
     await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 });
     const options = await until(() => js(`(() => { const items = [...document.querySelectorAll('[role=listbox][data-state=open] [role=option]')]; return items.length && items.map(item => item.textContent.trim()); })()`), 'open PIC options');
-    assert.deepEqual(options, stage === 'Kancing' ? ['TEST Finishing PIC', 'TEST Kancing PIC'] : ['TEST Finishing PIC']);
+    assert.deepEqual(options, ['TEST Finishing PIC']);
     const point = await js(`(() => {
       const option = [...document.querySelectorAll('[role=listbox][data-state=open] [role=option]')].find(item => item.textContent.trim() === ${JSON.stringify(pic)});
       const r = option.getBoundingClientRect();
@@ -220,7 +220,7 @@ try {
     assert.equal((await js(`[...document.querySelectorAll('section[aria-label="Stasiun QR"] [role="alert"]')].length`)), 1);
     await button('Kembali ke pilih form');
   };
-  await choosePic('Kancing', 'TEST Kancing PIC');
+  await choosePic('Finishing', 'TEST Finishing PIC');
   await blockedPair();
   assert.equal((await js('fixture.snapshots()')).reservations.length, 0);
   await button('SELESAI JAHIT');
@@ -231,7 +231,7 @@ try {
   await button('Buka kamera scan');
   await see('Mulai rekam');
   assert.deepEqual((await js('fixture.snapshots()')).live, [false, false]);
-  assert.deepEqual((await js('fixture.snapshots()')).pairs.map(row => row.p_station), ['kancing', 'sewing']);
+  assert.deepEqual((await js('fixture.snapshots()')).pairs.map(row => row.p_station), ['finishing', 'sewing']);
   assert.doesNotMatch(await text(), /● REC/);
   await js(`fixture.chooseCamera('video')`);
   await button('Mulai rekam');
@@ -299,8 +299,6 @@ try {
   await button('Periksa QR');
   await see('Isi QR produk tidak valid.');
   await blockedPair(); // This serial already has a Sewing event.
-  await choosePic('Finishing', 'TEST Finishing PIC');
-  await blockedPair(); // A Sewing event alone cannot authorize Finishing.
   assert.equal((await js('fixture.snapshots()')).reservations.length, 1);
   await js(`fixture.allowCamera(); fixture.chooseCamera('video')`);
   const capture = async (stage, pic) => {
@@ -314,20 +312,11 @@ try {
     await see('Berhasil disimpan · +1 pcs');
     await until(() => js(`document.querySelector('video[controls]').readyState >= 2`), `${stage} recording preview decodes`);
   };
-  await capture('Kancing', 'TEST Kancing PIC');
-  const withKancing = await js('fixture.snapshots()');
-  assert.equal(withKancing.committed.length, 2);
-  assert.equal(withKancing.reservations.at(-1).p_station, 'kancing');
-  assert.equal(withKancing.reservations.at(-1).p_finishing_pic_id, 8);
-  assert.deepEqual(withKancing.finalizations.at(-1), { p_reservation_id: withKancing.committed[1] });
-  await button('Kembali ke pilih form');
-  await choosePic('Kancing', 'TEST Kancing PIC');
-  await blockedPair(); // Retrying the scan must not reserve a duplicate stage.
   await capture('Finishing', 'TEST Finishing PIC');
   const complete = await js('fixture.snapshots()');
-  assert.deepEqual(complete.finalizations.at(-1), { p_reservation_id: complete.committed[2] });
-  assert.deepEqual(complete.reservations.map(row => [row.p_station, row.p_finishing_pic_id]), [['sewing', null], ['kancing', 8], ['finishing', 7]]);
-  assert.equal(complete.committed.length, 3);
+  assert.deepEqual(complete.finalizations.at(-1), { p_reservation_id: complete.committed[1] });
+  assert.deepEqual(complete.reservations.map(row => [row.p_station, row.p_finishing_pic_id]), [['sewing', null], ['finishing', 7]]);
+  assert.equal(complete.committed.length, 2);
   await nav('Production Order');
   await see('Sewing');
   assert.equal(await js('location.pathname'), '/');

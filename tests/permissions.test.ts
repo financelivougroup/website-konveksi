@@ -11,7 +11,7 @@ import {
 } from '../src/lib/permissions.ts';
 
 // Permintaan user (verbatim): "tolong buat settingan kalau khusus role finance
-// dan owner bisa delete/edit row di bagian sewing, kancing, finishing. selain
+// dan owner bisa delete/edit row di bagian sewing, finishing. selain
 // role tsb hanya bisa read dan input di awal aja."
 //
 // Tes ini menjaga satu hal saja: daftar role yang boleh mengubah/menghapus log

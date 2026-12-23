@@ -16,6 +16,8 @@ import {
   Pencil,
   MessageCircleMore,
   Loader2,
+  ChevronDown,
+  X,
 } from 'lucide-react';
 
 import {
@@ -25,6 +27,7 @@ import {
 } from '@/components/ui/dialog';
 import { PermanentDeleteDialog } from '@/components/Modals/PermanentDeleteDialog';
 import { Button } from '@/components/ui/button';
+import { MobilePageTitle } from '@/components/Layout/MobilePageTitle';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { OrderCardCover } from '@/components/OrderCardCover';
@@ -53,12 +56,11 @@ import * as workOrderSvc from '@/services/workOrders';
 import * as cuttingRecordSvc from '@/services/cuttingRecords';
 import * as sewingRecordSvc from '@/services/sewingRecords';
 import * as finishingRecordSvc from '@/services/finishingRecords';
-import * as kancingRecordSvc from '@/services/kancingRecords';
 import * as targetJahitSvc from '@/services/targetJahit';
 import * as daftarLiburSvc from '@/services/daftarLibur';
 import type { LogTarget } from '@/lib/logDashboard';
 import { fetchAll as fetchAllKaryawan, activePenjahitNames } from '@/services/registerPenjahit';
-import type { WorkOrder, SewingRecord, CuttingRecord, FinishingRecord, KancingRecord, ProductionStatus, VariasiStatus } from '@/types/pipeline';
+import type { WorkOrder, SewingRecord, CuttingRecord, FinishingRecord, ProductionStatus, VariasiStatus } from '@/types/pipeline';
 import { productionStatusLabel } from '@/types/pipeline';
 import { deriveStatus, monitoringProductionStatus, deriveVariasiStatuses, variasiStatusText, posUpdateLabel, NEED_UP_POS_LABEL } from '@/lib/productionStatus';
 import { VariasiStatusBadge } from '@/components/Production/VariasiStatusBadge';
@@ -66,6 +68,7 @@ import { ProductionDesignImage, type ProductionDesign } from '@/components/Produ
 import { productionCardSizes } from '@/lib/productionCardSizes';
 import { productionDesign } from '@/lib/productionDesign';
 import { buildKanbanGroups, type KanbanGroup } from '@/lib/kanban';
+import { kanbanOrderHistory } from '@/lib/kanbanOrderHistory';
 import { matchesPoJump } from '@/lib/poJump';
 import { PoFilterBanner } from '@/components/Table/PoFilterBanner';
 import type { PoJump } from '@/types';
@@ -92,11 +95,9 @@ import { ReceiveSummary } from '@/components/Production/ReceivePanel';
 import { productionLifecycleSteps, resolveProductionLifecycleStage, type ProductionLifecycleStage } from '@/lib/productionLifecycle';
 import {
   productionBoardStageForGroup,
-  canAdvanceProductionToCosting,
-  canApproveProductionCosting,
-  canApproveProductionReceipt,
   productionAdvanceErrorMessage,
   PRODUCTION_LIFECYCLE_WRITE_ROLES,
+  requestMaterialsIncomplete,
 } from '@/lib/productionBoardLifecycle';
 import { KanbanCardDetail } from '@/components/Production/KanbanCardDetail';
 import {
@@ -127,7 +128,7 @@ import { applyFilters, applySorts, type FieldOption, type FilterRule, type SortR
 
 // Tab: Raw Data dan Kanban digabung menjadi satu tab ALL (default Kanban,
 // dengan toggle ke List), sedangkan tiga tab log punya panel dashboard.
-type TabType = 'all' | 'cutting' | 'sewing' | 'finishing' | 'kancing';
+type TabType = 'all' | 'cutting' | 'sewing' | 'finishing';
 import { isQrLabelAdmin, showQrLabelAdmin } from '@/services/qrLabelAdmin';
 
 // TanStack uses the column renderer as a component type. Keep it stable so
@@ -146,7 +147,7 @@ const QrCuttingLabels = import.meta.env.DEV ? lazy(() => import('@/components/Pr
 const QrScanOutput = import.meta.env.DEV ? lazy(() => import('@/components/Production/QrProductionDemo').then(module => ({ default: module.QrScanOutput }))) : null;
 
 // Tab yang punya panel dua-kolom (daftar kode produksi + dashboard).
-const LOG_TABS: LogTab[] = ['sewing', 'kancing', 'finishing'];
+const LOG_TABS: LogTab[] = ['sewing', 'finishing'];
 
 function isLogTab(tab: TabType): tab is LogTab {
   return (LOG_TABS as TabType[]).includes(tab);
@@ -179,6 +180,8 @@ function BoardCardContent({ group, draft, sample, plans }: {
   const source = draft ?? group.workOrders[0];
   const sizes = productionCardSizes(plans?.length ? plans : group.workOrders).replaceAll(' · ', '/');
   const planned = plans?.length ? plans.reduce((sum, row) => sum + (row.plannedQuantity ?? 0), 0) : group.totalQty;
+  const history = kanbanOrderHistory(group.productNote, group.clientProductionCode);
+  const historyValue = (value: number | null) => value === null ? '—' : value === 0 ? 'Pertama' : `Ke-${value}`;
   const CARD_TEXT = 'text-[12px] leading-[18px] text-foreground';
   return <>
     <OrderCardCover product={group.product} sizes={sizes} brand={group.brand}>
@@ -186,24 +189,46 @@ function BoardCardContent({ group, draft, sample, plans }: {
         {group.photoUrl && <img key={group.photoUrl} src={group.photoUrl} alt={group.product} loading="lazy" className="absolute inset-0 size-full object-cover" onError={event => { event.currentTarget.hidden = true; }} />}
       </ProductionDesignImage>
     </OrderCardCover>
-    <dl className={cn(T_CODE, CARD_TEXT, 'mt-2.5 space-y-1.5 whitespace-normal text-left font-medium [overflow-wrap:anywhere]')}>
-      <div>
-        <dt className="text-[9px] font-semibold uppercase leading-3 tracking-wider text-muted-foreground">Kode Konveksi</dt>
-        <dd title={`Kode Produksi Konveksi: ${group.productNote}`}>{group.productNote}</dd>
+    <div className="mt-2.5 grid grid-cols-3 items-start divide-x divide-border text-center">
+      <div className="min-w-0 px-px">
+        <div className="whitespace-nowrap text-[10px] leading-4 tracking-tight text-muted-foreground">{history.restock === 0 ? 'Produksi' : 'Restock'}</div>
+        <div className={cn(CARD_TEXT, 'mt-0.5 font-medium tabular-nums')}>{historyValue(history.restock)}</div>
       </div>
-      {group.clientProductionCode && <div>
-        <dt className="text-[9px] font-semibold uppercase leading-3 tracking-wider text-muted-foreground">Kode Client</dt>
-        <dd title={`Kode Produksi Client: ${group.clientProductionCode}`}>{group.clientProductionCode}</dd>
-      </div>}
-    </dl>
-    <div className="mt-2 flex justify-between gap-2 border-t pt-2 text-[11px] font-normal leading-4 text-muted-foreground">
-      <div>Qty Planning.
-        <div className={cn(CARD_TEXT, 'mt-0.5 font-medium tabular-nums')}>{planned > 0 ? `${planned.toLocaleString('id-ID')} PCS` : '—'}</div>
+      <div className="min-w-0 px-px">
+        <div className="whitespace-nowrap text-[10px] leading-4 tracking-tight text-muted-foreground">Qty Planning</div>
+        <div className="mt-0.5 text-[16px] font-semibold leading-[22px] tabular-nums text-foreground">
+          {planned > 0 ? planned.toLocaleString('id-ID') : '—'} <span className="text-[11px] font-medium">PCS</span>
+        </div>
       </div>
-      <div className="text-right">Date Request.
-        <div className={cn(CARD_TEXT, 'mt-0.5 font-medium')}>{formatCardDate(source?.createdAt)}</div>
+      <div className="min-w-0 px-px">
+        <div className="whitespace-nowrap text-[10px] leading-4 tracking-tight text-muted-foreground">{history.repeat === 0 ? 'Order client' : 'Repeat order'}</div>
+        <div className={cn(CARD_TEXT, 'mt-0.5 font-medium tabular-nums')}>{historyValue(history.repeat)}</div>
       </div>
     </div>
+    <div className="mt-2 flex items-center justify-center gap-1.5 border-t pt-2 text-[11px] font-normal leading-4 text-muted-foreground">
+      <span>Date Request</span>
+      <span className={cn(CARD_TEXT, 'font-medium')}>{formatCardDate(source?.createdAt)}</span>
+    </div>
+    <details className="group mt-2 text-center"
+      onClick={event => event.stopPropagation()}
+      onPointerDown={event => event.stopPropagation()}
+      onKeyDown={event => event.stopPropagation()}
+      onDragStart={event => event.stopPropagation()}>
+      <summary className="flex cursor-pointer list-none items-center justify-center gap-1 text-[11px] leading-4 text-muted-foreground [&::-webkit-details-marker]:hidden">
+        Lihat kode
+        <ChevronDown aria-hidden="true" className="size-3 transition-transform group-open:rotate-180" />
+      </summary>
+      <dl className={cn(T_CODE, CARD_TEXT, 'mt-2.5 space-y-1.5 whitespace-normal text-left font-medium [overflow-wrap:anywhere]')}>
+        <div>
+          <dt className="text-[9px] font-semibold uppercase leading-3 tracking-wider text-muted-foreground">Kode Konveksi</dt>
+          <dd title={`Kode Produksi Konveksi: ${group.productNote}`}>{group.productNote}</dd>
+        </div>
+        {group.clientProductionCode && <div>
+          <dt className="text-[9px] font-semibold uppercase leading-3 tracking-wider text-muted-foreground">Kode Client</dt>
+          <dd title={`Kode Produksi Client: ${group.clientProductionCode}`}>{group.clientProductionCode}</dd>
+        </div>}
+      </dl>
+    </details>
     {draft?.legacyNeedsReview && <span className="mt-1 block text-xs text-amber-700">Periksa variasi</span>}
   </>;
 }
@@ -293,7 +318,6 @@ const RAW_FIELDS: FieldOption[] = [
   { key: 'size', label: 'Size' },
   { key: 'cuttingTotal', label: 'Cutting' },
   { key: 'sewingTotal', label: 'Jahit' },
-  { key: 'kancingTotal', label: 'Kancing' },
   { key: 'finishingTotal', label: 'Finishing' },
   { key: 'sisa', label: 'Sisa Cutting' },
   // Judul "Qty Diterima Client" (dulu "Qty", lalu sempat "Qty Order") —
@@ -344,7 +368,7 @@ const RAW_COLUMNS: ColumnOption[] = (() => {
 })();
 
 // ===== Main Page =====
-export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenReceiveBarang, qrDemo = false, readOnly = false, allowDelete = true, deliveryAccess }: { deliveryAccess: AccessLevel; readOnly?: boolean; allowDelete?: boolean; poJump?: PoJump | null; onClearPoJump?: () => void; onOpenSewingEntry?: () => void; onOpenFinishingEntry?: () => void; onOpenKancingEntry?: () => void; onOpenReceiveBarang?: (orderId: string) => void; qrDemo?: boolean }) {
+export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenReceiveBarang, qrDemo = false, readOnly = false, allowDelete = true, deliveryAccess }: { deliveryAccess: AccessLevel; readOnly?: boolean; allowDelete?: boolean; poJump?: PoJump | null; onClearPoJump?: () => void; onOpenSewingEntry?: () => void; onOpenFinishingEntry?: () => void; onOpenReceiveBarang?: (orderId: string) => void; qrDemo?: boolean }) {
   const isMobile = useIsMobile(true);
   const [activeTab, setActiveTab] = useState<TabType>('all');
   // Tampilan tab ALL: Kanban (default) atau List. Diingat selama sesi.
@@ -362,7 +386,7 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenRece
   const [logFilters, setLogFilters] = useState<Record<string, LaporanFilters>>({});
   const [searchQuery, setSearchQuery] = useState('');
   const [kodeSheetOpen, setKodeSheetOpen] = useState(false);
-  // Halaman aktif untuk tabel log (Sewing / Kancing / Finishing). Satu state
+  // Halaman aktif untuk tabel log (Sewing / Finishing). Satu state
   // dipakai bertiga karena cuma satu log yang tampil pada satu waktu; ia
   // direset setiap kali tab atau kata kunci pencarian berubah, supaya user
   // tidak berakhir di halaman 5 yang tiba-tiba kosong.
@@ -447,7 +471,6 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenRece
   const [cuttingInputError, setCuttingInputError] = useState<string | null>(null);
   const [sewingRecords, setSewingRecords] = useState<SewingRecord[]>([]);
   const [finishingRecords, setFinishingRecords] = useState<FinishingRecord[]>([]);
-  const [kancingRecords, setKancingRecords] = useState<KancingRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [logTargets, setLogTargets] = useState<LogTarget[]>([]);
   const [logHolidays, setLogHolidays] = useState<string[]>([]);
@@ -532,12 +555,11 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenRece
   useEffect(() => {
     (async () => {
       setLoading(true);
-      const [wo, cr, sr, fr, kr] = await Promise.all([workOrderSvc.fetchAll(), cuttingRecordSvc.fetchAll(), sewingRecordSvc.fetchAll(), finishingRecordSvc.fetchAll(), kancingRecordSvc.fetchAll()]);
+      const [wo, cr, sr, fr] = await Promise.all([workOrderSvc.fetchAll(), cuttingRecordSvc.fetchAll(), sewingRecordSvc.fetchAll(), finishingRecordSvc.fetchAll()]);
       if (wo.data) setWorkOrders(wo.data);
       if (cr.data) setCuttingRecords(cr.data);
       if (sr.data) setSewingRecords(sr.data);
       if (fr.data) setFinishingRecords(fr.data);
-      if (kr.data) setKancingRecords(kr.data);
       setLoading(false);
     })();
   }, []);
@@ -592,10 +614,6 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenRece
     (woId: string) => finishingRecords.filter(f => f.workOrderId === woId).reduce((sum, r) => sum + (Number(r.qtyFinishing) || 0), 0),
     [finishingRecords],
   );
-  const getKancingTotalLocal = useCallback(
-    (woId: string) => kancingRecords.filter(k => k.workOrderId === woId).reduce((sum, r) => sum + (Number(r.qtyKancing) || 0), 0),
-    [kancingRecords],
-  );
 
   // Decorate each WO with cutting/sewing totals and derived status so filters + Kanban
   // reflect actual production progress even when prod_status in DB is stale.
@@ -626,10 +644,6 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenRece
       noteActivity(record.workOrderId, record.tanggalImport);
       noteActivity(record.workOrderId, record.syncedAt);
     }
-    for (const record of kancingRecords) {
-      noteActivity(record.workOrderId, record.tanggalLaporan);
-      noteActivity(record.workOrderId, record.inputAt);
-    }
     const byNewestFirst = (a: (typeof filteredWO)[number], b: (typeof filteredWO)[number]) => {
       const da = a.createdAt || a.pulledAt || '';
       const db = b.createdAt || b.pulledAt || '';
@@ -650,17 +664,16 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenRece
         const cuttingTotal = getCuttingForWO(wo.id)?.totalCutting ?? 0;
         const sewingTotal = getSewingTotalLocal(wo.id);
         const finishingTotal = getFinishingTotalLocal(wo.id);
-        const kancingTotal = getKancingTotalLocal(wo.id);
         const orderQty = Number(wo.quantity) || 0;
-        const physicalStatus = monitoringProductionStatus(wo, cuttingTotal, sewingTotal, orderQty, kancingTotal, finishingTotal);
+        const physicalStatus = monitoringProductionStatus(wo, cuttingTotal, sewingTotal, orderQty, finishingTotal);
         const status = physicalStatus;
-        const variasiStatuses = deriveVariasiStatuses({ cuttingTotal, sewingTotal, finishingTotal, kancingTotal, orderQty });
+        const variasiStatuses = deriveVariasiStatuses({ cuttingTotal, sewingTotal, finishingTotal, orderQty });
         const upPosLabel = posUpdateLabel(finishingTotal, orderQty);
         const upPos = upPosLabel === NEED_UP_POS_LABEL;
-        return { ...wo, cuttingTotal, sewingTotal, finishingTotal, kancingTotal, derivedStatus: status, variasiStatuses, upPos, upPosLabel };
+        return { ...wo, cuttingTotal, sewingTotal, finishingTotal, derivedStatus: status, variasiStatuses, upPos, upPosLabel };
       })
       .sort(byNewestFirst);
-  }, [filteredWO, intakeOrders, cuttingRecords, sewingRecords, finishingRecords, kancingRecords, getCuttingForWO, getSewingTotalLocal, getFinishingTotalLocal, getKancingTotalLocal]);
+  }, [filteredWO, intakeOrders, cuttingRecords, sewingRecords, finishingRecords, getCuttingForWO, getSewingTotalLocal, getFinishingTotalLocal]);
 
   // Group decorated WOs by Kode Produksi Konveksi for the Kanban.
   // Aturan status kartu (status TERENDAH, bukan tertinggi) beserta alasannya
@@ -702,6 +715,19 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenRece
     }
     setStageBusy(true);
     setStageError(null);
+    if (target === 'COSTING') {
+      // The server raises REQUEST_MATERIALS_REQUIRED; check the saved projection
+      // first so the board never offers a Costing step on an unsaved/blank form.
+      const sourcing = await productionOrderSvc.fetchMaterialSourcing(orderId);
+      if (!sourcing.error && sourcing.data
+        && (!sourcing.data.saved || requestMaterialsIncomplete(sourcing.data.rows))) {
+        const message = 'Lengkapi sumber material Request (penyedia dan Qty/pcs lebih dari 0) sebelum Costing.';
+        setStageError(message);
+        showToast(message, 'error');
+        setStageBusy(false);
+        return;
+      }
+    }
     const result = await productionOrderSvc.advanceLifecycle({
       orderId,
       target,
@@ -720,7 +746,39 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenRece
     setLifecycleStages(previous => ({ ...previous, [orderId]: stage }));
     setViewingStage(null);
     setStageBusy(false);
-    showToast(target === 'CUTTING' ? 'Prepare selesai; order masuk Cutting.' : target === 'COSTING' ? 'Order diajukan ke Costing.' : target === 'RECEIVE' ? 'Costing disetujui; order masuk Receive.' : 'Penerimaan disetujui; order masuk Prepare.');
+    showToast(target === 'CUTTING' ? 'Prepare selesai; order masuk Cutting.'
+      : target === 'COSTING' ? 'Order diajukan ke Costing.'
+      : target === 'RECEIVE' ? (stage === 'PREPARE' ? 'Costing disetujui; tanpa penerimaan material, order masuk Prepare.' : 'Costing disetujui; order masuk Receive.')
+      : 'Penerimaan disetujui; order masuk Prepare.');
+    await reloadLifecycleStages();
+    void reloadIntake();
+  };
+
+  /**
+   * Request submit saves then advances to Costing automatically. This must not
+   * use the lifecycleBusy guard: the OrderEntry dialog is still finishing its
+   * own save when onSaved fires.
+   */
+  const advanceRequestAfterSave = async (orderId: string) => {
+    setStageBusy(true);
+    setStageError(null);
+    const result = await productionOrderSvc.advanceLifecycle({
+      orderId,
+      target: 'COSTING',
+      expectedStage: 'REQUEST',
+    });
+    if (result.error || !result.data) {
+      const message = productionAdvanceErrorMessage(result.error?.message);
+      setStageError(message);
+      showToast(message, 'error');
+      setStageBusy(false);
+      return;
+    }
+    const stage = result.data.stage;
+    setLifecycleStages(previous => ({ ...previous, [orderId]: stage }));
+    setViewingStage(null);
+    setStageBusy(false);
+    showToast('Order diajukan ke Costing.');
     await reloadLifecycleStages();
     void reloadIntake();
   };
@@ -886,13 +944,12 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenRece
     if (error) { setCuttingMessage(`❌ ${error.message}`); return; }
     // Cutting terisi → status langsung PROGRESS (tidak ada status CUTTING lagi).
     // Dihitung lewat deriveStatus, bukan hardcode, supaya WO yang jahitnya sudah
-    // penuh tidak salah turun ke PROGRESS. Kancing & finishing ikut dihitung
-    // karena FINISHED sekarang menunggu keduanya (revisi 2026-09-28).
+    // penuh tidak salah turun ke PROGRESS. Finishing ikut dihitung karena
+    // FINISHED menunggu finishing — Sewing langsung ke Finishing.
     const nextStatus = deriveStatus(
       qty,
       getSewingTotalLocal(woId),
       wo.quantity,
-      getKancingTotalLocal(woId),
       getFinishingTotalLocal(woId),
     );
     const statusResult = await workOrderSvc.updateProdStatus(woId, nextStatus);
@@ -1005,8 +1062,8 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenRece
     } finally { cuttingInFlight.current.delete(woId); }
   };
 
-  // ===== FINISHING & KANCING LOGS =====
-  // Penyaringan + pengurutan ketiga log kini ditangani `buildLogRows`
+  // ===== FINISHING LOGS =====
+  // Penyaringan + pengurutan log kini ditangani `buildLogRows`
   // (@/lib/logDashboard), yang menormalkan catatan mentah menjadi satu bentuk
   // baris. Sebelumnya tiap log menyaring sendiri di sini — tiga salinan aturan
   // yang sama, dan finishing_records tidak punya `work_code` sehingga kodenya
@@ -1065,7 +1122,7 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenRece
   // Lebar kolom List ALL dihitung dari teks terpanjang yang nyata tampil
   // (PO_LIST_COLUMN_WIDTHS di '@/lib/tableStyles' — metrik font Inter 12px
   // terukur, bukan tebakan; test productionOrderDataGrid7 menagih angkanya).
-  // Kolom di luar view List ALL (cutting/sewing/kancing/finishing/sisa/qty/
+  // Kolom di luar view List ALL (cutting/sewing/finishing/sisa/qty/
   // statusVariasi/createdBy) tetap 90–190px seperti semula.
   //
   // Urutannya HARUS sama dengan RAW_COLUMNS: kunci kolom yang tersimpan di
@@ -1151,14 +1208,6 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenRece
       },
     },
     {
-      key: 'kancingTotal', label: 'Kancing', width: '90px', align: 'right' as const,
-      render: (row: Record<string, unknown>) => {
-        const n = Number(row.kancingTotal ?? 0);
-        if (n <= 0) return <span className="text-gray-300">—</span>;
-        return <span className={cn('tabular-nums', n >= Number(row.quantity ?? 0) ? 'text-emerald-600' : 'text-red-600')}>{n}</span>;
-      },
-    },
-    {
       key: 'finishingTotal', label: 'Finishing', width: '90px', align: 'right' as const,
       render: (row: Record<string, unknown>) => {
         const n = Number(row.finishingTotal ?? 0);
@@ -1199,7 +1248,7 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenRece
     },
     {
       // Status LEVEL-1 (per variasi) — bisa lebih dari satu badge sekaligus.
-      // Lebarnya 190px karena baris paling lebar ("Cutting · Kancing ·
+      // Lebarnya 190px karena baris paling lebar ("Cutting · Sewing ·
       // Finishing") memuat tiga badge; lebih sempit membuatnya terpotong.
       key: 'variasiStatusLabel', label: 'Status Variasi', width: '190px', align: 'center' as const,
       render: (row: Record<string, unknown>) => (
@@ -1217,7 +1266,7 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenRece
   const handleImport = () => { if (selectedRows.size === 0) { alert('Pilih minimal 1!'); return; } alert(`✅ ${selectedRows.size} WO di-import`); setSelectedRows(new Set()); };
   // Stage-changing drag is intentionally unavailable until authoritative lifecycle RPCs are deployed.
 
-  // Urutan mengikuti alur kerja: pasang kancing dikerjakan sebelum finishing.
+  // Urutan mengikuti alur kerja: sewing lalu finishing.
   //
   // Tanpa ikon (permintaan user) — cukup tulisannya. Toggle Kanban/List di
   // bawah sengaja TETAP berikon: user hanya menyebut kelima tab ini.
@@ -1227,11 +1276,10 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenRece
   const tabs: PillTabItem<TabType>[] = [
     { id: 'all', label: 'ALL' },
     { id: 'sewing', label: 'Sewing' },
-    { id: 'kancing', label: 'Kancing' },
     { id: 'finishing', label: 'Finishing' },
   ];
 
-  // ===== Data panel log (tab Sewing / Kancing / Finishing) =====
+  // ===== Data panel log (tab Sewing / Finishing) =====
   const activeLogTab: LogTab | null = isLogTab(activeTab) ? activeTab : null;
   useEffect(() => { setKodeSheetOpen(false); }, [activeLogTab]);
 
@@ -1239,10 +1287,9 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenRece
   // pemetaan tab → array tidak diulang di tiga tempat.
   const activeLogRecords = useMemo(
     () => (activeLogTab === 'sewing' ? sewingRecords
-      : activeLogTab === 'kancing' ? kancingRecords
-        : activeLogTab === 'finishing' ? finishingRecords
-          : []),
-    [activeLogTab, sewingRecords, kancingRecords, finishingRecords],
+      : activeLogTab === 'finishing' ? finishingRecords
+        : []),
+    [activeLogTab, sewingRecords, finishingRecords],
   );
 
   // Baris log tanpa saringan pencarian — dipakai panel kiri (yang justru jadi
@@ -1318,16 +1365,15 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenRece
   const [deleteSelection, setDeleteSelection] = useState<{ module: PermanentDeletionModule; ids: string[] } | null>(null);
 
   const refreshAfterDelete = useCallback(async () => {
-    const [wo, cr, sr, fr, kr] = await Promise.all([
+    const [wo, cr, sr, fr] = await Promise.all([
       workOrderSvc.fetchAll(), cuttingRecordSvc.fetchAll(), sewingRecordSvc.fetchAll(),
-      finishingRecordSvc.fetchAll(), kancingRecordSvc.fetchAll(),
+      finishingRecordSvc.fetchAll(),
     ]);
-    const error = wo.error ?? cr.error ?? sr.error ?? fr.error ?? kr.error;
+    const error = wo.error ?? cr.error ?? sr.error ?? fr.error;
     if (wo.data) setWorkOrders(wo.data);
     if (cr.data) setCuttingRecords(cr.data);
     if (sr.data) setSewingRecords(sr.data);
     if (fr.data) setFinishingRecords(fr.data);
-    if (kr.data) setKancingRecords(kr.data);
     void reloadLifecycleStages();
     if (error) showToast(`Data dihapus, tetapi gagal memuat ulang: ${error.message}`);
     setSelectedRows(new Set());
@@ -1370,9 +1416,6 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenRece
     if (kind === 'jahit') {
       const { data } = await sewingRecordSvc.fetchAll();
       if (data) setSewingRecords(data);
-    } else if (kind === 'kancing') {
-      const { data } = await kancingRecordSvc.fetchAll();
-      if (data) setKancingRecords(data);
     } else {
       const { data } = await finishingRecordSvc.fetchAll();
       if (data) setFinishingRecords(data);
@@ -1426,11 +1469,10 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenRece
                   maxHeightClass={fillHeight ? undefined : 'max-h-none'}
                   rows={panelTableRows}
                   picLabel={PIC_LABEL[LAPORAN_KIND_BY_TAB[activeLogTab]]}
-                  photoTone={activeLogTab === 'sewing' ? 'blue' : activeLogTab === 'kancing' ? 'violet' : 'emerald'}
+                  photoTone={activeLogTab === 'sewing' ? 'blue' : 'emerald'}
                   emptyText={
                     activeLogTab === 'sewing' ? 'Belum ada data jahitan'
-                      : activeLogTab === 'kancing' ? 'Belum ada data pasang kancing'
-                        : 'Belum ada data finishing'
+                      : 'Belum ada data finishing'
                   }
                   page={logPage}
                   onPageChange={setLogPage}
@@ -1459,7 +1501,7 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenRece
                         <DropdownMenuItem disabled={!mayDelete}
                           onClick={() => {
                             if (mayDelete) setDeleteSelection({
-                              module: activeLogKind === 'jahit' ? 'sewing_records' : activeLogKind === 'kancing' ? 'kancing_records' : 'finishing_records',
+                              module: activeLogKind === 'jahit' ? 'sewing_records' : 'finishing_records',
                               ids: [row.id],
                             });
                           }}
@@ -1478,7 +1520,7 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenRece
       <div className="px-6 pt-3 pb-0">
         <div className="flex items-center justify-between mb-3">
           <div>
-            <h1 className="text-[17px] font-semibold tracking-tight text-slate-900">Production Order</h1>
+            <h1 className="text-[17px] font-semibold tracking-tight text-slate-900"><MobilePageTitle>Production Order</MobilePageTitle></h1>
           </div>
           <ActivityLogButton />
         </div>
@@ -1511,7 +1553,7 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenRece
         {activeTab === 'all' && allView === 'list' && (
           <div className="flex flex-1 min-h-0 flex-col">
             <div className="flex items-center gap-2 mb-3">
-              <div className="relative min-w-0 flex-1 max-w-xs"><Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" /><input type="text" data-search-input placeholder="Cari Order" value={searchQuery} onChange={e => setSearchQuery(e.target.value)} className="w-full h-7 pl-7 pr-3 text-[11px] border border-gray-200 rounded-lg outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-200 sm:h-8 sm:pl-8 sm:text-[12px]" /></div>
+              <div className="relative min-w-0 flex-1 max-w-xs"><Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" /><input type="search" data-search-input placeholder="Cari Order" value={searchQuery} onChange={e => setSearchQuery(e.target.value)} className="w-full h-7 pl-7 pr-7 text-[11px] border border-gray-200 rounded-lg outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-200 sm:h-8 sm:pl-8 sm:text-[12px]" />{searchQuery && <button type="button" aria-label="Bersihkan pencarian" onClick={() => setSearchQuery('')} className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-gray-400 hover:text-gray-700"><X className="w-3.5 h-3.5" /></button>}</div>
               <PillTabs
                 size="sm"
                 items={[
@@ -1629,7 +1671,7 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenRece
           </div>
         )}
 
-        {/* TAB LOG DUA PANEL — Sewing / Kancing / Finishing.
+        {/* TAB LOG DUA PANEL — Sewing / Finishing.
             Kiri: daftar Kode Produksi Konveksi. Kanan: dashboard + tabel log
             yang ikut terfilter saat satu kode dipilih. */}
         {isTwoPanel && activeLogTab && isMobile && (
@@ -1701,9 +1743,10 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenRece
             <div className="mb-3 flex shrink-0 items-center gap-2">
               <div className="relative min-w-0 flex-1 sm:max-w-sm">
                 <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-                <Input aria-label="Cari produksi" data-search-input placeholder="Cari Order" value={searchQuery} onChange={event => setSearchQuery(event.target.value)} className="h-7 rounded-lg pl-7 text-[11px] shadow-none sm:h-8 sm:pl-8 sm:text-xs" />
+                <Input aria-label="Cari produksi" data-search-input type="search" placeholder="Cari Order" value={searchQuery} onChange={event => setSearchQuery(event.target.value)} className="h-7 rounded-lg pl-7 pr-7 text-[11px] shadow-none sm:h-8 sm:pl-8 sm:text-xs" />
+                {searchQuery && <button type="button" aria-label="Bersihkan pencarian" onClick={() => setSearchQuery('')} className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"><X className="h-3.5 w-3.5" /></button>}
               </div>
-              <span className="ml-auto hidden shrink-0 text-[11px] text-muted-foreground sm:inline" title="Request → Costing → Receive → Prepare → Cutting">7 tahap</span>
+              <span className="ml-auto hidden shrink-0 text-[11px] text-muted-foreground sm:inline" title={productionLifecycleSteps.map(step => step.label).join(' → ')}>{productionLifecycleSteps.length} tahap</span>
               <PillTabs
                 size="sm"
                 items={[
@@ -1785,33 +1828,6 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenRece
                 lifecycleNavigation={<LifecycleStepper lifecycleCurrent={currentLifecycleStage} lifecycleSelected={lifecycleStage} busy={lifecycleBusy} onLifecycleSelect={(stage) => { if (!lifecycleBusy) setViewingStage({ group: selectedGroupSnapshot!, stage, current: currentLifecycleStage }); }} />}
                 lifecycleActions={<div className="flex max-w-[300px] flex-col items-end gap-1">
                   <div className="flex items-center gap-2">
-                    {!readOnly && canAdvanceProductionToCosting(currentLifecycleStage, EDIT_ANY_STAGE ? 'owner' : profile.role) && <Button
-                      variant="secondary"
-                      size="sm"
-                      className="h-8 shrink-0 whitespace-nowrap text-[11px]"
-                      disabled={stageBusy || lifecycleBusy}
-                      onClick={() => { void advanceSelectedStage('COSTING'); }}
-                    >
-                      {stageBusy ? 'Memproses…' : 'Ajukan ke Costing'}
-                    </Button>}
-                    {!readOnly && canViewFinance && canApproveProductionCosting(currentLifecycleStage, EDIT_ANY_STAGE ? 'owner' : profile.role) && <Button
-                      variant="secondary"
-                      size="sm"
-                      className="h-8 shrink-0 whitespace-nowrap text-[11px]"
-                      disabled={stageBusy}
-                      onClick={() => { void advanceSelectedStage('RECEIVE'); }}
-                    >
-                      {stageBusy ? 'Memproses…' : 'ACC Costing'}
-                    </Button>}
-                    {!readOnly && canApproveProductionReceipt(currentLifecycleStage, EDIT_ANY_STAGE ? 'owner' : profile.role) && <Button
-                      variant="secondary"
-                      size="sm"
-                      className="h-8 shrink-0 whitespace-nowrap text-[11px]"
-                      disabled={stageBusy}
-                      onClick={() => { void advanceSelectedStage('PREPARE'); }}
-                    >
-                      {stageBusy ? 'Memproses…' : 'ACC Penerimaan'}
-                    </Button>}
                     <Button
                       variant="outline"
                       size="icon"
@@ -1837,7 +1853,12 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenRece
                     finally { void reloadIntake(); }
                   }}
                   onOpenChange={(open) => { if (!open) setSelectedGroup(null); }}
-                  onSaved={(_detail, warning) => { setSelectedGroup(null); showToast(warning ?? 'Order tersimpan.'); void refreshAfterOrderSave(); }}
+                  onSaved={(detail, warning) => {
+                    setSelectedGroup(null);
+                    showToast(warning ?? 'Order tersimpan.');
+                    if (currentLifecycleStage === 'REQUEST' && !readOnly) void advanceRequestAfterSave(detail.id);
+                    void refreshAfterOrderSave();
+                  }}
                 /> : <p className="p-5 text-[13px]">Order sumber tidak tersedia untuk kartu legacy ini.</p>}
                 group={selectedGroup}
                 cuttingContent={(() => {
@@ -1925,7 +1946,13 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenRece
                 costingContent={(() => {
                   if (!canViewFinance) return <p className="text-sm">Tidak ada akses Costing.</p>;
                   const orderId = selectedGroup.sourceOrderId ?? selectedGroup.workOrders[0]?.sourceOrderId;
-                  return orderId ? <CostingPanel orderId={orderId} readOnly={readOnly} /> : <p className="text-sm">Harga tidak tersedia: tautan order sumber legacy tidak ada.</p>;
+                  return orderId ? <CostingPanel
+                    orderId={orderId}
+                    readOnly={readOnly}
+                    stage={currentLifecycleStage}
+                    onSubmitted={() => { setSelectedGroup(null); showToast('Costing tersimpan.'); void refreshAfterOrderSave(); }}
+                    onApprove={async () => { await advanceSelectedStage('RECEIVE'); }}
+                  /> : <p className="text-sm">Harga tidak tersedia: tautan order sumber legacy tidak ada.</p>;
                 })()}
                 receiveContent={(() => {
                   const orderId = selectedGroup.sourceOrderId ?? selectedGroup.workOrders[0]?.sourceOrderId;
@@ -1948,7 +1975,6 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenRece
                 })()}
                 cuttingRecords={cuttingRecords}
                 sewingRecords={sewingRecords}
-                kancingRecords={kancingRecords}
                 finishingRecords={finishingRecords}
                 showDiscussion={discussionOpen}
                 onCloseDiscussion={() => setDiscussionOpenFor(null)}

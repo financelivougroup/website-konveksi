@@ -1,5 +1,5 @@
 import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
-import { Lock, RefreshCw, ScrollText } from 'lucide-react';
+import { Loader2, Lock, RefreshCw, ScrollText } from 'lucide-react';
 import { changePeriod, readAudit, readPeriods, type AuditRow, type PeriodRow } from '@/services/control';
 import { AppDatePicker } from '@/components/AppDatePicker';
 import { AppSelect } from '@/components/AppSelect';
@@ -96,8 +96,13 @@ export function AuditPanel({ owner }: { owner: boolean }) {
 
   const requestKey = `${from}|${to}|${query.trim()}|${action}|${page}|${size}|${reloadKey}`;
   const landedAudit = auditState?.key === requestKey ? auditState : null;
-  const audit = landedAudit ?? EMPTY_AUDIT;
+  // Keep the previous result visible while a new search/page request runs so
+  // typing and clearing never flashes a loading placeholder or empties the
+  // table (focus and pagination stay on the same rendered tree).
+  const audit = landedAudit ?? auditState ?? EMPTY_AUDIT;
   const loading = landedAudit === null;
+  const initialLoading = loading && auditState === null;
+  const searching = loading && auditState !== null;
   const error = landedAudit?.error ?? '';
 
   const landedPeriods = periodState?.key === periodReloadKey ? periodState : null;
@@ -258,14 +263,24 @@ export function AuditPanel({ owner }: { owner: boolean }) {
             <div className="w-[142px]">
               <AppDatePicker id="audit-to" value={to} onChange={value => { setTo(value); setPage(1); }} placeholder="Sampai tanggal" />
             </div>
-            <Input
-              id="audit-query"
-              value={query}
-              onChange={event => { setQuery(event.target.value); setPage(1); }}
-              placeholder="Cari pengguna, entitas, referensi…"
-              className="h-7 w-[220px] text-[11px]"
-              aria-label="Cari log aktivitas"
-            />
+            <div className="relative w-[220px]">
+              <Input
+                id="audit-query"
+                type="search"
+                value={query}
+                onChange={event => { setQuery(event.target.value); setPage(1); }}
+                placeholder="Cari pengguna, entitas, referensi…"
+                className="h-7 w-full pr-7 text-[11px]"
+                aria-label="Cari log aktivitas"
+              />
+              {searching && (
+                <Loader2
+                  aria-hidden="true"
+                  data-search-pending="true"
+                  className="pointer-events-none absolute right-2 top-1/2 h-3 w-3 -translate-y-1/2 animate-spin text-muted-foreground"
+                />
+              )}
+            </div>
             <div className="w-[142px]">
               <AppSelect
                 bare
@@ -341,7 +356,7 @@ export function AuditPanel({ owner }: { owner: boolean }) {
               headerRowClassName={GRID_HEADER}
               columns={auditColumns}
               data={auditRows}
-              emptyMessage={<div className="py-10 text-center text-[13px] text-gray-400">{loading ? 'Memuat…' : 'Tidak ada data'}</div>}
+              emptyMessage={<div className="py-10 text-center text-[13px] text-gray-400">{initialLoading ? 'Memuat…' : 'Tidak ada data'}</div>}
             />
           </div>
           <PageFooter

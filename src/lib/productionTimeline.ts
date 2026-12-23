@@ -1,7 +1,6 @@
 import type {
   CuttingRecord,
   FinishingRecord,
-  KancingRecord,
   SewingRecord,
   WorkOrder,
 } from '@/types/pipeline';
@@ -16,7 +15,7 @@ import { toDateOnly } from './laporanCompute.ts';
 // bisa diuji tanpa merender halaman.
 //
 // Kenapa ada berkas terpisah: dialog kartu Kanban menampilkan SATU grafik
-// harian yang mencampur keempat tahap (cutting/jahit/kancing/finishing) dan satu
+// harian yang mencampur ketiga tahap (cutting/jahit/finishing) dan satu
 // tabel riwayat gabungan. `LaporanKind` di laporanCompute sengaja TIDAK diperluas
 // dengan `'cutting'` — memperluasnya akan memecah `PIC_LABEL[kind]` dan
 // `ACCENT[kind]` di tiga tempat, dan diam-diam salah rute beberapa percabangan.
@@ -24,10 +23,10 @@ import { toDateOnly } from './laporanCompute.ts';
 // `toDraft` (laporanCompute) + `FINISHING_FIELDS` (logDashboard) supaya tidak ada
 // dua aturan tanggal/qty yang bisa berbeda.
 
-export type StageKey = 'cutting' | 'sewing' | 'kancing' | 'finishing';
+export type StageKey = 'cutting' | 'sewing' | 'finishing';
 
 /** Urutan lini produksi — dipakai grafik, tabel, dan badge. */
-export const STAGES: StageKey[] = ['cutting', 'sewing', 'kancing', 'finishing'];
+export const STAGES: StageKey[] = ['cutting', 'sewing', 'finishing'];
 
 export interface StageMeta {
   label: string;
@@ -40,7 +39,6 @@ export interface StageMeta {
 export const STAGE_META: Record<StageKey, StageMeta> = {
   cutting: { label: 'Cutting', picLabel: 'PIC', tone: 'slate' },
   sewing: { label: 'Sewing', picLabel: 'Penjahit', tone: 'blue' },
-  kancing: { label: 'Kancing', picLabel: 'Pemasang', tone: 'violet' },
   finishing: { label: 'Finishing', picLabel: 'Finisher', tone: 'emerald' },
 };
 
@@ -54,7 +52,7 @@ export interface StageRow {
   warna: string;
   size: string;
   qty: number;
-  /** Nama orang yang mengerjakan (PIC / Penjahit / Pemasang / Finisher). */
+  /** Nama orang yang mengerjakan (PIC / Penjahit / Finisher). */
   pic: string;
   /** Nama berkas bukti; '' bila tidak ada. */
   bukti: string;
@@ -67,7 +65,6 @@ export interface DayPoint {
   label: string;
   cutting: number;
   sewing: number;
-  kancing: number;
   finishing: number;
 }
 
@@ -75,7 +72,6 @@ export interface StageSources {
   workOrders: WorkOrder[];
   cutting: CuttingRecord[];
   sewing: SewingRecord[];
-  kancing: KancingRecord[];
   finishing: FinishingRecord[];
 }
 
@@ -91,8 +87,7 @@ function toText(value: unknown): string {
 const STAGE_INDEX: Record<StageKey, number> = {
   cutting: 0,
   sewing: 1,
-  kancing: 2,
-  finishing: 3,
+  finishing: 2,
 };
 
 /** Terbaru di atas; tanggal kosong selalu di bawah; seri dipecah urutan lini lalu id. */
@@ -104,7 +99,7 @@ function compareDesc(a: StageRow, b: StageRow): number {
 }
 
 /**
- * Satukan keempat sumber catatan menjadi satu deret baris, **hanya untuk work
+ * Satukan ketiga sumber catatan menjadi satu deret baris, **hanya untuk work
  * order yang diberikan**.
  *
  * Penyaringan lewat peta id work order (bukan pencocokan nama produk): dua kode
@@ -115,7 +110,6 @@ export function buildStageRows({
   workOrders,
   cutting,
   sewing,
-  kancing,
   finishing,
 }: StageSources): StageRow[] {
   const woById = new Map(workOrders.map((wo) => [wo.id, wo]));
@@ -149,9 +143,6 @@ export function buildStageRows({
   }
   for (const r of sewing) {
     push('sewing', r.id, r.workOrderId, toDateOnly(r.tanggalLaporan), r.qtySelesai, toText(r.picPenjahit), toText(r.imageName));
-  }
-  for (const r of kancing) {
-    push('kancing', r.id, r.workOrderId, toDateOnly(r.tanggalLaporan), r.qtyKancing, toText(r.picKancing), toText(r.imageName));
   }
   for (const r of finishing) {
     // finishing_records tidak selalu punya `tanggalImport`/`picFinishing`:
@@ -193,7 +184,6 @@ export function buildDayPoints(rows: StageRow[]): DayPoint[] {
         label: formatDayLabel(row.tanggal),
         cutting: 0,
         sewing: 0,
-        kancing: 0,
         finishing: 0,
       };
       byDate.set(row.tanggal, point);

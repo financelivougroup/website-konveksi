@@ -26,7 +26,6 @@ export const POTONGAN_POSISI_KEY: Record<string, string> = {
   jahit: 'jahit',
   obras: 'obras',
   finishing: 'finishing',
-  kancing: 'jasa_pasang_kancing',
 };
 
 /**

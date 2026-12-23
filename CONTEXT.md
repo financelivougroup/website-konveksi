@@ -30,7 +30,7 @@ Lampiran memakai Cloudflare R2 melalui Worker. Sumber implementasi: `src/service
 | Harga order | `production_order_prices` dan `production_order_price_components`; delapan komponen per pcs pada order. |
 | Invoice | `invoices.production_order_id` menunjuk order; `work_order_id` legacy tidak berarti tagihan hanya untuk satu variasi. |
 
-Pelaksanaan dicatat terpisah sebagai Cutting, Sewing, Pasang Kancing, dan Finishing. Status produksi (`NEW`, `PROGRESS`, `FINISHED`, `INVOICED`) tidak sama dengan status invoice atau status Planning. Tampilan kelompok mengikuti status variasi yang paling tertinggal; jangan menyimpulkan seluruh order selesai dari satu Work Order yang selesai. Detail status dan eligibility: `src/lib/productionStatus.ts`, `src/lib/productionEntryOptions.ts`, `src/lib/kanban.ts`.
+Pelaksanaan dicatat terpisah sebagai Cutting, Sewing, dan Finishing. Finishing langsung memakai hasil Sewing pada Work Order yang sama; QR memerlukan bukti Sewing untuk pcs dan penjahit yang sama. Status produksi (`NEW`, `PROGRESS`, `FINISHED`, `INVOICED`) tidak sama dengan status invoice atau status Planning. Tampilan kelompok mengikuti status variasi yang paling tertinggal; jangan menyimpulkan seluruh order selesai dari satu Work Order yang selesai. Detail status dan eligibility: `src/lib/productionStatus.ts`, `src/lib/productionEntryOptions.ts`, `src/lib/kanban.ts`.
 
 **Perbedaan yang belum diselesaikan:** `deriveStatus` memerlukan Cutting > 0, sedangkan `deriveVariasiStatuses` mensyaratkan seluruh empat tahap >= qty untuk badge COMPLETED. Keduanya tidak boleh didokumentasikan sebagai satu invariant identik sebelum kode/aturan bisnis diselaraskan.
 
@@ -46,7 +46,7 @@ Planning Produksi adalah penugasan variasi/orang/bulan, bukan pembuatan Order Pr
 | Utang Staff & Benefit | Tab terbuka; RPC memberi Owner/Finance seluruh **staf yang memenuhi eligibility settlement**, akun lain hanya identitas `orang_id` sendiri. Tanpa tautan identitas hasilnya `[]`. |
 | Pembayaran/pembatalan Benefit | Tetap Owner/Finance; ketersediaan transaksi juga bergantung release gate dan saldo final. |
 | Entri gaji biasa | Hak tulis Finance saja; Owner dapat melihat. Ini bukan hak tulis otomatis untuk semua fitur. |
-| Edit log Sewing/Kancing/Finishing | Owner/Finance; role lain tidak memperoleh hak edit hanya karena tab bisa dibuka. |
+| Edit log Sewing/Finishing | Owner/Finance; role lain tidak memperoleh hak edit hanya karena tab bisa dibuka. |
 | Hapus permanen | Owner/Finance, melalui preview/execute dan blocker server. |
 
 **Batas keamanan:** scope RPC KPI/settlement bukan bukti bahwa seluruh query legacy sudah privat. MCP masih menunjukkan policy baca luas pada `target_jahit`, `sewing_records`, dan `finishing_records`. Salary direct-read legacy masih memakai `my_staff_id()`, yang berbeda dari tautan ID pada RPC baru. Memperketat seluruh jalur legacy adalah pekerjaan terpisah, bukan perubahan yang dilakukan audit dokumentasi ini.

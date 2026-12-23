@@ -28,8 +28,8 @@ hooks.deregister();
 
 const fallback = { id: 'a', brand: 'Alpha', productNote: 'PO', clientProductionCode: null } as import('../src/types/pipeline.ts').WorkOrder;
 function fixture() {
-  const rows = ['a', 'b'].map(id => ({ id, quantity: 10, prod_status: 'FINISHED', invoice_status: 'NONE', source_order_id: 'po' }));
-  const stages: Record<string, number> = { cutting_records: 12, sewing_records: 11, kancing_records: 10, finishing_records: 10 };
+  const rows = ['a', 'b'].map(id => ({ id, brand: 'Alpha', product_note: 'PO', quantity: 10, prod_status: 'FINISHED', invoice_status: 'NONE', source_order_id: 'po' }));
+  const stages: Record<string, number> = { cutting_records: 12, sewing_records: 11, finishing_records: 10 };
   const state = {
     rows, stages, created: [] as { pcsLinked: number }[], existing: null as object | null,
     insert(data: { pcsLinked: number }): { data: object | null; error?: Error } {
@@ -45,11 +45,24 @@ function fixture() {
     price: { id: 'price', complete: true, totalPerPiece: 100 },
     from(table: string) {
       return {
+        update(values: { prod_status: string }) {
+          assert.equal(table, 'work_orders');
+          const filters: Record<string, unknown> = {};
+          return {
+            eq(key: string, value: unknown) { filters[key] = value; return this; },
+            select() {
+              const found = rows.filter(row => Object.entries(filters).every(([key, value]) => Reflect.get(row, key) === value));
+              found.forEach(row => Object.assign(row, values));
+              return { data: found };
+            },
+          };
+        },
         select(column: string) {
-          if (column === 'source_order_id') return { in: () => ({ not: () => ({ data: rows }) }) };
+          if (column.startsWith('source_order_id')) return { in: () => ({ not: () => ({ data: rows }) }) };
           return { eq(key: string, value: string) {
             if (table === 'work_orders') {
               if (key === 'id') return { single: () => ({ data: rows.find(row => row.id === value) }) };
+              if (column.includes('brand')) return { limit: () => ({ data: rows }) };
               return { data: rows };
             }
             assert.equal(key, 'work_order_id');
@@ -159,9 +172,9 @@ test('sync checks pricing before writing FINISHED', async () => {
   await assert.rejects(syncWorkOrderStatus('a'), /Harga Order Entry belum lengkap/);
 });
 
-test('a stale FINISHED sibling cannot trigger an invoice when finishing exceeds Kancing', async () => {
+test('a stale FINISHED sibling cannot trigger an invoice when finishing exceeds sewing', async () => {
   const state = fixture();
-  state.stages.finishing_records = 11;
+  state.stages.finishing_records = 12;
   assert.equal(await ensureInvoiceForProductionOrder('po', fallback), null);
   assert.deepEqual(state.created, []);
 });
@@ -172,5 +185,29 @@ test('consistent siblings retain ordered pcs and incomplete pricing blocks issua
   assert.equal(await ensureInvoiceForProductionOrder('po', fallback), null);
   state.price.complete = true;
   await ensureInvoiceForProductionOrder('po', fallback);
+  assert.deepEqual(state.created.map(row => row.pcsLinked), [20]);
+});
+test('Generate explains missing POS without billing the finished or planned quantity', async () => {
+  const state = fixture();
+  state.rows[0].quantity = 0;
+  state.rows[0].prod_status = 'PROGRESS';
+  const issues: string[] = [];
+  assert.equal(await backfillMissingInvoices(reason => issues.push(reason)), 0);
+  assert.match(issues.join(' '), /Qty POS/);
+  assert.equal(state.created.length, 0);
+});
+test('Generate rechecks stale PROGRESS only after POS and reports agree', async () => {
+  const state = fixture();
+  state.rows[1].prod_status = 'PROGRESS';
+  state.stages.finishing_records = 9;
+  assert.equal(await backfillMissingInvoices(), 0);
+  assert.equal(state.rows[1].prod_status, 'PROGRESS');
+  state.stages.finishing_records = 10;
+  state.price.complete = false;
+  assert.equal(await backfillMissingInvoices(), 0);
+  assert.equal(state.rows[1].prod_status, 'PROGRESS');
+  state.price.complete = true;
+  assert.equal(await backfillMissingInvoices(), 1);
+  assert.equal(state.rows[1].prod_status, 'FINISHED');
   assert.deepEqual(state.created.map(row => row.pcsLinked), [20]);
 });

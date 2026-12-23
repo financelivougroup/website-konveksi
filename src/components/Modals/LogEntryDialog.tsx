@@ -17,16 +17,15 @@ import { Field, FieldDescription, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { toOptions } from '@/components/selectOptions';
 import * as sewingRecordSvc from '@/services/sewingRecords';
-import * as kancingRecordSvc from '@/services/kancingRecords';
 import * as finishingRecordSvc from '@/services/finishingRecords';
 import type { LaporanKind, LaporanRow } from '@/lib/laporanCompute';
 
 /**
- * Dialog ubah satu baris log produksi (Sewing / Kancing / Finishing).
+ * Dialog ubah satu baris log produksi (Sewing / Finishing).
  *
  * Kenapa komponen baru, bukan salah satu dialog yang sudah ada: isi formulirnya
- * bergantung pada jenis log (label PIC berbeda — Penjahit / Pemasang /
- * Finisher — dan kolom qty-nya `qty_selesai` / `qty_kancing` / `qty_finishing`),
+ * bergantung pada jenis log (label PIC berbeda — Penjahit / Finisher — dan
+ * kolom qty-nya `qty_selesai` / `qty_finishing`),
  * sedangkan `AddClientDialog`, `AddVendorDialog`, dan `ExpenseDialog` semuanya
  * terikat pada tabelnya masing-masing. Yang dipakai ulang adalah seluruh
  * primitifnya: `Dialog` + `Label`/`Field` shadcn, dan komponen field rumah
@@ -106,17 +105,11 @@ export function LogEntryDialog({
             qtySelesai: qty,
             tanggalLaporan: form.tanggal,
           })
-        : kind === 'kancing'
-          ? await kancingRecordSvc.update(row.id, {
-              picKancing: form.pic,
-              qtyKancing: qty,
-              tanggalLaporan: form.tanggal,
-            })
-          : await finishingRecordSvc.update(row.id, {
-              picFinishing: form.pic,
-              qtyFinishing: qty,
-              tanggalImport: form.tanggal,
-            });
+        : await finishingRecordSvc.update(row.id, {
+            picFinishing: form.pic,
+            qtyFinishing: qty,
+            tanggalImport: form.tanggal,
+          });
 
     setSaving(false);
 
@@ -129,8 +122,7 @@ export function LogEntryDialog({
     onOpenChange(false);
   }
 
-  const title =
-    kind === 'jahit' ? 'Sewing' : kind === 'kancing' ? 'Pasang Kancing' : 'Finishing';
+  const title = kind === 'jahit' ? 'Sewing' : 'Finishing';
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!saving) onOpenChange(next); }}>

@@ -76,9 +76,8 @@ _Avoid_: Selesai Jahit, Finishing.
 Catatan jumlah pcs yang diselesaikan seorang penjahit pada tanggal kerja tertentu.
 _Avoid_: Target Jahit, pembayaran upah.
 
-**Pasang Kancing**:
-Tahap pekerjaan pemasangan kancing yang dicatat terpisah dari jahit dan finishing.
-_Avoid_: Setoran Jahit, Finishing.
+**Kancing**:
+Material aksesori di BOM. Jasa pemasangan dapat dicatat sebagai biaya, bukan tahap produksi, log, atau prasyarat Finishing.
 
 **Finishing**:
 Tahap penyelesaian fisik pakaian setelah pekerjaan sebelumnya, bukan status pembayaran order.

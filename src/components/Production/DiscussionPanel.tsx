@@ -28,8 +28,8 @@ import type { ProductionDiscussion } from '@/types/pipeline';
 // ===== Panel diskusi kartu Kanban =====
 //
 // Satu thread per kode produksi (`work_orders.product_note`), jadi panel ini
-// bisa dibuka dari kartu berstatus apa pun — Cutting, Sewing, Kancing,
-// Finishing, maupun Invoiced — dan isinya tetap percakapan yang sama.
+// bisa dibuka dari kartu berstatus apa pun — Cutting, Sewing, Finishing,
+// maupun Invoiced — dan isinya tetap percakapan yang sama.
 //
 // TIDAK ada tab per status variasi (permintaan user: "untuk diskusional
 // sendiri nggak perlu ada tab per status variasi"). Satu daftar pesan, diurut
@@ -46,7 +46,6 @@ import type { ProductionDiscussion } from '@/types/pipeline';
 const STAGE_BADGE: Record<StageKey, string> = {
   cutting: STAGE_META.cutting.tone,
   sewing: STAGE_META.sewing.tone,
-  kancing: STAGE_META.kancing.tone,
   finishing: STAGE_META.finishing.tone,
 };
 

@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deliveryView, shipmentLines, rights, validImage } from '../src/components/Delivery/model.ts';
+import { readFileSync } from 'node:fs';
+import { deliveryView, shipmentLines, rights, validImage, trackingView, shipmentReceipt } from '../src/components/Delivery/model.ts';
 
 const line = {
   woId: 'a', orderId: '1', code: 'PO-1', client: 'A', product: 'Dress', color: 'Blue', size: 'S',
-  address: 'Jl. A', plan: 10, cutting: 9, sewing: 8, kancing: 8, finished: 8, delivered: 6, received: 6,
+  address: 'Jl. A', plan: 10, cutting: 9, sewing: 8, finished: 8, delivered: 6, received: 6,
   available: 2, invoiceQty: 15, invoiceStatus: 'OPEN', paymentStatus: 'UNPAID', status: 'PARTIAL' as const, reason: null,
 };
 const second = { ...line, woId: 'b', size: 'XL', received: 9, delivered: 9, finished: 9, available: 0 };
@@ -31,7 +32,7 @@ test('reconciliation keeps sibling variations and counts invoice only once when 
   assert.equal(orders[0].invoiceQty, 15);
   assert.equal(orders[0].plan, 20);
   assert.equal(orders[0].canClose, false); // finished pcs still waiting to ship
-  const complete = { ...line, plan: 6, cutting: 6, sewing: 6, kancing: 6, finished: 6, available: 0, status: 'RECEIVED' as const };
+  const complete = { ...line, plan: 6, cutting: 6, sewing: 6, finished: 6, available: 0, status: 'RECEIVED' as const };
   const closedReady = deliveryView({ lines: [complete], shipments: [shipment] }).orders[0];
   assert.equal(closedReady.canClose, true);
   assert.equal(closedReady.needsReason, false);
@@ -74,4 +75,99 @@ test('physical dispatch is independent of optional receipt and reserved pieces',
   const done = {...line,received:0,delivered:8,available:0,status:'DELIVERED' as const};
   assert.equal(deliveryView({lines:[done],shipments:[shipped]}).orders[0].canClose,true);
   assert.equal(deliveryView({lines:[done],shipments:[{...shipped,dispatchedDate:null}]}).orders[0].canClose,false);
+});
+
+test('shipment receipt status distinguishes partial, full and legacy receipts', () => {
+  const partial = { ...shipment, id: 'p', receivedDate: null, lines: [
+    { ...line, note: '', qty: 6, received: 2 },
+    { ...line, woId: 'b', note: '', qty: 4, received: 0 },
+  ] };
+  assert.deepEqual(shipmentReceipt(partial), { total: 10, received: 2, status: 'partial' });
+  const full = { ...partial, lines: [
+    { ...line, note: '', qty: 6, received: 6 },
+    { ...line, woId: 'b', note: '', qty: 4, received: 4 },
+  ] };
+  assert.equal(shipmentReceipt(full).status, 'full');
+  const surplus = { ...partial, lines: [
+    { ...line, note: '', qty: 6, received: 10 },
+    { ...line, woId: 'b', note: '', qty: 4, received: 0 },
+  ] };
+  assert.equal(shipmentReceipt(surplus).status, 'partial');
+  const legacy = { ...shipment, id: 'l', receivedDate: '2026-12-02', lines: [
+    { ...line, received: undefined, note: '', qty: 6 },
+    { ...line, woId: 'b', received: undefined, note: '', qty: 4 },
+  ] };
+  assert.deepEqual(shipmentReceipt(legacy), { total: 10, received: 10, status: 'full' });
+  const byReceipts = { ...partial, lines: [
+    { ...line, received: undefined, note: '', qty: 6 },
+    { ...line, woId: 'b', received: undefined, note: '', qty: 4 },
+  ], receipts: [{ id: 'r', date: '2026-12-03', receiver: 'Ina', lines: [{ woId: 'a', qty: 3 }] }] };
+  assert.deepEqual(shipmentReceipt(byReceipts), { total: 10, received: 3, status: 'partial' });
+  const none = { ...shipment, id: 'n', receivedDate: null, lines: [{ ...line, received: undefined, note: '', qty: 6 }] };
+  assert.equal(shipmentReceipt(none).status, 'none');
+});
+
+test('tracking PO sums shortages per variation and counts only dispatched shipments as sent', () => {
+  const first = { ...line, ordered: 10, delivered: 0, received: 0, plan: 10 };
+  const second = { ...first, woId: 'b', size: 'L', ordered: 5 };
+  const empty = { ...other, ordered: null, delivered: 0, received: 0 };
+  const sent = {
+    ...shipment, id: 's1', number: 'SJ/202612/00009', date: '2026-12-01', dispatchedDate: '2026-12-01',
+    receiver: 'Ina', receivedDate: null,
+    lines: [{ ...first, note: '', qty: 8, received: 8 }, { ...second, note: '', qty: 7, received: 7 }],
+    receipts: [{ id: 'r1', date: '2026-12-03', receiver: 'Ina', lines: [{ woId: 'a', qty: 8 }, { woId: 'b', qty: 7 }] }],
+  };
+  const waiting = {
+    ...shipment, id: 's2', number: 'SJ/202612/00010', date: '2026-12-02', dispatchedDate: null,
+    receiver: null, receivedDate: null, lines: [{ ...first, note: '', qty: 2 }],
+  };
+  const tracking = { lines: [first, second, empty], shipments: [sent, waiting] };
+  const { orders } = trackingView(tracking);
+  assert.equal(orders.length, 2);
+  const po1 = orders.find(order => order.orderId === '1')!;
+  assert.equal(po1.ordered, 15);
+  assert.equal(po1.dispatched, 15);
+  assert.equal(po1.received, 15);
+  assert.equal(po1.notDispatched, 2);
+  assert.equal(po1.inTransit, 0);
+  assert.equal(po1.shortToClient, 2); // surplus on size L never offsets shortage on size S
+  const a = po1.variations.find(variation => variation.woId === 'a')!;
+  assert.equal(a.shipments.length, 2);
+  assert.equal(a.shipments[0].number, 'SJ/202612/00010');
+  assert.equal(a.shipments[0].dispatchedDate, null);
+  assert.equal(a.shipments[1].qty, 8);
+  assert.equal(a.shipments[1].receipts[0].date, '2026-12-03');
+  const po2 = orders.find(order => order.orderId === '2')!;
+  assert.equal(po2.ordered, null);
+  assert.equal(po2.notDispatched, null);
+  assert.equal(po2.shortToClient, null);
+  assert.equal(po2.shipments, 0);
+  assert.equal(po2.variations.length, 1);
+});
+
+test('tracking PO searches whole orders and scopes to one order without hiding shipment links', () => {
+  const first = { ...line, ordered: 10, delivered: 0, received: 0 };
+  const second = { ...first, woId: 'b', size: 'L', ordered: 5 };
+  const empty = { ...other, ordered: null, delivered: 0, received: 0 };
+  const sent = { ...shipment, id: 's1', number: 'SJ/202612/00009', date: '2026-12-01', dispatchedDate: '2026-12-01',
+    lines: [{ ...first, note: '', qty: 6, received: 2 }, { ...second, note: '', qty: 2, received: 2 }] };
+  const data = { lines: [first, second, empty], shipments: [sent] };
+  assert.deepEqual(trackingView(data, undefined, 'po-2').orders.map(order => order.orderId), ['2']);
+  assert.deepEqual(trackingView(data, undefined, '00009').orders.map(order => order.orderId), ['1']);
+  const scoped = trackingView(data, '1', 'po-2');
+  assert.equal(scoped.orders.length, 0);
+  assert.equal(trackingView(data, '1').orders[0].variations[0].shipments[0].qty, 6);
+  assert.equal(trackingView(data, '1').orders[0].variations[0].shipments[0].received, 2);
+});
+
+test('Delivery page exposes compact Surat Jalan / Tracking PO tabs and partial receipt action', () => {
+  const page = readFileSync(new URL('../src/pages/DeliveryPage.tsx', import.meta.url), 'utf8');
+  const tracking = readFileSync(new URL('../src/components/Delivery/TrackingPanel.tsx', import.meta.url), 'utf8');
+  assert.match(page, /TabsTrigger/);
+  assert.match(page, /Tracking PO/);
+  assert.match(page, /receivePartial/);
+  assert.match(page, /permissions\.write/);
+  assert.match(page, /MobilePageTitle/);
+  assert.match(tracking, /trackingView/);
+  assert.match(tracking, /Cari PO/);
 });

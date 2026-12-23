@@ -34,8 +34,8 @@ export function OrderLifecycleResult({ group, invoiced, canViewFinance }: { grou
     <h2 className="font-semibold">{canViewFinance && invoiced ? 'Invoice & pembayaran' : 'Hasil akhir produksi'}</h2>
     <p>{readiness.totalPcs.toLocaleString('id-ID')} pcs · {readiness.variationCount} variasi</p>
     <Card className={BOM_TABLE_CARD}><CardContent className={BOM_TABLE_CONTENT}>
-      <Table className={BOM_TABLE}><TableHeader><TableRow>{['Warna / Size', 'Qty', 'Cutting', 'Sewing', 'Kancing', 'Finishing'].map((label, index) => <TableHead key={label} className={index > 0 ? '!text-right' : undefined}>{label}</TableHead>)}</TableRow></TableHeader>
-        <TableBody>{group.workOrders.map(wo => <TableRow key={wo.id}><TableCell>{wo.warna} / {wo.size}</TableCell>{[wo.quantity, wo.cuttingTotal ?? 0, wo.sewingTotal ?? 0, wo.kancingTotal ?? 0, wo.finishingTotal ?? 0].map((qty, i) => <TableCell className="text-right tabular-nums" key={i}>{qty.toLocaleString('id-ID')}</TableCell>)}</TableRow>)}</TableBody>
+      <Table className={BOM_TABLE}><TableHeader><TableRow>{['Warna / Size', 'Qty', 'Cutting', 'Sewing', 'Finishing'].map((label, index) => <TableHead key={label} className={index > 0 ? '!text-right' : undefined}>{label}</TableHead>)}</TableRow></TableHeader>
+        <TableBody>{group.workOrders.map(wo => <TableRow key={wo.id}><TableCell>{wo.warna} / {wo.size}</TableCell>{[wo.quantity, wo.cuttingTotal ?? 0, wo.sewingTotal ?? 0, wo.finishingTotal ?? 0].map((qty, i) => <TableCell className="text-right tabular-nums" key={i}>{qty.toLocaleString('id-ID')}</TableCell>)}</TableRow>)}</TableBody>
       </Table>
     </CardContent></Card>
     {canViewFinance && <>

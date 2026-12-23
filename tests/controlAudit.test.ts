@@ -113,6 +113,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
 function createHarness(options: {
   owner?: boolean;
   auditResult?: { total: number; rows: AuditRowFixture[] };
+  auditHandler?: (input: Record<string, unknown>) => Promise<{ total: number; rows: AuditRowFixture[] }>;
   auditError?: string;
   periodError?: string;
   changeError?: string;
@@ -126,6 +127,7 @@ function createHarness(options: {
   const service = {
     readAudit: async (input: Record<string, unknown>) => {
       auditCalls.push(auditPayload(input));
+      if (options.auditHandler) return options.auditHandler(input);
       if (options.auditError) throw new Error(options.auditError);
       return options.auditResult ?? { total: rows.length, rows: rows.map(row => ({ ...row })) };
     },
@@ -273,6 +275,55 @@ test('activity log loads newest page one and sends date, user, action, search an
   h.render();
   assert.equal(h.auditCalls.at(-1)?.page, 1);
   assert.equal(h.auditCalls.at(-1)?.size, 25);
+});
+
+test('activity log search stays visible, keeps rows/pagination, ignores stale responses and restores on clear', async () => {
+  type Pending = { resolve: (value: { total: number; rows: AuditRowFixture[] }) => void };
+  const pending: Pending[] = [];
+  const h = createHarness({
+    auditHandler: () => new Promise(resolve => { pending.push({ resolve }); }),
+  });
+  let tree = h.render();
+  assert.equal(pending.length, 1, 'initial read is issued');
+  pending.shift()!.resolve({ total: 2, rows });
+  await tick();
+  tree = h.render();
+  assert.equal(tableRows(tree).length, 2);
+  assert.equal(text(tree).includes('Memuat'), false);
+
+  const search = byId(tree, 'Input', 'audit-query');
+  typeInto(search, 'Sari');
+  tree = h.render();
+  assert.equal(h.auditCalls.at(-1)?.query, 'Sari');
+  assert.equal(byId(tree, 'Input', 'audit-query').props.id, 'audit-query', 'search input stays mounted (focus kept)');
+  assert.equal(tableRows(tree).length, 2, 'previous rows remain while search request is pending');
+  assert.equal(text(tree).includes('Memuat'), false, 'no loading text while searching');
+  assert.ok(byType(tree, 'Loader2').length >= 1, 'subtle pending icon is shown');
+  assert.equal(byType(tree, 'PageFooter')[0].props.total, 2, 'pagination total is preserved while pending');
+
+  typeInto(search, 'Budi');
+  tree = h.render();
+  assert.equal(h.auditCalls.at(-1)?.query, 'Budi');
+  const stale = pending.shift()!;
+  const latest = pending.shift()!;
+  stale.resolve({ total: 1, rows: [rows[0]] });
+  await tick();
+  tree = h.render();
+  assert.equal(tableRows(tree).length, 2, 'stale response is ignored');
+  latest.resolve({ total: 1, rows: [rows[1]] });
+  await tick();
+  tree = h.render();
+  assert.deepEqual(tableRows(tree).map(row => row.split(' | ')[1]), ['Budi']);
+
+  typeInto(byId(tree, 'Input', 'audit-query'), '');
+  tree = h.render();
+  assert.equal(h.auditCalls.at(-1)?.query, '');
+  assert.equal(tableRows(tree).length, 1, 'clearing keeps previous result visible while pending');
+  assert.equal(text(tree).includes('Memuat'), false, 'no loading text while clearing');
+  pending.shift()!.resolve({ total: 2, rows });
+  await tick();
+  tree = h.render();
+  assert.deepEqual(tableRows(tree).map(row => row.split(' | ')[1]), ['Sari', 'Budi'], 'clearing restores all rows');
 });
 
 test('audit detail shows only changed before/after fields and treats create as all-after', async () => {

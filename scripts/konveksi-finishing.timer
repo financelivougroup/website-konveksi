@@ -1,0 +1,8 @@
+[Unit]
+Description=Check Konveksi committed finishing reports
+[Timer]
+OnStartupSec=15s
+OnUnitInactiveSec=45s
+AccuracySec=2s
+[Install]
+WantedBy=timers.target

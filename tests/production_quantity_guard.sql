@@ -11,13 +11,12 @@ BEGIN
   SET LOCAL ROLE authenticated;
   INSERT INTO public.cutting_records(id,work_order_id,total_cutting) VALUES(w,w,100);
   INSERT INTO public.sewing_records(id,work_order_id,qty_selesai) VALUES(w,w,80);
-  INSERT INTO public.kancing_records(id,work_order_id,qty_kancing,pic_kancing,tgl_laporan) VALUES(w,w,65,'test',current_date);
+  INSERT INTO public.finishing_records(id,work_order_id,qty_finishing) VALUES(w,w,65);
   BEGIN
-    INSERT INTO public.kancing_records(id,work_order_id,qty_kancing,pic_kancing,tgl_laporan) VALUES(w||'over',w,16,'test',current_date);
+    INSERT INTO public.finishing_records(id,work_order_id,qty_finishing) VALUES(w||'over',w,16);
     RAISE EXCEPTION 'accepted 16 with 15 remaining';
   EXCEPTION WHEN check_violation THEN IF SQLERRM <> 'PRODUCTION_QTY_EXCEEDED' THEN RAISE; END IF; END;
-  INSERT INTO public.kancing_records(id,work_order_id,qty_kancing,pic_kancing,tgl_laporan) VALUES(w||'rest',w,15,'test',current_date);
-  INSERT INTO public.finishing_records(id,work_order_id,qty_finishing) VALUES(w,w,80);
+  INSERT INTO public.finishing_records(id,work_order_id,qty_finishing) VALUES(w||'rest',w,15);
   BEGIN
     UPDATE public.finishing_records SET qty_finishing=81 WHERE id=w;
     RAISE EXCEPTION 'accepted finish over';
@@ -31,7 +30,7 @@ BEGIN
     SET CONSTRAINTS ALL IMMEDIATE;
     RAISE EXCEPTION 'accepted orphaned next stage';
   EXCEPTION WHEN check_violation THEN IF SQLERRM <> 'PRODUCTION_QTY_EXCEEDED' THEN RAISE; END IF; END;
-  SELECT sum(qty_kancing) INTO n FROM public.kancing_records WHERE work_order_id=w;
+  SELECT sum(qty_finishing) INTO n FROM public.finishing_records WHERE work_order_id=w;
   IF n IS DISTINCT FROM 80 THEN RAISE EXCEPTION 'bad readback'; END IF;
   RESET ROLE;
   SET CONSTRAINTS ALL IMMEDIATE;

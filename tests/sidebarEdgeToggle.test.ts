@@ -52,7 +52,41 @@ test('module items live in a floating popover primitive, not a sidebar panel', (
   assert.match(navMain, /text-\[13px\]/);
 });
 
-test('mobile keeps its separate sidebar opener', () => {
+test('mobile opener is the page title, not a standalone h-11 bar', () => {
   const app = read('../src/App.tsx');
-  assert.match(app, /<header[^>]*md:hidden[^>]*>\s*<SidebarTrigger\s*\/>/);
+  assert.doesNotMatch(app, /<header[^>]*md:hidden/);
+  assert.doesNotMatch(app, /<SidebarTrigger\b/);
+  assert.doesNotMatch(app, /import \{[^}]*\bSidebarTrigger\b/);
+  assert.match(app, /<MobilePageTitleProvider>/);
+  assert.match(app, /<MobilePageTitleFallback\s*\/>/);
+});
+
+test('mobile page title is an accessible shadcn button with a small chevron', () => {
+  const title = read('../src/components/Layout/MobilePageTitle.tsx');
+  assert.match(title, /from '@\/components\/ui\/button'/);
+  assert.match(title, /<Button\b/);
+  assert.match(title, /type="button"/);
+  assert.match(title, /ChevronDown/);
+  assert.match(title, /aria-haspopup="dialog"/);
+  assert.match(title, /aria-expanded=\{context\.openMobile\}/);
+  assert.match(title, /onClick=\{context\.toggleSidebar\}/);
+  // Desktop tidak berubah: hanya teks judul, tanpa tombol.
+  assert.match(title, /if \(!context \|\| !context\.isMobile\) return <>\{children\}<\/>;/);
+  // Aman dirender di luar provider (harness/test).
+  assert.match(title, /createContext<MobilePageTitleContextValue \| null>\(null\)/);
+});
+
+test('fallback row only shows when no page title is mounted', () => {
+  const title = read('../src/components/Layout/MobilePageTitle.tsx');
+  assert.match(title, /if \(!context \|\| !context\.isMobile \|\| context\.titleCount > 0\) return null;/);
+  assert.match(title, /data-mobile-title-fallback=""/);
+  assert.match(title, /registerTitle/);
+  const provider = read('../src/components/Layout/MobilePageTitle.tsx');
+  assert.match(provider, /useSidebar\(\)/);
+  assert.match(provider, /toggleSidebar/);
+});
+
+test('ProductionMonitoring puts MobilePageTitle inside its existing h1', () => {
+  const page = read('../src/pages/ProductionMonitoring.tsx');
+  assert.match(page, /<h1[^>]*><MobilePageTitle>Production Order<\/MobilePageTitle><\/h1>/);
 });

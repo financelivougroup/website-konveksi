@@ -50,6 +50,22 @@ export function canApproveProductionReceipt(
   return stage === 'RECEIVE' && role != null && PRODUCTION_APPROVAL_ROLES.includes(role);
 }
 
+/** A Request may only enter Costing after its material sourcing was saved complete. */
+export function requestMaterialsIncomplete(rows: readonly {
+  materialId: string;
+  unit: string;
+  qtyPerPiece: number | null;
+  providedBy: string | null;
+  sizeRates?: readonly { size: string; qtyPerPiece: number }[];
+}[]): boolean {
+  if (rows.length === 0) return true;
+  return rows.some(row => !row.materialId.trim()
+    || !row.unit.trim()
+    || (row.providedBy !== 'CLIENT' && row.providedBy !== 'KONVEKSI')
+    || row.qtyPerPiece == null || !(row.qtyPerPiece > 0)
+    || (row.sizeRates?.some(rate => !(rate.qtyPerPiece > 0)) ?? false));
+}
+
 /**
  * Server refusal → sentence the board shows as-is.
  *
@@ -60,6 +76,12 @@ export function productionAdvanceErrorMessage(message: string | null | undefined
   const raw = message?.trim() ?? '';
   if (/SAMPLE_REQUIRED|SAMPLE_IDENTITY_MISMATCH|INELIGIBLE_SAMPLE/.test(raw)) {
     return 'Pilih dan simpan sample Completed yang sesuai sebelum Costing.';
+  }
+  if (raw.includes('REQUEST_MATERIALS_REQUIRED')) {
+    return 'Lengkapi sumber material Request (penyedia dan Qty/pcs lebih dari 0) sebelum Costing.';
+  }
+  if (raw.includes('ORDER_REQUEST_STAGE_REQUIRED')) {
+    return 'Order hanya dapat diubah selama tahap Request.';
   }
   if (raw.includes('INCOMPLETE_PLANS')) {
     return 'Qty Planning belum lengkap. Isi Qty Planning lebih dari 0 untuk setiap variasi, lalu coba lagi.';
@@ -89,7 +111,7 @@ export const prepareAdvanceErrorMessage = productionAdvanceErrorMessage;
 export function legacyProductionBoardStage(group: KanbanGroup, preparation?: ProductionBoardPreparation): ProductionLifecycleStage {
   // The server alone can confirm delivery eligibility or explicit closure.
   if (group.status === 'FINISHED' || group.status === 'INVOICED') return 'PROGRESS';
-  if (group.workOrders.some(wo => (wo.sewingTotal ?? 0) > 0 || (wo.kancingTotal ?? 0) > 0 || (wo.finishingTotal ?? 0) > 0)) return 'PROGRESS';
+  if (group.workOrders.some(wo => (wo.sewingTotal ?? 0) > 0 || (wo.finishingTotal ?? 0) > 0)) return 'PROGRESS';
   if (group.workOrders.some(wo => (wo.cuttingTotal ?? 0) > 0)) return 'CUTTING';
   // A saved order keeps a preparation snapshot from the moment it is written,
   // before any Work Order exists. Without Work Orders the order is still a

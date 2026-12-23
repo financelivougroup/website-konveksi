@@ -116,7 +116,9 @@ export function ExpenseDialog({
   onOpenChange,
   onSaved,
 }: ExpenseDialogProps) {
-  const isEdit = initial !== null && initial.id > 0 && !initial.approvalId && !readOnly;
+  // Baris yang berasal dari approval hanya boleh diubah owner; aturan itu
+  // ditegakkan trigger `guard_validated_expense`, bukan disembunyikan di sini.
+  const isEdit = initial !== null && initial.id > 0 && !readOnly;
 
   const [selection, setSelection] = useState<CategorySelection>(() =>
     initial

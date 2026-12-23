@@ -53,6 +53,21 @@ test('wrong marker field is rejected rather than silently stripped', async () =>
   await assert.rejects(async () => service.save({ ...input, marker: { allowanceMetresPerLayer: 1 } }));
   assert.equal(calls.length, 0);
 });
+test('names-only sampling snapshot lines accept null or omitted quantity', async () => {
+  const snapshot = {
+    source: { clientId: '1', requestId: id, attemptId: id, bomRevision: 1 },
+    sampleCode: 'SMP-1', requestRevision: 1, materialSource: 'CLIENT',
+    lines: [
+      { id: 'a', materialId: 'Katun', quantity: null, unit: 'm' },
+      { id: 'b', materialId: 'Label', unit: 'pcs' },
+    ],
+    confirmation: { recordedBy: id, recordedAt: '2026-01-01T00:00:00+00:00', clientReportedDate: '2026-01-01', note: 'ok', evidenceRef: null },
+  };
+  const { service } = harness(() => ({ ...record, snapshot }));
+  const result = await service.get('PO-1') as { snapshot: { lines: unknown[] } };
+  assert.equal(result.snapshot.lines.length, 2);
+});
+
 test('backend unavailable remains an error, not fixture fallback', async () => {
   const failure = { code: 'PGRST202', message: 'RPC not deployed' };
   const { service } = harness(() => null, failure);

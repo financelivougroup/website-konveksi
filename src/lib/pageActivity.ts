@@ -1,6 +1,6 @@
 import { sidebarModules } from '../data/navigation.ts';
 
-const stages = ['cutting_records','sewing_records','kancing_records','finishing_records'];
+const stages = ['cutting_records','sewing_records','finishing_records'];
 const prices = ['production_order_prices','production_order_price_components','register_harga','kpi_price_versions'];
 const clients = ['register_client','register_penjahit','vendors'];
 const orders = ['production_orders','production_order_variations','work_orders'];
@@ -9,7 +9,7 @@ const targets = ['target_jahit','target_jahit_detail','target_biaya'];
 const payments = ['invoices','invoice_payments','payments'];
 const scopes: Record<string,string[]> = {
   'production-monitoring':[...orders,...stages,...prices,...receipts], 'order-entry':orders,'production-data':orders,
-  'planning-produksi':['planning_produksi'], 'sewing-entry':['sewing_records'], 'kancing-entry':['kancing_records'],
+  'planning-produksi':['planning_produksi'], 'sewing-entry':['sewing_records'],
   'finishing-entry':['finishing_records'],'selesai-jahit':['selesai_jahit'],'register-jahit':['sewing_records'],
   'qr-operator':['qr_operator_batch_approvals','qr_operator_enrolled_orders',...stages],
   'receive-barang':receipts, delivery:['delivery_notes','delivery_items','delivery_closures','delivery_logistics'],

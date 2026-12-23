@@ -197,3 +197,19 @@ test('a missing RPC (transport error) is surfaced, never converted to an empty s
   assert.equal((await h.service.list(3)).error, error);
   assert.equal(h.calls.length, 1);
 });
+
+test('listForOrderEntry keeps attempt id and Product ID for V2 identity linking', async () => {
+  const h = harness([serverRow]);
+  const result = await h.service.listForOrderEntry();
+  assert.equal(result.error, null);
+  assert.deepEqual(plain(h.calls), [{ name: 'master_product_list', args: { p_client_id: null } }]);
+  assert.deepEqual(plain(result.data), [{
+    id: 7,
+    client_id: 3,
+    kode_produk: 'P001',
+    product_id: 'P001',
+    nama_produk: 'Kemeja Linen',
+    foto_url: null,
+    sampling_attempt_id: ATTEMPT,
+  }]);
+});

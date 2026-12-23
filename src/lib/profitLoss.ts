@@ -231,6 +231,40 @@ export function buildCategoryBreakdown(
 }
 
 /**
+ * Baris tabel tab "Kategori".
+ *
+ * `income`, `profit`, dan `margin` SENGAJA `null`: `invoices` tidak punya
+ * kategori, jadi tidak ada pendapatan yang bisa diatribusikan ke kategori
+ * biaya. Sebelumnya halaman mengalokasikan total pemasukan pro-rata mengikuti
+ * porsi biaya — hasilnya setiap kategori selalu bermargin sama dengan margin
+ * total, angka yang tampak nyata padahal sintetis. `null` dirender sebagai
+ * "—" supaya ketiadaan data terlihat, bukan dikarang.
+ */
+export interface ProfitLossCategoryRow {
+  name: string;
+  income: null;
+  expense: number;
+  profit: null;
+  margin: null;
+  count: number;
+  subs: SubCategoryRow[];
+}
+
+export function buildCategoryRows(
+  expenses: readonly ProfitLossExpenseInput[],
+): ProfitLossCategoryRow[] {
+  return buildCategoryBreakdown(expenses).map((main) => ({
+    name: main.name,
+    income: null,
+    expense: main.total,
+    profit: null,
+    margin: null,
+    count: main.count,
+    subs: main.subs,
+  }));
+}
+
+/**
  * Margin profit dalam persen, dibulatkan ke satu desimal.
  *
  * Mengembalikan `null` bila income 0 — bukan 0% dan bukan 100%. Pembagian

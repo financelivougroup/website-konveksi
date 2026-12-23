@@ -72,8 +72,7 @@ test('tab sewing dipetakan ke jenis laporan jahit, bukan sewing', () => {
   assert.equal(LAPORAN_KIND_BY_TAB.sewing, 'jahit');
 });
 
-test('kancing dan finishing dipetakan apa adanya', () => {
-  assert.equal(LAPORAN_KIND_BY_TAB.kancing, 'kancing');
+test('finishing dipetakan apa adanya', () => {
   assert.equal(LAPORAN_KIND_BY_TAB.finishing, 'finishing');
 });
 
@@ -230,14 +229,6 @@ test('jahit membaca field jahit', () => {
   assert.equal(rows[0].qty, 50);
   assert.equal(rows[0].tanggal, '2026-09-05');
   assert.equal(rows[0].imageName, 'jahit.jpg');
-});
-
-test('kancing membaca field kancing', () => {
-  const rec = { id: 'k1', workOrderId: 'wo-1', workCode: 'WC-1', picKancing: 'Ani', qtyKancing: 12, tanggalLaporan: '2026-09-07', inputAt: '2026-09-07T10:00:00Z' };
-  const rows = buildLogRows('kancing', [rec], WOS, '');
-  assert.equal(rows[0].pic, 'Ani');
-  assert.equal(rows[0].qty, 12);
-  assert.equal(rows[0].imageName, '');
 });
 
 test('finishing jatuh ke inputBy dan syncedAt saat field utamanya kosong', () => {

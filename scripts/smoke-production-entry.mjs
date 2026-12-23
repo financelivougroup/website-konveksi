@@ -7,7 +7,7 @@ const root = process.cwd();
 const outdir = path.join(root, '.scratch', 'production-entry-preview');
 mkdirSync(outdir, { recursive: true });
 const stub = path.join(root, 'scripts/stubs/production-entry.ts');
-const services = ['workOrders', 'cuttingRecords', 'sewingRecords', 'kancingRecords', 'finishingRecords', 'registerPenjahit'];
+const services = ['workOrders', 'cuttingRecords', 'sewingRecords', 'finishingRecords', 'registerPenjahit'];
 await build({
   entryPoints: [path.join(root, 'scripts/production-entry-preview.tsx')], bundle: true,
   format: 'esm', platform: 'browser', target: 'es2022', outfile: path.join(outdir, 'app.js'), jsx: 'automatic',

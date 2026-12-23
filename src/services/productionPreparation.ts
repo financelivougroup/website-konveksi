@@ -25,7 +25,7 @@ const snapshot = z.strictObject({
   source: z.strictObject({ clientId: text, requestId: uuid, attemptId: uuid, bomRevision: integer.positive() }),
   sampleCode: text, requestRevision: integer,
   materialSource: z.enum(['CLIENT', 'KONVEKSI']).nullable().default(null),
-  lines: z.array(z.strictObject({ id: text, category: text.optional(), materialId: text, quantity: z.number().positive(), unit: text })).nonempty(),
+  lines: z.array(z.strictObject({ id: text, category: text.optional(), materialId: text, quantity: z.number().positive().nullable().optional(), unit: text })).nonempty(),
   confirmation: z.strictObject({ recordedBy: uuid, recordedAt: z.iso.datetime({ offset: true }), clientReportedDate: date, note: z.string(), evidenceRef: z.string().nullable() }),
 });
 export const preparationSchema = z.strictObject({

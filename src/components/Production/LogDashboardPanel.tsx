@@ -20,7 +20,7 @@ import {
 } from '@/lib/laporanCompute';
 import type { KanbanGroup } from '@/lib/kanban';
 
-// Panel dashboard kanan untuk tab log (Sewing / Kancing / Finishing).
+// Panel dashboard kanan untuk tab log (Sewing / Finishing).
 //
 // Dipanen dari LaporanReportPage: KPI dan slicer.
 // TIDAK mengambil datanya sendiri — work order dan catatan log sudah dimuat

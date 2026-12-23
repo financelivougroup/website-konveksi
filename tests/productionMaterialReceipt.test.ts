@@ -163,8 +163,8 @@ test('save rejects a malformed response and accepts a minimal order acknowledgem
 function dialogDrafts() {
   const ast = ts.createSourceFile('dialog.tsx', dialogSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const names = [
-    'defaultMaterialProvidedBy',
     'newSourcingRow',
+    'positiveRate',
     'sourcingRowsFromBom',
     'sourcingRowsFromServer',
     'updateSourcingRow',
@@ -236,7 +236,7 @@ test('the Request dialog renders one sourcing table and no price or receipt cont
   assert.doesNotMatch(dialogSource, /<TableHead[^>]*>Harga satuan</);
   assert.match(dialogSource, /unitPrice: row\.unitPrice == null/);
   assert.match(dialogSource, /Tambah material lain/);
-  assert.match(dialogSource, /const sourcingEditable = !readOnly && \(EDIT_ANY_STAGE \|\| isNewOrder \|\| \(sourcingStage === 'REQUEST' && detail\?\.canEdit === true\)\)/);
+  assert.match(dialogSource, /const sourcingEditable = !readOnly && !isNewOrder && detail\?\.canEdit === true && sourcingStageIsRequest/);
   assert.match(dialogSource, /persistMaterialSourcing\(data\.id\)/);
   // Receipt capture moved to the Receive step; saving a Request must not send it.
   assert.doesNotMatch(dialogSource, /persistMaterialReceipt/);
@@ -259,16 +259,21 @@ test('Request distinguishes shipment from the per-piece BOM and receipt', () => 
   assert.match(dialogSource, /materialRequirement\(row.qtyPerPiece, materialPlan\)/);
 });
 
-test('sample M seeds only M; manual S/L are saved once and reopen by size', () => {
+test('BOM preload is names-only; manual per-size rates save and reopen by size', () => {
   const drafts = dialogDrafts();
   const [cloth, label] = drafts.sourcingRowsFromBom([
-    {materialId:'Cotton',category:'FABRIC',unit:'m',quantity:1.5},
-    {materialId:'Tag',category:'LABEL BRAND',unit:'pcs',quantity:1},
-  ], ' m ');
+    {materialId:'Cotton',category:'FABRIC',unit:'m'},
+    {materialId:'Tag',category:'LABEL BRAND',unit:'pcs'},
+  ]);
   const sizes = ['S','M','L'];
-  assert.deepEqual(sizes.map(size => drafts.rateForSize(cloth,size)), ['', '1.5', '']);
+  assert.deepEqual(sizes.map(size => drafts.rateForSize(cloth,size)), ['', '', '']);
+  cloth.providedBy = 'CLIENT';
+  cloth.qtyPerPiece = '1.5';
+  label.providedBy = 'KONVEKSI';
+  label.qtyPerPiece = '1';
+  cloth.sizeRates = [];
   assert.match(drafts.materialSourcingPayload([cloth],sizes).error, /size S/);
-  cloth.sizeRates = [{size:'S',qtyPerPiece:'1,2'}, {size:'L',qtyPerPiece:'1.725'}];
+  cloth.sizeRates = [{size:'S',qtyPerPiece:'1,2'}, {size:'M',qtyPerPiece:'1.5'}, {size:'L',qtyPerPiece:'1.725'}];
   const saved = drafts.materialSourcingPayload([cloth,label],sizes);
   assert.equal(saved.error,null);
   assert.equal(saved.rows[1].sizeRates,undefined);

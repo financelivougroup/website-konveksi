@@ -1,7 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import { createElement } from 'react';
 import SewingEntryForm from '@/pages/SewingEntryForm';
-import KancingEntryForm from '@/pages/KancingEntryForm';
 import FinishingEntryForm from '@/pages/FinishingEntryForm';
 import { calls, syncCalls, fetchCalls, setFailNext, defaultUpstreamRecords, eligibilityFixture } from './stubs/production-entry';
 import type { WorkOrder } from '@/types/pipeline';
@@ -26,12 +25,10 @@ if (mode === 'long') {
   orders[0].clientProductionCode = 'CLIENT'.repeat(30);
 }
 const ownEmpty = stage === 'sewing' ? { existingSewingRecords: [] }
-  : stage === 'kancing' ? { existingKancingRecords: [] } : { existingFinishingRecords: [] };
+  : { existingFinishingRecords: [] };
 const eligibilityRecords = stage === 'sewing'
   ? { existingCuttingRecords: eligibilityFixture.cuttingRecords, existingSewingRecords: eligibilityFixture.sewingRecords }
-  : stage === 'kancing'
-    ? { existingSewingRecords: eligibilityFixture.sewingRecords, existingKancingRecords: eligibilityFixture.kancingRecords }
-    : { existingKancingRecords: eligibilityFixture.kancingRecords, existingFinishingRecords: eligibilityFixture.finishingRecords };
+  : { existingSewingRecords: eligibilityFixture.sewingRecords, existingFinishingRecords: eligibilityFixture.finishingRecords };
 // Undefined record props exercise real fetch/loading/retry. [] is an authoritative collection,
 // including the empty upstream case with otherwise usable WOs. No eligibility helper is stubbed.
 const props = mode === 'eligibility' ? { workOrders: eligibilityFixture.orders, ...eligibilityRecords }
@@ -39,9 +36,8 @@ const props = mode === 'eligibility' ? { workOrders: eligibilityFixture.orders, 
   : mode === 'error' || mode === 'loading' ? { workOrders: orders }
   : mode === 'empty' ? { workOrders: orders, ...ownEmpty,
       ...(stage === 'sewing' ? { existingCuttingRecords: [] }
-        : stage === 'kancing' ? { existingSewingRecords: [] } : { existingKancingRecords: [] }) }
+        : { existingSewingRecords: [] }) }
   : { workOrders: orders, ...defaultUpstreamRecords(orders, stage) };
 const root = createRoot(document.getElementById('root')!);
 if (stage === 'finishing') root.render(createElement(FinishingEntryForm, props));
-else if (stage === 'kancing') root.render(createElement(KancingEntryForm, props));
 else root.render(createElement(SewingEntryForm, props));

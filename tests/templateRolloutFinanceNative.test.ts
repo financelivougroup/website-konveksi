@@ -178,10 +178,13 @@ test('RegisterProduct: kode tetap mono, tanggal tabular, kedua tampilan membuka 
   assert.match(registerProduct, /<strong>\{row\.product\}<\/strong>/);
 });
 
-test('RegisterMaterial: badge status aktif/nonaktif dan tombol edit dipertahankan', () => {
-  assert.match(registerMaterial, /row\.active \? 'Aktif' : 'Nonaktif'/, 'badge status dipertahankan');
-  assert.match(registerMaterial, /aria-label=\{`Edit \$\{row\.materialId\}`\}/, 'tombol edit dipertahankan');
-  assert.match(registerMaterial, /\{row\.materialId\}/, 'Material ID tetap ditampilkan');
+test('RegisterMaterial: ledger pembelian tanpa Material ID, tombol edit, atau filter nonaktif', () => {
+  assert.doesNotMatch(registerMaterial, /^Material ID/, 'kolom Material ID dihapus');
+  assert.doesNotMatch(registerMaterial, /row\.active \? 'Aktif' : 'Nonaktif'/, 'badge status katalog tidak dipakai lagi');
+  assert.doesNotMatch(registerMaterial, /aria-label=\{`Edit \$\{row\.materialId\}`\}/, 'tombol edit katalog dihapus');
+  assert.doesNotMatch(registerMaterial, /Tambah Material/, 'tombol tambah manual dihapus');
+  assert.match(registerMaterial, /Terpakai Qty/, 'kolom terpakai ditampilkan');
+  assert.match(registerMaterial, /Sisa Nilai/, 'kolom sisa ditampilkan');
 });
 
 test('Pancake: kedua tabel native template FINAL manual, PageFooter server pagination utuh', () => {

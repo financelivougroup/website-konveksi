@@ -8,7 +8,7 @@ The system is designed around two conceptual modules:
 1. **Production Module** (master/planning) — where inventory staff creates production orders.
 2. **Konveksi Module** (execution pipeline) — where orders flow through Cutting → Sewing → Finishing → Invoicing.
 
-Each work order carries two independent status axes: **production status** (physical progress) and **invoice status** (financial progress). Pasang Kancing is recorded as its own stage alongside Sewing and Finishing; stage tabs are not production-status names.
+Each work order carries two independent status axes: **production status** (physical progress) and **invoice status** (financial progress). Finishing follows Sewing directly; stage tabs are not production-status names.
 
 ## Documentation Map
 
@@ -72,14 +72,14 @@ Dependency/script versions follow `package.json` and `package-lock.json`; exact 
 
 ### Production Monitoring
 - Sidebar label: **Production Order**; implementation remains `ProductionMonitoring.tsx`.
-- Tabs: **ALL · Cutting · Sewing · Kancing · Finishing**. ALL switches between Kanban and List.
+- Tabs: **ALL · Cutting · Sewing · Finishing**. ALL switches between Kanban and List.
 - Four production statuses: **NEW · PROGRESS · FINISHED · INVOICED**; they are separate from invoice status and variation-stage badges.
 - One Kanban card groups variations of a Kode Produksi Konveksi. The card follows the **least advanced** variation; total qty still includes all variations (ADR-0003).
 - Kanban includes drag/drop handling; it is not accurately described as a seven-column read-only board.
 - **Known discrepancy:** `deriveStatus` requires Cutting > 0 while variation COMPLETED requires all four stage totals >= qty. This audit records the difference without silently changing business logic.
 
 ### Production Entry Forms
-- Sewing, Pasang Kancing and Finishing have separate forms using existing shadcn components and service boundaries.
+- Sewing and Finishing have separate forms using existing shadcn components and service boundaries.
 - Selection is based on upstream-stage balance versus already-recorded output, not legacy `SEWING_IN_PROGRESS` eligibility alone.
 - Work Order/variation context shows available quantities; source helpers and server behavior govern eligibility, not descriptive status labels.
 
@@ -94,7 +94,7 @@ Dependency/script versions follow `package.json` and `package-lock.json`; exact 
 ### Data Modules (via sidebar)
 | Module | Status | Description |
 |---|---|---|
-| Production Order (Production Monitoring) | Active | ALL Kanban/List plus Cutting, Sewing, Kancing and Finishing tabs |
+| Production Order (Production Monitoring) | Active | ALL Kanban/List plus Cutting, Sewing and Finishing tabs |
 | Master Data Product | Read-only | Product catalog (sync flag, Supabase planned) |
 | Raw Product Monitoring | Read-only | Fabric stock levels with status, priorities |
 | Master Data Import | Read-only | Supplier import log |
@@ -164,6 +164,24 @@ Dependency/script versions follow `package.json` and `package-lock.json`; exact 
 - No local server is started by documentation maintenance; request a run when real-app verification is needed.
 
 ## Latest Progress
+
+- Register Design Penjahit integrated in Planning Produksi, no simulation tab. Local migration 20261223105310 gates sewing on approved design and matching current Jakarta-month PO. Seed real qualifications and approved plans before operational use. Rollback SQL passed; browser checked two photo previews and dialog widths 1280/390 (no persisted submission); 57 targeted tests passed.
+
+- Expense/Procurement ApprovalDetail: grouped label/value rows with helper text, compact 38px values and 10px row gaps on desktop, stacked 36px values on phones. Local browser check at 1440 and 390px, 14 detail/page tests passed. Approval logic unchanged.
+
+- Sampling → Production intake (local): new BOM lines store category/name and derived unit, quantity null. Create New Order requires sample and positive variation plans, omits sourcing. Reopen Request to enter rates and actual suppliers; Costing requires saved complete sourcing. Local migration 20261223074632, rollback probes order_entry_request.sql and request_materials_after_intake.sql passed. Browser checked Create, not a persisted browser save.
+
+- Atur Akses: centered toolbar and matrix with fluid desktop margins, equal Hide/View/Edit segments and 7px horizontal cell padding. Checked in the local app at 1920, 1440, 1280 and 390px. No access rules changed.
+
+### 2026-12-23 — Mobile navigation, access matrix and partial receipt tracking
+
+- Mobile dashboard titles open the existing navigation Sheet; no dedicated toolbar. Production Order and Planning navigation checked at 390px. Atur Akses now uses the white Staff/Role matrix, Owner locked, full permission distinct in details. Verified local role toggle/cancel and staff list without persisting permission changes.
+- Local migration `20261223040849_delivery_partial_receipts.sql`: client target from `production_order_variations.quantity`, per-slip/WO partial receipts with locked updates, authorized readback and legacy full acceptance compatibility. `supabase/tests/delivery_partial_receipts.sql` rollback verified two slips, partial, final, retry, excess and forbidden writes. No production rollout.
+
+### 2026-12-23 — Retire the Kancing production stage
+
+- Sewing → Finishing directly. Retain Kancing as a BOM material and preserve the price component. Historical entries below describe the retired workflow.
+- `20261223024256_retire_kancing_stage.sql` applied via local MCP after backup and rollback rehearsal. Removed 277 stage records, station grants, old quantity dependencies, enrollment flag and archived raw column. No live rollout. Checked exact remaining quantity, excess denial, missing Sewing denial, delivery and unaffected invoice/WO totals. Rehearse separately against other schemas; never discard QR evidence or discussions.
 
 - **Target Jahit / Bonus Target live**: `konveksi-target-DazpJF4o` (App-CRW2RSuu) + `202612220002_target_bonus_scope.sql`. Staff scoped via private target_staff_links and RLS; never trust legacy profiles.orang_id. Leader scoped via built-in membership; supervisor/finance/owner see team, inventory denied. Four exact live links. Pending owner confirmation: azrul, asmeriani_bulolo, ince. Expense MANPOWER / BONUS ledger feeds paid history, PAYMENT→RECEIVE date or entry date fallback. Actual role checks via live MCP rollback; public login shell and release hashes verified, no interactive signed-in acceptance yet. Includes Planning layout, grouped expense request, Data Pancake scroll and approval cards. Previous root konveksi-987b532-prod; private DB and edge backups on live host.
 

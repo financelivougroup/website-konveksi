@@ -3,6 +3,7 @@ import { Sidebar, useSidebar } from '@/components/ui/sidebar';
 import { TeamSwitcher } from './TeamSwitcher';
 import { NavMain } from './NavMain';
 import { NavRail } from './NavRail';
+import { CostingNotice } from '@/components/Control/CostingNotice';
 import { NavUser } from './NavUser';
 import { entryForModule, findModule, visibleModules, moduleForView, type SidebarModuleId } from '@/data/navigation';
 import type { ModuleId } from '@/types';
@@ -86,7 +87,12 @@ export function AppSidebar({
           qrOperatorEnabled={qrOperatorEnabled}
           popoverEnabled={!isMobile}
           header={<TeamSwitcher isCollapsed subtitle={subtitle} />}
-          footer={<NavUser samplingUnresolved={samplingUnresolved} qrUnresolved={qrUnresolved} compact />}
+          footer={<>
+            {canOpen?.('approval-center') && !samplingUnresolved && !qrUnresolved && activeView !== 'approval-center' && (
+              <CostingNotice onOpen={() => { onSwitchView('approval-center'); setOpenMobile(false); }} />
+            )}
+            <NavUser samplingUnresolved={samplingUnresolved} qrUnresolved={qrUnresolved} compact />
+          </>}
         />
         {/* Mobile Sheet: tanpa hover, daftar modul aktif ditampilkan langsung
             di samping rail. Desktop tidak merender panel apa pun di sini. */}

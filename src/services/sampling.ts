@@ -40,7 +40,9 @@ const requestDetails = z.strictObject({
   materials: z.array(z.strictObject({ materialId: nonblank, name: nonblank, category: nonblank, quantity: z.number().finite().positive(), unit: nonblank })).nonempty(),
   additionalItems: z.string(), picClient: z.string().optional(), designPhoto: designPhoto.optional(),
 });
-const line = z.strictObject({ id: nonblank, category: nonblank.optional(), materialId: nonblank, quantity: z.number().finite().positive(), unit: nonblank });
+/** Names-only Sampling lines carry an explicit null quantity; older rows keep their number. */
+const lineQuantity = z.number().finite().positive().nullable().default(null);
+const line = z.strictObject({ id: nonblank, category: nonblank.optional(), materialId: nonblank, quantity: lineQuantity, unit: nonblank });
 const lines = z.array(line).nonempty().refine(values => new Set(values.map(value => value.id)).size === values.length);
 const draftLines = z.array(line.extend({ category: nonblank })).nonempty().refine(values => new Set(values.map(value => value.id)).size === values.length);
 const bom = z.strictObject({ revision: positiveRevision, materialSource: materialSource.nullable().default(null), lines, confirmation: audit.nullable() });

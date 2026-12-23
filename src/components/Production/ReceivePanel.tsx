@@ -15,6 +15,7 @@ import * as service from '@/services/productionOrders';
 import type { ProductionMaterialReceipt } from '@/services/productionOrders';
 import { draftRows, receiptLines, type DraftRow } from '@/lib/materialReceiptDraft';
 import { ReceiveProof } from './ReceiveProof';
+import { fetchReceiveProgress, formatReceiveDate, type ReceiveFormData } from '@/services/receiveForm';
 
 interface Props {
   orderId: string;
@@ -261,21 +262,16 @@ function RowThumb({ path, alt }: { path: string; alt: string }) {
 export function ReceiveSummary({ orderId, clientName, onOpen }: { orderId: string; clientName?: string | null; onOpen?: (orderId: string) => void }) {
   const [state, setState] = useState<{
     orderId: string | null;
-    rows: service.MaterialSourcingRow[];
-    receipt: ProductionMaterialReceipt | null;
+    data: ReceiveFormData | null;
     error: string | null;
-  }>({ orderId: null, rows: [], receipt: null, error: null });
+  }>({ orderId: null, data: null, error: null });
 
   useEffect(() => {
     let active = true;
-    void Promise.all([service.fetchMaterialSourcing(orderId), service.fetchMaterialReceipt(orderId)]).then(([sourcing, receipt]) => {
-      if (!active) return;
-      setState({
-        orderId,
-        rows: sourcing.data?.rows ?? [],
-        receipt: receipt.data ?? null,
-        error: sourcing.error?.message ?? receipt.error?.message ?? null,
-      });
+    void fetchReceiveProgress(orderId).then(data => {
+      if (active) setState({ orderId, data, error: null });
+    }).catch(failure => {
+      if (active) setState({ orderId, data: null, error: failure instanceof Error ? failure.message : 'Material client tidak dapat dimuat.' });
     });
     return () => { active = false; };
   }, [orderId]);
@@ -285,13 +281,10 @@ export function ReceiveSummary({ orderId, clientName, onOpen }: { orderId: strin
   }
   if (state.error) return <Alert variant="destructive"><AlertDescription>{state.error}</AlertDescription></Alert>;
 
-  const receipt = state.receipt;
-  const receivedByMaterial = new Map((receipt?.lines ?? []).map(line => [materialKey(line.material), line]));
-  // Hanya material yang di Request ditandai disediakan client; urut per nama client lalu material.
-  const clientRows = state.rows
-    .filter(row => row.providedBy === 'CLIENT')
-    .sort((a, b) => (clientName ?? '').localeCompare(clientName ?? '', 'id') || a.materialId.localeCompare(b.materialId, 'id'));
-  const receivedCount = clientRows.filter(row => receivedByMaterial.has(materialKey(row.materialId))).length;
+  const progress = state.data;
+  // Kebutuhan, Qty Kirim dan Satuan Kirim berasal dari manifest client yang sama dengan RPC penerimaan.
+  const clientRows = progress?.materials ?? [];
+  const receivedCount = clientRows.filter(row => row.received > 0).length;
 
   if (clientRows.length === 0) {
     return <section aria-label="Material client" className="space-y-3">
@@ -312,24 +305,26 @@ export function ReceiveSummary({ orderId, clientName, onOpen }: { orderId: strin
       <Table className={BOM_TABLE}>
         <TableHeader><TableRow>
           <TableHead>Material</TableHead>
-          <TableHead className="w-24 !text-right">Qty/pcs</TableHead>
-          <TableHead className="w-20">Satuan</TableHead>
+          <TableHead className="w-24 !text-right">Kebutuhan</TableHead>
+          <TableHead className="w-24 !text-right">Qty Kirim</TableHead>
+          <TableHead className="w-20">Satuan Kirim</TableHead>
           <TableHead className="w-40">Penerimaan</TableHead>
           <TableHead className="w-24 !text-right">Aksi</TableHead>
         </TableRow></TableHeader>
         <TableBody>
           {clientRows.map(row => {
-            const received = receivedByMaterial.get(materialKey(row.materialId));
-            return <TableRow key={row.materialId}>
+            const received = row.received > 0 ? row : null;
+            return <TableRow key={`${row.material}-${row.unit}`}>
               <TableCell className="font-medium">
-                {row.materialId}
-                {received?.photoPath && <ReceiveProof path={received.photoPath} />}
+                {row.material}
+                {row.photoPath && <ReceiveProof path={row.photoPath} />}
               </TableCell>
-              <TableCell className="text-right tabular-nums">{row.sizeRates?.map(rate => <div key={rate.size}>{rate.size}: {rate.qtyPerPiece.toLocaleString('id-ID', { maximumFractionDigits: 15 })}</div>) ?? row.qtyPerPiece.toLocaleString('id-ID')}</TableCell>
+              <TableCell className="text-right tabular-nums">{row.required == null ? '—' : `${row.required.toLocaleString('id-ID', { maximumFractionDigits: 15 })} ${row.bomUnit}`}</TableCell>
+              <TableCell className="text-right tabular-nums">{row.shipped == null ? '—' : row.shipped.toLocaleString('id-ID', { maximumFractionDigits: 15 })}</TableCell>
               <TableCell>{row.unit}</TableCell>
               <TableCell className="text-[12px]">
                 {received
-                  ? <span className="text-foreground">{received.qty.toLocaleString('id-ID')} {received.unit} · Tersimpan</span>
+                  ? <span className="text-foreground">{row.received.toLocaleString('id-ID')} / {row.target?.toLocaleString('id-ID') ?? '—'} {row.unit} · Tersimpan</span>
                   : <span className="text-muted-foreground">Belum dicatat gudang</span>}
               </TableCell>
               <TableCell className="text-right">
@@ -342,6 +337,6 @@ export function ReceiveSummary({ orderId, clientName, onOpen }: { orderId: strin
         </TableBody>
       </Table>
     </div>
-    {receipt?.picId && <p className="text-[12px] text-muted-foreground">PIC penerima: <span className="font-medium text-foreground">{receipt.picId}</span>{receipt.date ? ` · ${receipt.date}` : ''}</p>}
+    {progress?.picId && <p className="text-[12px] text-muted-foreground">PIC penerima: <span className="font-medium text-foreground">{progress.picId}</span>{progress.date ? ` · ${formatReceiveDate(progress.date)}` : ''}</p>}
   </section>;
 }

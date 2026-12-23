@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
+import { MobilePageTitle } from '@/components/Layout/MobilePageTitle';
 import { Pencil, Plus, Power, Search, Trash2, X } from 'lucide-react';
 import { PermanentDeleteDialog } from '@/components/Modals/PermanentDeleteDialog';
 import { canPermanentlyDelete } from '@/lib/permissions';
@@ -374,7 +375,7 @@ export function KategoriBiayaPage({ access = 'full' }: { access?: AccessLevel } 
     <main className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden">
       <div className="px-6 pt-3 pb-0">
         <div className="flex items-center justify-between mb-1">
-          <h1 className="text-[17px] font-semibold tracking-tight text-slate-900">Kategori Biaya</h1>
+          <h1 className="text-[17px] font-semibold tracking-tight text-slate-900"><MobilePageTitle>Kategori Biaya</MobilePageTitle></h1>
           <ActivityLogButton />
         </div>
       </div>

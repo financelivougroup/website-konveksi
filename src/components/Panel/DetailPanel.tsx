@@ -1,7 +1,9 @@
+import { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 import { AppDatePicker } from '@/components/AppDatePicker';
 import { formatCurrency } from '@/lib/utils';
 import { formatMonthYearFromYm } from '@/lib/monthYear';
+import { detailPanelTitle } from '@/lib/detailPanel';
 import { AppSelect } from '@/components/AppSelect';
 import { Button } from '@/components/ui/button';
 import { toOptions } from '@/components/selectOptions';
@@ -26,9 +28,32 @@ interface DetailPanelProps {
 export function DetailPanel({ open, moduleId, row, isAddingNew, onClose, onSave, onDelete, canDelete = false }: DetailPanelProps) {
   const config = getModuleConfig(moduleId);
   const editable = config.editable;
-  const title = isAddingNew
-    ? `Add New ${cleanTitle(config.title)}`
-    : `${cleanTitle(config.title)} \u2014 ${row?.workCode || row?.bulanTahun || row?.nama || row?.tanggal || `#${row?.id}` || 'Detail'}`;
+  const title = detailPanelTitle(config.title, row, isAddingNew);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const previouslyFocused = useRef<HTMLElement | null>(null);
+
+  // Saat panel dibuka, pindahkan fokus ke tombol tutup; saat ditutup (atau
+  // unmount), kembalikan fokus ke elemen pemicu sebelumnya.
+  useEffect(() => {
+    if (!open) return;
+    previouslyFocused.current = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null;
+    const frame = window.requestAnimationFrame(() => closeButtonRef.current?.focus());
+    return () => {
+      window.cancelAnimationFrame(frame);
+      previouslyFocused.current?.focus();
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
 
   const handleSave = () => {
     const formData = collectFormData();
@@ -43,6 +68,7 @@ export function DetailPanel({ open, moduleId, row, isAddingNew, onClose, onSave,
     <>
       {/* Overlay */}
       <div
+        aria-hidden="true"
         className={`fixed inset-0 bg-slate-900/25 backdrop-blur-[2px] z-40 transition-opacity duration-300 ${
           open ? 'opacity-100' : 'opacity-0 pointer-events-none'
         }`}
@@ -50,6 +76,11 @@ export function DetailPanel({ open, moduleId, row, isAddingNew, onClose, onSave,
       />
       {/* Panel */}
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="detail-panel-title"
+        aria-hidden={!open}
+        inert={!open}
         className={`fixed top-0 right-0 w-[440px] h-screen bg-white shadow-[-8px_0_40px_rgba(0,0,0,0.08)] z-50 flex flex-col overflow-hidden transition-transform duration-300 ${
           open ? 'translate-x-0' : 'translate-x-full'
         }`}
@@ -57,12 +88,15 @@ export function DetailPanel({ open, moduleId, row, isAddingNew, onClose, onSave,
       >
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100 flex-shrink-0">
-          <h2 className="text-[14px] font-semibold text-slate-800">{title}</h2>
+          <h2 id="detail-panel-title" className="text-[14px] font-semibold text-slate-800">{title}</h2>
           <button
+            ref={closeButtonRef}
+            type="button"
+            aria-label="Tutup panel"
             onClick={onClose}
             className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition-colors"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
@@ -111,10 +145,6 @@ export function DetailPanel({ open, moduleId, row, isAddingNew, onClose, onSave,
       </div>
     </>
   );
-}
-
-function cleanTitle(title: string): string {
-  return title.replace(/^[\u{1F300}-\u{1F9FF}\u{2600}-\u{26FF}]\s*/u, '').trim();
 }
 
 function PanelForm({ moduleId, row, isAddingNew, readOnly }: { moduleId: ModuleId; row: Record<string, unknown> | null; isAddingNew: boolean; readOnly: boolean }) {

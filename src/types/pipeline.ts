@@ -18,8 +18,8 @@ export type ProductionStatus =
  * level pertama untuk status variasinya."
  *
  * Beda mendasar dari `ProductionStatus` (level-2): status variasi bisa berisi
- * LEBIH DARI SATU sekaligus — mis. Sewing dan Kancing berjalan bersamaan, atau
- * Kancing/Finishing sudah dilaporkan padahal jahitnya belum. Karena itu
+ * LEBIH DARI SATU sekaligus — mis. Sewing dan Finishing berjalan bersamaan, atau
+ * Finishing sudah dilaporkan padahal jahitnya belum. Karena itu
  * bentuknya himpunan, bukan nilai tunggal.
  *
  * Huruf besar semua (CUTTING/SEWING/…) sengaja sama gayanya dengan
@@ -28,7 +28,7 @@ export type ProductionStatus =
  *
  * Aturan turunannya ada di `deriveVariasiStatuses` (src/lib/productionStatus.ts).
  */
-export type VariasiStatus = 'CUTTING' | 'SEWING' | 'KANCING' | 'FINISHING' | 'COMPLETED';
+export type VariasiStatus = 'CUTTING' | 'SEWING' | 'FINISHING' | 'COMPLETED';
 
 export type InvoiceStatus =
   | 'NONE'
@@ -304,19 +304,6 @@ export interface FinishingRecord {
   imageName?: string;
 }
 
-export interface KancingRecord {
-  id: string;
-  workOrderId: string;
-  workCode: string;
-  picKancing: string;
-  qtyKancing: number;
-  tanggalLaporan: string;
-  inputBy?: string;
-  inputAt: string;
-  imageUrl?: string;
-  imageName?: string;
-}
-
 export interface Invoice {
   id: string;
   workOrderId: string;
@@ -438,7 +425,6 @@ export const productionStatusColor: Record<ProductionStatus, string> = {
 export const variasiStatusLabel: Record<VariasiStatus, string> = {
   CUTTING: 'Cutting',
   SEWING: 'Sewing',
-  KANCING: 'Kancing',
   FINISHING: 'Finishing',
   COMPLETED: 'Completed',
 };
@@ -470,7 +456,7 @@ export const invoiceStatusColor: Record<InvoiceStatus, string> = {
  * `'general'`; didefinisikan ulang di sini supaya `src/types/` tidak perlu
  * bergantung pada `src/lib/`.
  */
-export type DiscussionStage = 'general' | 'cutting' | 'sewing' | 'kancing' | 'finishing';
+export type DiscussionStage = 'general' | 'cutting' | 'sewing' | 'finishing';
 
 /** Satu pesan di thread diskusi sebuah kartu Kanban. */
 export interface ProductionDiscussion {

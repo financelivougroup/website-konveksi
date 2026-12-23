@@ -4,10 +4,9 @@ import { Card, CardContent } from '@/components/ui/card';
 import { formatDate } from '@/lib/dateFormat';
 import type { LaporanRow } from '@/lib/laporanCompute';
 
-// Warna mengikuti domain: jahit = biru, kancing = violet, finishing = emerald.
+// Warna mengikuti domain: jahit = biru, finishing = emerald.
 const COLOR = {
   jahit: '#2A78D6',
-  kancing: '#7C3AED',
   finishing: '#10B981',
 } as const;
 
@@ -24,8 +23,8 @@ interface LabelProps {
 }
 
 /**
- * Line/area chart tren output harian untuk panel log (Sewing / Kancing /
- * Finishing). Datanya diambil dari baris tabel yang sedang tampil (setelah
+ * Line/area chart tren output harian untuk panel log (Sewing / Finishing).
+ * Datanya diambil dari baris tabel yang sedang tampil (setelah
  * filter kode + slicer): jumlah Qty per tanggal, urut naik. Tiap titik diberi
  * tanggal di sumbu bawah dan angka qty di atas titik; area tetap gradasi.
  */

@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useCallback, type ReactNode } from 'react';
 import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
+import { MobilePageTitle } from '@/components/Layout/MobilePageTitle';
 import { ChevronDown, ChevronRight, Search, Trash2 } from 'lucide-react';
 import { cn, formatCurrency } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -448,10 +449,21 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
     }
     const seen = new Set<string>();
     const out: BonusEntry[] = [];
+    const fallbackMonth = [...byName.values()]
+      .flatMap((months) => [...months.keys()])
+      .sort()
+      .pop();
     for (const person of scope.entries) {
       const name = person.name.trim();
       const months = byName.get(name);
-      if (!months) continue;
+      if (!months) {
+        // Roster tanpa baris Target tetap tampil dengan bonus nol pada bulan
+        // target terbaru, agar jumlah penjahit tidak tampak kurang.
+        if (fallbackMonth) {
+          out.push({ staffId: person.staffId, name, month: fallbackMonth, amount: 0 });
+        }
+        continue;
+      }
       for (const [month, amount] of [...months.entries()].sort(([a], [b]) => a.localeCompare(b))) {
         const key = `${person.staffId}:${month}`;
         if (seen.has(key)) continue;
@@ -514,23 +526,22 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
   // bawah lebar header masing-masing, jadi lebar cukup ditentukan header +
   // padding 24 + safety 10. Selisih mengikuti pola kolom currency lain
   // (header "Selisih" pendek, nilai negatif bisa lebih panjang: "-Rp 1.234.567").
-  const TARGET_COLUMN_WIDTHS: Record<string, string> = {
+  const targetColumns = useMemo(() => {
+    const TARGET_COLUMN_WIDTHS: Record<string, string> = {
     bulanTahun: '116px', nama: '156px', posisi: '96px', sisaHari: '86px',
     targetDaily: '116px', targetMonthly: '126px', realisasiMonthly: '146px',
     sisaTargetMonthly: '146px', progressMonthly: '136px', statusFinal: '156px',
     targetCostPosisi: '146px', realisasiCostPosisi: '156px', selisihCostPosisi: '146px',
     extraProduction: '146px', benefitAmount: '136px',
   };
-  const targetColumns = useMemo(
-    () => visibleColumns.map((c) => ({
+    return visibleColumns.map((c) => ({
       key: c.key,
       label: c.label,
       width: TARGET_COLUMN_WIDTHS[c.key] ?? '130px',
       align: c.align === 'right' ? ('right' as const) : undefined,
       render: (row: Record<string, unknown>) => renderCell(c, row),
-    })),
-    [visibleColumns],
-  );
+    }));
+  }, [visibleColumns]);
 
   // Kolom tab "Belum Jahit" — tabel pohon: satu baris per Product Note, dan
   // rincian Work Order-nya dirender lewat `expandedRow` (bukan tabel bersarang),
@@ -711,7 +722,7 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
   const handleBulkDelete = () => {
     if (!canDelete || selectedRows.size === 0 || deleteDialogOpen) return;
     setDeleteModule('target_jahit');
-    setDeleteIds(items.filter((item) => selectedRows.has(Number(item.id))).map((item) => String(item.id)));
+    setDeleteIds(scopedItems.filter((item) => selectedRows.has(Number(item.id))).map((item) => String(item.id)));
     setDeleteDialogOpen(true);
   };
   const handleDeleted = async (result: PermanentDeleteResult) => {
@@ -772,7 +783,7 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
       <div className="px-6 pt-3 pb-0">
         <div className="flex items-center justify-between mb-3">
           <div>
-            <h1 className="text-[17px] font-semibold tracking-tight text-slate-900">Target Jahit</h1>
+            <h1 className="text-[17px] font-semibold tracking-tight text-slate-900"><MobilePageTitle>Target Jahit</MobilePageTitle></h1>
           </div>
           <div className="flex items-center gap-2.5">
             <ActivityLogButton />
@@ -823,8 +834,8 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
       <div className={cn('flex flex-col flex-1 min-h-0 overflow-hidden pt-4 pb-5', TABLE_TEMPLATE_EDGE_PAD)}>
         {tab === 'target' && (
           <>
-            <div className="flex items-center gap-2 mb-3">
-              <div className="relative flex-1 max-w-xs">
+            <div className="flex flex-wrap items-center gap-2 mb-3">
+              <div className="relative w-full min-w-0 flex-1 sm:max-w-xs">
                 <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
                 <input
                   type="text"
@@ -881,8 +892,8 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
 
         {teamScope && tab === 'belum-jahit' && (
           <>
-            <div className="flex items-center gap-2 mb-3">
-              <div className="relative flex-1 max-w-xs">
+            <div className="flex flex-wrap items-center gap-2 mb-3">
+              <div className="relative w-full min-w-0 flex-1 sm:max-w-xs">
                 <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
                 <input
                   type="text"

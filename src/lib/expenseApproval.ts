@@ -11,10 +11,15 @@ export const stageNames = {
 };
 export const flowOptions = ['LIVOU TRANSFER', 'REIMBURSEMENT', 'SALDO SHOPEE', 'SALDO LALAMOVE', 'DEPOSIT CASH'];
 
+// SALDO SHOPEE sudah dibayai saldo, jadi tahap PAYMENT dilewati.
+export function isShopeeFlow(flow: string | null | undefined) {
+  return (flow ?? '').trim().toUpperCase() === 'SALDO SHOPEE';
+}
+
 function assignedTo(stage: ApprovalStage, role: string) {
   switch (stage) {
     case 'REVIEW': case 'PAYMENT': return role === 'owner';
-    case 'RECEIVE': return role === 'inventory';
+    case 'RECEIVE': return role === 'inventory' || role === 'owner';
     case 'FINANCE': return role === 'finance';
     default: return false;
   }
@@ -50,5 +55,13 @@ export const acceptedFiles = ['image/jpeg', 'image/png', 'image/webp', 'applicat
 export function validateAttachment(file: Pick<File, 'type' | 'size'>) {
   if (!acceptedFiles.includes(file.type) || !file.size || file.size > 3 * 1024 * 1024) {
     throw new Error('Gunakan JPG, PNG, WebP atau PDF, maksimal 3 MB.');
+  }
+}
+
+// Bukti Barang hanya foto (bukan PDF) dengan batas ukuran yang sama.
+export const receivePhotoFiles = ['image/jpeg', 'image/png', 'image/webp'];
+export function validateReceivePhoto(file: Pick<File, 'type' | 'size'>) {
+  if (!receivePhotoFiles.includes(file.type) || !file.size || file.size > 3 * 1024 * 1024) {
+    throw new Error('Bukti Barang harus foto JPG, PNG, atau WebP maks. 3 MB.');
   }
 }

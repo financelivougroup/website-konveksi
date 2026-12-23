@@ -34,7 +34,7 @@ async function pic(stage) {
   await click(`#${stage}-pic-trigger`);
   await until(`document.querySelector('[role="option"]')`);
   const options = await evaluate(`Array.from(document.querySelectorAll('[role="option"]')).filter(el=>!el.textContent.startsWith('Pilih ')).map(el=>el.textContent.trim())`);
-  assert.deepEqual(options, stage === 'kancing' ? ['Fixture Penjahit', 'Fixture Finisher'] : stage === 'finishing' ? ['Fixture Finisher'] : ['Fixture Penjahit'], `${stage}: PIC from Contact positions`);
+  assert.deepEqual(options, stage === 'finishing' ? ['Fixture Finisher'] : ['Fixture Penjahit'], `${stage}: PIC from Contact positions`);
   const point = await evaluate(`(()=>{const r=Array.from(document.querySelectorAll('[role="option"]')).find(el=>!el.textContent.startsWith('Pilih ')).getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
   await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
   await send('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', clickCount: 1, ...point });
@@ -43,7 +43,7 @@ async function pic(stage) {
 await send('Page.enable');
 await send('Page.bringToFront');
 await send('Emulation.setFocusEmulationEnabled', { enabled: true });
-for (const stage of ['sewing', 'kancing', 'finishing']) {
+for (const stage of ['sewing', 'finishing']) {
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await send('Page.navigate', { url: `http://127.0.0.1:4179/?stage=${stage}` });
   await until(`document.querySelector('[aria-roledescription="slide"] button')`);
@@ -84,7 +84,7 @@ for (const stage of ['sewing', 'kancing', 'finishing']) {
   assert.equal(calls[1].stage, stage);
   assert.equal(calls[1].input.workOrderId, 'wo-1');
   assert.equal(calls[1].input.imageName, '');
-  assert.equal(calls[1].input[stage==='sewing'?'qtySelesai':stage==='kancing'?'qtyKancing':'qtyFinishing'], 30);
+  assert.equal(calls[1].input[stage==='sewing'?'qtySelesai':'qtyFinishing'], 30);
   assert.equal(await evaluate('window.entryFixture.syncCalls.length'), 1);
   await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 844, deviceScaleFactor: 1, mobile: true });
   assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true, `${stage} 320px overflow`);
@@ -93,7 +93,7 @@ for (const stage of ['sewing', 'kancing', 'finishing']) {
   console.log(`PASS ${stage}: progressive fields, search retention, WO reset, invalid qty, optional photo, failure/retry payload and 390/320px overflow`);
 }
 // Additional real-browser checks against the same public form/service boundaries.
-for (const stage of ['sewing', 'kancing', 'finishing']) {
+for (const stage of ['sewing', 'finishing']) {
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await send('Emulation.setTouchEmulationEnabled', { enabled: true });
   await send('Page.navigate', { url: `http://127.0.0.1:4179/?stage=${stage}` });
@@ -173,7 +173,7 @@ for (const stage of ['sewing', 'kancing', 'finishing']) {
   }
   console.log(`PASS ${stage}: touch swipe, arrows without auto-selection, Enter selection, search caret, file/preview gates, retained file/backdate and desktop layout`);
 }
-for (const stage of ['sewing', 'kancing', 'finishing']) {
+for (const stage of ['sewing', 'finishing']) {
   for (const mode of ['empty', 'loading', 'error', 'long']) {
     await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 844, deviceScaleFactor: 1, mobile: true });
     await send('Page.navigate', { url: `http://127.0.0.1:4179/?stage=${stage}&mode=${mode}` });
@@ -199,18 +199,17 @@ for (const stage of ['sewing', 'kancing', 'finishing']) {
 // Exact ids, not counts alone: eligibility must be scoped per WO, never shared production code.
 const expectedEligibleIds = {
   sewing: ['champagne', 'partial', 'qty-zero'],
-  kancing: ['ivory', 'partial', 'qty-zero', 'latest-cut-equal'],
-  finishing: ['ivory', 'partial', 'qty-zero'],
+  finishing: ['ivory', 'partial', 'qty-zero', 'latest-cut-equal'],
 };
-const ownService = { sewing: 'sewingRecords', kancing: 'kancingRecords', finishing: 'finishingRecords' };
-const upstreamService = { sewing: 'cuttingRecords', kancing: 'sewingRecords', finishing: 'kancingRecords' };
+const ownService = { sewing: 'sewingRecords', finishing: 'finishingRecords' };
+const upstreamService = { sewing: 'cuttingRecords', finishing: 'sewingRecords' };
 async function displayedIds() {
   return evaluate(`Array.from(document.querySelectorAll('[aria-roledescription="slide"]')).map(slide=>slide.dataset.workOrderId)`);
 }
 async function searchOrders(stage, query) {
   await evaluate(`(()=>{const el=document.getElementById('${stage}-orders-search');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,${JSON.stringify(query)});el.dispatchEvent(new Event('input',{bubbles:true}));})()`);
 }
-for (const stage of ['sewing', 'kancing', 'finishing']) {
+for (const stage of ['sewing', 'finishing']) {
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await send('Page.navigate', { url: `http://127.0.0.1:4179/?stage=${stage}&mode=eligibility` });
   await until(`document.querySelector('[aria-roledescription="slide"] button')`);

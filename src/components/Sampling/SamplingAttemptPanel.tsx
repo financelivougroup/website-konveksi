@@ -1,15 +1,10 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { Trash2 } from 'lucide-react';
 import { AppDatePicker } from '@/components/AppDatePicker';
 import './samplingSettings.css';
 import type { AppRole } from '@/types/pipeline';
 import type { SamplingProgressMediaRef, SamplingAudit, SamplingBomLine, SamplingMaterialSource, SamplingDecision, SamplingRequest, SamplingStage } from '@/types/sampling';
 import { uploadSamplingMedia, resolveSamplingMediaUrl } from '@/services/samplingMedia';
 import { uploadProofPola, resolveProofPola } from '@/services/samplingProofPola';
-import * as materialCatalog from '@/services/materialCatalog';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Command, CommandInput, CommandList, CommandEmpty, CommandItem } from '@/components/ui/command';
-import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel, AlertDialogAction } from '@/components/ui/alert-dialog';
 import { canConfirmSamplingBom, canRecordSamplingDecision, samplingAttemptNumber } from '@/lib/sampling';
 import { createDraftDiscussionId } from '@/lib/draftDiscussion';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -19,23 +14,25 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import { SamplingMediaField, SamplingMediaPreview } from './SamplingMediaField';
-import { BOM_TABLE, BOM_TABLE_CARD, BOM_TABLE_CONTENT } from '@/lib/tableStyles';
+import { SamplingBomTable, type SamplingBomDraftLine } from './SamplingBomTable';
+import {
+  defaultSamplingBomUnit,
+  parseSamplingBomQuantity,
+  samplingBomLineHasEntry,
+  samplingBomQuantityText,
+  samplingBomSignature,
+} from '@/lib/samplingBom';
 
-const BOM_CATEGORIES = ['FABRIC', 'LABEL BRAND', 'BENANG JAHIT', 'BENANG OBRAS', 'RESLETING', 'KANCING', 'RENDA', 'PITA', 'KAIN KERAS', 'HAK KAIT', 'KARET'];
-
-function defaultUnit(category: string) {
-  return ['FABRIC', 'BENANG JAHIT', 'BENANG OBRAS', 'RENDA', 'PITA', 'KARET'].includes(category.toUpperCase()) ? 'm' : 'pcs';
+function blankLine(): SamplingBomDraftLine {
+  return { id: createDraftDiscussionId(), category: '', materialId: '', quantity: null, quantityText: '', unit: 'pcs' };
 }
 
-function blankLine(): SamplingBomLine {
-  return { id: createDraftDiscussionId(), category: '', materialId: '', quantity: NaN, unit: 'pcs' };
-}
-
-function hasEntry(line: SamplingBomLine) {
-  return Boolean(line.category || line.materialId || !Number.isNaN(line.quantity) || line.unit !== 'pcs');
+function draftRows(lines: readonly SamplingBomLine[] | undefined): readonly SamplingBomDraftLine[] {
+  return lines?.length
+    ? lines.map(line => ({ ...line, quantityText: samplingBomQuantityText(line.quantity) }))
+    : [blankLine()];
 }
 
 type SamplingAction = void | Promise<void>;
@@ -150,28 +147,11 @@ function SamplingAttemptEditor({ request, viewStage = request.stage, role, readO
   useEffect(() => {
     if (selection) return () => URL.revokeObjectURL(selection.src);
   }, [selection]);
-  // A saved revision owns its source, even if an old revision has none.
-  const initialSource = bom ? bom.materialSource ?? null : request.requestDetails?.materialSource ?? null;
-  const [rows, setRows] = useState<readonly SamplingBomLine[]>(() => bom?.lines.length ? bom.lines : [blankLine()]);
-  const [materialSource, setMaterialSource] = useState<SamplingMaterialSource | null>(initialSource);
+  // Names-only Sampling lines are free-text identities; CLIENT is the existing
+  // source convention for free text, not an asserted supplier. The editable
+  // quantity text is UI state only and never changes the persisted contract.
+  const [rows, setRows] = useState<readonly SamplingBomDraftLine[]>(() => draftRows(bom?.lines));
   const bomEdits = useRef(false);
-  const [nextSource, setNextSource] = useState<SamplingMaterialSource | null>(null);
-  const [catalog, setCatalog] = useState<materialCatalog.MaterialCatalogRow[]>([]);
-  const [catalogError, setCatalogError] = useState('');
-  const [catalogLoading, setCatalogLoading] = useState(false);
-  const [catalogRetry, setCatalogRetry] = useState(0);
-  const [openPicker, setOpenPicker] = useState<string | null>(null);
-  useEffect(() => {
-    if (!showBom || materialSource !== 'KONVEKSI') return;
-    let cancelled = false;
-    void materialCatalog.list({ includeInactive: false }).then(result => {
-      if (cancelled) return;
-      setCatalogLoading(false);
-      if (result.error) { setCatalogError(result.error.message); setCatalog([]); }
-      else { setCatalog(result.data); setCatalogError(''); }
-    });
-    return () => { cancelled = true; };
-  }, [showBom, materialSource, catalogRetry]);
   const [decision, setDecision] = useState<SamplingDecision['value']>('APPROVED');
   const [clientReportedDate, setClientReportedDate] = useState('');
   const [localError, setLocalError] = useState('');
@@ -189,38 +169,23 @@ function SamplingAttemptEditor({ request, viewStage = request.stage, role, readO
   // Owner, Inventory and Finance share Sampling start/decision/draft permissions only.
   const approved = active?.decision?.value === 'APPROVED';
   const canEditBom = canDecide || (aligned && active?.stage === 'WAITING_CONFIRMATION' && approved && (!readOnly && canRecordSamplingDecision(role)));
-  const lines = rows.filter(hasEntry);
-  const dirty = bomChanged(lines, materialSource);
+  const lines = rows.filter(samplingBomLineHasEntry);
+  const dirty = bomChanged(lines);
   const validLines = lines.length > 0 && new Set(lines.map(line => line.id)).size === lines.length &&
-    lines.every(line => line.id.trim() && line.materialId.trim() && line.unit.trim() && Number.isFinite(line.quantity) && line.quantity > 0);
+    lines.every(line => line.id.trim() && line.materialId.trim() && line.unit.trim()
+      && (line.quantity == null || (Number.isFinite(line.quantity) && line.quantity > 0)));
   const canConfirm = approved && canEditBom && canConfirmSamplingBom(role) && Boolean(bom && !bom.confirmation) && !dirty && validLines;
-  const validDraft = validLines && materialSource !== null && lines.every(line => line.category?.trim()) &&
-    (materialSource !== 'KONVEKSI' || (!catalogLoading && !catalogError && lines.every(line =>
-      catalog.some(row => row.active && row.materialId === line.materialId && row.category === line.category && row.unit === line.unit))));
+  const validDraft = validLines && lines.every(line => line.category?.trim());
 
-  function bomChanged(entries: readonly SamplingBomLine[], source: SamplingMaterialSource | null) {
-    return (entries.length > 0 && source !== initialSource) || JSON.stringify(entries) !== JSON.stringify(bom?.lines ?? []);
+  function bomChanged(entries: readonly SamplingBomLine[]) {
+    return samplingBomSignature(entries) !== samplingBomSignature(bom?.lines ?? []);
   }
 
-  function editRows(next: readonly SamplingBomLine[], source = materialSource) {
+  function editRows(next: readonly SamplingBomDraftLine[]) {
     // Also guard handlers captured before React commits the next render.
     markEdited();
-    bomEdits.current = bomChanged(next.filter(hasEntry), source);
+    bomEdits.current = bomChanged(next);
     setRows(next.length ? next : [blankLine()]);
-    if (source !== materialSource) {
-      setCatalogError('');
-      setCatalogLoading(source === 'KONVEKSI');
-    }
-    setMaterialSource(source);
-  }
-
-  function changeSource(source: SamplingMaterialSource) {
-    if (busy || !canEditBom || source === materialSource) return;
-    if (lines.length && (materialSource || (source === 'KONVEKSI' && lines.some(line => line.materialId)))) {
-      setNextSource(source);
-      return;
-    }
-    editRows(rows, source);
   }
 
   async function run(action: () => SamplingAction) {
@@ -252,7 +217,13 @@ function SamplingAttemptEditor({ request, viewStage = request.stage, role, readO
     Boolean(onSaveWaitingBundle || (!draftChanged && onDecision));
 
   function draftLines() {
-    return lines.map(line => ({ ...line, category: line.category!.trim(), materialId: line.materialId.trim(), unit: line.unit.trim() }));
+    return lines.map(line => ({
+      id: line.id,
+      category: line.category!.trim(),
+      materialId: line.materialId.trim(),
+      quantity: line.quantity == null ? null : line.quantity,
+      unit: line.unit.trim(),
+    }));
   }
 
   function saveWaiting(submit: boolean) {
@@ -261,15 +232,15 @@ function SamplingAttemptEditor({ request, viewStage = request.stage, role, readO
     if (onSaveWaitingBundle) {
       void run(() => onSaveWaitingBundle({
         proofPola, polaMaster: polaMaster || null,
-        lines: dirty ? draftLines() : null, materialSource: dirty ? materialSource : null,
+        lines: dirty ? draftLines() : null, materialSource: dirty ? 'CLIENT' : null,
         decision: submit ? decision : null, note,
       }));
     } else if (submit && onDecision) {
       void run(() => onDecision(decision, note, null, null));
     } else if (waitingDirty && onSaveWaitingDetails) {
       void run(() => onSaveWaitingDetails(proofPola, polaMaster || null));
-    } else if (dirty && materialSource) {
-      void run(() => onSaveBom(draftLines(), materialSource));
+    } else if (dirty) {
+      void run(() => onSaveBom(draftLines(), 'CLIENT'));
     }
   }
 
@@ -305,14 +276,19 @@ function SamplingAttemptEditor({ request, viewStage = request.stage, role, readO
     });
   }
 
-  function updateLine(id: string, change: Partial<SamplingBomLine>) {
+  function updateLine(id: string, change: Partial<SamplingBomDraftLine>) {
     editRows(rows.map(line => line.id === id ? { ...line, ...change } : line));
+  }
+
+  function changeQuantity(id: string, value: string) {
+    updateLine(id, { quantity: parseSamplingBomQuantity(value), quantityText: value });
   }
 
   return <Card className="sampling-settings mx-auto w-full min-w-0 max-w-[650px] border-0 text-sm shadow-none" aria-label={`Sampling ${request.sampleCode}`} aria-busy={busy}>
     <CardContent className="space-y-7 p-0">
 
       {(error || localError) && <Alert variant="destructive"><AlertDescription>{[error, localError].filter(Boolean).join(' · ')}</AlertDescription></Alert>}
+      {active?.decision?.value === 'REJECTED' && <Alert role="status"><AlertDescription>Attempt ini ditolak client. Status request tetap Progress agar sample dapat diperbaiki lalu dikirim ulang sebagai attempt baru.</AlertDescription></Alert>}
       {busy && <p role="status" className="text-sm text-muted-foreground">Memproses sampling…</p>}
 
       {stage === 'REQUEST' && <section aria-label="Identitas request" className="space-y-3">
@@ -397,69 +373,34 @@ function SamplingAttemptEditor({ request, viewStage = request.stage, role, readO
 
       {showBom && active && active.decision?.value !== 'REJECTED' && <section aria-label="BOM per pcs" className="space-y-3">
         <h3 className="text-sm font-semibold">BOM</h3>
-        <div className="sampling-row">
-        <Label htmlFor={`${fieldId}-source`}>Sumber material</Label>
-        {canEditBom ? <Select value={materialSource ?? ''} disabled={busy} onValueChange={value => { if (value === 'CLIENT' || value === 'KONVEKSI') changeSource(value); }}>
-          <SelectTrigger id={`${fieldId}-source`}><SelectValue placeholder="Pilih sumber material" /></SelectTrigger>
-          <SelectContent><SelectItem value="CLIENT">Client</SelectItem><SelectItem value="KONVEKSI">Konveksi</SelectItem></SelectContent>
-        </Select> : <Input id={`${fieldId}-source`} readOnly value={materialSource === 'CLIENT' ? 'Client' : materialSource === 'KONVEKSI' ? 'Konveksi' : '—'} />}
-        </div>
-        {canEditBom && materialSource === 'KONVEKSI' && <>
-          {catalogLoading && <p role="status">Memuat material…</p>}
-          {catalogError && <Alert variant="destructive"><AlertDescription>{catalogError}<Button type="button" variant="outline" disabled={busy} onClick={() => { setCatalogLoading(true); setCatalogRetry(value => value + 1); }}>Muat ulang material</Button></AlertDescription></Alert>}
-        </>}
-        {(canEditBom || lines.length > 0) && <Card className={BOM_TABLE_CARD}><CardContent className={BOM_TABLE_CONTENT}>
-          <Table className={`${BOM_TABLE} sampling-bom`}>
-            <TableHeader><TableRow><TableHead>CATEGORY</TableHead><TableHead>NAME</TableHead><TableHead>QTY</TableHead></TableRow></TableHeader>
-            <TableBody>{(canEditBom ? rows : lines).map((line, index) => {
-              const category = line.category ?? '';
-              const master = materialSource === 'KONVEKSI';
-              const name = master ? catalog.find(row => row.materialId === line.materialId)?.name ?? line.materialId : line.materialId;
-              const label = `baris ${index + 1}`;
-              return <TableRow key={line.id}>
-                <TableCell>{canEditBom ? <Select value={category} disabled={busy} onValueChange={value => {
-                  if (value === category) return;
-                  updateLine(line.id, master ? { category: value, materialId: '', unit: '' } : {
-                    category: value, unit: line.unit === defaultUnit(category) ? defaultUnit(value) : line.unit,
-                  });
-                }}>
-                  <SelectTrigger aria-label={`Kategori ${label}`} title={category}><SelectValue placeholder="Pilih">{category || undefined}</SelectValue></SelectTrigger>
-                  <SelectContent>{BOM_CATEGORIES.map(value => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent>
-                </Select> : category || '—'}</TableCell>
-                <TableCell>{!canEditBom ? name : master ? <Popover open={openPicker === line.id} onOpenChange={open => setOpenPicker(open ? line.id : null)}>
-                  <PopoverTrigger asChild><Button type="button" variant="outline" className="w-full min-w-0 justify-start" role="combobox" aria-label={`Nama ${label}`} title={name} disabled={busy || catalogLoading || !!catalogError || !category}>
-                    <span className="truncate">{name || 'Pilih material'}</span>
-                  </Button></PopoverTrigger>
-                  <PopoverContent className="w-80 max-w-[90vw] p-0"><Command>
-                    <CommandInput aria-label={`Cari material ${label}`} placeholder="Cari ID, nama…" className="h-9 py-1 outline-none focus-visible:ring-1 focus-visible:ring-inset" />
-                    <CommandList><CommandEmpty>Material tidak ditemukan.</CommandEmpty>
-                      {catalog.filter(row => row.active && row.category.toUpperCase() === category.toUpperCase()).map(row =>
-                        <CommandItem key={row.id} value={`${row.materialId} ${row.name}`} disabled={busy} onSelect={() => {
-                          if (busy) return;
-                          updateLine(line.id, { materialId: row.materialId, category: row.category, unit: row.unit });
-                          setOpenPicker(null);
-                        }}>{row.name} · {row.materialId}</CommandItem>)}
-                    </CommandList>
-                  </Command></PopoverContent>
-                </Popover> : <Input aria-label={`Nama ${label}`} value={line.materialId} disabled={busy} onChange={event => updateLine(line.id, { materialId: event.target.value })} />}</TableCell>
-                <TableCell>{canEditBom ? <div className="sampling-bom-qty">
-                  <Input aria-label={`Qty per pcs ${label}`} type="number" inputMode="decimal" min="0" step="any" value={Number.isFinite(line.quantity) ? line.quantity : ''} aria-invalid={Number.isFinite(line.quantity) && line.quantity <= 0} disabled={busy} onChange={event => updateLine(line.id, { quantity: event.target.value === '' ? NaN : Number(event.target.value) })} />
-                  {master ? <span className="truncate" title={line.unit}>{line.materialId && line.unit}</span> : <Input aria-label={`Unit ${label}`} value={line.unit} disabled={busy} onChange={event => updateLine(line.id, { unit: event.target.value })} />}
-                  <Button type="button" variant="ghost" size="icon" disabled={busy} aria-label={`Hapus BOM ${label}`} onClick={() => editRows(rows.filter(item => item.id !== line.id))}><Trash2 className="size-4" /></Button>
-                </div> : `${line.quantity} ${line.unit}`}</TableCell>
-              </TableRow>;
-            })}</TableBody>
-          </Table>
-        </CardContent></Card>}
+        {(canEditBom || lines.length > 0) && <SamplingBomTable
+          rows={rows}
+          lines={lines}
+          editable={canEditBom}
+          busy={busy}
+          onCategoryChange={(id, value) => {
+            const line = rows.find(item => item.id === id);
+            if (!line) return;
+            const category = line.category ?? '';
+            updateLine(id, {
+              category: value,
+              unit: line.unit === defaultSamplingBomUnit(category) ? defaultSamplingBomUnit(value) : line.unit,
+            });
+          }}
+          onNameChange={(id, value) => updateLine(id, { materialId: value })}
+          onQuantityChange={changeQuantity}
+          onUnitChange={(id, value) => updateLine(id, { unit: value })}
+          onRemove={id => editRows(rows.filter(item => item.id !== id))}
+        />}
         {stage !== 'WAITING_CONFIRMATION' && lines.length === 0 && <p className="text-sm text-muted-foreground">Belum ada material BOM.</p>}
         {canEditBom && <div className="sampling-actions">
-          {dirty && <Button type="button" variant="ghost" disabled={busy} onClick={() => editRows(bom?.lines ?? [], initialSource)}>Batalkan perubahan BOM</Button>}
+          {dirty && <Button type="button" variant="ghost" disabled={busy} onClick={() => editRows(draftRows(bom?.lines))}>Batalkan perubahan BOM</Button>}
           <Button type="button" variant="outline" disabled={busy} onClick={() => editRows([...rows, blankLine()])}>Tambah material</Button>
           {approved && <Button type="button" disabled={busy || !dirty || !validDraft} onClick={() => {
-            if (!busy && latestEdit.current === editVersion && validDraft && dirty && materialSource) void run(() => onSaveBom(draftLines(), materialSource));
+            if (!busy && latestEdit.current === editVersion && validDraft && dirty) void run(() => onSaveBom(draftLines(), 'CLIENT'));
           }}>Simpan revisi BOM</Button>}
         </div>}
-        {dirty && canEditBom && <p className="text-xs text-muted-foreground">{!materialSource ? 'Pilih sumber material.' : invalidDraft ? 'Lengkapi kategori, nama, jumlah positif, dan satuan BOM.' : 'Perubahan belum tersimpan.'}</p>}
+        {dirty && canEditBom && <p className="text-xs text-muted-foreground">{invalidDraft ? 'Lengkapi kategori, nama, dan satuan BOM.' : 'Perubahan belum tersimpan.'}</p>}
         {bom?.confirmation && <AuditDetails audit={bom.confirmation} />}
       </section>}
 
@@ -473,10 +414,6 @@ function SamplingAttemptEditor({ request, viewStage = request.stage, role, readO
         <div className="sampling-actions"><Button type="button" disabled={busy || !canConfirm} onClick={() => { if (canConfirm && !bomEdits.current && bom && !busy && auditValid()) void run(() => onConfirmBom(bom.revision, '', clientReportedDate, null)); }}>Konfirmasi BOM revisi {bom?.revision ?? '—'}</Button></div>
       </section>}
 
-      <AlertDialog open={nextSource !== null} onOpenChange={open => { if (!open && !busy) setNextSource(null); }}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Ganti sumber material?</AlertDialogTitle><AlertDialogDescription>Seluruh baris BOM pada editor akan dikosongkan. Revisi tersimpan tidak berubah. Pilih ulang material untuk sumber baru.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel disabled={busy}>Batal</AlertDialogCancel><AlertDialogAction disabled={busy} onClick={() => {
-        if (busy || !nextSource) return;
-        editRows([], nextSource); setNextSource(null);
-      }}>Ganti dan kosongkan baris</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>
     </CardContent>
   </Card>;
 }

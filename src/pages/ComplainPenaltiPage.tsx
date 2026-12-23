@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
+import { MobilePageTitle } from '@/components/Layout/MobilePageTitle';
 import type { ChangeEvent } from 'react';
 import { Plus, Search, Camera, X, Trash2, Check, ChevronsUpDown } from 'lucide-react';
 import { cn, formatCurrency } from '@/lib/utils';
@@ -78,14 +79,12 @@ const POSISI_OPTIONS = [
   { key: 'jahit', label: 'Jahit' },
   { key: 'obras', label: 'Obras' },
   { key: 'finishing', label: 'Finishing' },
-  { key: 'kancing', label: 'Kancing' },
 ];
 
 const POSISI_LABEL: Record<string, string> = {
   jahit: 'Jahit',
   obras: 'Obras',
   finishing: 'Finishing',
-  kancing: 'Kancing',
 };
 
 // Badge soft (lihat `softBadgeClass` di '@/lib/tableStyles') — TINGKAT:
@@ -1053,7 +1052,7 @@ export function ComplainPenaltiPage({ access = 'full' }: { access?: AccessLevel 
       {/* Header — pola ProductionMonitoring */}
       <div className="px-6 pt-3 pb-0">
         <div className="flex items-center justify-between mb-3">
-          <h1 className="text-[17px] font-semibold tracking-tight text-slate-900">Complain & Penalti</h1>
+          <h1 className="text-[17px] font-semibold tracking-tight text-slate-900"><MobilePageTitle>Complain &amp; Penalti</MobilePageTitle></h1>
           <ActivityLogButton />
         </div>
         {message && (

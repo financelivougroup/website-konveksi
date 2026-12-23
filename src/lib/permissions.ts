@@ -2,10 +2,10 @@ import type { AppRole } from '@/types/pipeline'
 
 /**
  * Siapa yang boleh **mengubah atau menghapus** baris log produksi
- * (Sewing / Kancing / Finishing).
+ * (Sewing / Finishing).
  *
  * Permintaan user (verbatim): *"tolong buat settingan kalau khusus role finance
- * dan owner bisa delete/edit row di bagian sewing, kancing, finishing. selain
+ * dan owner bisa delete/edit row di bagian sewing, finishing. selain
  * role tsb hanya bisa read dan input di awal aja."*
  *
  * Jadi aturannya:

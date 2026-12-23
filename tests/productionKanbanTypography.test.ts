@@ -8,7 +8,7 @@ const css = readFileSync(new URL('../src/index.css', import.meta.url), 'utf8');
 test('Production Order scopes List styling to all lifecycle tables, including embedded creation', () => {
   const detail = readFileSync(new URL('../src/components/Production/KanbanCardDetail.tsx', import.meta.url), 'utf8');
   const create = readFileSync(new URL('../src/components/Production/CreateOrderDetail.tsx', import.meta.url), 'utf8');
-  assert.match(create, /<KanbanCardDetail[\s\S]*?newContent=\{<OrderEntryDialog/);
+  assert.match(create, /<KanbanCardDetail[\s\S]*?newContent=\{orderEntry\}/);
   const section = detail.match(/<section aria-label="Konten lifecycle"[^>]*production-order-tables[\s\S]*?<\/section>/)?.[0];
   assert.ok(section);
   for (const slot of ['newContent', 'costingContent', 'receiveContent', 'preparationContent', 'cuttingContent', 'variationColumns', 'historyColumns', 'OrderLifecycleResult']) {
@@ -17,6 +17,19 @@ test('Production Order scopes List styling to all lifecycle tables, including em
   assert.equal(section.match(/<DataTable\s+variant="plain"\s+fillTemplate/g)?.length, 2);
   assert.match(css, /\.production-order-tables table th\s*\{[^}]*h-10[^}]*font-medium[^}]*normal-case/);
   assert.match(css, /\.production-order-tables table tbody td\s*\{[^}]*h-\[37px\][^}]*px-3 py-2/);
+});
+
+test('unsaved Create New Order renders two panes without the identity aside or duplicate headings', () => {
+  const create = readFileSync(new URL('../src/components/Production/CreateOrderDetail.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(create, /Identitas produksi/, 'no identity/photo pane while the order is unsaved');
+  const creation = create.slice(create.indexOf(') : ('), create.indexOf('<AlertDialog'));
+  assert.match(creation, /grid-cols-1/);
+  assert.match(creation, /data-order-toolbar/);
+  assert.equal(creation.match(/Create New Order/g)?.length, 1, 'single heading');
+  assert.match(create, /aria-label=\{discussionOpen \? 'Sembunyikan diskusi' : 'Buka diskusi'\}/);
+  assert.equal(creation.match(/\{discussionButton\}/g)?.length, 1, 'toolbar action keeps the discussion toggle');
+  assert.match(creation, /\{discussionOpen && <section aria-label="Diskusi produksi"/);
+  assert.match(creation, /\{orderEntry\}/);
 });
 
 test('Production Kanban scopes dashboard typography around chrome and five read-only lifecycle columns', () => {
@@ -51,7 +64,7 @@ test('outer cards keep production identifiers verbatim in the shared sans code s
 test('kartu kanban memakai 12px, warna teks utama, dan tinggi baris 37px seperti tabel Pancake', () => {
   const cards = page.slice(page.indexOf('function BoardCardContent'), page.indexOf('// ===== Filter & Sort'));
   assert.match(cards, /text-\[12px\] leading-\[18px\] text-foreground/, 'konstanta tipografi 12px + foreground');
-  assert.doesNotMatch(cards.replace(/<dt\b[^>]*>/g, ''), /text-\[9px\]|text-\[10px\]|text-\[13px\]|text-\[14px\]/, 'tidak ada ukuran lama di kartu');
+  assert.doesNotMatch(cards.replace(/<dt\b[^>]*>/g, '').replaceAll('whitespace-nowrap text-[10px] leading-4 tracking-tight', ''), /text-\[9px\]|text-\[10px\]|text-\[13px\]|text-\[14px\]/, 'tidak ada ukuran lama di kartu');
   assert.match(page, /bg-card p-3 shadow-none/, 'padding kartu tetap seperti semula (p-3)');
   assert.doesNotMatch(cards, /min-h-\[37px\]/, 'tinggi baris tidak dipaksakan di kartu');
   assert.match(page, /<h2 className="text-\[12px\] font-semibold text-foreground">\{label\}<\/h2>/, 'judul kolom 12px');

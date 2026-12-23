@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
+import { MobilePageTitle } from '@/components/Layout/MobilePageTitle';
 import { format } from 'date-fns';
 import { createEntrySubmitGuard, remainingEntryQuantity, EMPTY_ENTRY_SELECTION, isEntryQuantityValid, selectEntryWorkOrder, entryQuantitiesByWorkOrder, eligibleEntryWorkOrders } from '@/lib/productionEntryOptions';
 import { ArrowLeft, CheckCircle } from 'lucide-react';
@@ -154,15 +155,15 @@ export default function SewingEntryForm({ onBack, workOrders: externalWorkOrders
       return;
     }
 
-    // Status diturunkan dari SELURUH laporan (cutting/jahit/kancing/finishing)
+    // Status diturunkan dari SELURUH laporan (cutting/jahit/finishing)
     // oleh `syncWorkOrderStatus`, bukan dihitung di sini.
     //
     // Sebelumnya form ini memanggil `transitionToFinishingComplete` yang
-    // menghardcode FINISHED begitu jahit mencapai qty. Setelah revisi user
-    // 2026-09-28, FINISHED juga menunggu kancing & finishing, jadi keputusan itu
-    // tidak boleh lagi diambil dari sini — kalau tetap, WO akan FINISHED padahal
-    // kancing/finishing belum jalan. `syncWorkOrderStatus` yang memutuskan, dan
-    // ia juga yang menerbitkan invoice saat WO benar-benar FINISHED.
+    // menghardcode FINISHED begitu jahit mencapai qty. FINISHED menunggu
+    // finishing, jadi keputusan itu tidak boleh lagi diambil dari sini — kalau
+    // tetap, WO akan FINISHED padahal finishing belum jalan.
+    // `syncWorkOrderStatus` yang memutuskan, dan ia juga yang menerbitkan
+    // invoice saat WO benar-benar FINISHED.
     //
     // Aman dipanggil walau qty order masih 0: statusnya berhenti di PROGRESS.
     const newTotal = sudahTerjahit + Number(qty);
@@ -187,7 +188,7 @@ export default function SewingEntryForm({ onBack, workOrders: externalWorkOrders
         <header className="flex min-w-0 flex-wrap items-start justify-between gap-3">
           <div className="flex min-w-0 flex-col gap-2">
             <Button type="button" variant="link" onClick={() => onBack?.()} className="h-auto justify-start p-0 text-xs text-muted-foreground"><ArrowLeft /> Kembali ke Production Monitoring</Button>
-            <h1 className="text-lg font-semibold text-foreground">Entry Jahitan Baru</h1>
+            <h1 className="text-lg font-semibold text-foreground"><MobilePageTitle>Entry Jahitan Baru</MobilePageTitle></h1>
           </div>
           <div className="flex items-center gap-2">
             <span className="max-w-full break-words text-xs text-muted-foreground">{currentDisplayName}</span>

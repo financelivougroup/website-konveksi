@@ -47,7 +47,6 @@ const ENTITY_LABEL: Record<string, string> = {
   work_orders: 'Work order',
   cutting_records: 'Catatan cutting',
   sewing_records: 'Catatan jahit',
-  kancing_records: 'Catatan kancing',
   finishing_records: 'Catatan finishing',
   selesai_jahit: 'Selesai jahit',
   production_order_prices: 'Harga order produksi',
@@ -125,7 +124,6 @@ const FIELD_LABEL: Record<string, string> = {
   locked: 'Terkunci',
   qty_selesai: 'Qty selesai',
   tgl_laporan: 'Tanggal laporan',
-  qty_kancing: 'Qty kancing',
   qty_finishing: 'Qty finishing',
   tgl_import: 'Tanggal impor',
   total_amount: 'Total tagihan',
@@ -213,7 +211,6 @@ const FIELD_LABEL: Record<string, string> = {
   material_id: 'ID material',
   approved_at: 'Disetujui pada',
   batch_issued_at: 'Batch diterbitkan pada',
-  requires_kancing: 'Butuh kancing',
   variation_id: 'ID variasi',
   remain_quantity: 'Sisa jumlah',
   gross_price: 'Harga kotor',
@@ -577,9 +574,14 @@ export function PageActivity({
   const entityKey = JSON.stringify(entities);
   const requestKey = `${entityKey}|${query}|${action}|${page}|${reloadKey}`;
   const landed = auditState?.key === requestKey ? auditState : null;
-  const rows = landed?.rows ?? EMPTY_ROWS;
-  const total = landed?.total ?? 0;
+  // Saat mencari/menghapus kata kunci, hasil sebelumnya tetap tampil (tanpa
+  // teks loading) agar fokus input dan paginasi tidak melompat.
+  const display = landed ?? auditState;
+  const rows = display?.rows ?? EMPTY_ROWS;
+  const total = display?.total ?? 0;
   const loading = landed === null;
+  const initialLoading = loading && auditState === null;
+  const refreshing = loading && auditState !== null;
   const error = landed?.error ?? '';
 
   useEffect(() => {
@@ -667,18 +669,27 @@ export function PageActivity({
       </div>
 
       <div className="flex shrink-0 items-center gap-[9px] border-b border-border px-4 pb-[14px]">
-        <Input
-          id="activity-search"
-          type="search"
-          value={query}
-          onChange={event => {
-            setQuery(event.target.value);
-            setPage(1);
-          }}
-          placeholder="Cari nama, kode…"
-          aria-label="Cari aktivitas"
-          className="h-8 min-w-0 flex-1 bg-[#fafbfc] px-2.5 text-[12px] shadow-none dark:bg-muted/40"
-        />
+        <div className="relative min-w-0 flex-1">
+          <Input
+            id="activity-search"
+            type="search"
+            value={query}
+            onChange={event => {
+              setQuery(event.target.value);
+              setPage(1);
+            }}
+            placeholder="Cari nama, kode…"
+            aria-label="Cari aktivitas"
+            className="h-8 w-full bg-[#fafbfc] px-2.5 pr-7 text-[12px] shadow-none dark:bg-muted/40"
+          />
+          {refreshing && (
+            <Loader2
+              aria-hidden="true"
+              data-search-pending="true"
+              className="pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 animate-spin text-muted-foreground"
+            />
+          )}
+        </div>
         <div className="w-[118px] shrink-0">
           <AppSelect
             bare
@@ -696,7 +707,7 @@ export function PageActivity({
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-[17px] pb-5">
-        {loading ? (
+        {initialLoading ? (
           <div
             role="status"
             aria-live="polite"
@@ -745,7 +756,7 @@ export function PageActivity({
 
       <div className="flex shrink-0 items-center gap-1.5 border-t border-border px-4 py-2.5 text-[11px] text-muted-foreground">
         <span className="min-w-0 flex-1 truncate" title="Terbaru di atas">
-          {loading
+          {initialLoading
             ? 'Memuat…'
             : error
               ? 'Log belum dimuat'

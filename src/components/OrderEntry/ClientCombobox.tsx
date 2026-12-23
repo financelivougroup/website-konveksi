@@ -95,6 +95,8 @@ export function ClientCombobox({ value, onChange, disabled, id }: ClientCombobox
             className={cn(
               'h-9 w-full justify-between text-[13px] font-normal',
               !value && 'text-slate-400',
+              // Locked client must still read like a normal, filled field.
+              disabled && 'disabled:bg-background disabled:text-foreground disabled:opacity-100',
             )}
           >
             <span className="truncate">{value || 'Pilih client…'}</span>

@@ -352,7 +352,6 @@ test('hovering an icon opens that module popover, which lists exactly that modul
   assert.equal(content.props['data-module-popover'], 'master-data');
   assert.match(String(content.props.className), /w-\[248px\]/);
   assert.deepEqual(menuItems(opened.tree).map((node) => node.props['data-nav-item']), [
-    'master-product',
     'pancake',
     'register-material',
     'register-harga',

@@ -74,6 +74,49 @@ export function childrenOf(
     .sort(compareCategories);
 }
 
+/**
+ * Type pengadaan diterima dengan dua sebutan: UI memakai `PROCUREMENT`,
+ * sedangkan data master lama menyimpan `PURCHASE`. Keduanya menunjuk cabang
+ * yang sama supaya pilihan Type Procurement tidak pernah kosong.
+ */
+const TYPE_ALIASES: Record<string, string> = {
+  PROCUREMENT: 'PURCHASE',
+  PURCHASE: 'PROCUREMENT',
+};
+
+/**
+ * Root Type yang cocok beserta SELURUH turunannya.
+ *
+ * Dipakai form pengajuan untuk membatasi cascade ke satu cabang Type saja:
+ * Type Procurement hanya membuka Main Category di bawah cabang pengadaan,
+ * Type Expense hanya membuka cabang EXPENSE. Pencocokan nama tidak peka huruf
+ * besar. Kategori non-aktif (termasuk root non-aktif) tidak ikut karena tidak
+ * boleh dipilih lagi. Mengembalikan array kosong bila Type tidak ada.
+ */
+export function categoriesForType(
+  rows: readonly ExpenseCategory[],
+  typeName: string,
+): ExpenseCategory[] {
+  const target = normalizeName(typeName);
+  if (!target) return [];
+
+  const types = childrenOf(rows, null);
+  const aliasTarget = TYPE_ALIASES[target.toUpperCase()];
+  const alias = aliasTarget ? normalizeName(aliasTarget) : '';
+  const root =
+    types.find((row) => normalizeName(row.name) === target) ??
+    (alias ? types.find((row) => normalizeName(row.name) === alias) : undefined);
+  if (!root) return [];
+
+  const result: ExpenseCategory[] = [];
+  const collect = (row: ExpenseCategory) => {
+    result.push(row);
+    for (const child of childrenOf(rows, row.id)) collect(child);
+  };
+  collect(root);
+  return result;
+}
+
 /** Penyusun pohon, dipakai halaman pengelola untuk menampilkan hierarki. */
 export interface CategoryNode extends ExpenseCategory {
   children: CategoryNode[];
