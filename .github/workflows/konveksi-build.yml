@@ -1,0 +1,86 @@
+name: Build Konveksi frontend
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: konveksi-frontend-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '22.24.0'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: node --test tests/productionStatus.test.ts tests/materialInventory.test.ts
+      - name: Compile production frontend
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          VITE_R2_SIGN_ENDPOINT: ${{ vars.VITE_R2_SIGN_ENDPOINT }}
+          VITE_QR_OPERATOR_READY: ${{ vars.VITE_QR_OPERATOR_READY }}
+          VITE_QR_LABEL_ADMIN_READY: ${{ vars.VITE_QR_LABEL_ADMIN_READY }}
+          VITE_QR_CUSTOMER_ORIGIN: ${{ vars.VITE_QR_CUSTOMER_ORIGIN }}
+        run: |
+          set -eu
+          test "$VITE_SUPABASE_URL" = https://supabase-konveksi.livougroup.com
+          test -n "$VITE_SUPABASE_ANON_KEY"
+          test -n "$VITE_QR_CUSTOMER_ORIGIN"
+          test -n "$VITE_QR_OPERATOR_READY"
+          test -n "$VITE_QR_LABEL_ADMIN_READY"
+          test -n "$VITE_R2_SIGN_ENDPOINT"
+          npm run build
+          test -s dist/index.html
+          grep -Fqlr "$VITE_SUPABASE_URL" dist/assets
+          tar czf frontend.tar.gz -C dist .
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: frontend-${{ github.sha }}
+          path: frontend.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: frontend-${{ github.sha }}
+          path: ${{ runner.temp }}/release
+      - name: Publish only built files to ci-dist
+        run: |
+          set -euo pipefail
+          if [[ $(git ls-remote origin refs/heads/main | cut -f1) != "$GITHUB_SHA" ]]; then
+            echo 'Superseded by a newer main commit'; exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          parent=()
+          if git ls-remote --exit-code origin refs/heads/ci-dist >/dev/null; then
+            git fetch --depth=1 origin refs/heads/ci-dist
+            parent=(-p FETCH_HEAD)
+          fi
+          mkdir dist
+          tar -xzf "$RUNNER_TEMP/release/frontend.tar.gz" -C dist
+          test -s dist/index.html
+          test -z "$(find dist -type l -print -quit)"
+          printf '%s\n' "$GITHUB_SHA" > dist/source-revision.txt
+          export GIT_INDEX_FILE="$RUNNER_TEMP/release-index"
+          git read-tree --empty
+          git add -f -- dist
+          release=$(git commit-tree "$(git write-tree)" "${parent[@]}" -m "Frontend $GITHUB_SHA")
+          git push origin "$release:refs/heads/ci-dist"
