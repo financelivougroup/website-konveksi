@@ -83,7 +83,7 @@ function TailorLabels({ tailor }: { tailor: Contact }) {
   return <Card className="space-y-4 p-4" aria-label="Label Penjahit">
     <h2 className="text-sm font-semibold">Label Penjahit</h2>
     <div className="flex flex-wrap items-end gap-3">
-      <div className="min-w-28 flex-1 space-y-1.5"><Label htmlFor="qr-stock-quantity" className="text-xs">Jumlah stiker</Label><Input id="qr-stock-quantity" type="number" min={1} max={1000} step={1} value={quantity} onChange={event => setQuantity(event.target.value)} className="h-9" /></div>
+      <div className="min-w-28 flex-1 space-y-1.5"><Label htmlFor="qr-stock-quantity">Jumlah stiker</Label><Input id="qr-stock-quantity" type="number" min={1} max={1000} step={1} value={quantity} onChange={event => setQuantity(event.target.value)} className="h-9" /></div>
       <QrLabelPrintButton count={valid ? count : 0} labels={() => label} className="h-9" onPrint={() => {
         const now = new Date();
         const time = `${now.toLocaleDateString('id-ID', { dateStyle: 'short' })} ${now.toLocaleTimeString('id-ID', { timeStyle: 'short' }).replace('.', ':')}`;
@@ -117,7 +117,7 @@ export default function QrContactDemo() {
           {visible.map(contact => <Button key={contact.code} variant="outline" onClick={() => setCode(contact.code)} aria-pressed={contact.code === selected?.code} className={cn('h-auto min-h-[84px] w-full items-start justify-start gap-3 whitespace-normal px-3 py-3 text-left', contact.code === selected?.code && 'border-slate-500 bg-accent')}>
             <ContactAvatar name={contact.name} avatar={contact.avatar} className="mt-0.5 size-10" />
             <span className="grid min-w-0 flex-1 gap-0.5"><span className="truncate text-sm font-semibold">{contact.name}</span><span className="text-xs text-muted-foreground">{contact.code}</span>{contact.labelCreated && <span className="text-[11px] text-muted-foreground">Label dibuat {contact.labelCreated}</span>}</span>
-            <Badge className="hidden bg-emerald-100 px-2 text-[10px] text-emerald-900 hover:bg-emerald-100 md:inline-flex">{kindLabel[contact.kind]}</Badge>
+            <Badge className="hidden bg-emerald-100 px-2 text-[11px] text-emerald-900 hover:bg-emerald-100 md:inline-flex">{kindLabel[contact.kind]}</Badge>
           </Button>)}
         </div>
       </ResizablePanel>

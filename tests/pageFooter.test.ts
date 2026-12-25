@@ -37,6 +37,7 @@ function renderFooter(props: Record<string, unknown>) {
       case '@/lib/utils': return { cn };
       case '@/lib/pagination': return { PAGE_SIZES, LOG_PAGE_SIZES };
       case '@/components/ui/button': return { Button: 'Button' };
+      case '@/components/ui/select': return componentStub;
       default: throw new Error(name);
     }
   };
@@ -63,10 +64,9 @@ test('footer baku: "Menampilkan 1–50 dari N" + nomor halaman ber-test-id + pre
   assert.equal(number.props['aria-label'], 'Halaman 1 dari 7');
   assert.equal(buttonByLabel(tree, 'Halaman sebelumnya')?.props.disabled, true, 'prev disabled di halaman 1');
   assert.notEqual(buttonByLabel(tree, 'Halaman berikutnya')?.props.disabled, true, 'next aktif');
-  const select = nodes(tree).find(node => node.type === 'select');
-  assert.ok(select, 'select ukuran halaman hadir');
-  const options = (select.props.children as unknown[]).flatMap(c => (c && typeof c === 'object' && 'props' in c) ? [c as Element] : []);
-  assert.deepEqual(options.map(o => text(o)), ['50 / page', '100 / page', '200 / page']);
+  assert.equal(nodes(tree).some(node => node.type === 'select'), false, 'bukan dropdown bawaan browser');
+  const options = nodes(tree).filter(node => node.type === 'SelectItem');
+  assert.deepEqual(options.map(o => text(o)), ['50 per halaman', '100 per halaman', '200 per halaman']);
   assert.deepEqual([...PAGE_SIZES], [50, 100, 200]);
   assert.equal(DEFAULT_PAGE_SIZE, 50);
 });
@@ -93,11 +93,9 @@ test('footer log: ukuran [10,25,50,100] dengan default 10 aktif', () => {
     onPageChange: () => {}, onPageSizeChange: () => {},
   });
   assert.match(text(tree), /Menampilkan 1–10 dari 95/);
-  const select = nodes(tree).find(node => node.type === 'select');
-  assert.ok(select);
-  assert.equal((select.props as Record<string, unknown>).value, 10);
-  const options = (select.props.children as unknown[]).flatMap(c => (c && typeof c === 'object' && 'props' in c) ? [c as Element] : []);
-  assert.deepEqual(options.map(o => text(o)), ['10 / page', '25 / page', '50 / page', '100 / page']);
+  assert.equal(nodes(tree).find(node => node.type === 'Select')?.props.value, '10');
+  const options = nodes(tree).filter(node => node.type === 'SelectItem');
+  assert.deepEqual(options.map(o => text(o)), ['10 per halaman', '25 per halaman', '50 per halaman', '100 per halaman']);
 });
 
 test('footer dengan unit Pancake (item/varian) tetap persis polanya', () => {

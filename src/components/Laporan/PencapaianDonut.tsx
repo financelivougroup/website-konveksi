@@ -1,5 +1,6 @@
 import { Cell, Pie, PieChart } from 'recharts';
 import { ChartContainer, type ChartConfig } from '@/components/ui/chart';
+import { formatRatio } from '@/lib/numberFormat';
 import { cn } from '@/lib/utils';
 
 /**
@@ -50,7 +51,7 @@ export function PencapaianDonut({ pct, size = 104, className, tone = 'default' }
       className={cn('relative shrink-0', className)}
       style={{ width: size, height: size }}
       role="img"
-      aria-label={`Pencapaian ${(ratio * 100).toFixed(1)} persen`}
+      aria-label={`Pencapaian ${formatRatio(ratio)}`}
     >
       <ChartContainer
         config={DONUT_CONFIG}
@@ -85,7 +86,7 @@ export function PencapaianDonut({ pct, size = 104, className, tone = 'default' }
           )}
           style={{ fontSize: Math.round(size * 0.22) }}
         >
-          {(ratio * 100).toFixed(1)}%
+          {formatRatio(ratio)}
         </span>
       </div>
     </div>

@@ -52,6 +52,7 @@ async function renderCosting(readOnly = false) {
     if (name === '@/contexts/AuthContext') return { useAuth: () => ({ profile: { role: 'owner' } }) };
     if (name === '@/lib/productionBoardLifecycle') return { PRODUCTION_LIFECYCLE_WRITE_ROLES: ['owner'], canApproveProductionCosting: () => true };
     if (name === '@/lib/costingErrors' || name === '@/lib/tableStyles') return {};
+    if (name === '@/components/ListSkeleton') return { ListSkeleton: 'ListSkeleton' };
     if (name === 'lucide-react' || name.startsWith('@/components/ui/')) return new Proxy({}, { get: (_, key) => String(key) });
     throw new Error(name);
   } });

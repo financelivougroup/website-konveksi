@@ -96,8 +96,8 @@ function sources(over: Partial<StageSources> = {}): StageSources {
 
 // ===== Pemetaan field per tahap =====
 
-test('cutting memetakan inputAt/qty/inputBy', () => {
-  const rows = buildStageRows(sources({ cutting: [cutting()] }));
+test('cutting memetakan tanggal kerja, qty, dan PIC pelaksana', () => {
+  const rows = buildStageRows(sources({ cutting: [cutting({ executionDate: '2026-09-02', executionPic: 'Andi', inputBy: '04640263-ba8d-4463-81b8-b1e0ae28a4a0', inputAt: '2026-09-09' })] }));
   assert.equal(rows.length, 1);
   assert.equal(rows[0].stage, 'cutting');
   assert.equal(rows[0].tanggal, '2026-09-02');
@@ -106,6 +106,12 @@ test('cutting memetakan inputAt/qty/inputBy', () => {
   assert.equal(rows[0].warna, 'Black');
   assert.equal(rows[0].size, 'M');
   assert.equal(rows[0].bukti, '');
+});
+
+test('cutting tanpa PIC pelaksana dibiarkan kosong, bukan diisi akun yang menginput', () => {
+  const rows = buildStageRows(sources({ cutting: [cutting({ executionDate: null, executionPic: null, inputBy: 'excel-import', inputAt: '2026-09-02' })] }));
+  assert.equal(rows[0].pic, '');
+  assert.equal(rows[0].tanggal, '2026-09-02');
 });
 
 test('sewing memetakan tanggalLaporan/qtySelesai/picPenjahit/imageName', () => {
@@ -237,7 +243,7 @@ test('filter satu tahap hanya mengembalikan tahap itu', () => {
   assert.equal(only[0].stage, 'sewing');
 });
 
-test('filterStageRows mengurut menaik: tanggal terbaru di paling bawah', () => {
+test('filterStageRows menaruh tanggal terbaru paling atas', () => {
   const rows = buildStageRows(
     sources({
       sewing: [
@@ -246,10 +252,10 @@ test('filterStageRows mengurut menaik: tanggal terbaru di paling bawah', () => {
       ],
     }),
   );
-  assert.deepEqual(filterStageRows(rows, 'all').map((r) => r.id), ['s1', 's2']);
+  assert.deepEqual(filterStageRows(rows, 'all').map((r) => r.id), ['s2', 's1']);
 });
 
-test('filterStageRows menaruh tanggal kosong paling atas tanpa mengacak tanggal valid', () => {
+test('filterStageRows menaruh tanggal kosong paling bawah tanpa mengacak tanggal valid', () => {
   const rows = buildStageRows(
     sources({
       cutting: [cutting({ id: 'c1', inputAt: '2026-09-02' })],
@@ -257,7 +263,7 @@ test('filterStageRows menaruh tanggal kosong paling atas tanpa mengacak tanggal 
       finishing: [finishing({ id: 'f1', tanggalImport: '', syncedAt: '' })],
     }),
   );
-  assert.deepEqual(filterStageRows(rows, 'all').map((r) => r.id), ['f1', 'c1', 's1']);
+  assert.deepEqual(filterStageRows(rows, 'all').map((r) => r.id), ['s1', 'c1', 'f1']);
 });
 
 test('filter tahap tanpa baris menghasilkan array kosong', () => {

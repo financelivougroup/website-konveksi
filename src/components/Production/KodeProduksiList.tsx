@@ -4,6 +4,9 @@ import { cn } from '@/lib/utils';
 import { T_CODE } from '@/lib/tableStyles';
 import { productionBatchNumber } from '@/lib/productionBatch';
 import { AppSelect } from '@/components/AppSelect';
+import { ListSkeleton } from '@/components/ListSkeleton';
+import { Button } from '@/components/ui/button';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { productionStatusLabel, type ProductionStatus } from '@/types/pipeline';
 import { StatusBadge } from './StatusBadge';
 import type { KodeListEntry } from '@/lib/logDashboard';
@@ -71,7 +74,7 @@ export function KodeProduksiList({
           onClick={() => onSelect(null)}
           aria-pressed={selected === null}
           className={cn(
-            'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold transition-colors',
+            'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium transition-colors',
             selected === null
               ? 'border-primary/40 bg-primary/5 text-slate-900'
               : 'border-border bg-card text-slate-600 hover:bg-slate-50',
@@ -91,17 +94,16 @@ export function KodeProduksiList({
           options={STATUS_OPTIONS}
           placeholder="Semua status"
           className="min-w-0 flex-1"
-          triggerClassName="h-7 text-[11px]"
         />
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto p-2">
         {loading ? (
-          <p className="px-2 py-6 text-center text-[12px] text-slate-400">Memuat…</p>
+          <ListSkeleton rows={6} rowClassName="h-16 rounded-lg" className="space-y-1.5" />
         ) : (
           <div className="flex flex-col gap-1.5">
             {filtered.length === 0 ? (
-              <p className="px-2 py-6 text-center text-[12px] text-slate-400">
+              <p className="px-2 py-6 text-center text-[12px] text-muted-foreground">
                 {status ? 'Tidak ada kode dengan status ini.' : 'Belum ada kode produksi dengan catatan di log ini.'}
               </p>
             ) : (
@@ -153,7 +155,7 @@ export function KodeProduksiList({
                         </span>
                         {/* Kode Produksi Client — informasi yang dicari user. */}
                         <span
-                          className={`mt-0.5 block truncate text-[10px] text-slate-500 ${T_CODE}`}
+                          className={`mt-0.5 block truncate text-[11px] text-slate-500 ${T_CODE}`}
                           title={group.clientProductionCode ?? undefined}
                         >
                           {group.clientProductionCode || '—'}
@@ -178,41 +180,24 @@ export function KodeProduksiList({
       </div>
 
       {filtered.length > 0 && (
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-1 border-t px-2 py-1.5 text-[11px] text-slate-500">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t px-2 py-1.5 text-[12px] text-muted-foreground">
           <span className="whitespace-nowrap tabular-nums">{from}–{to} dari {filtered.length}</span>
           <div className="flex items-center gap-1">
-            <button
-              type="button"
-              aria-label="Halaman sebelumnya"
-              disabled={safePage <= 1}
-              onClick={() => setPage(safePage - 1)}
-              className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-border bg-card text-slate-600 hover:bg-slate-50 disabled:opacity-40"
-            >
-              <ChevronLeft className="h-3.5 w-3.5" />
-            </button>
+            <Button variant="outline" size="icon" className="size-7 shadow-none" aria-label="Halaman sebelumnya"
+              disabled={safePage <= 1} onClick={() => setPage(safePage - 1)}>
+              <ChevronLeft className="size-3.5" />
+            </Button>
             <span className="px-1 tabular-nums">{safePage}/{totalPages}</span>
-            <button
-              type="button"
-              aria-label="Halaman berikutnya"
-              disabled={safePage >= totalPages}
-              onClick={() => setPage(safePage + 1)}
-              className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-border bg-card text-slate-600 hover:bg-slate-50 disabled:opacity-40"
-            >
-              <ChevronRight className="h-3.5 w-3.5" />
-            </button>
-            <select
-              aria-label="Baris per halaman"
-              value={pageSize}
-              onChange={(e) => {
-                setPageSize(Number(e.target.value));
-                setPage(1);
-              }}
-              className="h-6 rounded-md border border-border bg-card px-1 text-[11px] text-slate-600"
-            >
-              {PAGE_SIZES.map((size) => (
-                <option key={size} value={size}>{size} / page</option>
-              ))}
-            </select>
+            <Button variant="outline" size="icon" className="size-7 shadow-none" aria-label="Halaman berikutnya"
+              disabled={safePage >= totalPages} onClick={() => setPage(safePage + 1)}>
+              <ChevronRight className="size-3.5" />
+            </Button>
+            <Select value={String(pageSize)} onValueChange={(value) => { setPageSize(Number(value)); setPage(1); }}>
+              <SelectTrigger aria-label="Baris per halaman" className="h-7 w-auto gap-1.5 px-2 text-[12px] shadow-none"><SelectValue /></SelectTrigger>
+              <SelectContent align="end">
+                {PAGE_SIZES.map((size) => <SelectItem key={size} value={String(size)} className="text-[12px]">{size} per halaman</SelectItem>)}
+              </SelectContent>
+            </Select>
           </div>
         </div>
       )}

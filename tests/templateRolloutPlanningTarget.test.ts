@@ -45,10 +45,10 @@ test('Planning: 1 tabel utama fillTemplate dalam TABLE_TEMPLATE_WRAPPER, edge px
   assert.equal(count(planning, /<DataTable\b/g), 1, 'Planning punya tepat 1 DataTable');
   assert.equal(count(planning, /fillTemplate/g), 1, 'tabel Planning mengeset fillTemplate');
   assert.match(planning, /<div className=\{TABLE_TEMPLATE_WRAPPER\}>[\s\S]{0,200}?<DataTable\s+variant="plain"\s+fillHeight\s+fillTemplate/, 'wrapper template membungkus tabel utama fillHeight');
-  // Cabang konten rapat px-3; wrapper header halaman (judul/tombol) tetap px-6.
+  // Cabang konten rapat px-3; judul dan tab memakai px-3 yang sama.
   assert.match(planning, /cn\('flex flex-col flex-1 min-h-0 pt-2 pb-3 overflow-hidden', TABLE_TEMPLATE_EDGE_PAD\)/, 'wrapper konten Planning px-3 via TABLE_TEMPLATE_EDGE_PAD, padding vertikal rapat');
   assert.doesNotMatch(planning, /flex flex-col flex-1 min-h-0 px-6 pt-4 pb-5/, 'tidak ada lagi px-6 pada cabang konten tabel Planning');
-  assert.match(planning, /<div className="shrink-0 px-6 pt-3 pb-0">/, 'wrapper header halaman Planning tetap px-6 (judul/tombol, bukan cabang tabel)');
+  assert.doesNotMatch(planning, /(?<![:\w-])px-6/, 'judul, tab, dan tabel Planning mulai di garis kiri yang sama');
   assert.doesNotMatch(planning, /T_FILL/, 'Planning tidak memakai T_FILL berborder');
   // Selection dipertahankan persis: checkbox 16px template ikut lewat fillTemplate.
   assert.match(planning, /selectedRows=\{selectedRows\}/, 'selection Planning tetap controlled');
@@ -65,10 +65,10 @@ test('TargetJahit: Monthly standalone fillHeight dan panel Bonus Target', () => 
   // pola template final (TABLE_TEMPLATE_WRAPPER + DataTable fillHeight),
   // jadi tidak ada dua overflow container bersarang yang membuat roda
   // mouse macet. Tab Target hanya berisi tabel Monthly.
-  assert.match(target, /cn\('flex flex-col flex-1 min-h-0 overflow-hidden pt-4 pb-5', TABLE_TEMPLATE_EDGE_PAD\)/, 'wrapper konten Target Jahit px-3 dan TIDAK overflow-y-auto (tanpa scroll bersarang)');
+  assert.match(target, /cn\('flex flex-col flex-1 min-h-0 overflow-hidden pt-3 pb-5', TABLE_TEMPLATE_EDGE_PAD\)/, 'wrapper konten Target Jahit px-3 dan TIDAK overflow-y-auto (tanpa scroll bersarang)');
   assert.doesNotMatch(target, /cn\('flex flex-col flex-1 min-h-0 overflow-y-auto pt-4 pb-5'/, 'wrapper konten overflow-y-auto lama sudah hilang');
   assert.doesNotMatch(target, /flex flex-col flex-1 min-h-0 px-6 pt-4 pb-5/, 'tidak ada lagi px-6 pada cabang konten tabel Target Jahit');
-  assert.match(target, /<div className="px-6 pt-3 pb-0">/, 'wrapper header halaman Target Jahit tetap px-6 (judul/tab)');
+  assert.match(target, /<div className="px-3 pt-3">\s*<PageHeader title="Target Jahit"/, 'judul dan tab segaris dengan tabel');
   assert.doesNotMatch(target, /<h2[^>]*>Total Akumulasi per Penjahit<\/h2>/, 'blok h2 Total Akumulasi per Penjahit di tab Target sudah dihapus');
   assert.doesNotMatch(target, /columns=\{personTotalsColumns\}/, 'tidak ada lagi DataTable terpisah personTotalsColumns');
   // Tabel Monthly standalone mengikuti template final: di dalam
@@ -176,7 +176,7 @@ test('perilaku dipertahankan: pagination, frozen, sort/filter, expand, dialog, b
   assert.match(target, /expandedRow=\{\(row\) => \{/, 'expandedRow backlog tetap');
   assert.match(target, /<BonusTargetPanel entries=\{bonusEntries\} payments=\{bonusPayments\}/);
   // Warna semantik uang/badge dipertahankan (tidak digelapkan template).
-  assert.match(target, /text-rose-600/, 'utang/sisa belum jahit tetap rose');
+  assert.match(target, /text-rose-700/, 'utang/sisa belum jahit tetap rose, cukup gelap untuk dibaca');
   assert.match(target, /text-emerald-600/, 'extra/benefit tetap emerald');
   assert.match(planning, /PLAN_STATUS_BADGE/, 'badge status planning tetap soft tone');
 });

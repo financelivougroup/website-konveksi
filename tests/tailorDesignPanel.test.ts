@@ -148,12 +148,16 @@ function harness(overrides: Overrides = {}) {
     submit: [] as unknown[],
     review: [] as unknown[],
     onChange: 0,
+    notices: [] as string[],
     plan: [] as [string, string][],
   };
   const queue = [...(overrides.bundleQueue ?? [])];
 
   const stubs = {
     '@/lib/supabase': {},
+    '@/components/AppDatePicker': { AppDatePicker: 'AppDatePicker' },
+    '@/components/ListSkeleton': { ListSkeleton: 'ListSkeleton' },
+    '@/components/Upload/FileField': { FileButton: 'FileButton' },
     '@/lib/utils': {
       cn: (...classes: unknown[]) => classes.filter(Boolean).join(' '),
       randomUuid: () => uuid(99),
@@ -184,6 +188,7 @@ function harness(overrides: Overrides = {}) {
         return (input as { id: string }).id;
       },
     },
+    '@/lib/notify': { notify: { success: (message: string) => { calls.notices.push(message); } } },
     './model': model,
     './photos': {
       appendPhotos:
@@ -218,6 +223,7 @@ function harness(overrides: Overrides = {}) {
       require: (name: string) => {
         if (name === 'react/jsx-runtime') return jsxRuntime;
         if (name === 'react') return react;
+        if (name === 'lucide-react') return new Proxy({}, { get: (_, key) => String(key) });
         if (name === './model') return stubs['./model'];
         if (name === './photos') return stubs['./photos'];
         if (name in stubs) return stubs[name as keyof typeof stubs];
@@ -419,7 +425,7 @@ test('review approves a pending test, reloads, calls onChange and plans the desi
   assert.equal(h.calls.list, 2);
   assert.match(h.text(), /Rapi/);
   assert.match(h.text(), /Nadia/);
-  const plan = h.find((element) => element.type === 'Button' && textOf(element).trim() === '＋ Buat planning');
+  const plan = h.find((element) => element.type === 'Button' && textOf(element).trim() === 'Buat planning');
   click(plan);
   assert.deepEqual(h.calls.plan, [['Asni', 'd1']]);
 });
@@ -491,7 +497,7 @@ test('register validates, uploads local photos, submits the draft and resets the
   await h.flush();
   h.rerender();
 
-  click(h.find((element) => element.type === 'Button' && textOf(element).trim() === '＋ Register Design'));
+  click(h.find((element) => element.type === 'Button' && textOf(element).trim() === 'Register Design'));
   h.rerender();
   assert.match(h.text(), /Register Design/);
   assert.match(h.text(), /Pilih desain/);
@@ -522,23 +528,26 @@ test('register validates, uploads local photos, submits the draft and resets the
   submit({ preventDefault() {} });
   await h.flush();
   h.rerender();
-  assert.match(h.text(), /Pilih minimal dua foto hasil tes/);
+  assert.match(h.text(), /Pilih minimal satu foto hasil tes/);
+  assert.match(h.text(), /Min\. 1 · Maks\. 6/);
 
   const files = [
     { name: 'one.jpg', type: 'image/jpeg', size: 1000, lastModified: 1 } as File,
     { name: 'two.jpg', type: 'image/jpeg', size: 2000, lastModified: 2 } as File,
   ];
-  const upload = h.find((element) => element.type === 'Input' && element.props.type === 'file');
+  const upload = h.find((element) => element.type === 'FileButton');
   assert.ok(upload);
-  (upload.props.onChange as (event: unknown) => void)({
-    currentTarget: { files, value: 'x' },
-  });
+  assert.equal(upload.props.multiple, true);
+  (upload.props.onPick as (picked: File[]) => void)(files);
   await h.flush();
   h.rerender();
   assert.equal(
     h.nodes().filter((element) => element.type === 'button' && String(element.props['aria-label'] ?? '').startsWith('Hapus foto')).length,
     2,
   );
+  const removeButtons = h.nodes().filter((element) => element.type === 'button' && String(element.props['aria-label'] ?? '').startsWith('Hapus foto'));
+  click(removeButtons[1]);
+  h.rerender();
 
   const note = h.find((element) => element.type === 'Textarea' && element.props.id === 'td-note');
   change(note, ' Catatan ');
@@ -557,12 +566,11 @@ test('register validates, uploads local photos, submits the draft and resets the
       note: 'Catatan',
       photos: [
         `data:image/jpeg;base64,${'C'.repeat(16)}0`,
-        `data:image/jpeg;base64,${'C'.repeat(16)}1`,
       ],
     },
   ]);
   assert.equal(h.calls.onChange, 1);
-  assert.match(h.text(), /Tes terdaftar · Menunggu ACC/);
+  assert.deepEqual(h.calls.notices, ['Tes terdaftar, menunggu ACC.']);
   assert.match(h.text(), /Sora Skirt/);
 });
 
@@ -572,7 +580,7 @@ test('register tailor change clears the chosen design and disables approved pair
   h.render();
   await h.flush();
   h.rerender();
-  click(h.find((element) => element.type === 'Button' && textOf(element).trim() === '＋ Register Design'));
+  click(h.find((element) => element.type === 'Button' && textOf(element).trim() === 'Register Design'));
   h.rerender();
 
   const sora = h.nodes().find(
@@ -609,7 +617,7 @@ test('read-only access hides register, review, retest and planning actions', asy
   pending.render();
   await pending.flush();
   pending.rerender();
-  assert.ok(!pending.text().includes('＋ Register Design'));
+  assert.ok(!pending.text().includes('Register Design'));
   assert.ok(!pending.text().includes('Evaluasi supervisor'));
   assert.match(pending.text(), /Menunggu evaluasi supervisor/);
 
@@ -620,7 +628,7 @@ test('read-only access hides register, review, retest and planning actions', asy
   approved.render();
   await approved.flush();
   approved.rerender();
-  assert.ok(!approved.text().includes('＋ Buat planning'));
+  assert.ok(!approved.text().includes('Buat planning'));
   assert.ok(!approved.text().includes('Daftarkan tes ulang'));
 
   const reviewerOnly = harness({ bundleQueue: [bundle(records, { canReview: false })] });
@@ -628,7 +636,7 @@ test('read-only access hides register, review, retest and planning actions', asy
   await reviewerOnly.flush();
   reviewerOnly.rerender();
   assert.ok(!reviewerOnly.text().includes('Evaluasi supervisor'));
-  assert.match(reviewerOnly.text(), /＋ Register Design/);
+  assert.match(reviewerOnly.text(), /Register Design/);
 });
 
 test('profile dialog shows history counts, selects a test and opens register for that tailor', async () => {
@@ -646,7 +654,7 @@ test('profile dialog shows history counts, selects a test and opens register for
   assert.match(h.text(), /2 Tidak lolos/);
 
   const registerButtons = h.nodes().filter(
-    (element) => element.type === 'Button' && textOf(element).trim() === '＋ Register Design',
+    (element) => element.type === 'Button' && textOf(element).trim() === 'Register Design',
   );
   click(registerButtons.at(-1));
   h.rerender();
@@ -693,4 +701,14 @@ test('photo zoom dialog cycles through the loaded proofs', async () => {
   click(h.find((element) => element.type === 'Button' && textOf(element).trim() === '‹ Sebelumnya'));
   h.rerender();
   assert.match(h.text(), /Bukti 1 \/ 2/);
+});
+
+test('tombol Register Design memakai ikon Plus dan form register konsisten ber-gap', () => {
+  const source = readFileSync(new URL('../src/components/TailorDesign/TailorDesignPanel.tsx', import.meta.url), 'utf8');
+  assert.match(source, /import \{ Plus \} from 'lucide-react';/);
+  assert.doesNotMatch(source, /＋ Register Design/);
+  assert.equal((source.match(/<Plus \/> Register Design/g) ?? []).length, 2);
+  assert.match(source, /grid min-h-0 flex-1 grid-cols-1 gap-3/);
+  assert.match(source, /<div className="space-y-1\.5">\s*<Label htmlFor="td-tailor">Penjahit<\/Label>/);
+  assert.match(source, /<div className="space-y-1\.5">\s*<Label htmlFor="td-note">Catatan tes<\/Label>/);
 });

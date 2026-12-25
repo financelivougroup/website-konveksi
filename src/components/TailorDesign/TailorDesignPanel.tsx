@@ -3,16 +3,20 @@ import {
   useEffect,
   useRef,
   useState,
-  type ChangeEvent,
   type FormEvent,
   type KeyboardEvent,
 } from 'react';
+import { Plus } from 'lucide-react';
+import { AppDatePicker } from '@/components/AppDatePicker';
+import { ListSkeleton } from '@/components/ListSkeleton';
+import { FileButton } from '@/components/Upload/FileField';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
@@ -28,6 +32,7 @@ import {
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { cn, randomUuid } from '@/lib/utils';
+import { notify } from '@/lib/notify';
 import { productPhotoUrl } from '@/services/productPhotos';
 import { samplingMediaUrl } from '@/services/samplingMedia';
 import {
@@ -207,8 +212,6 @@ export function TailorDesignPanel({ canManage, onChange, onPlan }: TailorDesignP
   const [photoErrors, setPhotoErrors] = useState<Record<string, string>>({});
   const [photoAttempt, setPhotoAttempt] = useState(0);
   const [zoom, setZoom] = useState<ZoomState | null>(null);
-  const [notice, setNotice] = useState('');
-  const noticeTimer = useRef<number | null>(null);
   const detailRef = useRef<HTMLDivElement>(null);
 
   const reload = useCallback(async (preferId?: string) => {
@@ -229,22 +232,6 @@ export function TailorDesignPanel({ canManage, onChange, onPlan }: TailorDesignP
   useEffect(() => {
     void reload();
   }, [reload]);
-
-  useEffect(
-    () => () => {
-      if (noticeTimer.current != null && typeof window !== 'undefined') {
-        window.clearTimeout(noticeTimer.current);
-      }
-    },
-    [],
-  );
-
-  const notify = useCallback((message: string) => {
-    setNotice(message);
-    if (typeof window === 'undefined') return;
-    if (noticeTimer.current != null) window.clearTimeout(noticeTimer.current);
-    noticeTimer.current = window.setTimeout(() => setNotice(''), 2400);
-  }, []);
 
   const records = bundle ? sortRecords(bundle.records) : [];
   const tailors = bundle?.tailors ?? [];
@@ -343,11 +330,8 @@ export function TailorDesignPanel({ canManage, onChange, onPlan }: TailorDesignP
     setSelectedId(record.id);
   };
 
-  const handleFiles = async (event: ChangeEvent<HTMLInputElement>) => {
-    const input = event.currentTarget;
-    const files = Array.from(input.files ?? []);
-    input.value = '';
-    if (!files.length || !registerDraft) return;
+  const handleFiles = async (files: File[]) => {
+    if (!registerDraft) return;
     setPhotoBusy(true);
     setFormError('');
     try {
@@ -381,8 +365,8 @@ export function TailorDesignPanel({ canManage, onChange, onPlan }: TailorDesignP
       setFormError('Qty tes minimal 1 pcs.');
       return;
     }
-    if (registerDraft.photos.length < 2) {
-      setFormError('Pilih minimal dua foto hasil tes.');
+    if (registerDraft.photos.length < 1) {
+      setFormError('Pilih minimal satu foto hasil tes.');
       return;
     }
     setSubmitting(true);
@@ -403,7 +387,7 @@ export function TailorDesignPanel({ canManage, onChange, onPlan }: TailorDesignP
       setTailorFilter('all');
       await reload(id);
       onChange();
-      notify('Tes terdaftar · Menunggu ACC');
+      notify.success('Tes terdaftar, menunggu ACC.');
     } catch (error) {
       setFormError(error instanceof Error ? error.message : 'Gagal mengirim tes.');
     } finally {
@@ -420,7 +404,7 @@ export function TailorDesignPanel({ canManage, onChange, onPlan }: TailorDesignP
       setStatusFilter('all');
       await reload(selected.id);
       onChange();
-      notify(status === 'approved' ? 'Lolos · Bisa masuk planning' : 'Tidak lolos · Tes ulang diperlukan');
+      notify.success(status === 'approved' ? 'Lolos. Penjahit bisa masuk planning.' : 'Tidak lolos. Perlu tes ulang.');
     } catch (error) {
       setReviewError({
         id: selected.id,
@@ -472,7 +456,7 @@ export function TailorDesignPanel({ canManage, onChange, onPlan }: TailorDesignP
         <h3 className="text-[13px] font-semibold">Foto hasil jahitan</h3>
         <small className="text-xs text-muted-foreground">{selected.photoCount} foto</small>
       </div>
-      {photosLoading ? <p className="my-3 text-xs text-muted-foreground">Memuat foto…</p> : null}
+      {photosLoading ? <ListSkeleton rows={1} rowClassName="h-24" className="my-3" /> : null}
       {selectedPhotoError ? (
         <div className="my-3 text-xs text-red-600" role="alert">
           <p>{selectedPhotoError}</p>
@@ -498,7 +482,7 @@ export function TailorDesignPanel({ canManage, onChange, onPlan }: TailorDesignP
               onClick={() => setZoom({ urls: photos, index })}
             >
               <DesignThumb src={url} label={`Foto ${index + 1}`} className="h-full w-full" />
-              <span className="absolute bottom-1 right-1.5 rounded bg-slate-950/70 px-1.5 py-0.5 text-[10px] text-white">
+              <span className="absolute bottom-1 right-1.5 rounded bg-slate-950/70 px-1.5 py-0.5 text-[11px] text-white">
                 {index + 1}
               </span>
             </button>
@@ -569,10 +553,10 @@ export function TailorDesignPanel({ canManage, onChange, onPlan }: TailorDesignP
             {selected.status === 'approved' && canManage ? (
               <Button
                 type="button"
-                className="flex-1 bg-slate-900 text-white hover:bg-slate-800"
+                className="flex-1"
                 onClick={() => onPlan(selected.tailor, selected.designKey)}
               >
-                ＋ Buat planning
+                <Plus /> Buat planning
               </Button>
             ) : null}
             {selected.status === 'rejected' ? (
@@ -605,10 +589,10 @@ export function TailorDesignPanel({ canManage, onChange, onPlan }: TailorDesignP
           placeholder="Cari penjahit atau desain…"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          className="h-9 max-w-[275px] flex-1 sm:flex-none"
+          className="h-8 max-w-[275px] flex-1 text-[12px] sm:flex-none"
         />
         <Select value={tailorFilter} onValueChange={setTailorFilter}>
-          <SelectTrigger className="h-9 w-[180px] max-w-[46%]" aria-label="Penjahit">
+          <SelectTrigger className="h-8 w-[180px] max-w-[46%] text-[12px]" aria-label="Penjahit">
             <SelectValue placeholder="Semua penjahit" />
           </SelectTrigger>
           <SelectContent>
@@ -623,10 +607,10 @@ export function TailorDesignPanel({ canManage, onChange, onPlan }: TailorDesignP
         {canManage ? (
           <Button
             type="button"
-            className="ml-auto h-9 bg-slate-900 text-white hover:bg-slate-800"
+            size="sm" className="ml-auto"
             onClick={() => openRegister()}
           >
-            ＋ Register Design
+            <Plus /> Register Design
           </Button>
         ) : null}
       </div>
@@ -652,24 +636,22 @@ export function TailorDesignPanel({ canManage, onChange, onPlan }: TailorDesignP
         </div>
       ) : null}
 
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.55fr)_minmax(325px,1fr)]">
+      <div className={selected ? 'grid items-start gap-4 lg:grid-cols-[minmax(0,1.55fr)_minmax(325px,1fr)]' : 'grid grid-cols-1'}>
         <div className="overflow-hidden rounded-[14px] border bg-card">
           <Tabs value={statusFilter} onValueChange={(value) => setStatusFilter(value as StatusFilter)}>
-            <TabsList className="flex h-auto flex-wrap justify-start gap-1 rounded-none border-b bg-transparent p-3">
-              {STATUS_TABS.map((tab) => (
-                <TabsTrigger
-                  key={tab.value}
-                  value={tab.value}
-                  className="h-8 rounded-md px-2.5 text-xs data-[state=active]:bg-slate-100 data-[state=active]:text-slate-900"
-                >
-                  {tab.label}
-                  <b className="ml-1.5 font-semibold">{counts[tab.value]}</b>
-                </TabsTrigger>
-              ))}
-            </TabsList>
+            <div className="border-b p-2.5">
+              <TabsList>
+                {STATUS_TABS.map((tab) => (
+                  <TabsTrigger key={tab.value} value={tab.value}>
+                    {tab.label}
+                    <span className="tabular-nums">{counts[tab.value]}</span>
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </div>
           </Tabs>
           {bundle == null && !loadError ? (
-            <div className="p-7 text-center text-sm text-muted-foreground">Memuat register design…</div>
+            <ListSkeleton rows={5} rowClassName="h-11" className="p-3.5" />
           ) : null}
           {bundle != null ? (
             <>
@@ -735,7 +717,7 @@ export function TailorDesignPanel({ canManage, onChange, onPlan }: TailorDesignP
                       type="button"
                       variant="ghost"
                       size="icon"
-                      className="h-6 w-6 text-lg text-slate-400"
+                      className="h-6 w-6 text-lg text-muted-foreground"
                       aria-label={`Detail ${record.tailor} ${displayName(record)}`}
                       onClick={(event) => {
                         event.stopPropagation();
@@ -750,7 +732,7 @@ export function TailorDesignPanel({ canManage, onChange, onPlan }: TailorDesignP
             </>
           ) : null}
         </div>
-        <div ref={detailRef}>{detail}</div>
+        {selected && <div ref={detailRef}>{detail}</div>}
       </div>
 
       <Dialog
@@ -810,14 +792,14 @@ export function TailorDesignPanel({ canManage, onChange, onPlan }: TailorDesignP
                 <div className="mt-3.5 flex gap-2">
                   <Button
                     type="button"
-                    className="flex-1 bg-slate-900 text-white hover:bg-slate-800"
+                    className="flex-1"
                     onClick={() => {
                       const tailorId = profileTailorId;
                       setProfileTailorId(null);
                       if (tailorId != null) openRegister(tailorId);
                     }}
                   >
-                    ＋ Register Design
+                    <Plus /> Register Design
                   </Button>
                 </div>
               ) : null}
@@ -832,7 +814,7 @@ export function TailorDesignPanel({ canManage, onChange, onPlan }: TailorDesignP
           if (!open && !submitting) setRegisterDraft(null);
         }}
       >
-        <DialogContent className="max-h-[92dvh] max-w-[540px] overflow-auto">
+        <DialogContent className="flex max-h-[92dvh] flex-col p-4 sm:max-w-[540px] sm:p-6">
           <DialogHeader>
             <DialogTitle>{registerTitle}</DialogTitle>
             <DialogDescription className="sr-only">
@@ -840,9 +822,10 @@ export function TailorDesignPanel({ canManage, onChange, onPlan }: TailorDesignP
             </DialogDescription>
           </DialogHeader>
           {registerDraft ? (
-            <form className="grid min-w-0 grid-cols-1 gap-3 [&>*]:min-w-0" onSubmit={(event) => void handleSubmit(event)}>
+            <form className="flex min-h-0 flex-1 flex-col gap-4" onSubmit={(event) => void handleSubmit(event)}>
+              <div className="relative -mx-4 grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto px-4 py-1 sm:-mx-6 sm:px-6 [&>*]:min-w-0">
               <div className="grid grid-cols-2 gap-3">
-                <div>
+                <div className="space-y-1.5">
                   <Label htmlFor="td-tailor">Penjahit</Label>
                   <Select
                     value={registerDraft.tailorId}
@@ -852,7 +835,7 @@ export function TailorDesignPanel({ canManage, onChange, onPlan }: TailorDesignP
                       )
                     }
                   >
-                    <SelectTrigger id="td-tailor" className="mt-1.5 w-full" aria-label="Penjahit">
+                    <SelectTrigger id="td-tailor" className="w-full" aria-label="Penjahit">
                       <SelectValue placeholder="Pilih penjahit" />
                     </SelectTrigger>
                     <SelectContent>
@@ -864,26 +847,20 @@ export function TailorDesignPanel({ canManage, onChange, onPlan }: TailorDesignP
                     </SelectContent>
                   </Select>
                 </div>
-                <div>
+                <div className="space-y-1.5">
                   <Label htmlFor="td-test-date">Tanggal tes</Label>
-                  <Input
+                  <AppDatePicker
                     id="td-test-date"
-                    type="date"
                     required
                     value={registerDraft.testDate}
-                    max={todayIso()}
-                    className="mt-1.5"
-                    onChange={(event) =>
-                      setRegisterDraft((draft) =>
-                        draft ? { ...draft, testDate: event.target.value } : draft,
-                      )
-                    }
+                    maxDate={new Date(`${todayIso()}T00:00:00`)}
+                    onChange={(testDate) => setRegisterDraft((draft) => (draft ? { ...draft, testDate } : draft))}
                   />
                 </div>
               </div>
-              <div>
+              <div className="space-y-2">
                 <h3 className="text-[13px] font-semibold">Pilih desain</h3>
-                <div className="flex gap-2 overflow-x-auto px-0.5 py-1">
+                <div className="flex gap-2 overflow-x-auto">
                   {designs.map((design) => {
                     const latest = latestFor(records, Number(registerDraft.tailorId), design.key);
                     const disabled = Boolean(latest) && latest?.status !== 'rejected';
@@ -910,7 +887,7 @@ export function TailorDesignPanel({ canManage, onChange, onPlan }: TailorDesignP
                           className="mb-1 h-[103px] w-full rounded-[5px]"
                         />
                         <span className="block truncate font-medium">{design.product}</span>
-                        <small className="block text-[10px] text-muted-foreground">
+                        <small className="block text-[11px] text-muted-foreground">
                           {latest
                             ? latest.status === 'rejected'
                               ? 'Tes ulang'
@@ -928,11 +905,11 @@ export function TailorDesignPanel({ canManage, onChange, onPlan }: TailorDesignP
                 {designs.length === 0 ? (
                   <small className="text-xs text-muted-foreground">Belum ada desain.</small>
                 ) : null}
-                <small className="mt-1 block text-xs text-muted-foreground">
+                <small className="block text-xs text-muted-foreground">
                   {registerDesign ? displayName(registerDesign) : ''}
                 </small>
               </div>
-              <div>
+              <div className="space-y-1.5">
                 <Label htmlFor="td-qty">Qty tes (pcs)</Label>
                 <Input
                   id="td-qty"
@@ -941,7 +918,7 @@ export function TailorDesignPanel({ canManage, onChange, onPlan }: TailorDesignP
                   step={1}
                   required
                   value={registerDraft.qty}
-                  className="mt-1.5"
+                  className="w-full"
                   onChange={(event) =>
                     setRegisterDraft((draft) =>
                       draft ? { ...draft, qty: event.target.value } : draft,
@@ -949,12 +926,12 @@ export function TailorDesignPanel({ canManage, onChange, onPlan }: TailorDesignP
                   }
                 />
               </div>
-              <div>
+              <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-[13px] font-semibold">Foto hasil jahitan</h3>
-                  <small className="text-xs text-muted-foreground">Min. 2 · Maks. 6 · JPG ≤350 KB</small>
+                  <small className="text-xs text-muted-foreground">Min. 1 · Maks. 6 · JPG ≤350 KB</small>
                 </div>
-                <div className="my-2 grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-3 gap-2">
                   {registerDraft.photos.map((url, index) => (
                     <button
                       key={`${index}-${url.slice(-16)}`}
@@ -970,31 +947,24 @@ export function TailorDesignPanel({ canManage, onChange, onPlan }: TailorDesignP
                       }
                     >
                       <DesignThumb src={url} label={`Bukti ${index + 1}`} className="h-full w-full" />
-                      <span className="absolute bottom-1 right-1.5 rounded bg-slate-950/70 px-1.5 py-0.5 text-[10px] text-white">
+                      <span className="absolute bottom-1 right-1.5 rounded bg-slate-950/70 px-1.5 py-0.5 text-[11px] text-white">
                         × Hapus
                       </span>
                     </button>
                   ))}
                 </div>
-                <Label className="flex cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed border-slate-300 bg-slate-50 p-3 text-xs">
-                  ＋ Pilih foto dari perangkat
-                  <Input
-                    type="file"
-                    multiple
-                    accept="image/*"
-                    className="sr-only"
-                    onChange={(event) => void handleFiles(event)}
-                  />
-                </Label>
+                <FileButton id="td-photos" multiple accept="image/*" disabled={photoBusy} onPick={(files) => void handleFiles(files)}>
+                  Pilih foto
+                </FileButton>
                 {photoBusy ? (
-                  <small className="mt-1 block text-xs text-muted-foreground">Memproses foto…</small>
+                  <small className="block text-xs text-muted-foreground">Memproses foto…</small>
                 ) : null}
               </div>
-              <div>
+              <div className="space-y-1.5">
                 <Label htmlFor="td-note">Catatan tes</Label>
                 <Textarea
                   id="td-note"
-                  className="mt-1.5 min-h-[62px]"
+                  className="min-h-[62px]"
                   placeholder="Opsional"
                   maxLength={1000}
                   value={registerDraft.note}
@@ -1004,22 +974,22 @@ export function TailorDesignPanel({ canManage, onChange, onPlan }: TailorDesignP
                     )
                   }
                 />
-                <small className="mt-1 block text-right text-[11px] text-muted-foreground">
+                <small className="block text-right text-[11px] text-muted-foreground">
                   {registerDraft.note.length}/1000
                 </small>
+              </div>
               </div>
               {formError ? (
                 <p className="text-xs text-red-600" role="alert">
                   {formError}
                 </p>
               ) : null}
-              <Button
-                type="submit"
-                className="bg-slate-900 text-white hover:bg-slate-800"
-                disabled={submitting || photoBusy}
-              >
-                {submitting ? 'Mengirim…' : 'Kirim untuk ACC'}
-              </Button>
+              <DialogFooter>
+                <Button type="button" variant="outline" size="sm" disabled={submitting} onClick={() => setRegisterDraft(null)}>Batal</Button>
+                <Button type="submit" size="sm" disabled={submitting || photoBusy}>
+                  {submitting ? 'Mengirim…' : 'Kirim untuk ACC'}
+                </Button>
+              </DialogFooter>
             </form>
           ) : null}
         </DialogContent>
@@ -1069,14 +1039,6 @@ export function TailorDesignPanel({ canManage, onChange, onPlan }: TailorDesignP
         </DialogContent>
       </Dialog>
 
-      {notice ? (
-        <div
-          className="fixed bottom-4 left-1/2 z-50 w-max max-w-[92%] -translate-x-1/2 rounded-lg bg-slate-900 px-3.5 py-2.5 text-xs text-white shadow-lg"
-          role="status"
-        >
-          {notice}
-        </div>
-      ) : null}
     </div>
   );
 }

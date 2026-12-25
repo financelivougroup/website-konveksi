@@ -39,7 +39,7 @@ export interface TailorDesignBundle {
   records: TailorDesignRecord[];
 }
 
-export const MIN_PHOTOS = 2;
+export const MIN_PHOTOS = 1;
 export const MAX_PHOTOS = 6;
 export const MAX_PHOTO_BYTES = 350 * 1024;
 export const NOTE_MAX = 1000;
@@ -180,7 +180,7 @@ export function jpegBytes(value: unknown): number | null {
 export function validatePhotoList(photos: unknown): string[] {
   if (!Array.isArray(photos)) throw new Error('Foto hasil jahitan tidak valid.');
   if (photos.length < MIN_PHOTOS || photos.length > MAX_PHOTOS) {
-    throw new Error('Pilih 2 sampai 6 foto hasil jahitan.');
+    throw new Error(`Pilih ${MIN_PHOTOS} sampai ${MAX_PHOTOS} foto hasil jahitan.`);
   }
   if (new Set(photos).size !== photos.length) {
     throw new Error('Foto hasil jahitan harus berbeda.');

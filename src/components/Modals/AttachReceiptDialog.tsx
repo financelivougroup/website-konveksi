@@ -1,192 +1,80 @@
 import { useState } from 'react';
-import { ExternalLink, Loader2, Trash2 } from 'lucide-react';
-
+import { Loader2 } from 'lucide-react';
+import { DetailRow, FormRow } from '@/components/Expense/ExpenseRows';
+import { FileField } from '@/components/Upload/FileField';
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
-import { Label } from '@/components/ui/label';
-import { FileUploadField } from '@/components/FileUploadField';
-import { formatCurrency } from '@/lib/utils';
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import type { ExpenseEntry } from '@/lib/expenseEntries';
+import { friendlyError } from '@/lib/friendlyError';
+import { formatCurrency } from '@/lib/utils';
 import * as expenseSvc from '@/services/expenseEntries';
 
 interface AttachReceiptDialogProps {
-  open: boolean;
-  /** Baris yang notanya diubah; `null` berarti dialog tertutup. */
-  entry: ExpenseEntry | null;
-  onOpenChange: (open: boolean) => void;
+  entry: ExpenseEntry;
+  onClose: () => void;
   onDone: (message: string) => void;
-  onError: (message: string) => void;
 }
 
 /**
- * Unggah / ganti / hapus nota untuk satu catatan biaya — tanpa membuka form
- * penuh, karena mengubah lampiran tidak seharusnya mengharuskan user memeriksa
- * ulang nominal dan kategorinya.
- *
- * Urutannya mengikuti aturan yang sudah ditetapkan repo: **objek Storage
- * dihapus setelah yang baru tersimpan**, dan kegagalan pembersihan tidak
- * menggagalkan penyimpanan — hanya menyisakan berkas yatim, yang jauh lebih
- * ringan daripada kehilangan perubahan user.
+ * Lampirkan, ganti, atau lepas invoice tanpa membuka form penuh. Berkas lama
+ * dihapus setelah yang baru tersimpan, dan kegagalan pembersihannya tidak
+ * membatalkan perubahan.
  */
-export function AttachReceiptDialog({
-  open,
-  entry,
-  onOpenChange,
-  onDone,
-  onError,
-}: AttachReceiptDialogProps) {
+export function AttachReceiptDialog({ entry, onClose, onDone }: AttachReceiptDialogProps) {
   const [file, setFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState('');
 
-  if (!entry) return null;
-
-  async function handleSave() {
-    if (!entry || !file || saving) return;
-    setSaving(true);
-    setError(null);
-
-    const uploaded = await expenseSvc.uploadProof(entry.id, file);
-    if (uploaded.error || !uploaded.path || !uploaded.url) {
-      setSaving(false);
-      setError(`Nota gagal diunggah: ${uploaded.error?.message ?? 'sebab tidak diketahui'}`);
-      return;
-    }
-
-    const { error: updateError } = await expenseSvc.update(entry.id, {
-      ...entry,
-      proofPath: uploaded.path,
-      proofUrl: uploaded.url,
-    });
+  async function store(proofPath: string | null, proofUrl: string | null) {
+    const { error: updateError } = await expenseSvc.update(entry.id, { ...entry, proofPath, proofUrl });
     if (updateError) {
+      if (proofPath) await expenseSvc.removeProofObject(proofPath).catch(() => undefined);
+      setError(friendlyError(updateError, 'Invoice gagal disimpan.'));
       setSaving(false);
-      setError(`Nota terunggah, tetapi catatan gagal diperbarui: ${updateError.message}`);
-      return;
+      return false;
     }
-
-    // Foto lama dibersihkan setelah yang baru tersimpan.
-    if (entry.proofPath) {
-      await expenseSvc.removeProofObject(entry.proofPath);
-    }
-
-    setSaving(false);
-    onDone(`Nota untuk ${formatCurrency(entry.totalPayment)} tersimpan.`);
+    if (entry.proofPath) await expenseSvc.removeProofObject(entry.proofPath).catch(() => undefined);
+    return true;
   }
 
-  async function handleRemove() {
-    if (!entry || saving) return;
-    if (!entry.proofPath) {
-      onError('Catatan ini belum punya nota.');
-      return;
-    }
+  async function save() {
+    if (!file || saving) return;
     setSaving(true);
-    setError(null);
-
-    const { error: updateError } = await expenseSvc.update(entry.id, {
-      ...entry,
-      proofPath: null,
-      proofUrl: null,
-    });
-    if (updateError) {
+    setError('');
+    const uploaded = await expenseSvc.uploadProof(entry.id, file);
+    if (uploaded.error || !uploaded.path || !uploaded.url) {
+      setError(friendlyError(uploaded.error, 'Invoice gagal diunggah.'));
       setSaving(false);
-      setError(`Nota gagal dihapus: ${updateError.message}`);
       return;
     }
+    if (await store(uploaded.path, uploaded.url)) onDone('Invoice tersimpan.');
+  }
 
-    // Baris sudah bersih; kegagalan menghapus berkas tidak boleh menggagalkan
-    // operasi — dilaporkan sebagai catatan, bukan error yang membatalkan.
-    const removed = await expenseSvc.removeProofObject(entry.proofPath);
-    setSaving(false);
-    if (removed.error) {
-      onDone('Nota dilepas dari catatan, tetapi berkasnya gagal dihapus dari penyimpanan.');
-      return;
-    }
-    onDone(`Nota dilepas dari catatan ${formatCurrency(entry.totalPayment)}.`);
+  async function detach() {
+    if (saving) return;
+    setSaving(true);
+    setError('');
+    if (await store(null, null)) onDone('Invoice dilepas dari catatan.');
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[520px]">
-        <DialogHeader>
-          <DialogTitle className="text-[14px]">Nota — {formatCurrency(entry.totalPayment)}</DialogTitle>
-          <DialogDescription className="text-[12px]">
-            {entry.categoryPath}
-            {entry.vendorName ? ` · ${entry.vendorName}` : ''}
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="space-y-3.5 py-1">
-          {entry.proofUrl && (
-            <div className="space-y-1.5">
-              <Label className="text-[12px]">Nota tersimpan</Label>
-              <div className="flex items-center gap-2.5 rounded-lg border bg-white p-2.5">
-                <img src={entry.proofUrl} alt="Nota tersimpan" className="h-14 w-14 rounded-md object-cover" />
-                <a
-                  href={entry.proofUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 text-[12px] font-medium text-blue-600 hover:text-blue-700"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" /> Buka di tab baru
-                </a>
-              </div>
-            </div>
-          )}
-
-          <div className="space-y-1.5">
-            <Label className="text-[12px]">
-              {entry.proofUrl ? 'Ganti dengan foto baru' : 'Unggah foto nota'}
-            </Label>
-            <FileUploadField id="attach-receipt-file" onChange={setFile} disabled={saving} />
-          </div>
-
-          {error && (
-            <p className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700">
-              {error}
-            </p>
-          )}
+    <Dialog open onOpenChange={open => { if (!open && !saving) onClose(); }}>
+      <DialogContent aria-describedby={undefined} className="gap-3 sm:max-w-[480px]">
+        <DialogHeader className="pr-8 text-left"><DialogTitle className="min-w-0 break-words">Invoice · {entry.vendorName || entry.namaBarang}</DialogTitle></DialogHeader>
+        <div className="divide-y divide-border/60">
+          <DetailRow label="Total Payment">{formatCurrency(entry.totalPayment)}</DetailRow>
+          {entry.proofUrl && <DetailRow label="Tersimpan">
+            <a href={entry.proofUrl} target="_blank" rel="noreferrer" className="underline underline-offset-2">Lihat berkas</a>
+          </DetailRow>}
+          <FormRow htmlFor="attach-receipt-file" label={entry.proofUrl ? 'Ganti dengan' : 'Invoice'}>
+            <FileField id="attach-receipt-file" file={file} onChange={setFile} accept="image/jpeg,image/png,image/webp" maxMb={5} disabled={saving} />
+          </FormRow>
         </div>
-
-        <DialogFooter className="sm:justify-between">
-          <div>
-            {entry.proofUrl && (
-              <Button
-                type="button"
-                variant="outline"
-                className="h-8 text-[12px] text-rose-600 hover:text-rose-700"
-                onClick={() => void handleRemove()}
-                disabled={saving}
-              >
-                <Trash2 className="h-3.5 w-3.5" /> Lepas nota
-              </Button>
-            )}
-          </div>
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              className="h-8 text-[12px]"
-              onClick={() => onOpenChange(false)}
-              disabled={saving}
-            >
-              Tutup
-            </Button>
-            <Button
-              type="button"
-              className="h-8 text-[12px]"
-              onClick={() => void handleSave()}
-              disabled={!file || saving}
-            >
-              {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Simpan nota
-            </Button>
-          </div>
+        {error && <p role="alert" className="text-[13px] text-destructive">{error}</p>}
+        <DialogFooter className="flex-row flex-wrap justify-end gap-2 sm:space-x-0">
+          {entry.proofUrl && <Button type="button" size="sm" variant="outline" className="mr-auto text-destructive" disabled={saving} onClick={() => void detach()}>Lepas invoice</Button>}
+          <Button type="button" size="sm" variant="outline" disabled={saving} onClick={onClose}>Batal</Button>
+          <Button type="button" size="sm" disabled={!file || saving} aria-busy={saving} onClick={() => void save()}>{saving && <Loader2 className="animate-spin" />}Simpan</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -6,9 +6,12 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useAuth } from '@/contexts/AuthContext';
+import { notify } from '@/lib/notify';
 
 /**
  * 'finance' -> 'Finance', 'supervisor' -> 'Supervisor', 'staff' -> 'Staff'.
@@ -30,7 +33,7 @@ function roleLabel(role: string): string {
  *    oleh aplikasi mana pun (terverifikasi: hanya muncul di dokumen rencana lama
  *    dan berkas cadangan), sehingga selalu tampil "User / authenticated" siapa
  *    pun yang login. Identitas aslinya sudah tersedia di context.
- * 2. **Tombol "Log out" benar-benar bekerja.** Sebelumnya ia tidak punya handler
+ * 2. **Tombol "Keluar" benar-benar bekerja.** Sebelumnya ia tidak punya handler
  *    sama sekali — item menu tanpa aksi, jadi tidak mungkin keluar dari aplikasi.
  *
  * `AuthGate` mendengarkan `onAuthStateChange`, jadi begitu sesi berakhir halaman
@@ -40,13 +43,15 @@ export function NavUser({
   samplingUnresolved = false,
   qrUnresolved = false,
   compact = false,
-}: { samplingUnresolved?: boolean; qrUnresolved?: boolean; compact?: boolean } = {}) {
+  roleTitle,
+}: { samplingUnresolved?: boolean; qrUnresolved?: boolean; compact?: boolean; roleTitle?: string } = {}) {
   const { profile, signOut } = useAuth();
   const [signingOut, setSigningOut] = useState(false);
 
   const displayName = profile.displayName || 'User';
-  // Di rail 64px hanya avatar yang tampil; nama/peran hidup di tooltip dan
-  // menu, bukan di samping avatar yang tidak punya ruang.
+  const role = roleTitle ?? roleLabel(profile.role);
+  // Di rail 64px hanya avatar yang tampil; nama dan peran ada di menunya,
+  // bukan di samping avatar yang tidak punya ruang.
   const showText = !compact;
 
   async function handleSignOut() {
@@ -58,10 +63,9 @@ export function NavUser({
       await signOut();
       // Tidak ada yang perlu direset saat berhasil: AuthGate melepas seluruh
       // pohon aplikasi (termasuk komponen ini) begitu sesi berakhir.
-    } catch {
-      // Gagal keluar (mis. jaringan putus): tombol dinyalakan lagi supaya bisa
-      // dicoba ulang. Tidak memakai toast karena `useToast` hidup di App.tsx,
-      // di luar subtree sidebar ini.
+    } catch (error) {
+      // Gagal keluar (mis. jaringan putus): tombol dinyalakan lagi supaya bisa dicoba ulang.
+      notify.error(error, 'Gagal keluar. Coba lagi.');
       setSigningOut(false);
     }
   }
@@ -73,7 +77,7 @@ export function NavUser({
           <DropdownMenuTrigger asChild>
             <SidebarMenuButton
               size="lg"
-              aria-label={`${displayName} · ${roleLabel(profile.role)}`}
+              aria-label={`${displayName} · ${role}`}
               className="h-10 px-1.5 py-1 data-[state=open]:bg-sidebar-accent"
             >
               <Avatar className="size-8 rounded-lg">
@@ -88,7 +92,7 @@ export function NavUser({
                       {displayName}
                     </span>
                     <span className="truncate text-xs text-muted-foreground">
-                      {roleLabel(profile.role)}
+                      {role}
                     </span>
                   </>
                 )}
@@ -104,6 +108,11 @@ export function NavUser({
             align="end"
             sideOffset={4}
           >
+            <DropdownMenuLabel className="font-normal">
+              <span className="block truncate text-[13px] font-medium leading-[18px]">{displayName}</span>
+              <span className="block truncate text-[12px] leading-4 text-muted-foreground">{role}</span>
+            </DropdownMenuLabel>
+            <DropdownMenuSeparator />
             <DropdownMenuItem
               className="text-sm text-rose-600 hover:text-rose-700"
               disabled={signingOut || qrUnresolved}
@@ -117,7 +126,7 @@ export function NavUser({
               ) : (
                 <>
                   <LogOut className="h-3.5 w-3.5" />
-                  Log out
+                  Keluar
                 </>
               )}
             </DropdownMenuItem>

@@ -1,8 +1,8 @@
 import { useCallback, useMemo, useState } from 'react';
 import {
+  initialTableSettings,
   isDefaultTableSettings,
   normalizeFrozen,
-  parseTableSettings,
   toggleFrozen,
 } from './columnFreeze.ts';
 import type { TableColumnSettings } from './columnFreeze.ts';
@@ -42,8 +42,21 @@ function writeAll(all: Record<string, unknown>) {
   }
 }
 
-function readTable(key: string): TableColumnSettings {
-  return parseTableSettings(readAll()[key]);
+const NO_FREEZE: string[] = [];
+
+/** Di HP kolom beku memakan hampir seluruh lebar layar, jadi bawaannya tidak dipakai di sana. */
+function readTable(key: string, defaultFrozen: string[]): TableColumnSettings {
+  const wide = window.matchMedia('(min-width: 768px)').matches;
+  return initialTableSettings(readAll()[key], wide ? defaultFrozen : NO_FREEZE);
+}
+
+function saveTable(key: string, next: TableColumnSettings, defaultFrozen: string[]) {
+  const all = readAll();
+  // Tabel dengan freeze bawaan tetap disimpan walau kosong, supaya kolom yang
+  // sengaja dilepas tidak beku lagi saat halaman dibuka ulang.
+  if (isDefaultTableSettings(next) && defaultFrozen.length === 0) delete all[key];
+  else all[key] = next;
+  writeAll(all);
 }
 
 /**
@@ -57,10 +70,13 @@ function readTable(key: string): TableColumnSettings {
  * jadi daftar yang berlubang akan mengubah urutan kolom di layar.
  *
  * Opsional supaya tabel yang tidak memakai fitur freeze tidak perlu berubah.
+ *
+ * `defaultFrozen` = kolom yang sudah beku sebelum user mengatur apa pun. Harus
+ * konstanta tingkat modul, karena ikut menjadi dependensi callback di bawah.
  */
-export function useColumnSettings(key: string, orderedKeys: string[] = []) {
+export function useColumnSettings(key: string, orderedKeys: string[] = [], defaultFrozen: string[] = NO_FREEZE) {
   const [settings, setSettings] = useState<TableColumnSettings>(() => {
-    const stored = readTable(key);
+    const stored = readTable(key, defaultFrozen);
     return {
       ...stored,
       frozen: normalizeFrozen(orderedKeys, stored.hidden, stored.frozen),
@@ -88,14 +104,11 @@ export function useColumnSettings(key: string, orderedKeys: string[] = []) {
           hidden: nextHidden,
           frozen: normalizeFrozen(orderedKeys, nextHidden, prev.frozen),
         };
-        const all = readAll();
-        if (isDefaultTableSettings(next)) delete all[key];
-        else all[key] = next;
-        writeAll(all);
+        saveTable(key, next, defaultFrozen);
         return next;
       });
     },
-    [key, orderedKeys],
+    [key, orderedKeys, defaultFrozen],
   );
 
   /** Bekukan kolom ini (ikut kolom di kirinya), atau lepas kolom ini dan sesudahnya. */
@@ -106,14 +119,11 @@ export function useColumnSettings(key: string, orderedKeys: string[] = []) {
           ...prev,
           frozen: toggleFrozen(orderedKeys, prev.hidden, prev.frozen, colKey),
         };
-        const all = readAll();
-        if (isDefaultTableSettings(next)) delete all[key];
-        else all[key] = next;
-        writeAll(all);
+        saveTable(key, next, defaultFrozen);
         return next;
       });
     },
-    [key, orderedKeys],
+    [key, orderedKeys, defaultFrozen],
   );
 
   /** Bekukan semua kolom yang terlihat, atau lepas semuanya. */
@@ -126,26 +136,20 @@ export function useColumnSettings(key: string, orderedKeys: string[] = []) {
         ...prev,
         frozen: allFrozen ? [] : allVisible,
       };
-      const all = readAll();
-      if (isDefaultTableSettings(next)) delete all[key];
-      else all[key] = next;
-      writeAll(all);
+      saveTable(key, next, defaultFrozen);
       return next;
     });
-  }, [key, orderedKeys]);
+  }, [key, orderedKeys, defaultFrozen]);
 
   const setHeaderFrozen = useCallback(
     (value: boolean) => {
       setSettings((prev) => {
         const next: TableColumnSettings = { ...prev, headerFrozen: value };
-        const all = readAll();
-        if (isDefaultTableSettings(next)) delete all[key];
-        else all[key] = next;
-        writeAll(all);
+        saveTable(key, next, defaultFrozen);
         return next;
       });
     },
-    [key],
+    [key, defaultFrozen],
   );
 
   return {

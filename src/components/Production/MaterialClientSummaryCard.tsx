@@ -3,6 +3,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import * as orders from '@/services/productionOrders';
+import { receiptTotals } from '@/lib/materialReceiptTotals';
 
 const metre = (value: number | null | undefined) => (value == null
   ? '—'
@@ -14,7 +15,6 @@ interface Metric {
 }
 
 const METRICS: readonly Metric[] = [
-  { label: 'Diterima (m)', value: summary => metre(summary.receivedM) },
   { label: 'Terpakai (m)', value: summary => metre(summary.consumedM) },
   { label: 'Sisa kain (m)', value: summary => metre(summary.remnantM) },
   { label: 'Dikembalikan (m)', value: summary => metre(summary.returnedM) },
@@ -49,15 +49,20 @@ export function MaterialClientSummaryCard({ orderId, refreshKey = 0 }: Props) {
     return () => { active = false; };
   }, [orderId, refreshKey]);
 
+  const received = receiptTotals(summary?.receivedM ?? null, summary?.receipts ?? []);
+  const metrics: Metric[] = [
+    { label: received.mixed ? 'Diterima' : 'Diterima (m)', value: () => received.value },
+    ...METRICS,
+  ];
   return <Card aria-label="Material client">
     <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
       <CardTitle className="text-[13px]">Material Client</CardTitle>
-      {summary?.unknownUnits && <Badge variant="outline" className="h-5 px-1.5 text-[10px] font-normal">Satuan tidak dikenal</Badge>}
+      {summary?.unknownUnits && <Badge variant="outline" className="h-5 px-1.5 text-[11px] font-normal">Panjang kain belum lengkap</Badge>}
     </CardHeader>
     <CardContent className="space-y-3">
       {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
       <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-7">
-        {METRICS.map(metric => <div key={metric.label} className="rounded-md border p-2">
+        {metrics.map(metric => <div key={metric.label} className="rounded-md border p-2">
           <p className="text-[11px] text-slate-500">{metric.label}</p>
           <p className="text-right text-[13px] font-semibold tabular-nums text-slate-800">
             {summary ? metric.value(summary) : '—'}

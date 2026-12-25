@@ -38,6 +38,21 @@ test('read rejects invalid pagination before RPC', async () => {
   assert.equal(calls.length, 0);
 });
 
+test('read accepts requirements with optional bomUnit and stage, including null or absent', async () => {
+  const base = { orderId: 'ORD-01', material: 'Cotton', unit: 'roll', required: 64, actual: 0, waste: 0 };
+  for (const requirement of [base, { ...base, bomUnit: 'm', stage: 'PROGRESS' },
+    { ...base, bomUnit: null, stage: null }]) {
+    const { service } = harness({ ...page, requirements: [requirement] });
+    const result = await service.read({ limit: 1, offset: 2 });
+    assert.equal(result.error, null);
+    assert.deepEqual(result.data.requirements[0], requirement);
+  }
+  for (const requirement of [{ ...base, bomUnit: 1 }, { ...base, stage: 1 }]) {
+    const { service } = harness({ ...page, requirements: [requirement] });
+    assert.equal((await service.read({ limit: 1, offset: 2 })).error?.code, 'INVALID_RPC_RESPONSE');
+  }
+});
+
 test('read rejects malformed balances, timestamps and inconsistent totals', async () => {
   for (const change of [{ balances: [{ ...balance, reserved: '2' }] },
     { movements: [{ ...movement, at: 'yesterday' }] }, { total: 0 }]) {

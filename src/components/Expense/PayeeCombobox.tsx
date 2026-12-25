@@ -166,7 +166,7 @@ export function PayeeCombobox({
             disabled={disabled}
             className={cn(
               'h-9 w-full justify-between text-[13px] font-normal',
-              !selectedName && 'text-slate-400',
+              !selectedName && 'text-muted-foreground',
             )}
           >
             <span className="truncate">{selectedName || 'Pilih vendor atau karyawan…'}</span>

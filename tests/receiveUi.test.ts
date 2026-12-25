@@ -111,3 +111,12 @@ test('SQL proposal gates on the exact completion message, employee list and dire
   assert.match(sql, /SET lifecycle_stage = 'PREPARE'/);
   assert.match(sql, /app\.receive_completion/);
 });
+
+test('nama penerima tampil, bukan ID karyawan yang disimpan form gudang', () => {
+  const page = readFileSync(new URL('../src/pages/ReceiveBarangPage.tsx', import.meta.url), 'utf8');
+  const panel = readFileSync(new URL('../src/components/Production/ReceivePanel.tsx', import.meta.url), 'utf8');
+  const sql = readFileSync(new URL('../supabase/migrations/20261225104103_receive_pic_name.sql', import.meta.url), 'utf8');
+  assert.match(page, /\{line\.picName \|\| line\.picId \|\| '—'\}/);
+  assert.match(panel, /\{progress\.picName \|\| progress\.picId\}/);
+  for (const name of ['receive_warehouse_history()', 'receive_progress_get(text)']) assert.ok(sql.includes(name), name);
+});

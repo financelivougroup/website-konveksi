@@ -81,6 +81,7 @@ test('links the approved active attempt, photo, version and master product ident
     name: 'Lily Dress',
     brand: 'Livou',
     code: 'LVU-09',
+    sampleCode: 'SMPL_LVU-09',
     photo: attempt.mediaRefs[0].path,
     version: 2,
     attempt: 2,

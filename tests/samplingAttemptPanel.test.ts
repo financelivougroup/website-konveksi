@@ -92,6 +92,7 @@ function harness(request: SamplingRequest, overrides: Record<string, unknown> = 
     if (name === '@/components/Table/DataTable') return { DataTable: renderDataTableStub };
     if (name === './SamplingMediaField') return { SamplingMediaField: renderSamplingMediaField, SamplingMediaPreview: renderSamplingMediaPreview };
     if (name === '@/components/AppDatePicker') return { AppDatePicker: renderAppDatePickerStub };
+    if (name === '@/components/Upload/FileField') return { FileField: 'FileField' };
     throw new Error(`Unexpected import ${name}`);
   };
   const bomExports: Record<string, unknown> = {};
@@ -179,6 +180,7 @@ test('review and completion fields render exactly the standard Kode Client Input
       if (name in dependencies) return dependencies[name];
       if (name === '@/components/AppDatePicker') return { AppDatePicker: () => null };
       if (name.startsWith('@/components/ui/')) return new Proxy({}, { get: (_, key) => String(key) });
+      if (name === '@/components/Upload/FileField') return { FileField: 'FileField' };
       throw new Error(`Unexpected import ${name}`);
     } });
     return exports;

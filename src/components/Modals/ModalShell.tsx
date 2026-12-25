@@ -30,7 +30,7 @@ export function ModalShell({ open, title, onClose, children, footer, width = '52
           <h2 className="text-[14px] font-semibold text-slate-800">{title}</h2>
           <button
             onClick={onClose}
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition-colors"
+            className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:bg-slate-100 hover:text-slate-600 transition-colors"
           >
             <X className="w-4 h-4" />
           </button>

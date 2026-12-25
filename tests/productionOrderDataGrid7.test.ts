@@ -24,7 +24,7 @@ const PO_LIST_COLUMN_WIDTHS: Record<string, number> = (() => {
 
 const rawColumnsBlock = () => {
   const start = page.indexOf('const rawColumns = useMemo');
-  const end = page.indexOf('const handleImport', start);
+  const end = page.indexOf('const activeLogRecords', start);
   assert.ok(start > -1 && end > start, 'blok rawColumns ditemukan');
   return page.slice(start, end);
 };
@@ -52,10 +52,9 @@ test('surface grid Production Order List putih eksplisit dan scoped hanya di hal
   assert.doesNotMatch(grid, /<div className=\{T_FILL\}>/, 'cabang List ALL tidak memakai T_FILL berborder lagi');
   assert.match(grid, /<div className="flex flex-1 min-h-0 flex-col overflow-hidden">[\s\S]*?<DataTable\s+variant="plain"\s+fillHeight/, 'wrapper polos tanpa border + fillHeight tetap');
   assert.doesNotMatch(page, /<div className=\{T_FILL\}>/, 'halaman ini tidak lagi memakai T_FILL di mana pun');
-  // Jarak pinggir: wrapper konten cabang List ALL px-3 (12px), turun dari
-  // px-6 lama (24px). Cabang lain (two-panel & scroll) tetap px-6.
-  assert.match(page, /\(activeTab === 'all' && allView === 'list'\) \? 'px-3 pb-5 flex flex-col overflow-hidden'/, 'padding horizontal List ALL = px-3 (12px), dari px-6 (24px)');
-  assert.match(page, /isTwoPanel \|\| \(activeTab === 'all' && allView === 'board'\) \? 'px-6 pb-5 flex flex-col overflow-hidden' : 'px-6 pb-5 overflow-auto'/, 'tab lain tetap px-6');
+  // Judul, tab, dan isi semua tab mulai di garis kiri yang sama (12px).
+  assert.match(page, /cn\('flex-1 min-h-0 px-3 pt-3 pb-5', isTwoPanel \|\| activeTab === 'all' \? 'flex flex-col overflow-hidden' : 'overflow-auto'\)/);
+  assert.match(page, /<div className="px-3 pt-3">\s*<PageHeader title="Production Order"/);
 });
 
 test('teks data utama hitam pekat font-normal tanpa bold; placeholder tetap muted', () => {
@@ -63,7 +62,7 @@ test('teks data utama hitam pekat font-normal tanpa bold; placeholder tetap mute
   assert.doesNotMatch(raw, /text-gray-700/, 'tidak ada text-gray-700 lagi di rawColumns');
   assert.doesNotMatch(raw, /font-semibold|font-bold/, 'sel data tidak di-bold');
   assert.match(raw, /font-normal text-neutral-950 dark:text-foreground/, 'sel utama hitam pekat font-normal');
-  assert.match(raw, /text-gray-300/, 'placeholder em-dash tetap muted');
+  assert.match(raw, /text-muted-foreground/, 'placeholder em-dash tetap muted');
   const grid = listGridBlock();
   assert.match(grid, /bodyTextClass="text-\[12px\] font-normal text-neutral-950 dark:text-foreground"/, 'bodyTextClass hitam font-normal');
   assert.match(grid, /headerRowClassName="\[&>th\]:font-medium \[&>th\]:text-neutral-950 dark:\[&>th\]:text-foreground"/, 'header font-medium text-neutral-950 TANPA border vertikal antar kolom');
@@ -162,9 +161,7 @@ test('checkbox select-all + baris tegas ala c-data-grid-7, terpusat khusus grid 
   assert.match(table, /\[&_button\[role=checkbox\]\[data-state=checked\]\]:text-primary-foreground/, 'glyph Check putih tegas saat checked (text scoped)');
   assert.match(table, /\[&_button\[role=checkbox\]\[data-state=indeterminate\]\]:text-primary-foreground/, 'glyph Minus putih tegas saat indeterminate (text scoped)');
   assert.match(table, /SELECT_CHECKBOX_SQUARE_CLASS[\s\S]{0,2600}\[&_button\[role=checkbox\]\[data-state=checked\]\]:text-primary-foreground/, 'mekanisme checked-at-tombol hidup di SELECT_CHECKBOX_SQUARE_CLASS literal (wrapper body)');
-  assert.match(table, /SELECT_CHECKBOX_SQUARE_HEADER_CLASS[\s\S]{0,2600}\[&_button\[role=checkbox\]\[data-state=checked\]\]:text-primary-foreground/, 'mekanisme checked-at-tombol hidup juga di wrapper HEADER literal');
-  assert.equal((table.match(/\[&_button\[role=checkbox\]\[data-state=checked\]\]:bg-primary/g) ?? []).length, 2, 'checked-at-tombol bg-primary ada di KEDUA wrapper literal (body + header)');
-  assert.equal((table.match(/\[&_button\[role=checkbox\]\[data-state=indeterminate\]\]:text-primary-foreground/g) ?? []).length, 2, 'indeterminate text scoped ada di KEDUA wrapper literal (body + header)');
+  assert.equal((table.match(/\[&_button\[role=checkbox\]\[data-state=checked\]\]:bg-primary/g) ?? []).length, 1, 'satu daftar kelas untuk kepala dan baris');
   // Lingkupnya HANYA grid ini: prop opsional DataTable diteruskan lewat
   // selector scoped `[&_button[role=checkbox]]:` ke tombol Radix ReUI.
   // role (bukan data-slot): Radix checkbox tidak menaruh data-slot, hanya
@@ -174,32 +171,17 @@ test('checkbox select-all + baris tegas ala c-data-grid-7, terpusat khusus grid 
   // Prop-nya boolean + daftar kelas LITERAL sekali di DataTable, bukan
   // string kelas dari halaman: Tailwind tidak menghasilkan CSS untuk kelas
   // yang dirangkai runtime (prefix + prop) — terverifikasi via CSS build.
-  assert.match(table, /SELECT_CHECKBOX_SQUARE_CLASS\s*=\s*'block h-full w-full [^']*\[&_button\[role=checkbox\]\]:rounded-\[4px\][^']*\[&_button\[role=checkbox\]\]:border-neutral-300[^']*\[&_button\[role=checkbox\]\]:h-\[16px\][^']*'/, 'daftar kelas checkbox c7 literal di DataTable (terlihat scanner Tailwind)');
-  assert.match(table, /<span className=\{SELECT_CHECKBOX_SQUARE_CLASS\}>/, 'wrapper select memakai konstanta literal');
+  assert.match(table, /SELECT_CHECKBOX_SQUARE_CLASS\s*=\s*'flex h-full w-full items-center [^']*\[&_button\[role=checkbox\]\]:rounded-\[4px\][^']*\[&_button\[role=checkbox\]\]:border-neutral-300[^']*\[&_button\[role=checkbox\]\]:h-\[16px\][^']*'/, 'daftar kelas checkbox c7 literal di DataTable (terlihat scanner Tailwind)');
   assert.doesNotMatch(table, /\$\{selectCheckbox/, 'tidak ada kelas Tailwind yang dirangkai runtime dari prop');
   assert.equal((page.match(/selectCheckboxSquare(?=[\s/>])/g) ?? []).length, 1, 'hanya List ALL yang mengeset selectCheckboxSquare');
   assert.match(table, /selectCheckboxSquare\?: boolean;/, 'prop selectCheckboxSquare opsional di DataTable');
   assert.match(table, /const effectiveSelectCheckboxSquare = selectCheckboxSquare \?\? fillTemplate \?\? false;/, 'default false tanpa fillTemplate: grid lain tetap kotak global');
-  // ALIGNMENT header↔body — DIPERBARUI untuk bug vertikal header:
-  // wrapper body tetap `SELECT_CHECKBOX_SQUARE_CLASS` (block h-full
-  // w-full, TANPA flex vertikal baru — posisi body tidak bergerak sama
-  // sekali); wrapper HEADER kini konstanta TERPISAH
-  // `SELECT_CHECKBOX_SQUARE_HEADER_CLASS` = daftar scoped yang sama
-  // persis ditambah `flex items-center` (centering VERTIKAL saja,
-  // TANPA justify-center). Terukur render nyata: sebelum fix pusat
-  // vertikal checkbox header −11px dari pusat baris header/teks Status
-  // (menempel tepi atas); sesudah fix delta −0.5px vs th (0px vs span
-  // teks Status) — dalam ambang <=2px. Sumbu horizontal TIDAK berubah:
-  // delta x header↔baris tetap 0px (inset 12px, kolom 40px, box 16px)
-  // karena `justify-center` sengaja tidak dipakai (pernah +6px). Body
-  // tetap dicentang dari cellDef `flex items-center justify-center`.
-  assert.match(table, /const SELECT_CHECKBOX_SQUARE_HEADER_CLASS\s*=/, 'konstanta wrapper header khusus ada');
-  assert.match(table, /'flex h-full w-full items-center \[&_button\[role=checkbox\]\]:rounded-\[4px\]/, 'wrapper HEADER: flex items-center (centering vertikal saja) + scoped literal utuh');
-  assert.doesNotMatch(table, /SELECT_CHECKBOX_SQUARE_HEADER_CLASS[\s\S]{0,400}justify-center/, 'wrapper header TANPA justify-center (horizontal tidak disentuh; justify pernah +6px)');
-  assert.match(table, /'block h-full w-full \[&_button\[role=checkbox\]\]:rounded-\[4px\][^']*\[&_button\[role=checkbox\]\](?!\[data-state)[^']*data-\[state=checked\]/, 'wrapper BODY tetap block h-full w-full tanpa flex header (posisi body tidak bergerak)');
-  assert.doesNotMatch(table, /SELECT_CHECKBOX_SQUARE_CLASS\s*=\s*'[^']*items-center/, 'wrapper body TANPA items-center baru (hanya header yang diturunkan)');
-  assert.equal((table.match(/<span className=\{SELECT_CHECKBOX_SQUARE_CLASS\}>/g) ?? []).length, 1, 'wrapper body memakai SELECT_CHECKBOX_SQUARE_CLASS tepat 1x');
-  assert.equal((table.match(/<span className=\{SELECT_CHECKBOX_SQUARE_HEADER_CLASS\}>/g) ?? []).length, 1, 'wrapper header memakai SELECT_CHECKBOX_SQUARE_HEADER_CLASS tepat 1x');
+  // Kotak kepala dan baris memakai wrapper yang sama dan dipusatkan vertikal ke
+  // tulisannya. Terukur di browser: selisih pusat kotak dan teks 0,5px (semula
+  // 2,5px), posisi kiri kepala dan baris sama persis. `justify-center` tidak
+  // dipakai karena pernah menggeser kotak kepala 6px.
+  assert.equal((table.match(/<span className=\{SELECT_CHECKBOX_SQUARE_CLASS\}>/g) ?? []).length, 2, 'kepala dan baris memakai konstanta yang sama');
+  assert.doesNotMatch(table, /SELECT_CHECKBOX_SQUARE_CLASS\s*=\s*'[^']*justify-center/);
   assert.match(table, /className="flex items-center justify-center"/, 'cellDef body select memakai flex centering identik header');
   assert.match(checkboxUi, /h-4 w-4 shrink-0 rounded-sm border border-primary/, 'ui checkbox GLOBAL tetap default lama (tidak diubah grid ini)');
   assert.match(checkboxUi, /data-\[state=checked\]:bg-primary/, 'tercentang primary global');
@@ -224,7 +206,7 @@ test('Client per-nama-brand: HANYA Jojocara hijau, Cassca ungu, Livou biru', () 
   // Kelas hasil akhir tiap tone lewat cn yang sama dengan komponen.
   const toneFor = (brand: string) =>
     cn(
-      'inline-flex rounded-full border px-2 py-0.5 text-[10px] font-medium',
+      'inline-flex rounded-full border px-2 py-0.5 text-[11px] font-medium',
       brandTone(brand) === 'purple'
         ? 'border-purple-200 bg-purple-50 text-purple-700 dark:border-purple-500/30 dark:bg-purple-500/15 dark:text-purple-300'
         : brandTone(brand) === 'blue'
@@ -254,7 +236,7 @@ test('row selection ala c-data-grid-7 tetap lewat state halaman, footer Pancake 
   assert.match(grid, /onToggleRow=\{handleToggleRow\}/, 'handler toggle milik halaman');
   assert.doesNotMatch(grid, /selectedIds|DataGridPagination/, 'tidak ada state duplikat ala demo maupun footer Inggris ReUI');
   assert.match(grid, /<PageFooter/, 'footer Pancake eksternal tetap dipakai');
-  assert.match(grid, /unit="work orders"/, 'unit footer tetap work orders');
+  assert.match(grid, /unit="variasi"/, 'satuan footer');
   assert.match(table, /hasControlledSelection \? selectedRows/, 'selection terkontrol dari halaman');
 });
 
@@ -392,6 +374,6 @@ test('pengaman clipping truncateCells opt-in hanya untuk List ALL; default DataT
   assert.match(cuttingBlock, /key: 'brand', label: 'Client', width: '130px'/, 'kolom Client cuttingQueueColumns tetap 130px (bukan List ALL)');
   // Badge & render kustom TIDAK dibungkus: mereka mengendalikan tampilan sendiri.
   const cellBlock = table.slice(table.indexOf('cell: (ctx) =>'), table.indexOf('enableSorting: false,', table.indexOf('cell: (ctx) =>')));
-  assert.match(cellBlock, /if \(col\.render\) return col\.render\(ctx\.row\.original\);/, 'render kustom menang sebelum jalur truncate');
+  assert.match(table, /if \(col\.render\) \{\s*const content = col\.render\(ctx\.row\.original\);[\s\S]{0,420}\? <span title=\{String\(content\)\} className="block max-w-full truncate">\{content\}<\/span>\s*: content;/, 'teks polos dari render ikut dipotong, elemen dibiarkan apa adanya');
   assert.match(cellBlock, /if \(col\.badge\)/, 'jalur badge tetap sebelum jalur truncate');
 });

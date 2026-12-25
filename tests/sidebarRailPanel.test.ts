@@ -55,7 +55,7 @@ test('sidebar exposes exactly six modules in prototype order', () => {
   assert.deepEqual(plain(nav.navGroups.map((group) => group.label)), plain(nav.sidebarModules.map((module) => module.label)));
 });
 
-test('Produksi owns Production Order, Sampling, Planning, Target, Stasiun QR and Receive Material', () => {
+test('Produksi owns Production Order, Sampling, Planning, Rekomendasi, Target, Stasiun QR and Receive Material', () => {
   const produksi = moduleById('produksi');
   assert.deepEqual(
     plain(produksi.items.map((item) => [item.id, item.label])),
@@ -63,6 +63,7 @@ test('Produksi owns Production Order, Sampling, Planning, Target, Stasiun QR and
       ['production-monitoring', 'Production Order'],
       ['sampling', 'Sampling'],
       ['planning-produksi', 'Planning Produksi'],
+      ['rekomendasi-jahit', 'Rekomendasi Jahit'],
       ['target-jahit', 'Target Jahit'],
       ['qr-operator', 'Stasiun QR'],
       ['receive-barang', 'Inbound · Receive Material'],
@@ -114,6 +115,7 @@ test('QR station only appears when enabled and demo label lands right after it',
     'production-monitoring',
     'sampling',
     'planning-produksi',
+    'rekomendasi-jahit',
     'target-jahit',
     'receive-barang',
     'material-inventory',
@@ -121,11 +123,11 @@ test('QR station only appears when enabled and demo label lands right after it',
   ]);
   assert.deepEqual(
     plain(nav.moduleEntries(produksi, { qrOperatorEnabled: true }).map((item) => item.id)),
-    ['production-monitoring', 'sampling', 'planning-produksi', 'target-jahit', 'qr-operator', 'receive-barang', 'material-inventory', 'delivery'],
+    ['production-monitoring', 'sampling', 'planning-produksi', 'rekomendasi-jahit', 'target-jahit', 'qr-operator', 'receive-barang', 'material-inventory', 'delivery'],
   );
   assert.deepEqual(
     plain(nav.moduleEntries(produksi, { qrOperatorEnabled: true, qrPrototypeLabel: 'Stasiun QR (Demo)' }).map((item) => item.label)),
-    ['Production Order', 'Sampling', 'Planning Produksi', 'Target Jahit', 'Stasiun QR', 'Stasiun QR (Demo)', 'Inbound · Receive Material', 'Material Inventory', 'Outbound · Delivery'],
+    ['Production Order', 'Sampling', 'Planning Produksi', 'Rekomendasi Jahit', 'Target Jahit', 'Stasiun QR', 'Stasiun QR (Demo)', 'Inbound · Receive Material', 'Material Inventory', 'Outbound · Delivery'],
   );
 });
 
@@ -529,6 +531,7 @@ test('qrOperatorEnabled flows AppSidebar -> NavRail -> ModulePopover -> NavMain 
     'production-monitoring',
     'sampling',
     'planning-produksi',
+    'rekomendasi-jahit',
     'target-jahit',
     'qr-operator',
     'receive-barang',

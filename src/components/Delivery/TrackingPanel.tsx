@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { ChevronDown, ChevronRight, Search } from 'lucide-react';
 import { ProductionListGrid as Grid } from '@/components/Table/ProductionListGrid';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -28,14 +28,17 @@ export function TrackingPanel({ data, orderId }: { data: DeliverySnapshot; order
   }
 
   return <div className="flex min-h-0 flex-1 flex-col gap-2">
-    <Input type="search" aria-label="Cari PO" placeholder="Cari PO, client, produk, warna, size…"
-      value={search} onChange={event => setSearch(event.target.value)} className="h-8 max-w-sm text-xs" />
+    <div className="relative w-full md:max-w-xs">
+      <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+      <Input type="search" aria-label="Cari PO" placeholder="Cari PO, client, atau produk"
+        value={search} onChange={event => setSearch(event.target.value)} className="h-8 pl-8 text-[12px]" />
+    </div>
     <Grid rows={orders} headers={headers} unit="PO"
       cells={order => [
-        <Button key="toggle" type="button" variant="ghost" size="sm" className="h-7 gap-1 px-1 text-xs"
+        <Button key="toggle" type="button" variant="ghost" size="sm" title={order.code} className="h-7 max-w-full gap-1 px-1 text-xs"
           aria-expanded={expanded.has(order.orderId)} onClick={() => toggle(order.orderId)}>
           {expanded.has(order.orderId) ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
-          {order.code}
+          <span className="truncate">{order.code}</span>
         </Button>,
         order.client, order.product,
         qty(order.ordered), order.dispatched, order.received,
@@ -47,7 +50,7 @@ export function TrackingPanel({ data, orderId }: { data: DeliverySnapshot; order
         '', '',
         qty(variation.ordered), variation.dispatched, variation.received,
         qty(variation.notDispatched), variation.inTransit, qty(variation.shortToClient),
-        <div key="shipments" className="flex flex-col gap-0.5 text-[11px] leading-snug">
+        <div key="shipments" className="flex flex-col gap-0.5 whitespace-normal py-1 text-[11px] leading-snug">
           {variation.shipments.length ? variation.shipments.map(shipment => <span key={shipment.id}>
             <span className="font-medium">{shipment.number}</span>
             {' · '}{formatDisplayDate(shipment.date)} · {shipment.qty} pcs

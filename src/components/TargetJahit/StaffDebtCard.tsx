@@ -5,6 +5,7 @@ import { Card } from '@/components/ui/card';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { formatMonthYearFromYm } from '@/lib/monthYear';
+import { formatRatio } from '@/lib/numberFormat';
 import type { EnrichedTargetRow, PersonAccumTotal } from '@/lib/targetCompute';
 import { cn, formatCurrency } from '@/lib/utils';
 import type { StaffSettlement } from '@/services/staffSettlement';
@@ -27,7 +28,7 @@ const right = 'sticky right-0 bg-slate-100 dark:bg-slate-800 font-semibold text-
 
 function Difference({ value, rupiah = false }: { value: number | null; rupiah?: boolean }) {
   if (value == null) return <>—</>;
-  return <span className={cn('font-semibold', value < 0 && 'text-red-600 dark:text-red-400', value > 0 && 'text-emerald-600 dark:text-emerald-400')}>
+  return <span className={cn('font-semibold', value < 0 && 'text-red-700 dark:text-red-400', value > 0 && 'text-emerald-700 dark:text-emerald-400')}>
     {value > 0 ? '+' : value < 0 ? '-' : ''}{rupiah && 'Rp'}{number(Math.abs(value))}
   </span>;
 }
@@ -114,7 +115,7 @@ export function StaffDebtCard({
           <div className="flex flex-wrap items-center justify-between gap-1">
             <CollapsibleTrigger asChild>
               <Button variant="ghost" size="sm" className="h-7 px-1 text-xs [&[data-state=open]>svg]:rotate-180">
-                Sisa utang <span className="text-rose-600">{money(person?.debt)}</span><ChevronDown className="size-3" />
+                Sisa utang <span className="text-rose-700">{money(person?.debt)}</span><ChevronDown className="size-3" />
               </Button>
             </CollapsibleTrigger>
             {person && onDetail && <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => onDetail(person.staffId)} aria-label={`Detail ${nama}`}>Detail</Button>}
@@ -127,7 +128,7 @@ export function StaffDebtCard({
             <span>Target Akumulasi: {number(accum.totalTarget)} pcs</span>
             <span>Realisasi Akumulasi: {number(accum.totalRealisasi)} pcs</span>
             <span>Selisih Akumulasi: {number(accum.selisih)} pcs</span>
-            <span>Progress Akumulasi: {(accum.progress * 100).toFixed(1)}%</span>
+            <span>Progress Akumulasi: {formatRatio(accum.progress)}</span>
             <span>Status Final | Akumulasi: {accum.statusFinalAkumulasi}</span>
             <span>Realisasi Cost / Posisi: {money(targets.reduce((sum, item) => sum + item.realisasiCostPosisi, 0))}</span>
           </>}

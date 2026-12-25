@@ -2025,9 +2025,13 @@ function DataGridTableEmpty() {
     <tr>
       <td
         colSpan={Math.max(visibleColumnCount, 1)}
-        className="text-muted-foreground py-6 text-center text-sm"
+        className="text-muted-foreground p-0 text-[13px]"
       >
-        {props.emptyMessage || i18n.labels.empty}
+        {/* Selebar bagian tabel yang terlihat, bukan selebar seluruh kolom:
+            pesan tetap di tengah layar walau tabelnya harus digeser. */}
+        <div data-grid-empty="" className="sticky left-0 w-[100cqw] max-w-full px-4 py-10 text-center">
+          {props.emptyMessage || i18n.labels.empty}
+        </div>
       </td>
     </tr>
   )

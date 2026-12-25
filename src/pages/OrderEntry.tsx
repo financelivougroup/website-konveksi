@@ -176,7 +176,7 @@ export default function OrderEntry({ poJump, onClearPoJump }: { poJump?: PoJump 
             className="h-8 w-8 rounded border border-gray-200 object-cover"
           />
         ) : (
-          <span className="text-gray-300">—</span>
+          <span className="text-muted-foreground">—</span>
         );
       },
     },
@@ -191,7 +191,7 @@ export default function OrderEntry({ poJump, onClearPoJump }: { poJump?: PoJump 
             className="h-8 w-8 rounded border border-gray-200 object-cover"
           />
         ) : (
-          <span className="text-gray-300">—</span>
+          <span className="text-muted-foreground">—</span>
         );
       },
     },
@@ -216,7 +216,7 @@ export default function OrderEntry({ poJump, onClearPoJump }: { poJump?: PoJump 
     },
     {
       key: 'createdBy', label: 'Created By', width: '140px',
-      render: (row: Record<string, unknown>) => (row.createdBy as string) || <span className="text-gray-300">—</span>,
+      render: (row: Record<string, unknown>) => (row.createdBy as string) || <span className="text-muted-foreground">—</span>,
     },
     {
       key: 'createdAt', label: 'Date Created', width: '130px',
@@ -425,7 +425,7 @@ export default function OrderEntry({ poJump, onClearPoJump }: { poJump?: PoJump 
         <section className="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
           <div className="flex flex-col gap-3 border-b border-gray-200 px-4 py-3 lg:flex-row lg:items-center">
             <div className="relative w-full max-w-md">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input
                 type="search"
                 aria-label="Cari order"
@@ -435,7 +435,7 @@ export default function OrderEntry({ poJump, onClearPoJump }: { poJump?: PoJump 
                 placeholder="Cari kode produksi, kode client, buyer, article…"
                 className="h-8 pl-9 pr-8 text-[13px]"
               />
-              {searchQuery && <button type="button" aria-label="Bersihkan pencarian" onClick={() => setSearchQuery('')} className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:text-slate-700"><X className="h-3.5 w-3.5" /></button>}
+              {searchQuery && <button type="button" aria-label="Bersihkan pencarian" onClick={() => setSearchQuery('')} className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-slate-700"><X className="h-3.5 w-3.5" /></button>}
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {STATUS_OPTIONS.map((option) => {
@@ -454,12 +454,12 @@ export default function OrderEntry({ poJump, onClearPoJump }: { poJump?: PoJump 
                       filterStatus === option.value && 'border-slate-300 bg-slate-100 text-blue-700 hover:bg-slate-200',
                     )}
                   >
-                    {option.label} <span className="text-[10px] opacity-70">{count}</span>
+                    {option.label} <span className="text-[11px] opacity-70">{count}</span>
                   </Button>
                 );
               })}
             </div>
-            <span className="text-[12px] text-slate-400 lg:ml-auto">{filtered.length} order</span>
+            <span className="text-[12px] text-muted-foreground lg:ml-auto">{filtered.length} order</span>
           </div>
 
           {/* Bilah aksi massal bergaya Odoo: hanya muncul bila ada baris terpilih,
@@ -527,7 +527,7 @@ export default function OrderEntry({ poJump, onClearPoJump }: { poJump?: PoJump 
             {loading ? (
               // Status memuat tetap milik halaman: grid tidak punya varian
               // loading sendiri, dan teksnya sudah dipakai sejak sebelum migrasi.
-              <div className="py-16 text-center text-[13px] text-gray-400">
+              <div className="py-16 text-center text-[13px] text-muted-foreground">
                 <Loader2 className="mr-2 inline h-3.5 w-3.5 animate-spin" /> Memuat order…
               </div>
             ) : (
@@ -581,10 +581,10 @@ export default function OrderEntry({ poJump, onClearPoJump }: { poJump?: PoJump 
                 onPageSizeChange={pagination.onPageSizeChange}
                 emptyMessage={
                   <div className="py-10 text-center">
-                    <p className="text-[13px] text-gray-400">
+                    <p className="text-[13px] text-muted-foreground">
                       {orders.length === 0 ? 'Belum ada order terdaftar' : 'Tidak ada hasil yang cocok dengan filter'}
                     </p>
-                    <p className="mt-1 text-[12px] text-slate-400">Buat order baru atau ubah pencarian dan filter.</p>
+                    <p className="mt-1 text-[12px] text-muted-foreground">Buat order baru atau ubah pencarian dan filter.</p>
                   </div>
                 }
               />

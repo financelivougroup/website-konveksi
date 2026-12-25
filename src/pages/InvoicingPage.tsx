@@ -1,8 +1,12 @@
+import { friendlyError } from '@/lib/friendlyError';
+import { notify, notifyDeleted } from '@/lib/notify';
+import { LoadError } from '@/components/LoadError';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
-import { MobilePageTitle } from '@/components/Layout/MobilePageTitle';
-import { Download, Search, Sparkles, Trash2 } from 'lucide-react'
-import { cn } from '@/lib/utils'
+import { PageHeader } from '@/components/Layout/PageHeader';
+import { TableSkeleton } from '@/components/Table/TableSkeleton';
+import { Download, Loader2, Search, Sparkles, Trash2 } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { cn, formatCurrency } from '@/lib/utils'
 import { fetchAllInvoices } from '@/services/invoices'
 import { fetchPaymentsByInvoiceIds } from '@/services/invoicePayments'
 import { fetchByIds as fetchWorkOrdersByIds } from '@/services/workOrders'
@@ -13,7 +17,7 @@ import { PermanentDeleteDialog } from '@/components/Modals/PermanentDeleteDialog
 import { canPermanentlyDelete } from '@/lib/permissions'
 import type { AccessLevel } from '@/lib/dashboardAccess'
 import type { PermanentDeleteResult } from '@/types/permanentDeletion'
-import { FilterButton, SortButton, ExportButton } from '@/components/Table/TableTools'
+import { FilterButton, SortButton } from '@/components/Table/TableTools'
 import { ColumnSettingsButton } from '@/components/Table/ColumnSettings'
 import { DataTable } from '@/components/Table/DataTable'
 import { PaymentModal } from '@/components/Modals/PaymentModal'
@@ -87,16 +91,6 @@ export function InvoicingPage({ poJump, onClearPoJump, access = 'full' }: { poJu
   const [filters, setFilters] = useState<FilterRule[]>([])
   const [sorts, setSorts] = useState<SortRule[]>([])
   const { profile } = useAuth()
-  // `useToast` di sini adalah hook per-komponen, sedangkan satu-satunya
-  // `ToastContainer` hidup di App dan memakai instance-nya sendiri — jadi
-  // pesan dari halaman ini tidak pernah terlihat. Umpan balik karena itu
-  // ditampilkan sebagai banner di dalam halaman, mengikuti pola yang sudah
-  // dipakai Production Monitoring dan Complain & Penalti.
-  const [feedback, setFeedback] = useState<{ tone: 'success' | 'error'; message: string } | null>(null)
-  const showFeedback = useCallback((tone: 'success' | 'error', message: string) => {
-    setFeedback({ tone, message })
-  }, [])
-
   // Hanya owner dan finance yang boleh membatalkan tagihan; role lain tidak
   // melihat tombolnya sama sekali.
   const canDeleteInvoice = canPermanentlyDelete(profile.role) && access === 'full'
@@ -116,15 +110,19 @@ export function InvoicingPage({ poJump, onClearPoJump, access = 'full' }: { poJu
     { key: 'createdAt', label: 'Created At' },
   ]
 
+  const [loadFailure, setLoadFailure] = useState<string | null>(null)
+  const [loading, setLoading] = useState(true)
   const refresh = useCallback(async () => {
     const requestId = ++refreshRequestRef.current
     const { data, error } = await fetchAllInvoices()
     if (requestId !== refreshRequestRef.current) return
     if (error) {
-      showFeedback('error', `Gagal load invoice: ${error.message}`)
+      setLoadFailure(error.message)
+      setLoading(false)
       return
     }
 
+    setLoadFailure(null)
     const list = data ?? []
     const { data: payments, error: paymentError } = await fetchPaymentsByInvoiceIds(list.map(inv => inv.id))
     if (requestId !== refreshRequestRef.current) return
@@ -133,7 +131,7 @@ export function InvoicingPage({ poJump, onClearPoJump, access = 'full' }: { poJu
       setPaymentsByInvoice({})
       setPaymentLoadError(paymentError.message)
       setPage(1)
-      showFeedback('error', `Gagal load total pembayaran: ${paymentError.message}`)
+      setLoading(false)
       return
     }
 
@@ -154,7 +152,7 @@ export function InvoicingPage({ poJump, onClearPoJump, access = 'full' }: { poJu
     )
     if (requestId !== refreshRequestRef.current) return
     if (workOrderError) {
-      showFeedback('error', `Gagal load detail work order: ${workOrderError.message}`)
+      notify.error(workOrderError, 'Rincian produk di gambar invoice belum bisa dimuat.')
     }
 
     const workOrderMap: Record<string, WorkOrder> = {}
@@ -167,7 +165,8 @@ export function InvoicingPage({ poJump, onClearPoJump, access = 'full' }: { poJu
     setWorkOrdersById(workOrderMap)
     setPaymentLoadError(null)
     setPage(1)
-  }, [showFeedback])
+    setLoading(false)
+  }, [])
 
   useEffect(() => {
     void refresh()
@@ -374,18 +373,18 @@ export function InvoicingPage({ poJump, onClearPoJump, access = 'full' }: { poJu
     setSelectedRows(new Set())
     setConfirmDeleteOpen(false)
     await refresh()
-    showFeedback('success', `${result.deletedIds.length} invoice dihapus permanen.${result.cleanupPending > 0 || result.cleanupError ? ' Pembersihan media masih tertunda; periksa status pembersihan.' : ''}`)
+    notifyDeleted(result, 'invoice')
   }
 
   async function handleDownload(invoice: InvoiceRow) {
     if (downloadInFlight.current) return
     if (!paymentsByInvoice[invoice.id] || paymentLoadError) {
-      showFeedback('error', 'Data pembayaran belum tersedia. Refresh lalu coba lagi.')
+      notify.error('Data pembayaran belum tersedia. Muat ulang lalu coba lagi.')
       return
     }
     const target = invoiceImageRefs.current[invoice.id]
     if (!target) {
-      showFeedback('error', 'Image element belum siap, coba lagi sebentar.')
+      notify.error('Gambar invoice belum siap. Coba lagi sebentar.')
       return
     }
     downloadInFlight.current = true
@@ -395,9 +394,9 @@ export function InvoicingPage({ poJump, onClearPoJump, access = 'full' }: { poJu
       const { sanitizeInvoiceCodeForFile } = await import('@/lib/invoiceCode')
       const baseName = sanitizeInvoiceCodeForFile(invoice.invoiceCode)
       await downloadInvoicePng(target, baseName)
-      showFeedback('success', `Invoice ${invoice.invoiceCode} didownload`)
+      notify.success(`Invoice ${invoice.invoiceCode} diunduh.`)
     } catch (error) {
-      showFeedback('error', `Gagal download: ${error instanceof Error ? error.message : 'unknown'}`)
+      notify.error(error, 'Gambar invoice gagal diunduh.')
     } finally {
       downloadInFlight.current = false
       setDownloadingId(null)
@@ -414,50 +413,34 @@ export function InvoicingPage({ poJump, onClearPoJump, access = 'full' }: { poJu
         const summary = issues.length > 0
           ? ` Sebagian order gagal: ${issues.slice(0, 2).join('; ')}${issues.length > 2 ? ` (+${issues.length - 2} lainnya)` : ''}`
           : '';
-        showFeedback('success', `${createdCount} invoice baru dibuat.${summary}`);
+        notify.success(`${createdCount} invoice baru dibuat.${summary}`);
       } else if (issues.length > 0) {
-        showFeedback('error', `Tidak ada invoice yang dibuat. ${issues.slice(0, 2).join('; ')}${issues.length > 2 ? ` (+${issues.length - 2} lainnya)` : ''}`);
+        notify.error(`Tidak ada invoice yang dibuat. ${issues.slice(0, 2).join('; ')}${issues.length > 2 ? ` (+${issues.length - 2} lainnya)` : ''}`);
       } else {
-        showFeedback('error', 'Tidak ada invoice baru yang dapat dibuat. Pastikan semua variasi sudah FINISHED dan harga order lengkap (8 komponen, total > 0).');
+        notify.info('Belum ada invoice baru. Order harus selesai semua variasinya dan harganya lengkap.');
       }
       await refresh();
     } catch (error) {
-      showFeedback('error', `❌ Error: ${error instanceof Error ? error.message : JSON.stringify(error)}`);
+      notify.error(error, 'Invoice gagal dibuat.');
     } finally {
       setBackfilling(false);
     }
-  }, [canManage, showFeedback, refresh]);
-
-  const formatCurrency = (amount: number) => new Intl.NumberFormat('id-ID', {
-    style: 'currency',
-    currency: 'IDR',
-    minimumFractionDigits: 0,
-  }).format(amount)
+  }, [canManage, refresh]);
 
   return (
     <main className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden">
-      <div className="px-6 pt-3 pb-0">
-        <div className="flex flex-col gap-3 mb-1">
-          <h1 className="text-[17px] font-semibold tracking-tight text-slate-900"><MobilePageTitle>Invoicing</MobilePageTitle></h1>
-          <div className="flex flex-wrap items-center justify-end gap-2.5">
-            {canManage && (
-              <button
-                onClick={() => void handleBackfill()}
-                disabled={backfilling}
-                className="h-8 px-3.5 text-[12px] font-medium bg-primary text-white rounded-lg hover:bg-primary/90 hover:shadow-md hover:shadow-slate-300 transition-all flex items-center gap-2 disabled:opacity-50"
-              >
-                <Sparkles className="w-3.5 h-3.5" /> {backfilling ? 'Generating…' : 'Generate Invoice'}
-              </button>
-            )}
-            <ActivityLogButton />
-          </div>
-        </div>
-      </div>
+      <PageHeader title="Invoicing" className="px-3 pt-3">
+        {canManage && (
+          <Button size="sm" onClick={() => void handleBackfill()} disabled={backfilling || loading} aria-busy={backfilling}>
+            {backfilling ? <Loader2 className="animate-spin" /> : <Sparkles />}Generate Invoice
+          </Button>
+        )}
+      </PageHeader>
 
-      <div className={cn('flex flex-col flex-1 min-h-0 pt-4 pb-5 overflow-hidden', TABLE_TEMPLATE_EDGE_PAD)}>
-        <div className="flex items-center gap-2 mb-3">
-          <div className="relative flex-1 max-w-xs">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
+      <div className={cn('flex flex-col flex-1 min-h-0 pt-3 pb-5 overflow-hidden', TABLE_TEMPLATE_EDGE_PAD)}>
+        <div className="flex flex-wrap items-center gap-2 mb-3">
+          <div className="relative w-full md:flex-1 md:max-w-xs">
+            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
             <input
               type="text"
               placeholder="Cari invoice..."
@@ -469,35 +452,13 @@ export function InvoicingPage({ poJump, onClearPoJump, access = 'full' }: { poJu
           <FilterButton fields={filterFields} value={filters} onChange={setFilters} />
           <SortButton fields={filterFields} value={sorts} onChange={setSorts} />
           <ColumnSettingsButton fields={filterFields} hidden={hiddenCols} onToggle={toggleCol} frozen={frozenCols} onToggleFreeze={toggleFreezeCol} onToggleFreezeAll={toggleFreezeAllCols} headerFrozen={headerFrozen} onToggleHeaderFrozen={setHeaderFrozen} />
-          <ExportButton onClick={() => showFeedback('error', 'Fitur export belum tersedia.')} />
-          <span className="text-[11px] text-slate-400 ml-auto">{filteredInvoices.length} invoice</span>
+          <span className="text-[11px] text-muted-foreground ml-auto">{loading ? '' : `${filteredInvoices.length} invoice`}</span>
         </div>
 
-        {paymentLoadError && (
-          <div className="mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[12px] text-red-700">
-            Total pembayaran tidak tersedia: {paymentLoadError}
-          </div>
-        )}
-
-        {feedback && (
-          <div
-            role="status"
-            className={cn(
-              'mb-3 flex items-start gap-2 rounded-lg border px-3 py-2 text-[12px]',
-              feedback.tone === 'success'
-                ? 'border-green-200 bg-green-50 text-green-800'
-                : 'border-red-200 bg-red-50 text-red-700',
-            )}
-          >
-            <span className="flex-1">{feedback.message}</span>
-            <button
-              type="button"
-              onClick={() => setFeedback(null)}
-              className="shrink-0 font-medium underline underline-offset-2"
-              aria-label="Tutup pesan"
-            >
-              Tutup
-            </button>
+        {paymentLoadError && !loadFailure && (
+          <div role="alert" className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[12px] text-red-700">
+            <span className="flex-1">Total dibayar belum bisa dimuat. {friendlyError(paymentLoadError)}</span>
+            <Button size="sm" variant="outline" onClick={() => void refresh()}>Coba lagi</Button>
           </div>
         )}
 
@@ -544,7 +505,9 @@ export function InvoicingPage({ poJump, onClearPoJump, access = 'full' }: { poJu
           </div>
         )}
 
-        <div className={TABLE_TEMPLATE_WRAPPER}>
+        {loadFailure ? <LoadError error={loadFailure} onRetry={() => { setLoading(true); setLoadFailure(null); void refresh() }} />
+          : loading ? <TableSkeleton columns={8} />
+          : <div className={TABLE_TEMPLATE_WRAPPER}>
           <DataTable
             variant="plain"
             fillHeight
@@ -563,12 +526,12 @@ export function InvoicingPage({ poJump, onClearPoJump, access = 'full' }: { poJu
             onPageChange={setPage}
             onPageSizeChange={(size) => { setPageSize(size); setPage(1); }}
             emptyMessage={
-              <div className="py-10 text-center text-[13px] text-gray-400">
+              <div className="py-10 text-center text-[13px] text-muted-foreground">
                 {invoices.length === 0 ? 'Belum ada invoice' : 'Tidak ada hasil yang cocok dengan filter'}
               </div>
             }
           />
-        </div>
+        </div>}
       </div>
 
       {/* Template sekarang murni data invoice + work order; riwayat pembayaran
@@ -594,8 +557,8 @@ export function InvoicingPage({ poJump, onClearPoJump, access = 'full' }: { poJu
           setPaymentTarget(null)
           void refresh()
         }}
-        onError={message => showFeedback('error', message)}
-        onSuccess={message => showFeedback('success', message)}
+        onError={message => notify.error(message)}
+        onSuccess={message => notify.success(message)}
       />
 
       {canDeleteInvoice && (

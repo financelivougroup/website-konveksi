@@ -77,6 +77,8 @@ function harness(options: {
       if (name === 'react-dom') return { createPortal: (node: unknown) => node };
       if (name === 'lucide-react') return new Proxy({}, { get: (_, key) => String(key) });
       if (name.startsWith('@/components/ui/')) return new Proxy({}, { get: (_, key) => String(key) });
+      if (name === '@/components/RupiahInput') return { RupiahInput: 'RupiahInput' };
+      if (name === '@/components/Upload/FileField') return { FileField: 'FileField' };
       if (name === '@/lib/typedDate') return { formatDisplayDate };
       if (name === '@/lib/utils') return { formatCurrency };
       if (name === '@/services/delivery') return {
@@ -128,15 +130,17 @@ function button(tree: unknown, label: string) {
   return result;
 }
 function control(tree: unknown, id: string) {
-  const result = nodes(tree).find(node => node.type === 'Input' && node.props.id === id);
+  const result = nodes(tree).find(node => ['Input', 'RupiahInput', 'FileField'].includes(String(node.type)) && node.props.id === id);
   if (!result) throw new Error(`Missing input: ${id}`);
   return result;
 }
 function change(tree: unknown, id: string, value: string) {
-  (control(tree, id).props.onChange as (event: unknown) => void)({ target: { value } });
+  const field = control(tree, id);
+  if (field.type === 'RupiahInput') (field.props.onValueChange as (digits: string) => void)(value);
+  else (field.props.onChange as (event: unknown) => void)({ target: { value } });
 }
 function chooseFile(tree: unknown, file: File | null) {
-  (control(tree, 'logistics-file').props.onChange as (event: unknown) => void)({ target: { files: file ? [file] : [] } });
+  (control(tree, 'logistics-file').props.onChange as (file: File | null) => void)(file);
 }
 function click(element: Element) {
   (element.props.onClick as () => void)();
@@ -157,7 +161,7 @@ test('client-booked shipments never issue or expose a Konveksi logistics bill', 
     const content = text(tree);
     assert.match(content, /dipesan oleh client/i);
     assert.doesNotMatch(content, /Referensi Kurir|Lampiran tagihan|Unduh lampiran|Cetak \/ PDF/);
-    assert.equal(nodes(tree).some(node => node.type === 'Input' && node.props.type === 'file'), false);
+    assert.equal(nodes(tree).some(node => node.type === 'FileField'), false);
     assert.equal(nodes(tree).some(node => node.type === 'Button' && text(node) === 'Lampirkan Tagihan'), false);
     assert.equal(nodes(tree).some(node => node.props['data-logistics-print'] === ''), false);
     await flush();
@@ -170,19 +174,21 @@ test('attach-after-dispatch is limited to eligible dispatched shipments with wri
   const locked = harness();
   const lockedTree = locked.render({ shipment, write: false });
   assert.match(text(lockedTree), /belum dilampirkan/i);
-  assert.equal(nodes(lockedTree).some(node => node.type === 'Input' && node.props.type === 'file'), false);
+  assert.equal(nodes(lockedTree).some(node => node.type === 'FileField'), false);
 
   const beforeDispatch = harness();
   const beforeTree = beforeDispatch.render({ shipment: { ...shipment, dispatchedDate: null }, write: true });
   assert.match(text(beforeTree), /setelah pengiriman dikirim/i);
-  assert.equal(nodes(beforeTree).some(node => node.type === 'Input' && node.props.type === 'file'), false);
+  assert.equal(nodes(beforeTree).some(node => node.type === 'FileField'), false);
 
   const ready = harness();
   const tree = ready.render({ shipment, write: true });
   assert.ok(control(tree, 'logistics-reference'));
   assert.ok(control(tree, 'logistics-amount'));
   const fileInput = control(tree, 'logistics-file');
-  assert.equal(fileInput.props.type, 'file');
+  assert.equal(fileInput.type, 'FileField');
+  assert.equal(fileInput.props.maxMb, 3);
+  assert.equal(control(tree, 'logistics-amount').type, 'RupiahInput', 'nominal memakai titik ribuan');
   assert.ok(String(fileInput.props.accept).includes('application/pdf'));
   assert.equal(button(tree, 'Lampirkan Tagihan').props.disabled, true);
 

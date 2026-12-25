@@ -109,12 +109,13 @@ const ROWS: Row[] = [
   },
 ];
 
-function loadPanel(initialRows: Row[]) {
+function loadPanel(initialRows: Row[], failReads = 0) {
   let rows = initialRows.map(row => ({ ...row }));
   const readCalls = { count: 0 };
   const requests: Array<Record<string, string>> = [];
   const decisions: Array<Record<string, unknown>> = [];
   const opened: Row[] = [];
+  const notices: string[] = [];
   const state: unknown[] = [];
   let cursor = 0;
   const refs: unknown[] = [];
@@ -196,6 +197,7 @@ function loadPanel(initialRows: Row[]) {
   const service = {
     readApprovals: async () => {
       readCalls.count += 1;
+      if (readCalls.count <= failReads) throw new Error('Failed to fetch');
       return rows.map(row => ({ ...row }));
     },
     requestControl: async (kind: string, ref: string, reason: string, proposal: string) => {
@@ -221,8 +223,11 @@ function loadPanel(initialRows: Row[]) {
       if (name === 'react/jsx-runtime') return jsx;
       if (name === 'lucide-react') return new Proxy({}, { get: (_target, key) => String(key) });
       if (name === '@/components/AppSelect') return { AppSelect: 'AppSelect' };
-      if (name === '@/components/Layout/MobilePageTitle') return { MobilePageTitle: 'MobilePageTitle' };
-      if (name === '@/components/Control/ActivityLogButton') return { ActivityLogButton: 'ActivityLogButton' };
+      if (name === '@/components/Layout/PageHeader') return { PageHeader: ({ title, children }: { title: ReactNode; children?: ReactNode }) => [title, children] };
+      if (name === '@/components/LoadError') return { LoadError: 'LoadError' };
+      if (name === '@/components/Table/TableSkeleton') return { TableSkeleton: 'TableSkeleton' };
+      if (name === '@/lib/friendlyError') return { friendlyError: (_error: unknown, fallback: string) => fallback };
+      if (name === '@/lib/notify') return { notify: { success: (message: string) => notices.push(message), error: (_error: unknown, message: string) => notices.push(message) } };
       if (name === '@/components/Table/DataTable') return { DataTable };
       if (name === '@/components/Table/PageFooter') return { PageFooter: 'PageFooter' };
       if (name === '@/components/ui/button') return { Button: 'Button' };
@@ -251,7 +256,7 @@ function loadPanel(initialRows: Row[]) {
     return tree;
   }
 
-  return { readCalls, requests, decisions, opened, render };
+  return { readCalls, requests, decisions, opened, notices, render };
 }
 
 test('memuat antrean nyata terbaru lebih dahulu, lalu menyaring dengan pencarian dan kategori', async () => {
@@ -266,7 +271,6 @@ test('memuat antrean nyata terbaru lebih dahulu, lalu menyaring dengan pencarian
   search.props.onChange!({ target: { value: 'selisih' } });
   tree = panel.render();
   assert.deepEqual(rowIds(tree), ['c1'], 'pencarian menjangkau alasan dan jenis');
-  assert.match(text(tree), /1 permintaan/);
 
   byId(tree, 'approval-search')!.props.onChange!({ target: { value: 'sari' } });
   tree = panel.render();
@@ -281,6 +285,24 @@ test('memuat antrean nyata terbaru lebih dahulu, lalu menyaring dengan pencarian
   byId(tree, 'approval-kind-filter')!.props.onValueChange!('EXPENSE');
   tree = panel.render();
   assert.deepEqual(rowIds(tree), ['b1'], 'filter kategori biaya');
+
+  // "Semua jenis" adalah placeholder yang bisa dipilih lagi, bukan kotak kosong.
+  const kind = byId(tree, 'approval-kind-filter')!;
+  assert.equal(kind.props.placeholder, 'Semua jenis');
+  kind.props.onValueChange!('');
+  assert.equal(rowIds(panel.render()).length, 4, 'kembali ke semua jenis');
+});
+
+test('antrean yang gagal dimuat menawarkan coba lagi, bukan daftar kosong', async () => {
+  const panel = loadPanel(ROWS, 1);
+  panel.render();
+  await flush();
+  const failed = collect(panel.render()).find(node => node.type === 'LoadError');
+  assert.ok(failed, 'pesan gagal menggantikan tabel');
+  assert.deepEqual(rowIds(panel.render()), []);
+  (failed!.props.onRetry as () => void)();
+  await flush();
+  assert.equal(rowIds(panel.render()).length, 4);
 });
 
 test('detail inline koreksi dapat diputuskan dengan alasan, lalu antrean dimuat ulang', async () => {
@@ -309,7 +331,7 @@ test('detail inline koreksi dapat diputuskan dengan alasan, lalu antrean dimuat 
 
   assert.deepEqual(panel.decisions, [{ id: 'a1', approve: true, reason: 'Nominal sudah dikonfirmasi' }]);
   assert.equal(panel.readCalls.count, 2, 'antrean dimuat ulang setelah keputusan');
-  assert.match(text(tree), /Disetujui: EXP-001/);
+  assert.deepEqual(panel.notices, ['Disetujui: EXP-001.']);
 });
 
 test('selisih tanpa wewenang dibaca saja; item lain memanggil onOpen ke alur yang ada', async () => {
@@ -376,7 +398,7 @@ test('permintaan kontrol memakai kind, ref, alasan, usulan, konfirmasi, lalu mem
   assert.equal(panel.readCalls.count, 2, 'antrean dimuat ulang setelah permintaan dikirim');
   assert.deepEqual(rowIds(tree).includes('new-1'), true, 'permintaan baru tampil dari muat ulang');
   assert.equal(button(tree, 'Konfirmasi pengajuan'), undefined, 'dialog tertutup setelah berhasil');
-  assert.match(text(tree), /Permintaan Pengadaan untuk PO-077 dikirim/);
+  assert.deepEqual(panel.notices, ['Permintaan Pengadaan untuk PO-077 dikirim.']);
 });
 
 test('panel memakai template PO List, primitif terpasang, dan salinan Indonesia yang responsif', () => {
@@ -390,6 +412,7 @@ test('panel memakai template PO List, primitif terpasang, dan salinan Indonesia 
   for (const primitive of ['@/components/ui/button', '@/components/ui/input', '@/components/ui/textarea', '@/components/ui/dialog', '@/components/AppSelect', '@/components/Table/DataTable', '@/components/Table/PageFooter']) {
     assert.ok(SOURCE.includes(primitive), `memakai primitif ${primitive}`);
   }
-  assert.match(SOURCE, /Kontrol &amp; Persetujuan/);
-  assert.match(SOURCE, /Persetujuan hanya mencatat otorisasi/);
+  assert.match(SOURCE, /<PageHeader title="Approval Center"/, 'judul sama dengan nama menu');
+  // Makna "tidak dieksekusi otomatis" tetap terbaca dari labelnya.
+  assert.equal(SOURCE.match(/Usulan perubahan \(dikerjakan manual\)/g)?.length, 2);
 });

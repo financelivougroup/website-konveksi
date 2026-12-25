@@ -23,6 +23,8 @@ export interface KanbanGroup {
   /** Kode produksi milik client, ditampilkan di dalam kartu — bukan judulnya. */
   clientProductionCode: string | null;
   product: string;
+  /** Hanya diisi untuk draft; kartu lain membacanya dari Work Order pertamanya. */
+  productId?: string | null;
   brand: string;
   totalQty: number;
   status: ProductionStatus;

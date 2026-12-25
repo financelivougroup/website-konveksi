@@ -48,7 +48,7 @@ export function FileUploadField({ id, onChange, disabled = false }: FileUploadFi
         onDrop={actions.handleDrop}
       >
         <input {...actions.getInputProps({ id, disabled, 'aria-label': 'Pilih foto bukti barang' })} className="sr-only" />
-        <ImageIcon className="mx-auto mb-2 h-5 w-5 text-slate-400" />
+        <ImageIcon className="mx-auto mb-2 h-5 w-5 text-muted-foreground" />
         <p className="text-[12px] font-medium text-slate-700">Tarik foto bukti ke sini</p>
         <p className="mt-1 text-[11px] text-slate-500">JPG, PNG, WEBP · maksimal 5 MB</p>
         <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={actions.openFileDialog} className="mt-3 h-8 gap-2 text-[12px]">
@@ -57,7 +57,7 @@ export function FileUploadField({ id, onChange, disabled = false }: FileUploadFi
       </div>
       {selected && (
         <div className="flex min-w-0 items-center gap-3 rounded-lg border bg-white p-2.5">
-          {preview && !previewError ? <img src={preview} alt="Bukti yang dipilih" className="h-12 w-12 shrink-0 rounded-md object-cover" onError={() => setPreviewError(true)} /> : <ImageIcon className="h-12 w-12 shrink-0 p-3 text-slate-400" />}
+          {preview && !previewError ? <img src={preview} alt="Bukti yang dipilih" className="h-12 w-12 shrink-0 rounded-md object-cover" onError={() => setPreviewError(true)} /> : <ImageIcon className="h-12 w-12 shrink-0 p-3 text-muted-foreground" />}
           <div className="min-w-0 flex-1">
             <p className="truncate text-[12px] font-medium" title={selected.file.name}>{selected.file.name}</p>
             <p className="text-[11px] text-slate-500">{formatBytes(selected.file.size)} · Dipilih</p>

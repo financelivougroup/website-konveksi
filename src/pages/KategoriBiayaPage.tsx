@@ -1,11 +1,14 @@
+import { notify, notifyDeleted } from '@/lib/notify';
+import { LoadError } from '@/components/LoadError';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
-import { MobilePageTitle } from '@/components/Layout/MobilePageTitle';
+import { PageHeader } from '@/components/Layout/PageHeader';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Pencil, Plus, Power, Search, Trash2, X } from 'lucide-react';
 import { PermanentDeleteDialog } from '@/components/Modals/PermanentDeleteDialog';
 import { canPermanentlyDelete } from '@/lib/permissions';
 import type { PermanentDeleteResult } from '@/types/permanentDeletion';
 import { AddCategoryDialog } from '@/components/Modals/AddCategoryDialog';
+import { PillTabs } from '@/components/Production/PillTabs';
 import { useAuth } from '@/contexts/AuthContext';
 import type { AccessLevel } from '@/lib/dashboardAccess';
 import { fetchAll, setActive } from '@/services/expenseCategories';
@@ -79,11 +82,10 @@ export function KategoriBiayaPage({ access = 'full' }: { access?: AccessLevel } 
 
   const [rows, setRows] = useState<ExpenseCategory[]>([]);
   const [loading, setLoading] = useState(true);
-  const [message, setMessage] = useState<string | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [query, setQuery] = useState('');
-  const [motion, setMotion] = useState(true);
+
   const [selectedTypeId, setSelectedTypeId] = useState<number | null>(null);
   const [hoverId, setHoverId] = useState<string | null>(null);
   const [lockedId, setLockedId] = useState<string | null>(null);
@@ -99,7 +101,7 @@ export function KategoriBiayaPage({ access = 'full' }: { access?: AccessLevel } 
     let cancelled = false;
     void fetchAll().then(({ data, error }) => {
       if (cancelled) return;
-      if (error) setErrorMessage(`Gagal memuat kategori: ${error.message}`);
+      if (error) setLoadError(error.message);
       else setRows(data ?? []);
       setLoading(false);
     });
@@ -107,10 +109,13 @@ export function KategoriBiayaPage({ access = 'full' }: { access?: AccessLevel } 
   }, []);
 
   const refresh = useCallback(async () => {
+    setLoadError(null);
     setLoading(true);
     const { data, error } = await fetchAll();
-    if (error) setErrorMessage(`Gagal memuat kategori: ${error.message}`);
-    else setRows(data ?? []);
+    if (error) {
+      setLoadError(error.message);
+      notify.error(error, 'Kategori gagal dimuat ulang.');
+    } else setRows(data ?? []);
     setLoading(false);
   }, []);
 
@@ -302,17 +307,13 @@ export function KategoriBiayaPage({ access = 'full' }: { access?: AccessLevel } 
   const handleToggleActive = useCallback(async (category: ExpenseCategory) => {
     if (!canManage) return;
     setBusyId(category.id);
-    setMessage(null);
-    setErrorMessage(null);
     const { error } = await setActive(category.id, !category.isActive);
     setBusyId(null);
     if (error) {
-      setErrorMessage(`Gagal mengubah status: ${error.message}`);
+      notify.error(error, 'Status kategori gagal diubah.');
       return;
     }
-    setMessage(category.isActive
-      ? `"${category.name}" dinonaktifkan. Kategori ini tidak lagi muncul di pilihan baru, tetapi riwayat lama tetap utuh.`
-      : `"${category.name}" diaktifkan kembali.`);
+    notify.success(category.isActive ? `${category.name} dinonaktifkan.` : `${category.name} diaktifkan kembali.`);
     await refresh();
   }, [canManage, refresh]);
 
@@ -326,15 +327,16 @@ export function KategoriBiayaPage({ access = 'full' }: { access?: AccessLevel } 
     setDeleteDialogOpen(false);
     setLockedId(null);
     setHoverId(null);
-    setErrorMessage(null);
     await refresh();
-    setMessage(`${result.deletedIds.length} kategori dihapus permanen.${result.cleanupPending > 0 || result.cleanupError ? ' Pembersihan media masih tertunda; periksa status pembersihan.' : ''}`);
+    notifyDeleted(result, 'kategori');
   };
 
-  if (loading && rows.length === 0) {
+  if (rows.length === 0 && (loading || loadError)) {
     return (
-      <main className="flex-1 flex items-center justify-center">
-        <p className="text-slate-400 text-sm">Loading Kategori Biaya...</p>
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 px-3 pt-3">
+        <PageHeader title="Kategori Biaya" />
+        {loadError ? <LoadError error={loadError} onRetry={() => void refresh()} />
+          : <div role="status" className="space-y-3"><span className="sr-only">Memuat kategori</span><Skeleton className="h-8 w-64" /><Skeleton className="h-[420px] w-full rounded-lg" /></div>}
       </main>
     );
   }
@@ -373,14 +375,9 @@ export function KategoriBiayaPage({ access = 'full' }: { access?: AccessLevel } 
 
   return (
     <main className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden">
-      <div className="px-6 pt-3 pb-0">
-        <div className="flex items-center justify-between mb-1">
-          <h1 className="text-[17px] font-semibold tracking-tight text-slate-900"><MobilePageTitle>Kategori Biaya</MobilePageTitle></h1>
-          <ActivityLogButton />
-        </div>
-      </div>
+      <PageHeader title="Kategori Biaya" className="px-3 pt-3" />
 
-      <div className="flex flex-col flex-1 min-h-0 px-3 pt-4 pb-5 overflow-hidden">
+      <div className="flex flex-col flex-1 min-h-0 px-3 pt-3 pb-5 overflow-hidden">
         <div className="kt-wrap">
           <div className="kt-toolbar">
             <label className="kt-searchBox">
@@ -406,16 +403,6 @@ export function KategoriBiayaPage({ access = 'full' }: { access?: AccessLevel } 
                 </button>
               ) : null}
             </label>
-            <button
-              type="button"
-              className="kt-motion"
-              aria-pressed={motion}
-              title="Hidupkan atau matikan animasi garis"
-              onClick={() => setMotion((value) => !value)}
-            >
-              <span className="kt-switch" aria-hidden="true" />
-              Animasi
-            </button>
             {canManage && (
               <button
                 type="button"
@@ -431,23 +418,13 @@ export function KategoriBiayaPage({ access = 'full' }: { access?: AccessLevel } 
             )}
           </div>
 
-          <div className="kt-divisions" role="tablist" aria-label="Division">
-            {types.map((type) => (
-              <button
-                key={type.id}
-                type="button"
-                role="tab"
-                className="kt-tab"
-                aria-selected={type.id === activeType?.id}
-                onClick={() => switchDivision(type.id)}
-              >
-                {type.name}
-              </button>
-            ))}
-          </div>
-
-          {message && <div role="status" className="kt-notice kt-notice-ok">{message}</div>}
-          {errorMessage && <div role="alert" className="kt-notice kt-notice-error">{errorMessage}</div>}
+          <PillTabs
+            className="my-3 shrink-0 self-start"
+            aria-label="Division"
+            items={types.map((type) => ({ id: String(type.id), label: type.name }))}
+            active={String(activeType?.id ?? '')}
+            onChange={(id) => switchDivision(Number(id))}
+          />
 
           <div ref={viewportRef} className="kt-viewport">
             {!activeType || !layout ? (
@@ -456,7 +433,7 @@ export function KategoriBiayaPage({ access = 'full' }: { access?: AccessLevel } 
               <div
                 ref={canvasRef}
                 data-category-trail="canvas"
-                className={['kt-canvas', hasFocus ? 'kt-hasFocus' : '', !motion ? 'kt-noMotion' : ''].filter(Boolean).join(' ')}
+                className={['kt-canvas', hasFocus ? 'kt-hasFocus' : '', !hasFocus ? 'kt-noMotion' : ''].filter(Boolean).join(' ')}
                 style={{ height: layout.height }}
                 onClick={() => { setLockedId(null); setHoverId(null); }}
               >
@@ -577,7 +554,7 @@ export function KategoriBiayaPage({ access = 'full' }: { access?: AccessLevel } 
         onSaved={(category) => {
           setDialogLevel(null);
           setEditTarget(null);
-          setMessage(`"${category.name}" tersimpan.`);
+          notify.success(`${category.name} tersimpan.`);
           void refresh();
         }}
       />

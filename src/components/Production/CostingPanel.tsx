@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
+import { ListSkeleton } from '@/components/ListSkeleton';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { Loader2 } from 'lucide-react';
 import * as service from '@/services/productionOrders';
 import { PRODUCTION_LIFECYCLE_WRITE_ROLES, canApproveProductionCosting } from '@/lib/productionBoardLifecycle';
 import { friendlyCostingError } from '@/lib/costingErrors';
@@ -133,7 +133,7 @@ export function CostingPanel({ orderId, onSaved, onSubmitted, onApprove, stage =
   }
 
   if (loaded.orderId !== orderId) {
-    return <p role="status" className="text-sm"><Loader2 className="mr-1 inline h-3 w-3 animate-spin" /> Memuat komponen harga…</p>;
+    return <ListSkeleton rows={6} rowClassName="h-12" className="p-4" />;
   }
   if (loaded.error) return <Alert variant="destructive"><AlertDescription>{loaded.error}</AlertDescription></Alert>;
 
@@ -147,7 +147,7 @@ export function CostingPanel({ orderId, onSaved, onSubmitted, onApprove, stage =
   return <section aria-label="Komponen harga" className="costing-view space-y-4">
     <header className="flex items-center justify-between gap-3">
       <div className="min-w-0">
-        <h2 className="costing-heading text-[20px] font-semibold leading-tight tracking-tight">{identity.product} <span className="font-normal text-slate-400">/</span> {identity.brand}</h2>
+        <h2 className="costing-heading text-[20px] font-semibold leading-tight tracking-tight">{identity.product} <span className="font-normal text-muted-foreground">/</span> {identity.brand}</h2>
         <p className="mt-1 break-all text-muted-foreground">{identity.code}</p>
       </div>
       <div className="shrink-0 text-right">
@@ -162,7 +162,7 @@ export function CostingPanel({ orderId, onSaved, onSubmitted, onApprove, stage =
         <span className="text-muted-foreground">Per 1 pcs</span>
       </CardHeader>
       <CardContent className={BOM_TABLE_CONTENT}>
-        {materialOrder !== orderId ? <p className="p-4">Memuat material…</p> : materialError ? <Alert variant="destructive"><AlertDescription>Material gagal dimuat.</AlertDescription></Alert> : <>
+        {materialOrder !== orderId ? <ListSkeleton rows={4} className="p-4" /> : materialError ? <Alert variant="destructive"><AlertDescription>Material gagal dimuat.</AlertDescription></Alert> : <>
         <Table className={BOM_TABLE}>
           <TableHeader><TableRow>
             <TableHead>Material</TableHead>

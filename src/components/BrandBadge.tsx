@@ -22,7 +22,7 @@ export function BrandBadge({ brand, className, title }: { brand: string | null |
     <span
       title={title ?? label}
       className={cn(
-        'inline-flex max-w-full shrink-0 items-center truncate rounded-full border px-2 py-0.5 text-[10px] font-medium uppercase leading-4 tracking-wide',
+        'inline-flex max-w-full shrink-0 items-center truncate rounded-full border px-2 py-0.5 text-[11px] font-medium uppercase leading-4 tracking-wide',
         TONES[brandTone(label)],
         className,
       )}

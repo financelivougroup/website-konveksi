@@ -51,11 +51,13 @@ test('the register view lives in the Sampling register tab gated by master-produ
 
 test('Register Product keeps the tabs beside its search bar and drops its duplicate heading', () => {
   assert.match(page, /export function RegisterProductPage\(\{ access = 'full', tabs \}: \{ access\?: AccessLevel; tabs\?: ReactNode \}/);
-  assert.match(page, /<div className="relative w-full max-w-\[280px\] min-w-0 flex-1">/);
-  const searchEnd = page.indexOf('placeholder="Cari nama, brand, atau kode..."');
+  // Lebar kotak cari sama dengan Sampling, jadi tab tidak bergeser saat berpindah.
+  assert.match(page, /<div className="relative col-span-2 w-full shrink-0 md:w-80">/);
+  assert.match(read('pages/SamplingPage.tsx'), /className="relative w-full shrink-0 md:w-80"/);
+  const searchEnd = page.indexOf('placeholder="Cari nama, brand, atau kode"');
   const tabsRender = page.indexOf('{tabs}');
   assert.ok(searchEnd > 0 && tabsRender > searchEnd, 'tabs dirender setelah input search');
-  assert.match(page, /canWrite && \(\s*<Button className="ml-auto rounded-full" onClick=\{\(\) => setCreating\(true\)\}>/);
+  assert.match(page, /canWrite && \(\s*<Button size="sm" className="ml-auto" onClick=\{\(\) => setCreating\(true\)\}>/);
   assert.doesNotMatch(page, /<h1/, 'tidak ada heading Register Produk kedua');
   assert.doesNotMatch(page, /<MobilePageTitle/, 'heading halaman ada di SamplingPage');
   assert.doesNotMatch(page, /Register Produk/, 'teks Register Produk tidak digandakan');

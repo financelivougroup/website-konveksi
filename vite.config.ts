@@ -23,6 +23,7 @@ export default defineConfig(({ command, mode, isPreview }) => {
         ignored: ['**/.scratch/**', '**/.claude/worktrees/**'],
       },
       proxy: proxyLocalAuth ? {
+        '^/api/admin/accounts$': { target: 'http://127.0.0.1:54439', changeOrigin: true },
         // Only forward the GoTrue endpoints required by the dashboard session.
         '^/auth/v1/(token|logout|user)(\\?|$)': {
           target: 'http://127.0.0.1:54421',

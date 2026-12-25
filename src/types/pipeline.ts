@@ -438,7 +438,7 @@ export const invoiceStatusLabel: Record<InvoiceStatus, string> = {
 };
 
 export const invoiceStatusColor: Record<InvoiceStatus, string> = {
-  NONE: 'text-gray-400',
+  NONE: 'text-muted-foreground',
   WAITING_INVOICE: 'bg-yellow-100 text-yellow-700',
   INVOICED: 'bg-blue-100 text-blue-700',
   PARTIAL_PAID: 'bg-purple-100 text-purple-700',

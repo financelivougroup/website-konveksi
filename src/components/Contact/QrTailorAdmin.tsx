@@ -64,7 +64,7 @@ function QrTailorAdminConnected({ tailorId }: { tailorId: number }) {
     {(!identity && !error || working) && <p role="status" className="text-xs text-muted-foreground">Memeriksa label penjahit…</p>}
     {identity && <>
       <div className="space-y-2">
-        <Label id="qr-tailor-avatar" className="text-xs">Avatar</Label>
+        <Label id="qr-tailor-avatar">Avatar</Label>
         <RadioGroup value={avatar} disabled={working} onValueChange={value => setAvatar(value as QrAvatar)} aria-labelledby="qr-tailor-avatar" className="grid-cols-4 gap-2">
           {QR_AVATARS.map((name, index) => <Label key={name} htmlFor={`qr-tailor-avatar-${name}`} className="flex cursor-pointer flex-col items-center gap-1 rounded-md border p-1.5 text-[11px] capitalize">
             <ContactAvatar name={name} avatar={index} className="size-8" /><RadioGroupItem id={`qr-tailor-avatar-${name}`} value={name} />{name}
@@ -75,7 +75,7 @@ function QrTailorAdminConnected({ tailorId }: { tailorId: number }) {
       {!item && identity.tailorCode && <Button type="button" variant="outline" size="sm" disabled={working || dirty} onClick={() => void run(() => qrLabels.issueTailor(tailorId))}>Terbitkan QR penjahit</Button>}
       {item && <>
         <div className="flex flex-wrap items-end gap-3">
-          <div className="min-w-24 flex-1 space-y-1.5"><Label htmlFor="qr-tailor-quantity" className="text-xs">Jumlah stiker</Label><Input id="qr-tailor-quantity" type="number" min={1} max={1000} step={1} value={quantity} onChange={event => setQuantity(event.target.value)} className="h-9" /></div>
+          <div className="min-w-24 flex-1 space-y-1.5"><Label htmlFor="qr-tailor-quantity">Jumlah stiker</Label><Input id="qr-tailor-quantity" type="number" min={1} max={1000} step={1} value={quantity} onChange={event => setQuantity(event.target.value)} className="h-9" /></div>
           <QrPrintButton disabled={!validCount || working || dirty} onError={report} prepare={async () => {
             const latest = await qrLabels.readTailor(tailorId);
             if (latest.token !== item.token || latest.tailorCode !== item.code || latest.avatarKey !== identity.avatarKey) throw new Error('QR_TAILOR_CHANGED');

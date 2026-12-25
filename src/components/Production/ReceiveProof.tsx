@@ -1,3 +1,5 @@
+import { Dialog, DialogContent, DialogTrigger, DialogTitle } from '@/components/ui/dialog';
+import { Button } from '@/components/ui/button';
 import { useEffect, useState } from 'react';
 import { receiveProofUrl } from '@/services/receiveForm';
 
@@ -17,6 +19,11 @@ export function ReceiveProof({ path }: { path: string }) {
     };
   }, [path]);
   const url = preview?.path === path ? preview.url : null;
-  return url ? <a href={url} target="_blank" rel="noreferrer" className="ml-2 text-[12px] text-blue-600 underline">Lihat</a>
-    : <span className="text-muted-foreground">Foto belum tersedia</span>;
+  return url ? <Dialog>
+    <DialogTrigger asChild><Button type="button" variant="link" className="h-8 px-2 text-xs pointer-coarse:h-10">Lihat</Button></DialogTrigger>
+    <DialogContent className="max-h-[90dvh] sm:max-w-3xl" aria-describedby={undefined}>
+      <DialogTitle>Bukti penerimaan</DialogTitle>
+      <img src={url} alt="Bukti penerimaan material" className="max-h-[75dvh] w-full object-contain" />
+    </DialogContent>
+  </Dialog> : <span className="text-muted-foreground">Foto belum tersedia</span>;
 }

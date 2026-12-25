@@ -2,9 +2,12 @@ import { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, Loader2, RefreshCw, X } from 'lucide-react';
 import { readAudit, type AuditRow } from '@/services/control';
 import { AppSelect } from '@/components/AppSelect';
+import { ListSkeleton } from '@/components/ListSkeleton';
 import type { SelectOption } from '@/components/selectOptions';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { formatDate } from '@/lib/dateFormat';
+import { isInternalId, readableRef } from '@/lib/pageActivity';
 import { cn } from '@/lib/utils';
 
 const PAGE_SIZE = 25;
@@ -54,6 +57,7 @@ const ENTITY_LABEL: Record<string, string> = {
   register_harga: 'Register harga',
   kpi_price_versions: 'Versi harga KPI',
   planning_produksi: 'Rencana produksi',
+  sewing_packages: 'Paket jahit',
   target_jahit: 'Target jahit',
   target_jahit_detail: 'Detail target jahit',
   target_biaya: 'Target biaya',
@@ -156,6 +160,9 @@ const FIELD_LABEL: Record<string, string> = {
   work_order_id: 'ID work order',
   product_note: 'Kode produksi',
   work_code: 'Kode work order',
+  prod_status: 'Status produksi',
+  invoice_status: 'Status invoice',
+  role_id: 'Peran',
   entry_date: 'Tanggal entri',
   item_name: 'Nama item',
   shipping_admin: 'Admin pengiriman',
@@ -171,6 +178,7 @@ const FIELD_LABEL: Record<string, string> = {
   dispatched_date: 'Tanggal dikirim',
   received_date: 'Tanggal diterima',
   note_id: 'ID surat jalan',
+  given_at: 'Dibagikan',
   qty: 'Qty',
   created_at: 'Dibuat pada',
   transaction_type: 'Jenis transaksi',
@@ -391,9 +399,12 @@ function groupRows(rows: AuditRow[], todayKey: string): DayGroup[] {
 
 function displayValue(value: unknown): string {
   if (value === undefined || value === null || value === '') return '—';
-  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
-    return String(value);
+  if (typeof value === 'boolean') return value ? 'Ya' : 'Tidak';
+  if (typeof value === 'string') {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return formatDate(value);
+    return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value) ? wibDateTime(value) : value;
   }
+  if (typeof value === 'number') return String(value);
   return JSON.stringify(value) ?? String(value);
 }
 
@@ -429,7 +440,8 @@ function DiffValue({ kind, value }: { kind: 'before' | 'after'; value: unknown }
 function ActivityEntry({ row, isLast }: { row: AuditRow; isLast: boolean }) {
   const changes = fieldChanges(row.before ?? {}, row.after ?? {});
   const changed = changes.filter(change => change.changed);
-  const primary = changed[0];
+  const primary = changed.find(change => change.key !== 'id' && !isInternalId(change.after ?? change.before)) ?? changed[0];
+  const reference = readableRef(row);
   const role = roleLabel(row.role);
   const entity = entityLabel(row.entity);
   const action = actionLabel(row.action);
@@ -447,7 +459,7 @@ function ActivityEntry({ row, isLast }: { row: AuditRow; isLast: boolean }) {
       <span
         aria-hidden="true"
         className={cn(
-          'relative z-[1] grid h-[30px] w-[30px] shrink-0 place-items-center rounded-full text-[10px] font-semibold',
+          'relative z-[1] grid h-[30px] w-[30px] shrink-0 place-items-center rounded-full text-[11px] font-semibold',
           avatarTone(row.actor),
         )}
       >
@@ -471,7 +483,7 @@ function ActivityEntry({ row, isLast }: { row: AuditRow; isLast: boolean }) {
         </p>
         <small className="block break-words text-[11px] leading-snug text-muted-foreground [overflow-wrap:anywhere]">
           {role} · {entity}
-          {row.ref ? ` · ${row.ref}` : ''}
+          {reference ? ` · ${reference}` : ''}
         </small>
 
         <details className="group mt-2 text-[12px]">
@@ -507,7 +519,7 @@ function ActivityEntry({ row, isLast }: { row: AuditRow; isLast: boolean }) {
             <p className="text-[11px] text-muted-foreground">{dateTime}</p>
             {row.ref && (
               <p className="text-[11px] text-muted-foreground">
-                Referensi: <span className="text-foreground">{row.ref}</span>
+                Referensi: <span className="text-foreground">{reference || row.ref}</span>
               </p>
             )}
             {changes.length > 0 ? (
@@ -634,7 +646,7 @@ export function PageActivity({
     >
       <div className="flex shrink-0 items-start gap-2 px-[15px] pb-[10px] pt-3">
         <div className="min-w-0 flex-1">
-          <h2 className="text-[15px] font-semibold leading-tight">Activity Log</h2>
+          <h2 className="text-base font-semibold leading-tight">Activity Log</h2>
           <small className="block truncate text-[12px] text-muted-foreground" title={title}>
             {title}
           </small>
@@ -708,14 +720,7 @@ export function PageActivity({
 
       <div className="min-h-0 flex-1 overflow-y-auto px-[17px] pb-5">
         {initialLoading ? (
-          <div
-            role="status"
-            aria-live="polite"
-            className="flex items-center justify-center gap-2 py-8 text-[12px] text-muted-foreground"
-          >
-            <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
-            Memuat log…
-          </div>
+          <ListSkeleton rows={5} rowClassName="h-16" className="mt-5 space-y-3" />
         ) : error ? (
           <div
             role="alert"
@@ -757,7 +762,7 @@ export function PageActivity({
       <div className="flex shrink-0 items-center gap-1.5 border-t border-border px-4 py-2.5 text-[11px] text-muted-foreground">
         <span className="min-w-0 flex-1 truncate" title="Terbaru di atas">
           {initialLoading
-            ? 'Memuat…'
+            ? ''
             : error
               ? 'Log belum dimuat'
               : `${total} aktivitas · Terbaru di atas`}

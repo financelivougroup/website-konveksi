@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom';
 import { Printer } from 'lucide-react';
 import { formatDisplayDate } from '@/lib/typedDate';
 import { formatCurrency } from '@/lib/utils';
+import { RupiahInput } from '@/components/RupiahInput';
+import { FileField } from '@/components/Upload/FileField';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -231,16 +233,13 @@ export function LogisticsBill({ shipment, write, dismiss, saved }: {
                     </div>
                     <div className="grid gap-2">
                       <Label htmlFor="logistics-amount">Nominal (Rp)</Label>
-                      <Input id="logistics-amount" inputMode="numeric" required value={amount} placeholder="0"
-                        aria-invalid={!!amount && !validAmount(amount)} onChange={e => setAmount(e.target.value)} />
+                      <RupiahInput id="logistics-amount" required value={amount} placeholder="0"
+                        aria-invalid={!!amount && !validAmount(amount)} onValueChange={setAmount} />
                     </div>
                   </div>
                   <div className="grid gap-2">
                     <Label htmlFor="logistics-file">Lampiran tagihan</Label>
-                    <Input id="logistics-file" type="file" accept={fileTypes.join(',')} required
-                      onChange={e => setFile(e.target.files?.[0] ?? null)} />
-                    <p className="text-xs text-muted-foreground">JPEG, PNG, WebP, atau PDF. Maksimal 3 MB.</p>
-                    {file && validAttachment(file) && <p className="text-xs">{file.name} · {(file.size / (1024 * 1024)).toFixed(2)} MB</p>}
+                    <FileField id="logistics-file" file={file} onChange={setFile} accept={fileTypes.join(',')} maxMb={3} required disabled={busy} />
                     {file && !validAttachment(file) && <p role="alert" className="text-xs text-destructive">Lampiran harus berupa JPEG, PNG, WebP, atau PDF maksimal 3 MB.</p>}
                   </div>
                   {error && <p role="alert" className="text-destructive">{error}</p>}

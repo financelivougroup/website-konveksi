@@ -41,7 +41,7 @@ export function VariasiStatusBadge({
 }: {
   statuses: readonly VariasiStatus[];
 }) {
-  if (statuses.length === 0) return <span className="text-gray-300">—</span>;
+  if (statuses.length === 0) return <span className="text-muted-foreground">—</span>;
 
   return (
     <span className="inline-flex flex-wrap items-center gap-1">

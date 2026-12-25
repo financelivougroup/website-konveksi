@@ -47,9 +47,16 @@ export function receivedQty(lotId: string, movements: readonly Pick<MaterialMove
     movement.lotId === lotId && movement.kind === 'RECEIVE' ? total + movement.quantity : total, 0);
 }
 
-/** Usage is the BOM requirement; a missing BOM requirement means nothing planned yet. */
-export function terpakaiQty(requirement: Pick<Requirement, 'required'> | null | undefined) {
-  return requirement?.required ?? 0;
+export const USED_STAGES = new Set(['CUTTING', 'PROGRESS', 'COMPLETED']);
+
+/** Usage starts at CUTTING; a differing lot unit means the whole received lot is consumed. */
+export function terpakaiQty(
+  requirement: Pick<Requirement, 'required' | 'unit' | 'bomUnit' | 'stage'> | null | undefined,
+  received: number,
+) {
+  if (!requirement?.stage || !USED_STAGES.has(requirement.stage) || requirement.required == null) return 0;
+  if (requirement.bomUnit == null || requirement.bomUnit === requirement.unit) return requirement.required;
+  return received;
 }
 
 export function sisaQty(received: number, terpakai: number) {
@@ -81,7 +88,7 @@ export function lotRows(data: MaterialInventory, client: string): LotRow[] {
     const requirement = lot.orderId
       ? byRequirement.get(requirementKey({ orderId: lot.orderId, material: lot.material, unit: lot.unit }))
       : undefined;
-    const terpakai = terpakaiQty(requirement);
+    const terpakai = terpakaiQty(requirement, received);
     return { lot, received, terpakai, sisa: sisaQty(received, terpakai), count: latestCount(counts, lot.lotId) };
   });
 }

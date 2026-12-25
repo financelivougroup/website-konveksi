@@ -160,21 +160,21 @@ test('konveksi dispatch keeps invoice optional and validates the 3 MB PDF or ima
   assert.equal(button(tree)!.props.disabled, false, 'invoice can be added later');
 
   byId(tree, 'Input', 'dispatch-invoice-reference')!.props.onChange({ target: { value: 'INV-77' } });
-  byId(tree, 'Input', 'dispatch-invoice-amount')!.props.onChange({ target: { value: '150000' } });
+  byId(tree, 'RupiahInput', 'dispatch-invoice-amount')!.props.onValueChange('150000');
   const tooBig = new File([Buffer.alloc(3 * 1024 * 1024 + 1)], 'invoice.pdf', { type: 'application/pdf' });
-  byId(tree, 'Input', 'dispatch-invoice-file')!.props.onChange({ target: { files: [tooBig] } });
+  byId(tree, 'FileField', 'dispatch-invoice-file')!.props.onChange(tooBig);
   tree = panel.render(shipment({ bookedBy: 'KONVEKSI' }));
   assert.equal(button(tree)!.props.disabled, true);
   assert.match(text(tree), /Gunakan PDF, JPG, PNG, atau WebP maksimal 3 MB\./);
 
   const wrongType = new File(['x'], 'invoice.txt', { type: 'text/plain' });
-  byId(tree, 'Input', 'dispatch-invoice-file')!.props.onChange({ target: { files: [wrongType] } });
+  byId(tree, 'FileField', 'dispatch-invoice-file')!.props.onChange(wrongType);
   tree = panel.render(shipment({ bookedBy: 'KONVEKSI' }));
   assert.equal(button(tree)!.props.disabled, true);
   assert.match(text(tree), /Gunakan PDF, JPG, PNG, atau WebP maksimal 3 MB\./);
 
   const invoice = new File(['pdf'], 'invoice.pdf', { type: 'application/pdf' });
-  byId(tree, 'Input', 'dispatch-invoice-file')!.props.onChange({ target: { files: [invoice] } });
+  byId(tree, 'FileField', 'dispatch-invoice-file')!.props.onChange(invoice);
   tree = panel.render(shipment({ bookedBy: 'KONVEKSI' }));
   assert.equal(button(tree)!.props.disabled, false);
   button(tree)!.props.onClick();

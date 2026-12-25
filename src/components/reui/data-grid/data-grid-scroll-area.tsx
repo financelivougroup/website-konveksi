@@ -430,7 +430,7 @@ function DataGridScrollArea({
         <ScrollAreaPrimitive.Viewport
           ref={viewportRef}
           data-slot="scroll-area-viewport"
-          className="size-full rounded-[inherit] outline-none"
+          className="size-full rounded-[inherit] outline-none [container-type:inline-size]"
           // Radix memberi `overflow-y: hidden` pada viewport selama tidak ada
           // Scrollbar vertikalnya yang ter-mount (scrollbarYEnabled). Di mode
           // kustom scrollbar Radix itu memang tidak pernah dirender — overlay

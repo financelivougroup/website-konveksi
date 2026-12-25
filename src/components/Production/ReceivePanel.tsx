@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { AppDatePicker } from '@/components/AppDatePicker';
+import { ListSkeleton } from '@/components/ListSkeleton';
 import { ImagePlus, Loader2, Trash2 } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -14,6 +15,7 @@ import { uploadProductPhoto } from '@/services/productPhotos';
 import * as service from '@/services/productionOrders';
 import type { ProductionMaterialReceipt } from '@/services/productionOrders';
 import { draftRows, receiptLines, type DraftRow } from '@/lib/materialReceiptDraft';
+import { notify } from '@/lib/notify';
 import { ReceiveProof } from './ReceiveProof';
 import { fetchReceiveProgress, formatReceiveDate, type ReceiveFormData } from '@/services/receiveForm';
 
@@ -42,7 +44,6 @@ export function ReceivePanel({ orderId, stage, totalPlannedQty, people = [], onS
   const [busy, setBusy] = useState(false);
   const [uploadingKey, setUploadingKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const inFlight = useRef(false);
   const fileInputs = useRef<Record<string, HTMLInputElement | null>>({});
   const readOnly = stage !== 'RECEIVE';
@@ -86,7 +87,6 @@ export function ReceivePanel({ orderId, stage, totalPlannedQty, people = [], onS
     inFlight.current = true;
     setBusy(true);
     setError(null);
-    setNotice(null);
     try {
       const result = await service.saveMaterialReceipt({ orderId, lines: parsed.lines, photoPath, picId, date: receivedDate });
       if (result.error || !result.data) {
@@ -97,7 +97,7 @@ export function ReceivePanel({ orderId, stage, totalPlannedQty, people = [], onS
       setPhotos(photosFromReceipt(result.data));
       setPicId(result.data.picId);
       setReceivedDate(result.data.date);
-      setNotice('Penerimaan material tersimpan.');
+      notify.success('Penerimaan material tersimpan.');
       onSaved?.(result.data);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Penerimaan material gagal disimpan');
@@ -130,11 +130,10 @@ export function ReceivePanel({ orderId, stage, totalPlannedQty, people = [], onS
     });
   }
 
-  if (loading) return <p role="status" className="text-sm"><Loader2 className="mr-1 inline h-3 w-3 animate-spin" /> Memuat penerimaan material…</p>;
+  if (loading) return <ListSkeleton rows={4} />;
 
   return <section aria-label="Penerimaan material" className="space-y-3">
     {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
-    {notice && <p role="status" className="text-[12px] text-emerald-700">{notice}</p>}
 
     <Card className={BOM_TABLE_CARD}><CardContent className={BOM_TABLE_CONTENT}>
       <Table className={BOM_TABLE}>
@@ -277,7 +276,7 @@ export function ReceiveSummary({ orderId, clientName, onOpen }: { orderId: strin
   }, [orderId]);
 
   if (state.orderId !== orderId) {
-    return <p role="status" className="text-sm"><Loader2 className="mr-1 inline h-3 w-3 animate-spin" /> Memuat material client…</p>;
+    return <ListSkeleton rows={4} />;
   }
   if (state.error) return <Alert variant="destructive"><AlertDescription>{state.error}</AlertDescription></Alert>;
 
@@ -337,6 +336,6 @@ export function ReceiveSummary({ orderId, clientName, onOpen }: { orderId: strin
         </TableBody>
       </Table>
     </div>
-    {progress?.picId && <p className="text-[12px] text-muted-foreground">PIC penerima: <span className="font-medium text-foreground">{progress.picId}</span>{progress.date ? ` · ${formatReceiveDate(progress.date)}` : ''}</p>}
+    {progress?.picId && <p className="text-[12px] text-muted-foreground">PIC penerima: <span className="font-medium text-foreground">{progress.picName || progress.picId}</span>{progress.date ? ` · ${formatReceiveDate(progress.date)}` : ''}</p>}
   </section>;
 }

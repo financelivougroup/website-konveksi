@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
-import { MobilePageTitle } from '@/components/Layout/MobilePageTitle';
 import { Plus, RefreshCw, Search } from 'lucide-react';
 import { AppSelect } from '@/components/AppSelect';
+import { PageHeader } from '@/components/Layout/PageHeader';
+import { LoadError } from '@/components/LoadError';
 import { DataTable } from '@/components/Table/DataTable';
 import { PageFooter } from '@/components/Table/PageFooter';
+import { TableSkeleton } from '@/components/Table/TableSkeleton';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -12,6 +13,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { useClientPagination } from '@/hooks/useClientPagination';
+import { friendlyError } from '@/lib/friendlyError';
+import { notify } from '@/lib/notify';
 import { TABLE_TEMPLATE_WRAPPER } from '@/lib/tableStyles';
 import { decideControl, readApprovals, requestControl, type ApprovalRow } from '@/services/control';
 
@@ -60,7 +63,7 @@ function InlineDetail({
           <dd className="break-words whitespace-pre-wrap">{row.reason || '—'}</dd>
         </div>
         <div className="min-w-0">
-          <dt className="text-xs text-muted-foreground">Usulan perubahan</dt>
+          <dt className="text-xs text-muted-foreground">Usulan perubahan (dikerjakan manual)</dt>
           <dd className="break-words whitespace-pre-wrap">{row.proposal || '—'}</dd>
         </div>
         <div className="min-w-0">
@@ -72,8 +75,7 @@ function InlineDetail({
           <dd className="break-all text-xs">{row.id}</dd>
         </div>
       </dl>
-      <p className="text-xs text-muted-foreground">Persetujuan hanya mencatat otorisasi; nilai uang tidak berubah otomatis.</p>
-      {row.canDecide ? (
+      {row.canDecide && (
         <div className="space-y-2">
           <Label htmlFor={`approval-reason-${row.id}`}>Alasan keputusan (wajib)</Label>
           <Textarea
@@ -94,10 +96,6 @@ function InlineDetail({
             </Button>
           </div>
         </div>
-      ) : (
-        <p role="note" className="text-xs font-medium text-muted-foreground">
-          Mode baca saja — keputusan hanya dapat dilakukan oleh peran yang berwenang.
-        </p>
       )}
     </div>
   );
@@ -108,7 +106,6 @@ export function ApprovalPanel({ onOpen }: { onOpen: (item: ApprovalRow) => void 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
   const [search, setSearch] = useState('');
   const [kind, setKind] = useState('');
   const [openId, setOpenId] = useState<string | null>(null);
@@ -135,25 +132,25 @@ export function ApprovalPanel({ onOpen }: { onOpen: (item: ApprovalRow) => void 
       },
       (err: unknown) => {
         if (!active) return;
-        setError(err instanceof Error ? err.message : 'Gagal memuat antrean kontrol.');
+        setError(friendlyError(err, 'Antrean belum bisa dimuat.'));
         setLoading(false);
       },
     );
     return () => { active = false; };
   }, []);
 
-  const refresh = useCallback(async (message = '') => {
+  const refresh = useCallback(async () => {
     setRefreshing(true);
-    setError('');
     try {
       const next = await readApprovals();
       setRows(next);
+      setError('');
       setOpenId(null);
       setDecisionReason('');
       setActionError('');
-      if (message) setNotice(message);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal memuat antrean kontrol.');
+      setError(friendlyError(err, 'Antrean belum bisa dimuat.'));
+      notify.error(err, 'Antrean gagal dimuat ulang.');
     } finally {
       setRefreshing(false);
     }
@@ -185,14 +182,14 @@ export function ApprovalPanel({ onOpen }: { onOpen: (item: ApprovalRow) => void 
 
   const columns = useMemo(() => [
     {
-      key: 'kind', label: 'Jenis', width: '132px',
+      key: 'kind', label: 'Jenis', width: '116px',
       render: (record: Record<string, unknown>) => {
         const row = record.__row as ApprovalRow;
         return <Badge variant="secondary" className="text-[11px] font-normal">{KIND_LABEL[row.kind] ?? row.kind}</Badge>;
       },
     },
     {
-      key: 'ref', label: 'Referensi', width: '210px',
+      key: 'ref', label: 'Referensi', width: '190px',
       render: (record: Record<string, unknown>) => {
         const row = record.__row as ApprovalRow;
         const inline = INLINE_KINDS.has(row.kind);
@@ -208,42 +205,42 @@ export function ApprovalPanel({ onOpen }: { onOpen: (item: ApprovalRow) => void 
       },
     },
     {
-      key: 'stage', label: 'Tahap', width: '124px',
+      key: 'stage', label: 'Tahap', width: '116px',
       render: (record: Record<string, unknown>) => {
         const row = record.__row as ApprovalRow;
         return <Badge variant="outline" className="text-[11px] font-normal">{row.stage}</Badge>;
       },
     },
     {
-      key: 'at', label: 'Waktu', width: '178px',
+      key: 'at', label: 'Waktu', width: '150px',
       render: (record: Record<string, unknown>) => {
         const row = record.__row as ApprovalRow;
         return <span className="tabular-nums whitespace-nowrap">{formatStamp(row.at)}</span>;
       },
     },
     {
-      key: 'actor', label: 'Aktor', width: '150px',
+      key: 'actor', label: 'Aktor', width: '130px',
       render: (record: Record<string, unknown>) => {
         const row = record.__row as ApprovalRow;
         return <span className="block truncate" title={row.actor}>{row.actor}</span>;
       },
     },
     {
-      key: 'reason', label: 'Alasan', width: '250px',
+      key: 'reason', label: 'Alasan', width: '240px',
       render: (record: Record<string, unknown>) => {
         const row = record.__row as ApprovalRow;
         return <span className="block truncate" title={row.reason}>{row.reason || '—'}</span>;
       },
     },
     {
-      key: 'proposal', label: 'Usulan perubahan', width: '290px',
+      key: 'proposal', label: 'Usulan perubahan', width: '270px',
       render: (record: Record<string, unknown>) => {
         const row = record.__row as ApprovalRow;
         return <span className="block truncate" title={row.proposal}>{row.proposal || '—'}</span>;
       },
     },
     {
-      key: 'action', label: 'Aksi', width: '148px',
+      key: 'action', label: 'Aksi', width: '130px',
       render: (record: Record<string, unknown>) => {
         const row = record.__row as ApprovalRow;
         if (!INLINE_KINDS.has(row.kind)) {
@@ -320,9 +317,10 @@ export function ApprovalPanel({ onOpen }: { onOpen: (item: ApprovalRow) => void 
     setActionError('');
     try {
       await decideControl(row.id, approve, decisionReason.trim());
-      await refresh(`${approve ? 'Disetujui' : 'Ditolak'}: ${row.ref}.`);
+      notify.success(`${approve ? 'Disetujui' : 'Ditolak'}: ${row.ref}.`);
+      await refresh();
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Keputusan gagal disimpan.');
+      setActionError(friendlyError(err, 'Keputusan gagal disimpan.'));
     } finally {
       busy.current = false;
       setPending(false);
@@ -342,10 +340,10 @@ export function ApprovalPanel({ onOpen }: { onOpen: (item: ApprovalRow) => void 
       setRequestRef('');
       setRequestReason('');
       setRequestProposal('');
-      setNotice(`Permintaan ${KIND_LABEL[requestKind] ?? requestKind} untuk ${requestRef.trim()} dikirim.`);
+      notify.success(`Permintaan ${KIND_LABEL[requestKind] ?? requestKind} untuk ${requestRef.trim()} dikirim.`);
       await refresh();
     } catch (err) {
-      setRequestError(err instanceof Error ? err.message : 'Permintaan gagal dikirim.');
+      setRequestError(friendlyError(err, 'Permintaan gagal dikirim.'));
     } finally {
       busy.current = false;
       setPending(false);
@@ -354,30 +352,22 @@ export function ApprovalPanel({ onOpen }: { onOpen: (item: ApprovalRow) => void 
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 p-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="mr-auto min-w-0">
-          <h1 className="text-lg font-semibold"><MobilePageTitle>Kontrol &amp; Persetujuan</MobilePageTitle></h1>
-          <p className="max-w-2xl text-xs text-muted-foreground">
-            Antrean sesuai peran Anda. Persetujuan hanya mencatat otorisasi dan tidak mengubah nilai uang secara otomatis.
-          </p>
-        </div>
-        <Button variant="outline" size="icon" className="size-8" aria-label="Muat ulang antrean" disabled={refreshing} onClick={() => void refresh()}>
-          <RefreshCw className={refreshing ? 'animate-spin' : ''} />
-        </Button>
-        <Button size="sm" onClick={openRequest}><Plus />Ajukan Permintaan</Button>
-        <ActivityLogButton />
-      </div>
-
-      {notice && <p role="status" className="text-sm">{notice}</p>}
-      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      <PageHeader title="Approval Center">
+          <Button variant="outline" size="icon" className="size-8 shadow-none" aria-label="Muat ulang antrean" title="Muat ulang" disabled={refreshing} onClick={() => void refresh()}>
+            <RefreshCw className={refreshing ? 'animate-spin' : ''} />
+          </Button>
+          <Button size="sm" onClick={openRequest}><Plus />Ajukan Permintaan</Button>
+      </PageHeader>
 
       <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-[180px] flex-1 max-w-xs">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 z-10 size-3.5 -translate-y-1/2 text-gray-400" />
+        <div className="relative w-full md:w-80">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 z-10 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
             id="approval-search"
+            type="search"
+            aria-label="Cari permintaan"
             value={search}
-            placeholder="Cari referensi, aktor, alasan…"
+            placeholder="Cari referensi, aktor, atau alasan"
             className="h-8 pl-8 pr-3 text-[12px]"
             onChange={event => changeSearch(event.target.value)}
           />
@@ -387,14 +377,16 @@ export function ApprovalPanel({ onOpen }: { onOpen: (item: ApprovalRow) => void 
           id="approval-kind-filter"
           value={kind}
           onValueChange={changeKind}
-          triggerClassName="h-8 w-[170px]"
-          options={[{ value: '', label: 'Semua jenis' }, ...KIND_OPTIONS]}
+          placeholder="Semua jenis"
+          triggerClassName="h-8 w-[170px] text-[12px] text-foreground"
+          options={KIND_OPTIONS}
         />
-        <span className="ml-auto text-[11px] text-slate-400">{visible.length} permintaan</span>
       </div>
 
       {loading ? (
-        <p role="status" className="p-4 text-sm text-muted-foreground">Memuat antrean…</p>
+        <TableSkeleton columns={8} />
+      ) : error && rows.length === 0 ? (
+        <LoadError error={error} onRetry={() => void refresh()} />
       ) : (
         <>
           <div className={TABLE_TEMPLATE_WRAPPER}>
@@ -427,11 +419,7 @@ export function ApprovalPanel({ onOpen }: { onOpen: (item: ApprovalRow) => void 
                   />
                 );
               }}
-              emptyMessage={(
-                <div className="py-10 text-center text-[13px] text-gray-400">
-                  {rows.length === 0 ? 'Tidak ada permintaan kontrol untuk peran Anda.' : 'Tidak ada permintaan yang cocok dengan pencarian.'}
-                </div>
-              )}
+              emptyMessage={rows.length === 0 ? 'Belum ada permintaan' : 'Tidak ada yang cocok'}
             />
           </div>
           <PageFooter
@@ -450,7 +438,7 @@ export function ApprovalPanel({ onOpen }: { onOpen: (item: ApprovalRow) => void 
         <Dialog open onOpenChange={open => { if (!open) closeRequest(); }}>
           <DialogContent aria-describedby={undefined} className="max-h-[92dvh] overflow-y-auto p-5 sm:max-w-[560px]">
             <DialogHeader>
-              <DialogTitle className="pr-6 text-base">
+              <DialogTitle className="pr-6">
                 {requestStep === 'confirm' ? 'Konfirmasi Permintaan Kontrol' : 'Ajukan Permintaan Kontrol'}
               </DialogTitle>
             </DialogHeader>
@@ -466,7 +454,7 @@ export function ApprovalPanel({ onOpen }: { onOpen: (item: ApprovalRow) => void 
                   onValueChange={value => { setRequestKind(value); setRequestError(''); }}
                   options={KIND_OPTIONS}
                 />
-                <div className="space-y-1">
+                <div className="space-y-1.5">
                   <Label htmlFor="control-request-ref">Referensi</Label>
                   <Input
                     id="control-request-ref"
@@ -477,7 +465,7 @@ export function ApprovalPanel({ onOpen }: { onOpen: (item: ApprovalRow) => void 
                     onChange={event => { setRequestRef(event.target.value); setRequestError(''); }}
                   />
                 </div>
-                <div className="space-y-1">
+                <div className="space-y-1.5">
                   <Label htmlFor="control-request-reason">Alasan</Label>
                   <Textarea
                     id="control-request-reason"
@@ -488,25 +476,21 @@ export function ApprovalPanel({ onOpen }: { onOpen: (item: ApprovalRow) => void 
                     onChange={event => { setRequestReason(event.target.value); setRequestError(''); }}
                   />
                 </div>
-                <div className="space-y-1">
-                  <Label htmlFor="control-request-proposal">Usulan perubahan</Label>
+                <div className="space-y-1.5">
+                  <Label htmlFor="control-request-proposal">Usulan perubahan (dikerjakan manual)</Label>
                   <Textarea
                     id="control-request-proposal"
                     value={requestProposal}
                     maxLength={1000}
                     disabled={pending}
-                    placeholder="Jelaskan perubahan yang diusulkan; tidak dieksekusi otomatis"
+                    placeholder="Jelaskan perubahan yang diusulkan"
                     onChange={event => { setRequestProposal(event.target.value); setRequestError(''); }}
                   />
                 </div>
-                <p className="text-xs text-muted-foreground">
-                  Permintaan ini hanya meminta otorisasi. Tidak ada nilai uang yang diubah otomatis.
-                </p>
                 {requestError && <p role="alert" className="text-sm text-destructive">{requestError}</p>}
               </div>
             ) : (
               <div className="space-y-3">
-                <p className="text-sm">Pastikan permintaan berikut sudah benar sebelum dikirim.</p>
                 <dl className="grid gap-2 text-[13px] sm:grid-cols-2">
                   <div className="min-w-0">
                     <dt className="text-xs text-muted-foreground">Jenis</dt>
@@ -532,15 +516,15 @@ export function ApprovalPanel({ onOpen }: { onOpen: (item: ApprovalRow) => void 
             <DialogFooter className="gap-2 sm:flex-wrap">
               {requestStep === 'form' ? (
                 <>
-                  <Button variant="outline" disabled={pending} onClick={closeRequest}>Batal</Button>
-                  <Button disabled={!readyToRequest} onClick={() => { setRequestError(''); setRequestStep('confirm'); }}>
+                  <Button variant="outline" size="sm" disabled={pending} onClick={closeRequest}>Batal</Button>
+                  <Button size="sm" disabled={!readyToRequest} onClick={() => { setRequestError(''); setRequestStep('confirm'); }}>
                     Tinjau permintaan
                   </Button>
                 </>
               ) : (
                 <>
-                  <Button variant="outline" disabled={pending} onClick={() => setRequestStep('form')}>Kembali</Button>
-                  <Button disabled={pending || !readyToRequest} onClick={() => void submitRequest()}>
+                  <Button variant="outline" size="sm" disabled={pending} onClick={() => setRequestStep('form')}>Kembali</Button>
+                  <Button size="sm" disabled={pending || !readyToRequest} onClick={() => void submitRequest()}>
                     {pending ? 'Mengirim…' : 'Konfirmasi pengajuan'}
                   </Button>
                 </>

@@ -56,27 +56,28 @@ test('wrapper tabel memakai TABLE_TEMPLATE_WRAPPER tanpa T_FILL berborder', () =
 
 test('jarak pinggir konten tabel px-3 (12px), header judul/tab tidak ikut dipotong', () => {
   // RegisterHarga: div konten `px-6 pt-4 pb-5` -> `px-3 pt-4 pb-5`;
-  // div judul `px-6 pt-3 pb-0` di atasnya TIDAK berubah.
+  // judulnya memakai PageHeader dengan `px-3` yang sama supaya garis kirinya lurus.
   for (const name of ['registerHarga'] as const) {
     const code = src[name];
     assert.match(code, /flex flex-col flex-1 min-h-0 px-3 pt-4 pb-5 overflow-hidden/, `${name}: wrapper konten tabel px-3`);
     assert.doesNotMatch(code, /flex flex-col flex-1 min-h-0 px-6 pt-4 pb-5/, `${name}: wrapper konten tidak lagi px-6`);
-    assert.match(code, /<div className="px-6 pt-3 pb-0">/, `${name}: header judul tetap px-6 (bukan div pengapit tabel)`);
+    assert.match(code, /<PageHeader title="Register Harga" className="px-3 pt-3" \/>/, `${name}: judul segaris dengan tabel`);
     // px-3 berada pada rantai yang sama dengan tabel (sebelum blok DataTable).
     assert.ok(code.indexOf('px-3 pt-4 pb-5') < code.indexOf('<DataTable'), `${name}: px-3 mendahului tabel`);
   }
-  // Contact tabs: div konten `px-6 pt-2 pb-5` -> `px-3 pt-2 pb-5`; strip tab `px-6 pt-3` tidak berubah.
+  // Contact tabs: div konten `px-6 pt-2 pb-5` -> `px-3 pt-2 pb-5`; strip tab memakai `px-3` yang sama supaya garis kirinya lurus.
   for (const name of ['client', 'karyawan', 'vendor'] as const) {
     const code = src[name];
     assert.match(code, /flex flex-col flex-1 min-h-0 px-3 pt-2 pb-5 overflow-hidden/, `${name}: wrapper konten tabel px-3`);
     assert.doesNotMatch(code, /flex flex-col flex-1 min-h-0 px-6 pt-2 pb-5/, `${name}: wrapper konten tidak lagi px-6`);
-    assert.match(code, /px-6 pt-3/, `${name}: strip tab/header tetap px-6`);
+    assert.match(code, /justify-between gap-2 px-3 pt-2/, `${name}: strip tab segaris dengan tabel`);
+    // `sm:px-6` boleh: itu isi dialog, bukan garis kiri halaman.
+    assert.doesNotMatch(code, /(?<!sm:-m|sm:p)x-6/, `${name}: tidak ada lagi garis kiri kedua`);
     assert.ok(code.indexOf('px-3 pt-2 pb-5') < code.indexOf('<DataTable'), `${name}: px-3 mendahului tabel`);
   }
-  // ReceiveBarang: wrapper halaman px-4 md:px-6 dipertahankan (layout kartu lain),
-  // jarak 12px dicapai pada CardContent yang mengapit DataTable antrean.
+  // ReceiveBarang: kartunya mulai di garis yang sama dengan judul halaman.
   const receive = src.receive;
-  assert.match(receive, /min-h-full min-w-0 shrink-0 space-y-5 px-4 pb-6 pt-3 md:px-6/, 'receive: wrapper halaman dipertahankan');
+  assert.match(receive, /min-h-full min-w-0 shrink-0 space-y-4 px-3 pb-6 pt-3/, 'receive: wrapper halaman px-3');
   assert.match(receive, /<CardContent className="min-w-0 space-y-3 px-3">/, 'receive: CardContent pengapit antrean px-3');
   assert.ok(receive.indexOf('space-y-3 px-3') < receive.indexOf('<DataTable'), 'receive: px-3 mendahului tabel antrean');
 });

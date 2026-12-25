@@ -67,3 +67,8 @@ test('returned rows keep the saved business identifiers and invoice when editing
   assert.equal(result.categoryId, 10);
   assert.equal(result.itemId, 22);
 });
+
+test('penanda impor Excel tidak tampil sebagai nama PIC', () => {
+  const [imported, typed] = expenseList([{ ...history[0], id: 1, pic: 'excel-import' }, { ...history[0], id: 2, pic: 'PIC Contoh' }], []);
+  assert.deepEqual([imported.pic, typed.pic].sort(), ['', 'PIC Contoh']);
+});

@@ -103,7 +103,7 @@ test('page renders every lifecycle lane even empty, creation only in Request and
   assert.match(page, /productionLifecycleSteps\.map\(col =>/);
   assert.match(page, /grid-cols-8/);
   assert.match(page, /col\.status === 'REQUEST'/);
-  assert.match(page, /No work orders/);
+  assert.match(page, /Belum ada kartu/);
   assert.doesNotMatch(page, /handleDragEnd|DndContext|useDraggable/);
   assert.match(page, /lifecycleCurrent=\{currentLifecycleStage\}/);
   assert.match(page, /setViewingStage\(null\)/);

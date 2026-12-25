@@ -57,11 +57,9 @@ export async function fetchProductionCodeRows(includeCompleted = true): Promise<
   if (!includeCompleted) query = query.not('prod_status', 'in', '(FINISHED,INVOICED)');
   const { data, error } = await query;
 
-  if (error || !data || data.length === 0) {
-    return [];
-  }
-
-  return data as ComplainOptionRow[];
+  // Gagal memuat harus terbedakan dari "belum ada produksi", jadi dilempar ke pemanggil.
+  if (error) throw new Error(error.message);
+  return (data ?? []) as ComplainOptionRow[];
 }
 
 /** Opsi cascade Complain — per produk + warna + kode client. */

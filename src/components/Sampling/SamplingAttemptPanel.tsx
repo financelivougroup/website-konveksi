@@ -298,18 +298,18 @@ function SamplingAttemptEditor({ request, viewStage = request.stage, role, readO
       </section>}
       {(stage === 'PROGRESS' || stage === 'COMPLETED') && <section aria-label="Review attempt sebelumnya">
         <h3 className="text-sm font-semibold">Review attempt sebelumnya</h3>
-        <div className="sampling-row"><Label className="text-sm" htmlFor={`${fieldId}-review-attempt`}>Attempt</Label><Input id={`${fieldId}-review-attempt`} readOnly value={previous ? samplingAttemptNumber(previous, request.sampleCode, request.attempts) : 'Belum ada attempt sebelumnya'} /></div>
-        <div className="sampling-row"><Label className="text-sm" htmlFor={`${fieldId}-review-version`}>Version</Label><Input id={`${fieldId}-review-version`} readOnly value={String(previous?.designVersion ?? '—')} /></div>
-        <div className="sampling-row"><Label className="text-sm">Foto/Video Review</Label>
+        <div className="sampling-row"><Label htmlFor={`${fieldId}-review-attempt`}>Attempt</Label><Input id={`${fieldId}-review-attempt`} readOnly value={previous ? samplingAttemptNumber(previous, request.sampleCode, request.attempts) : 'Belum ada attempt sebelumnya'} /></div>
+        <div className="sampling-row"><Label htmlFor={`${fieldId}-review-version`}>Version</Label><Input id={`${fieldId}-review-version`} readOnly value={String(previous?.designVersion ?? '—')} /></div>
+        <div className="sampling-row"><Label>Foto/Video Review</Label>
           {reviewPhoto ? <img src={reviewMediaUrl!} alt="Foto review attempt sebelumnya" className="aspect-[3/4] w-full rounded-xl border object-contain" /> : reviewVideo ? <video src={reviewMediaUrl!} controls preload="metadata" className="aspect-[3/4] w-full rounded-xl border object-contain" /> : <p className="break-all text-sm text-muted-foreground">{reviewEvidence || 'Belum ada bukti review'}</p>}
         </div>
-        <div className="sampling-row"><Label className="text-sm" htmlFor={`${fieldId}-review-note`}>Catatan Penerimaan Sampel</Label><Textarea id={`${fieldId}-review-note`} readOnly className="text-sm" value={previous?.decision?.audit.note || ''} placeholder="Belum ada catatan penerimaan" /></div>
+        <div className="sampling-row"><Label htmlFor={`${fieldId}-review-note`}>Catatan Penerimaan Sampel</Label><Textarea id={`${fieldId}-review-note`} readOnly className="text-sm" value={previous?.decision?.audit.note || ''} placeholder="Belum ada catatan penerimaan" /></div>
       </section>}
 
       {(stage === 'PROGRESS' || stage === 'COMPLETED') && active && <section aria-label="Pengerjaan Sampel">
         <h3 className="text-sm font-semibold">Pengerjaan Sampel</h3>
         {stage === 'PROGRESS' && active.polaMaster && <div className="sampling-row"><Label htmlFor={`${fieldId}-pola-master`}>Pola Master</Label><Input id={`${fieldId}-pola-master`} readOnly value={active.polaMaster} /></div>}
-        <div className="sampling-row"><Label className="text-sm" htmlFor={`${fieldId}-work-note`}>Catatan Pengerjaan</Label>
+        <div className="sampling-row"><Label htmlFor={`${fieldId}-work-note`}>Catatan Pengerjaan</Label>
         <Textarea id={`${fieldId}-work-note`} className="text-sm" value={workNote} readOnly={!canEditProgress} disabled={busy} onChange={event => setWorkNote(event.target.value)} /></div>
         {!canEditProgress && active.evidenceWaivedForTesting && <Badge variant="secondary">Tanpa bukti (testing)</Badge>}
         <SamplingMediaField settingsRow id={`${fieldId}-work-media`} cameraId={`${fieldId}-work-camera`} label="Bukti Pengerjaan Sampel (Foto/Video)" disabled={!canEditProgress || busy} title={canEditProgress ? undefined : 'Bukti pengerjaan hanya dapat diubah pada Progress aktif'} onChange={canEditProgress ? event => {
@@ -334,7 +334,7 @@ function SamplingAttemptEditor({ request, viewStage = request.stage, role, readO
           {mediaRefs.map(ref => <SavedEvidence key={ref.path} media={ref} />)}
         </> : null} />
 
-        <div className="sampling-row"><Label className="text-sm" htmlFor={`${fieldId}-completion-date`}>Tanggal Selesai</Label>{canEditProgress ? <AppDatePicker required id={`${fieldId}-completion-date`} value={completionDate} disabled={busy} onChange={setCompletionDate} /> : <Input id={`${fieldId}-completion-date`} readOnly value={completionDate || '—'} />}</div>
+        <div className="sampling-row"><Label htmlFor={`${fieldId}-completion-date`}>Tanggal Selesai</Label>{canEditProgress ? <AppDatePicker required id={`${fieldId}-completion-date`} value={completionDate} disabled={busy} onChange={setCompletionDate} /> : <Input id={`${fieldId}-completion-date`} readOnly value={completionDate || '—'} />}</div>
         {canEditProgress && <div data-sampling-progress-footer className="sampling-actions">
           <Button type="button" disabled={!canSubmitProgress} onClick={() => {
             if (canSubmitProgress && !unsentFile.current) void run(() => onSaveProgress(workNote, mediaRefs, completionDate));

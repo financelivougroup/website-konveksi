@@ -1,16 +1,16 @@
 import { useMemo, useState } from 'react';
-import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
-import { MobilePageTitle } from '@/components/Layout/MobilePageTitle';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { LineChart, Line, LabelList, CartesianGrid, YAxis, XAxis, Tooltip, PieChart, Pie, Cell } from 'recharts';
 import {
   CalendarDays,
   CheckCircle2,
+  CircleDashed,
+  CircleMinus,
+  Clock3,
   Download,
   FileSpreadsheet,
   Printer,
-  RefreshCw,
   Target,
   TrendingUp,
   Users,
@@ -20,11 +20,11 @@ import {
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { ChartContainer } from '@/components/ui/chart';
 import { Table, TableHeader, TableHead, TableBody, TableRow, TableCell } from '@/components/ui/table';
 import { ReportDatePicker } from './ReportDatePicker';
 import { AppSelect } from '@/components/AppSelect';
+import { PillTabs } from '@/components/Production/PillTabs';
 import { ContactAvatar } from '@/components/Contact/ContactAvatar';
 import { StaffDebtCard, type StaffDebtRow } from '@/components/TargetJahit/StaffDebtCard';
 import {
@@ -32,11 +32,13 @@ import {
   coverageLabel,
   periodOptions,
   reportCsv,
+  tailorStatus,
   weekDates,
   type Period,
   type Output,
   type DailyCosts,
   type DashboardData,
+  type TailorStatus,
 } from '@/lib/targetDashboard';
 import type { EnrichedTargetRow } from '@/lib/targetCompute';
 import { cn } from '@/lib/utils';
@@ -50,8 +52,16 @@ const ratio = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0);
 const panel = 'rounded-[22px] border-none shadow-none p-5 min-w-0 overflow-hidden';
 const muted = 'text-xs text-muted-foreground';
 const big = 'text-[32px] leading-tight tracking-tight font-medium tabular-nums';
-const pill = 'rounded-full px-4 text-xs data-[state=on]:bg-[#303332] data-[state=on]:text-white';
 const periods: Period[] = ['Weekly', 'Monthly', 'Akumulasi'];
+
+/** Satu warna dan satu ikon per status, dipakai donat, Performa tim, dan tabel. */
+const STATUS: Record<TailorStatus, { label: string; icon: typeof Target; color: string; badge: string }> = {
+  done: { label: 'Tercapai', icon: CheckCircle2, color: '#22b583', badge: 'bg-emerald-100 text-emerald-800' },
+  busy: { label: 'Berjalan', icon: Clock3, color: '#5599ff', badge: 'bg-blue-100 text-blue-800' },
+  idle: { label: 'Belum mulai', icon: CircleDashed, color: '#f2855f', badge: 'bg-orange-100 text-orange-800' },
+  none: { label: 'Tanpa target', icon: CircleMinus, color: '#94a3b8', badge: 'bg-muted text-muted-foreground' },
+};
+const STATUS_ORDER = Object.keys(STATUS) as TailorStatus[];
 
 function signedDifference(value: number | null, currency = false) {
   if (value == null) return '—';
@@ -61,7 +71,13 @@ function signedDifference(value: number | null, currency = false) {
 
 function amountWithCoverage(money: NonNullable<DashboardData['money']>, field: 'target' | 'actual' | 'gap') {
   const coverage = coverageLabel(money, field);
-  return <>{field === 'gap' ? signedDifference(money.gap, true) : rupiah(money[field])}{coverage && <small className="block text-[10px] font-normal leading-4 text-muted-foreground">{coverage}</small>}</>;
+  return <>{field === 'gap' ? signedDifference(money.gap, true) : rupiah(money[field])}{coverage && <small className="block text-[11px] font-normal leading-4 text-muted-foreground">{coverage}</small>}</>;
+}
+
+/** Nominal di bawah angka pcs. Yang belum ada nilainya tidak ditulis "—" di setiap baris. */
+function MoneyLine({ money, field }: { money: DashboardData['money']; field: 'target' | 'actual' | 'gap' }) {
+  if (!money || money[field] == null) return null;
+  return <div className={muted}>{amountWithCoverage(money, field)}</div>;
 }
 
 function MoneySummary({ data }: { data: DashboardData }) {
@@ -169,7 +185,7 @@ function Wave({ data, pink = false, labeled = false }: { data: DashboardData; pi
     <ChartContainer config={{ actual: { label: 'Realisasi', color } }} className="aspect-auto w-full h-full">
       <LineChart data={data.points} margin={labeled ? { top: 23, bottom: 2, left: 22, right: 22 } : { top: 8, bottom: 6, left: 3, right: 3 }}>
         <XAxis hide={!labeled} dataKey="key" interval={0} tickFormatter={tick} tickLine={false} axisLine={false}
-          tick={{ fontSize: 10 }} tickMargin={9} height={28} />
+          tick={{ fontSize: 11 }} tickMargin={9} height={28} />
         <Tooltip labelFormatter={key => data.points.find(p => p.key === key)?.label ?? key} contentStyle={{ borderRadius: 14 }} />
         <Line type="monotone" name={pink ? 'Target' : 'Realisasi'} dataKey={pink ? 'target' : 'actual'}
           stroke={color} strokeWidth={2.5} dot={labeled ? { r: 3, fill: color, stroke: 'hsl(var(--background))', strokeWidth: 1 } : data.points.length === 1} isAnimationActive={false}>
@@ -253,13 +269,11 @@ export function TargetDashboard({
   canSeeCost = false,
   rows,
   sources,
-  refresh,
   recap,
 }: {
   rows: EnrichedTargetRow[];
   canSeeCost?: boolean;
   sources: DashboardSources;
-  refresh: () => void;
   /** Rekap bulanan penjahit; hanya diisi untuk Owner/Finance. */
   recap?: Map<string, StaffDebtRow>;
 }) {
@@ -290,31 +304,16 @@ export function TargetDashboard({
   const score = ratio(actual, target);
   const active = points.filter((p) => p.actual > 0).length;
   const left = Math.max(0, target - actual);
-  const achieved = people.filter((p) => p.target > 0 && p.actual >= p.target).length;
-  const busy = people.filter((p) => p.actual > 0 && p.actual < p.target).length;
-  const status = [
-    { name: 'Tercapai', value: achieved, color: '#3dd6a3' },
-    { name: 'Berjalan', value: busy, color: '#5599ff' },
-    { name: 'Belum mulai', value: people.filter((p) => p.target && !p.actual).length, color: '#ff9476' },
-    { name: 'Tanpa target', value: people.filter((p) => !p.target).length, color: '#cbd5e1' },
-  ].filter((s) => s.value);
+  const status = STATUS_ORDER.map((id) => ({ id, ...STATUS[id], value: people.filter((p) => tailorStatus(p) === id).length }));
+  const achieved = status[0].value;
   const label = (period === 'Akumulasi' ? 'Sampai ' : '') + (chosen?.label ?? '');
   const recapRow = person ? recap?.get(person) : undefined;
   const actions = (
     <div className="flex flex-wrap items-center gap-2">
-      <Button
-        size="sm"
-        variant="secondary"
-        className="rounded-xl flex-1"
-        onClick={() => setBlocked(!printReport(data, label))}
-      >
+      <Button size="sm" variant="outline" className="flex-1" onClick={() => setBlocked(!printReport(data, label))}>
         <Printer /> Cetak / PDF
       </Button>
-      <Button
-        size="sm"
-        className="rounded-xl flex-1 bg-[#3478f6] hover:bg-blue-600 text-white"
-        onClick={() => download(data, key)}
-      >
+      <Button size="sm" className="flex-1" onClick={() => download(data, key)}>
         <Download /> Unduh CSV
       </Button>
     </div>
@@ -336,95 +335,53 @@ export function TargetDashboard({
     },
   ];
   return (
-    <section className="bg-[#f5f5f5] dark:bg-muted/40 rounded-3xl p-3 md:p-5 text-sm space-y-3">
-      <div className="flex items-center flex-wrap justify-between gap-2 pb-1">
-        <h2 className="text-xl font-medium tracking-tight">
-          <MobilePageTitle>{person ? 'Profil Penjahit' : 'Target Jahit Tim'}</MobilePageTitle>
-        </h2>
-        <div className="flex flex-wrap items-center gap-2">
-          <ToggleGroup
-            type="single"
-            aria-label="Lingkup"
-            value={person ? 'person' : 'team'}
-            onValueChange={(v) => v && setPerson(v === 'team' ? '' : (names[0] ?? ''))}
-            className="rounded-full bg-card p-1"
-          >
-            <ToggleGroupItem size="sm" className={pill} value="team">
-              <Users className="size-4 mr-1" />
-              Tim
-            </ToggleGroupItem>
-            <ToggleGroupItem disabled={!names.length} size="sm" className={pill} value="person">
-              <UserRound className="size-4 mr-1" />
-              Per Penjahit
-            </ToggleGroupItem>
-          </ToggleGroup>
-          <Button
-            variant="outline"
-            size="icon"
-            aria-label="Muat ulang"
-            className="rounded-full"
-            onClick={refresh}
-          >
-            <RefreshCw />
-          </Button>
-          <ActivityLogButton />
-        </div>
-      </div>
-      <div className="flex flex-wrap gap-2 items-center">
-        <ToggleGroup
-          type="single"
-          value={period}
+    <>
+      <div className="flex flex-wrap items-center gap-2">
+        <PillTabs
+          aria-label="Lingkup"
+          items={[{ id: 'team', label: 'Tim', icon: Users }, { id: 'person', label: 'Per Penjahit', icon: UserRound }]}
+          active={person ? 'person' : 'team'}
+          onChange={(scopeId) => setPerson(scopeId === 'team' ? '' : names[0] ?? '')}
+        />
+        <PillTabs
           aria-label="Periode"
-          className="rounded-full bg-card p-1"
-          onValueChange={(v) => {
-            const next = periods.find((p) => p === v);
-            if (next) {
-              setPeriod(next);
-              setSelected('');
-            }
-          }}
-        >
-          {periods.map((p) => (
-            <ToggleGroupItem key={p} size="sm" value={p} className={pill}>
-              {p}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
+          items={periods.map((id) => ({ id, label: id }))}
+          active={period}
+          onChange={(next) => { setPeriod(next); setSelected(''); }}
+        />
         {person && (
-          <div className="w-52">
-            <AppSelect
-              bare
-              value={person}
-              options={names.map((value) => ({ value, label: value }))}
-              onValueChange={setPerson}
-              triggerClassName="h-10 rounded-full border-0 bg-card px-4 text-xs font-medium"
-            />
-          </div>
+          <AppSelect
+            bare
+            value={person}
+            options={names.map((value) => ({ value, label: value }))}
+            onValueChange={setPerson}
+            triggerClassName="h-8 w-48 rounded-lg text-[12px] font-medium"
+          />
         )}
         <ReportDatePicker value={key} label={label} weekly={period === 'Weekly'} options={options} onChange={setSelected} />
         {!person && chosen && <div className="ml-auto">{actions}</div>}
       </div>
+      <section className="space-y-3 rounded-2xl bg-[#f5f5f5] p-3 text-sm dark:bg-muted/40">
       {blocked && <p role="alert">Izinkan jendela cetak di browser.</p>}
       {!chosen ? (
         <p>Tidak ada target penjahit.</p>
       ) : person ? (
         <>
           <div className="grid md:grid-cols-[2fr_3fr] gap-3">
-            <Card className={cn(panel, 'relative min-h-64')}>
-              <h3 className="relative z-10 text-lg font-medium">{person}</h3>
+            <Card className={cn(panel, 'flex min-h-64 flex-col')}>
+              <div className="flex items-start justify-between gap-3">
+                <h3 className="min-w-0 break-words text-lg font-medium">{person}</h3>
+                <span className="shrink-0 rounded-full bg-muted px-3 py-1 text-xs">Penjahit</span>
+              </div>
               <ContactAvatar
                 name={person}
                 avatar={sources.avatars.get(person)}
-                className="absolute top-12 left-1/2 -translate-x-1/2 size-[195px] text-6xl [mask-image:linear-gradient(black_70%,transparent)]"
+                className="mx-auto mt-auto size-[176px] text-6xl [mask-image:linear-gradient(black_70%,transparent)]"
               />
-              <div className="absolute inset-x-4 bottom-4 flex justify-between gap-2 text-xs">
-                <span className="rounded-full bg-muted/90 px-3 py-1.5">Penjahit</span>
-                <span className="rounded-full bg-muted/90 px-3 py-1.5">{label}</span>
-              </div>
             </Card>
             <Card className={cn(panel, 'relative min-h-64')}>
               <h3 className="font-medium text-base flex items-center gap-2">
-                <CheckCircle2 className="text-emerald-400 size-5" />
+                <TrendingUp className="size-5 text-blue-500" />
                 Realisasi jahit
               </h3>
               <div className="flex gap-6 items-end mt-4">
@@ -569,7 +526,7 @@ export function TargetDashboard({
                         isAnimationActive={false}
                       >
                         {status.map((s) => (
-                          <Cell key={s.name} fill={s.color} />
+                          <Cell key={s.id} fill={s.color} />
                         ))}
                       </Pie>
                     </PieChart>
@@ -579,13 +536,13 @@ export function TargetDashboard({
                   </span>
                 </div>
                 <div className="space-y-2 text-xs">
-                  {status.map((s) => (
-                    <p key={s.name}>
+                  {status.filter((s) => s.value > 0).map((s) => (
+                    <p key={s.id}>
                       <span
                         className="inline-block size-2 rounded-full mr-1"
                         style={{ background: s.color }}
                       />
-                      {s.name} · {s.value}
+                      {s.label} · {s.value}
                     </p>
                   ))}
                 </div>
@@ -608,14 +565,11 @@ export function TargetDashboard({
               ))}
               <Card className={cn(panel, 'col-span-2')}>
                 <h3 className="mb-3 font-medium">Performa tim</h3>
-                {[
-                  ['Target tercapai', achieved],
-                  ['Masih berjalan', busy],
-                ].map(([name, value]) => (
-                  <div key={name} className="flex gap-3 items-center py-3 border-t">
-                    <CheckCircle2 className="size-5 text-emerald-400" />
+                {status.filter((s) => s.id !== 'none' || s.value > 0).map(({ id, icon: Icon, label: name, color, value }) => (
+                  <div key={id} data-tailor-status={id} className="flex items-center gap-3 border-t py-3">
+                    <Icon className="size-5" style={{ color }} aria-hidden="true" />
                     {name}
-                    <span className="ml-auto text-xs">{value} penjahit</span>
+                    <span className="ml-auto text-xs tabular-nums">{value} penjahit</span>
                   </div>
                 ))}
               </Card>
@@ -625,18 +579,20 @@ export function TargetDashboard({
               <Table className="text-xs whitespace-nowrap">
                 <TableHeader>
                   <TableRow>
-                    {['Nama', targetTitle, 'Realisasi', ...(data.money ? ['Selisih'] : []), 'Pencapaian', 'Status'].map((t) => (
-                      <TableHead key={t}>{t}</TableHead>
+                    <TableHead>Nama</TableHead>
+                    {[targetTitle, 'Realisasi', ...(data.money ? ['Selisih'] : []), 'Pencapaian'].map((t) => (
+                      <TableHead key={t} className="text-right">{t}</TableHead>
                     ))}
+                    <TableHead>Status</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {people.map((p) => {
-                    const done = p.actual >= p.target && p.target > 0;
+                    const state = STATUS[tailorStatus(p)];
                     return (
                       <TableRow key={p.name}>
                         <TableCell>
-                          <Button variant="ghost" className="px-0 text-xs" onClick={() => setPerson(p.name)}>
+                          <Button variant="ghost" className="px-0 text-xs hover:bg-transparent" onClick={() => setPerson(p.name)}>
                             <ContactAvatar
                               className="size-8"
                               name={p.name}
@@ -646,35 +602,20 @@ export function TargetDashboard({
                             <ChevronRight />
                           </Button>
                         </TableCell>
-                        <TableCell className="tabular-nums">
+                        <TableCell className="text-right tabular-nums">
                           {number(p.target)}
-                          {p.money && <div className={muted}>{amountWithCoverage(p.money, 'target')}</div>}
+                          <MoneyLine money={p.money} field="target" />
                         </TableCell>
-                        <TableCell className="tabular-nums">
+                        <TableCell className="text-right tabular-nums">
                           {number(p.actual)}
-                          {p.money && <div className={muted}>{amountWithCoverage(p.money, 'actual')}</div>}
+                          <MoneyLine money={p.money} field="actual" />
                         </TableCell>
-                        {p.money && <TableCell className="tabular-nums" title="Realisasi − Target">
+                        {data.money && <TableCell className="text-right tabular-nums" title="Realisasi − Target">
                           {signedDifference(p.actual - p.target)}
-                          <div className={muted}>{amountWithCoverage(p.money, 'gap')}</div>
+                          <MoneyLine money={p.money} field="gap" />
                         </TableCell>}
-                        <TableCell>{p.target ? ratio(p.actual, p.target) + '%' : '—'}</TableCell>
-                        <TableCell>
-                          <span
-                            className={cn(
-                              'rounded-full py-1 px-3',
-                              done ? 'bg-emerald-100 text-emerald-800' : 'bg-blue-100 text-blue-800',
-                            )}
-                          >
-                            {!p.target
-                              ? 'Tanpa target'
-                              : done
-                                ? 'Tercapai'
-                                : p.actual
-                                  ? 'Berjalan'
-                                  : 'Belum mulai'}
-                          </span>
-                        </TableCell>
+                        <TableCell className="text-right tabular-nums">{p.target ? ratio(p.actual, p.target) + '%' : '—'}</TableCell>
+                        <TableCell><span className={cn('rounded-full px-3 py-1', state.badge)}>{state.label}</span></TableCell>
                       </TableRow>
                     );
                   })}
@@ -685,6 +626,7 @@ export function TargetDashboard({
           <Timeline data={data} />
         </>
       )}
-    </section>
+      </section>
+    </>
   );
 }

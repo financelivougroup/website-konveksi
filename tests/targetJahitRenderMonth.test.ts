@@ -45,7 +45,7 @@ test('renderCell Bulan Tahun: label dinormalisasi via formatMonthYearFromYm (hel
   const start = page.indexOf("if (col.key === 'bulanTahun')");
   const cell = page.slice(start, page.indexOf("if (col.key === 'targetCostPosisi')", start));
   assert.match(cell, /const s = String\(v \?\? ''\)\.trim\(\);/);
-  assert.match(cell, /return s \? formatMonthYearFromYm\(s\) : <span className="text-gray-300">—<\/span>;/);
+  assert.match(cell, /return s \? formatMonthYearFromYm\(s\) : <span className="text-muted-foreground">—<\/span>;/);
   // Halaman TIDAK menduplikasi tabel nama bulan — satu-satunya sumber label
   // adalah helper bersama, jadi 'November' dari sini tidak boleh muncul.
   assert.doesNotMatch(cell, /'Januari'|'Februari'|'Maret'/);

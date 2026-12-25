@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Factory, Loader2 } from 'lucide-react'
+import { DollarSign, Loader2 } from 'lucide-react'
 import { signIn } from '@/lib/auth'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -40,7 +40,7 @@ export default function LoginPage() {
       <Card className="w-full max-w-[360px] shadow-sm">
         <CardHeader className="flex flex-col items-center text-center gap-2">
           <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-slate-700 to-slate-900 flex items-center justify-center shadow-sm shadow-slate-300">
-            <Factory className="w-5 h-5 text-white" />
+            <DollarSign className="w-5 h-5 text-white" />
           </div>
           <CardTitle className="text-[17px] font-semibold text-slate-800">Konveksi Pro</CardTitle>
           <CardDescription className="text-[12px] text-slate-500">
@@ -51,7 +51,7 @@ export default function LoginPage() {
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-1.5">
-              <Label htmlFor="login-username" className="text-[12px] text-slate-600">Username</Label>
+              <Label htmlFor="login-username">Username</Label>
               <Input
                 id="login-username"
                 autoFocus
@@ -64,7 +64,7 @@ export default function LoginPage() {
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="login-password" className="text-[12px] text-slate-600">Password</Label>
+              <Label htmlFor="login-password">Password</Label>
               <Input
                 id="login-password"
                 type="password"

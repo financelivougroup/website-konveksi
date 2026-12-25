@@ -7,6 +7,7 @@ import {
   toggleFrozen,
   visibleOrder,
   DEFAULT_TABLE_SETTINGS,
+  initialTableSettings,
 } from '../src/lib/columnFreeze.ts';
 
 /**
@@ -180,4 +181,11 @@ test('toggleFrozen: hasilnya selalu awalan rapat dari kolom terlihat', () => {
       );
     }
   }
+});
+
+test('freeze bawaan hanya berlaku sebelum user menyimpan pengaturan', () => {
+  assert.deepEqual(initialTableSettings(undefined, ['tanggal', 'kode']).frozen, ['tanggal', 'kode']);
+  // Sengaja dilepas: daftar kosong yang tersimpan tidak boleh kembali beku.
+  assert.deepEqual(initialTableSettings({ hidden: [], frozen: [], headerFrozen: true }, ['tanggal', 'kode']).frozen, []);
+  assert.deepEqual(initialTableSettings({ hidden: ['warna'], frozen: ['tanggal'], headerFrozen: false }, ['tanggal', 'kode']), { hidden: ['warna'], frozen: ['tanggal'], headerFrozen: false });
 });

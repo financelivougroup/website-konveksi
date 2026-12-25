@@ -116,11 +116,9 @@ export function AppSelect({
     onValueChange?.(normalized);
   };
 
-  // Radix memakai '' untuk mengosongkan pilihan; sentinel dipakai hanya untuk item.
-  const selectValue =
-    currentValue === '' || currentValue === EMPTY_VALUE
-      ? undefined
-      : currentValue;
+  // Kosong harus dikirim sebagai '', bukan `undefined`: dengan `undefined` Radix
+  // menganggap Select-nya tidak terkontrol dan tetap menampilkan pilihan terakhir.
+  const selectValue = currentValue === EMPTY_VALUE ? '' : currentValue;
 
   if (bare) {
     return (
@@ -134,8 +132,8 @@ export function AppSelect({
           id={id ? `${id}-trigger` : undefined}
           aria-required={required || undefined}
           className={cn(
-            'h-7 w-full min-w-0 text-[11px]',
-            !currentValue && 'text-slate-400',
+            'h-8 w-full min-w-0 text-[12px]',
+            !currentValue && 'text-muted-foreground',
             triggerClassName,
           )}
         >
@@ -144,11 +142,11 @@ export function AppSelect({
 
         <SelectContent className={contentClassName}>
           {items.length === 0 && (!placeholder || !showPlaceholderOption) ? (
-            <div className="px-3 py-2 text-[12px] text-slate-400">{emptyMessage}</div>
+            <div className="px-3 py-2 text-[12px] text-muted-foreground">{emptyMessage}</div>
           ) : (
             <SelectGroup>
               {placeholder && showPlaceholderOption && (
-                <SelectItem value={EMPTY_VALUE} className="text-[12px] text-slate-400">
+                <SelectItem value={EMPTY_VALUE} className="text-[12px] text-muted-foreground">
                   {placeholder}
                 </SelectItem>
               )}
@@ -174,7 +172,6 @@ export function AppSelect({
       {label && (
         <FieldLabel
           htmlFor={id ? `${id}-trigger` : undefined}
-          className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-muted-foreground"
         >
           {label}
           {required && <span className="sr-only"> (wajib diisi)</span>}
@@ -190,18 +187,18 @@ export function AppSelect({
         <SelectTrigger
           id={id ? `${id}-trigger` : undefined}
           aria-required={required || undefined}
-          className={cn('h-9 w-full text-[12px]', !currentValue && 'text-slate-400', triggerClassName)}
+          className={cn('h-9 w-full', !currentValue && 'text-muted-foreground', triggerClassName)}
         >
           <SelectValue placeholder={placeholder} />
         </SelectTrigger>
 
         <SelectContent className={contentClassName}>
           {items.length === 0 && (!placeholder || !showPlaceholderOption) ? (
-            <div className="px-3 py-2 text-[12px] text-slate-400">{emptyMessage}</div>
+            <div className="px-3 py-2 text-[13px] text-muted-foreground">{emptyMessage}</div>
           ) : (
             <SelectGroup>
               {placeholder && showPlaceholderOption && (
-                <SelectItem value={EMPTY_VALUE} className="text-[12px] text-slate-400">
+                <SelectItem value={EMPTY_VALUE} className="text-[13px] text-muted-foreground">
                   {placeholder}
                 </SelectItem>
               )}
@@ -210,7 +207,7 @@ export function AppSelect({
                   key={option.value}
                   value={option.value}
                   disabled={option.disabled}
-                  className="text-[12px]"
+                  className="text-[13px]"
                 >
                   {option.label}
                 </SelectItem>

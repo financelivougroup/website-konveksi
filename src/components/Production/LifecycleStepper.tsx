@@ -1,6 +1,4 @@
-import { Check, LockKeyhole } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { cn } from '@/lib/utils';
+import { StepTrail } from '@/components/StepTrail';
 import { canViewLifecycleStep, lifecycleSteps } from '@/lib/kanbanLifecycle';
 import { canViewProductionLifecycleStep, productionLifecycleSteps } from '@/lib/productionLifecycle';
 import { EDIT_ANY_STAGE } from '@/lib/stageEditing';
@@ -36,11 +34,7 @@ export function LifecycleStepper(props: LifecycleStepperProps) {
     canView={canViewLifecycleStep} onSelect={props.onSelect} busy={props.busy} />;
 }
 
-/**
- * Stepper horizontal penuh: bulatan kecil dengan label di sampingnya, garis
- * penghubung di antara tahap, dan tahap terpilih dibungkus latar lembut.
- */
-function StepperSteps<Stage extends string>({ steps, current, selected, canView, onSelect, busy = false }: {
+function StepperSteps<Stage extends string>({ steps, current, selected, canView, onSelect, busy }: {
   steps: ReadonlyArray<{ status: Stage; label: string }>;
   current: Stage;
   selected: Stage;
@@ -49,42 +43,15 @@ function StepperSteps<Stage extends string>({ steps, current, selected, canView,
   busy?: boolean;
 }) {
   const currentIndex = steps.findIndex((step) => step.status === current);
-
-  return <nav aria-label="Tahap order" aria-busy={busy || undefined} className="flex w-full items-center overflow-x-auto py-1">
-    {steps.map((step, index) => {
-      const available = EDIT_ANY_STAGE || canView(current, step.status);
-      const active = selected === step.status;
-      const passed = available && currentIndex > -1 && index < currentIndex;
-      const reachable = available && currentIndex > -1 && index <= currentIndex;
-      return <div key={step.status} className="flex min-w-max flex-1 items-center last:flex-none">
-        <div className={cn('flex min-w-0 items-center gap-2 rounded-full px-2.5 py-1', active && 'bg-muted')}>
-          <Button
-            variant="ghost"
-            size="icon"
-            disabled={!available || busy}
-            onClick={() => { if (available && !busy) onSelect?.(step.status); }}
-            aria-label={step.label}
-            aria-current={active ? 'step' : undefined}
-            title={!available ? 'Tahap ini belum tersedia' : step.label}
-            className={cn(
-              'h-6 w-6 shrink-0 rounded-full border p-0 text-[11px] font-semibold',
-              passed && 'border-foreground bg-foreground text-background hover:bg-foreground hover:text-background',
-              !passed && 'border-border bg-background text-muted-foreground hover:bg-muted',
-              active && 'ring-2 ring-foreground/25 ring-offset-1 ring-offset-background',
-            )}
-          >
-            {!available ? <LockKeyhole className="h-3 w-3" /> : passed ? <Check className="h-3.5 w-3.5" /> : <span>{index + 1}</span>}
-          </Button>
-          <span className={cn(
-            'min-w-0 truncate text-[13px] leading-5 text-muted-foreground',
-            (passed || active) && 'text-foreground',
-            active && 'font-medium',
-          )}>{step.label}</span>
-        </div>
-        {index < steps.length - 1 && (
-          <span aria-hidden className={cn('mx-1 h-px min-w-4 flex-1', reachable && currentIndex > index ? 'bg-foreground/60' : 'bg-border')} />
-        )}
-      </div>;
-    })}
-  </nav>;
+  return <StepTrail
+    aria-label="Tahap order"
+    busy={busy}
+    active={selected}
+    onSelect={(stage) => onSelect?.(stage)}
+    steps={steps.map((step, index) => ({
+      id: step.status,
+      label: step.label,
+      state: !(EDIT_ANY_STAGE || canView(current, step.status)) ? 'locked' : index < currentIndex ? 'done' : 'open',
+    }))}
+  />;
 }

@@ -10,6 +10,7 @@ export const viewConfig: Record<ModuleId, ViewConfig> = {
   // Halaman ini memuat sendiri snapshot stok + produksinya, jadi tidak memakai
   // tabel generik: kolom dikosongkan dan modulnya dikecualikan di App.tsx.
   'stock-monitoring': { title: 'Stock Monitoring', editable: false, sync: false, columns: [] },
+  'rekomendasi-jahit': { title: 'Rekomendasi Jahit', editable: false, sync: false, columns: [] },
   // Halaman input gudang: form + antrean sendiri, bukan tabel generik.
   'receive-barang': { title: 'Inbound · Receive Material', editable: false, sync: false, columns: [] },
   'invoicing': {
@@ -50,7 +51,7 @@ export const viewConfig: Record<ModuleId, ViewConfig> = {
       { key: 'totalSelesaiJahit', label: 'Total Selesai Jahit', width: '130px', align: 'right', icon: 'CheckCircle' },
       { key: 'picPenjahit', label: 'PIC Penjahit', width: '130px', icon: 'User' },
       { key: 'tanggalLaporan', label: 'Tanggal Laporan', width: '120px', icon: 'Calendar' },
-      { key: 'bulanTahun', label: 'Bulan Tahun', width: '110px', icon: 'CalendarDays' },
+      { key: 'bulanTahun', label: 'Bulan Tahun', width: '124px', icon: 'CalendarDays' },
       { key: 'tanggal', label: 'Tanggal', width: '80px', icon: 'Calendar' },
       { key: 'buktiBarang', label: 'Bukti Barang', width: '100px', icon: 'Camera' },
     ],
@@ -60,7 +61,7 @@ export const viewConfig: Record<ModuleId, ViewConfig> = {
     editable: true,
     sync: false,
     columns: [
-      { key: 'bulanTahun', label: 'Bulan Tahun', width: '110px', icon: 'CalendarDays' },
+      { key: 'bulanTahun', label: 'Bulan Tahun', width: '124px', icon: 'CalendarDays' },
       { key: 'nama', label: 'Nama', width: '130px', icon: 'User' },
       { key: 'posisi', label: 'Posisi', width: '90px', badge: true, icon: 'Briefcase' },
       { key: 'sisaHari', label: 'Sisa Hari', width: '80px', align: 'right', icon: 'Hourglass' },
@@ -117,7 +118,7 @@ export const viewConfig: Record<ModuleId, ViewConfig> = {
     editable: true,
     sync: false,
     columns: [
-      { key: 'bulanTahun', label: 'Bulan Tahun', width: '110px', icon: 'CalendarDays' },
+      { key: 'bulanTahun', label: 'Bulan Tahun', width: '124px', icon: 'CalendarDays' },
       { key: 'hariKerjaEfektif', label: 'Hari Kerja Efektif', width: '120px', align: 'right', icon: 'CalendarCheck' },
       { key: 'targetTotalProduksi', label: 'Target Total Produksi', width: '140px', align: 'right', icon: 'TrendingUp' },
       { key: 'costLeaderTarget', label: 'Cost Leader Target', width: '130px', align: 'right', format: 'currency', icon: 'Banknote' },
@@ -282,7 +283,7 @@ export const viewConfig: Record<ModuleId, ViewConfig> = {
     editable: true,
     sync: false,
     columns: [
-      { key: 'bulanTahun', label: 'Bulan Tahun', width: '110px', icon: 'CalendarDays' },
+      { key: 'bulanTahun', label: 'Bulan Tahun', width: '124px', icon: 'CalendarDays' },
       { key: 'hariKerjaEfektif', label: 'Hari Kerja Efektif', width: '120px', align: 'right', icon: 'CalendarCheck' },
       { key: 'targetTotalProduksi', label: 'Target Total Produksi', width: '140px', align: 'right', icon: 'TrendingUp' },
       { key: 'totalCostTarget', label: 'Total Cost Target', width: '130px', align: 'right', format: 'currency', icon: 'Banknote' },
@@ -380,6 +381,7 @@ export const mockData: Record<ModuleId, Record<string, unknown>[]> = {
   // Live data: snapshot stok + produksi dibaca lewat src/services/lowStock.ts.
   // Fixture kosong ini bukan sumber persistent dan tidak pernah dipakai halaman.
   'stock-monitoring': [],
+  'rekomendasi-jahit': [],
   // Live data: antrean order tahap Receive, sourcing material, dan receipt
   // dibaca lewat src/services/productionOrders.ts. Tidak ada fixture.
   'receive-barang': [],

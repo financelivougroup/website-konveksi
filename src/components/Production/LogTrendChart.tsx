@@ -3,6 +3,8 @@ import { Area, AreaChart, LabelList, ResponsiveContainer, Tooltip, XAxis } from 
 import { Card, CardContent } from '@/components/ui/card';
 import { formatDate } from '@/lib/dateFormat';
 import type { LaporanRow } from '@/lib/laporanCompute';
+import { formatMonthYearFromYm } from '@/lib/monthYear';
+import { dailyTrend, trendHighlights } from '@/lib/logTrend';
 
 // Warna mengikuti domain: jahit = biru, finishing = emerald.
 const COLOR = {
@@ -10,59 +12,61 @@ const COLOR = {
   finishing: '#10B981',
 } as const;
 
-function shortDate(value: string) {
-  const [, month, day] = value.split('-');
-  return day && month ? `${day}/${month}` : value;
-}
-
 interface LabelProps {
   x?: number | string;
   y?: number | string;
   value?: number | string;
   index?: number;
 }
+interface DotProps {
+  cx?: number;
+  cy?: number;
+  index?: number;
+}
 
 /**
- * Line/area chart tren output harian untuk panel log (Sewing / Finishing).
- * Datanya diambil dari baris tabel yang sedang tampil (setelah
- * filter kode + slicer): jumlah Qty per tanggal, urut naik. Tiap titik diberi
- * tanggal di sumbu bawah dan angka qty di atas titik; area tetap gradasi.
+ * Tren output harian untuk panel log (Sewing / Finishing), dari baris yang
+ * sedang tampil. Angka hanya ditulis di hari tertinggi dan hari terakhir;
+ * hari lainnya terbaca lewat tooltip, supaya angkanya tidak menimpa garis.
  */
 export function LogTrendChart({ rows, kind }: { rows: LaporanRow[]; kind: keyof typeof COLOR }) {
-  const data = useMemo(() => {
-    const byDate = new Map<string, number>();
-    for (const row of rows) {
-      if (!row.tanggal) continue;
-      byDate.set(row.tanggal, (byDate.get(row.tanggal) ?? 0) + (Number(row.qty) || 0));
-    }
-    return [...byDate.entries()]
-      .sort((a, b) => a[0].localeCompare(b[0]))
-      .map(([tanggal, qty]) => ({ tanggal, qty }));
-  }, [rows]);
-
+  const data = useMemo(() => dailyTrend(rows), [rows]);
   if (data.length === 0) return null;
 
-  // Label angka di atas titik: semua titik bila sedikit, tiap N titik bila padat
-  // supaya tidak saling tumpang tindih.
-  const step = Math.max(1, Math.ceil(data.length / 10));
-  const renderValue = (props: LabelProps) => {
-    const { x, y, value, index } = props;
-    if (x === undefined || y === undefined || index === undefined) return null;
-    if (index % step !== 0 && index !== data.length - 1) return null;
+  const { peak, last, yearly } = trendHighlights(data);
+  const tick = (value: string) => {
+    const [year, month, day] = value.split('-');
+    return yearly ? `${formatMonthYearFromYm(value.slice(0, 7)).slice(0, 3)} ’${year.slice(-2)}` : `${day}/${month}`;
+  };
+
+  // Angka tertinggi di atas titiknya (tidak ada garis yang lebih tinggi), angka
+  // terakhir di kanan ujung garis pada ruang kosong yang memang disediakan.
+  const renderValue = ({ x, y, value, index }: LabelProps) => {
+    if (x === undefined || y === undefined || (index !== peak && index !== last)) return null;
+    const atEnd = index === last;
     return (
-      <text x={Number(x)} y={Number(y) - 4} textAnchor="middle" fontSize={9} fill="#64748b">
+      <text
+        x={Number(x) + (atEnd ? 7 : 0)} y={Number(y) + (atEnd ? 4 : -7)}
+        textAnchor={atEnd ? 'start' : 'middle'} fontSize={11} fontWeight={600} fill="currentColor"
+      >
         {Number(value).toLocaleString('id-ID')}
       </text>
     );
   };
+  const renderDot = ({ cx, cy, index }: DotProps) => (
+    <circle key={index} cx={cx} cy={cy} r={index === peak || index === last ? 3 : 0} fill={COLOR[kind]} />
+  );
 
   return (
     <Card className="min-w-[220px] flex-1 shadow-xs">
       <CardContent className="flex flex-col gap-1 px-3 py-2">
         <span className="text-[11px] font-medium leading-4 text-muted-foreground">Tren Output Harian</span>
-        <div className="h-[60px] w-full" role="img" aria-label="Grafik tren output harian">
+        <div
+          className="h-[60px] w-full" role="img"
+          aria-label={`Tren output harian. Tertinggi ${data[peak].qty.toLocaleString('id-ID')} pcs pada ${formatDate(data[peak].tanggal)}, terakhir ${data[last].qty.toLocaleString('id-ID')} pcs pada ${formatDate(data[last].tanggal)}.`}
+        >
           <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={data} margin={{ top: 14, right: 8, bottom: 0, left: 8 }}>
+            <AreaChart data={data} margin={{ top: 17, right: 34, bottom: 0, left: 14 }}>
               <defs>
                 <linearGradient id={`log-trend-${kind}`} x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor={COLOR[kind]} stopOpacity={0.28} />
@@ -70,8 +74,8 @@ export function LogTrendChart({ rows, kind }: { rows: LaporanRow[]; kind: keyof 
                 </linearGradient>
               </defs>
               <XAxis
-                dataKey="tanggal" tickFormatter={shortDate} tickLine={false} axisLine={false}
-                tick={{ fontSize: 9, fill: '#94a3b8' }} tickMargin={3} interval="preserveStartEnd" minTickGap={8}
+                dataKey="tanggal" tickFormatter={tick} tickLine={false} axisLine={false} height={18} tickSize={0}
+                tick={{ fontSize: 11, fill: '#64748b' }} tickMargin={5} interval="preserveStartEnd" minTickGap={24}
               />
               <Tooltip
                 labelFormatter={(label) => formatDate(String(label))}
@@ -79,8 +83,7 @@ export function LogTrendChart({ rows, kind }: { rows: LaporanRow[]; kind: keyof 
               />
               <Area
                 type="monotone" dataKey="qty" stroke={COLOR[kind]} strokeWidth={1.8}
-                fill={`url(#log-trend-${kind})`} dot={data.length <= 2 ? { r: 2.5, strokeWidth: 0, fill: COLOR[kind] } : false}
-                activeDot={{ r: 3 }} isAnimationActive={false}
+                fill={`url(#log-trend-${kind})`} dot={renderDot} activeDot={{ r: 3 }} isAnimationActive={false}
               >
                 <LabelList dataKey="qty" content={renderValue} />
               </Area>

@@ -83,22 +83,28 @@ test('ReceiveProof revokes displayed and late object URLs on cleanup', async () 
   const component = compile('../src/components/Production/ReceiveProof.tsx');
   const revoked: string[] = [];
   let cleanup: () => void = () => assert.fail('missing cleanup');
+  let previousPath: string | undefined;
   let preview: unknown = null;
-  const exports = {} as { ReceiveProof(props: { path: string }): { props: { href?: string } } };
+  const exports = {} as { ReceiveProof(props: { path: string }): { type: string; props: { children: { props: { children: { props: { src: string } }[] } }[] } } };
   vm.runInNewContext(component, { exports, URL: { revokeObjectURL: (url: string) => revoked.push(url) }, require(name: string) {
     if (name === 'react') return {
       useState: () => [preview, (next: unknown) => { preview = next; }],
-      useEffect: (effect: () => () => void) => { cleanup = effect(); },
+      useEffect: (effect: () => () => void, [path]: string[]) => { if (path !== previousPath) { previousPath = path; cleanup = effect(); } },
     };
-    if (name === 'react/jsx-runtime') return { jsx: (type: string, props: unknown) => ({ type, props }) };
+    const jsx = (type: string, props: unknown) => ({ type, props });
+    if (name === 'react/jsx-runtime') return { jsx, jsxs: jsx };
+    if (name.startsWith('@/components/ui/')) return new Proxy({}, { get: (_, key) => key });
     if (name === '@/services/receiveForm') return { receiveProofUrl: async (key: string) => `blob:${key}` };
     throw new Error(name);
   } });
   exports.ReceiveProof({ path: 'first' });
   await Promise.resolve();
+  const dialog = exports.ReceiveProof({ path: 'first' });
+  assert.equal(dialog.type, 'Dialog');
+  assert.equal(dialog.props.children[1].props.children[1].props.src, 'blob:first');
   cleanup();
   assert.deepEqual(revoked, ['blob:first']);
-  assert.equal(exports.ReceiveProof({ path: 'next' }).props.href, undefined);
+  assert.equal(exports.ReceiveProof({ path: 'next' }).type, 'span');
   cleanup();
   await Promise.resolve();
   assert.deepEqual(revoked, ['blob:first', 'blob:next']);

@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
-import { Columns3, Pin, PinOff } from 'lucide-react';
+import { Columns3, Pin } from 'lucide-react';
+import { ToolPopover } from '@/components/Table/ToolPopover';
+import { Checkbox } from '@/components/ui/checkbox';
 import { cn } from '@/lib/utils';
-import { T_TOOLBAR_BTN, T_TOOLBAR_BTN_IDLE, T_TOOLBAR_BTN_ACTIVE } from '@/lib/tableStyles';
 
 // ===== Pengaturan kolom: hide/show + freeze, berlaku untuk semua tabel =====
 // Hook `useColumnSettings` ada di '@/lib/columnSettings'; file ini hanya
@@ -43,123 +43,72 @@ export function ColumnSettingsButton({
   headerFrozen?: boolean;
   onToggleHeaderFrozen?: (value: boolean) => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const wrapRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener('mousedown', onDown);
-    return () => document.removeEventListener('mousedown', onDown);
-  }, [open]);
-
   const hiddenCount = fields.filter((f) => hidden.has(f.key)).length;
   const freezeOn = frozen !== undefined && onToggleFreeze !== undefined;
   const frozenCount = freezeOn ? fields.filter((f) => frozen.has(f.key)).length : 0;
   const visibleCount = fields.length - hiddenCount;
   const allFrozen = freezeOn && visibleCount > 0 && frozenCount === visibleCount;
 
-  // Satu-satunya tempat aturan "beku harus berurutan dari kiri" terlihat oleh
-  // user. Tanpa kalimat ini, mencentang kolom ke-5 lalu melihat kolom 1-4 ikut
-  // tercentang terbaca seperti bug, padahal itu justru yang menjaga urutan
-  // kolom tidak berubah di layar (lihat src/lib/columnFreeze.ts).
-  const showOrderHint = freezeOn && frozenCount > 0 && frozenCount < visibleCount;
+  const label = `Kolom${hiddenCount > 0 ? ` (${visibleCount}/${fields.length})` : ''}${frozenCount > 0 ? ` · ${frozenCount} beku` : ''}`;
 
   return (
-    <div className="relative" ref={wrapRef}>
-      <button onClick={() => setOpen(o => !o)} className={`${T_TOOLBAR_BTN} ${hiddenCount > 0 || frozenCount > 0 ? T_TOOLBAR_BTN_ACTIVE : T_TOOLBAR_BTN_IDLE}`} title="Atur kolom yang tampil & yang dibekukan">
-        <Columns3 className="w-3 h-3" /> Kolom{hiddenCount > 0 ? ` (${fields.length - hiddenCount}/${fields.length})` : ''}{frozenCount > 0 ? ` · ${frozenCount} beku` : ''}
-      </button>
-      {open && (
-        <div className="absolute right-0 top-full mt-1.5 z-[70] w-64 bg-white border border-gray-200 rounded-lg shadow-lg p-2">
-          <div className="flex items-center justify-between px-1.5 pb-1.5 border-b border-gray-100">
-            <p className="text-[11px] font-semibold text-slate-600">Tampilkan kolom</p>
-            {hiddenCount > 0 && (
-              <button onClick={() => { for (const f of fields) { if (hidden.has(f.key)) onToggle(f.key); } }} className="text-[10px] font-medium text-slate-400 hover:text-blue-600">Tampilkan semua</button>
-            )}
-          </div>
-
-          {/* Header beku: menempel di atas saat tabel digeser vertikal. Sudah
-              aktif sejak dulu (grid mengirim `headerSticky: true` tanpa syarat),
-              jadi kotaknya dibuka dalam keadaan tercentang. */}
-          {onToggleHeaderFrozen && (
-            <label className="flex items-center gap-2 px-1.5 py-1.5 mt-1 rounded hover:bg-gray-50 cursor-pointer border-b border-gray-100">
-              <input
-                type="checkbox"
-                checked={headerFrozen ?? true}
-                onChange={(e) => onToggleHeaderFrozen(e.target.checked)}
-                className="w-3.5 h-3.5 rounded align-middle border-input text-primary focus:ring-2 focus:ring-ring/40"
-              />
-              <span className="text-[12px] text-slate-700">Bekukan header</span>
-            </label>
-          )}
-
-          <div className="max-h-[300px] overflow-y-auto py-1">
-            {fields.map((f) => {
-              const isHidden = hidden.has(f.key);
-              const isFrozen = freezeOn && frozen.has(f.key);
-              return (
-                <div key={f.key} className="flex items-center gap-1 px-1.5 py-1 rounded hover:bg-gray-50">
-                  <label className="flex items-center gap-2 grow min-w-0 cursor-pointer">
-                    <input type="checkbox" checked={!isHidden} onChange={() => onToggle(f.key)} className={cn('w-3.5 h-3.5 rounded align-middle border-input text-primary focus:ring-2 focus:ring-ring/40')} />
-                    <span className={cn('text-[12px] truncate', isHidden ? 'text-slate-400' : 'text-slate-700')}>{f.label}</span>
-                  </label>
-                  {freezeOn && (
-                    <button
-                      onClick={() => onToggleFreeze(f.key)}
-                      // Kolom tersembunyi tidak dirender, jadi membekukannya tidak
-                      // ada artinya — dan kalau dibiarkan, kolom di sebelahnya
-                      // memakai offset yang terlalu kecil lalu saling menutupi.
-                      disabled={isHidden}
-                      className={cn(
-                        'shrink-0 w-6 h-6 rounded flex items-center justify-center transition-colors',
-                        isHidden
-                          ? 'text-slate-200 cursor-not-allowed'
-                          : isFrozen
-                            ? 'text-blue-600 bg-blue-50 hover:bg-blue-100'
-                            : 'text-slate-300 hover:text-slate-500 hover:bg-slate-100',
-                      )}
-                      title={
-                        isHidden
-                          ? `${f.label} sedang disembunyikan — tampilkan dulu untuk membekukannya`
-                          : isFrozen
-                            ? `Lepas beku ${f.label}`
-                            : `Bekukan ${f.label} (kolom di kirinya ikut beku)`
-                      }
-                    >
-                      {isFrozen ? <Pin className="w-3.5 h-3.5" /> : <PinOff className="w-3.5 h-3.5" />}
-                    </button>
+    <ToolPopover
+      icon={Columns3}
+      label={label}
+      title="Kolom"
+      align="end"
+      className="w-[min(272px,calc(100vw-24px))]"
+      // Kolom beku terlihat sendiri di tabel; yang perlu ditandai hanya kolom yang hilang.
+      active={hiddenCount > 0}
+      action={hiddenCount > 0 ? { label: 'Tampilkan semua', onClick: () => { for (const f of fields) if (hidden.has(f.key)) onToggle(f.key); } } : null}
+    >
+      {onToggleHeaderFrozen && (
+        <label className="mx-1.5 flex h-9 shrink-0 cursor-pointer items-center gap-2 rounded-md px-1.5 text-[13px] hover:bg-accent">
+          <Checkbox checked={headerFrozen ?? true} onCheckedChange={(next) => onToggleHeaderFrozen(next === true)} />
+          Bekukan header
+        </label>
+      )}
+      <div className="min-h-0 max-h-[300px] flex-1 overflow-y-auto overscroll-contain border-t px-1.5 py-1">
+        {fields.map((f) => {
+          const isHidden = hidden.has(f.key);
+          const isFrozen = freezeOn && frozen.has(f.key);
+          return (
+            <div key={f.key} className="flex h-9 items-center gap-1 rounded-md pl-1.5 pr-0.5 hover:bg-accent">
+              <label className="flex h-full min-w-0 grow cursor-pointer items-center gap-2">
+                <Checkbox checked={!isHidden} onCheckedChange={() => onToggle(f.key)} />
+                <span className={cn('truncate text-[13px]', isHidden && 'text-muted-foreground')}>{f.label}</span>
+              </label>
+              {freezeOn && (
+                <button
+                  type="button"
+                  onClick={() => onToggleFreeze(f.key)}
+                  aria-pressed={isFrozen}
+                  // Kolom tersembunyi tidak dirender, jadi membekukannya tidak
+                  // ada artinya — dan kalau dibiarkan, kolom di sebelahnya
+                  // memakai offset yang terlalu kecil lalu saling menutupi.
+                  disabled={isHidden}
+                  className={cn(
+                    'inline-flex size-8 shrink-0 items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-30',
+                    isFrozen ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
                   )}
-                </div>
-              );
-            })}
-          </div>
-
-          {freezeOn && (
-            <div className="px-1.5 pt-1.5 border-t border-gray-100">
-              {showOrderHint && (
-                <p className="text-[10px] text-slate-400 leading-snug mb-1">
-                  Kolom beku selalu berurutan dari kiri, supaya urutan kolom tidak berubah.
-                </p>
+                  // Kolom beku selalu berurutan dari kiri supaya urutan kolom
+                  // di layar tidak berubah (lihat src/lib/columnFreeze.ts).
+                  title={isFrozen ? `Lepas beku ${f.label}` : `Bekukan ${f.label} (kolom di kirinya ikut beku)`}
+                >
+                  {isFrozen ? <Pin className="size-3.5 fill-current" aria-hidden="true" /> : <Pin className="size-3.5" aria-hidden="true" />}
+                </button>
               )}
-              <button
-                onClick={onToggleFreezeAll}
-                disabled={visibleCount === 0}
-                className={cn(
-                  'text-[10px] font-medium',
-                  visibleCount === 0
-                    ? 'text-slate-300 cursor-not-allowed'
-                    : 'text-slate-400 hover:text-blue-600',
-                )}
-              >
-                {allFrozen ? 'Lepas semua beku' : 'Bekukan semua kolom'}
-              </button>
             </div>
-          )}
+          );
+        })}
+      </div>
+      {freezeOn && (
+        <div className="shrink-0 border-t p-1.5">
+          <button type="button" onClick={onToggleFreezeAll} disabled={visibleCount === 0} className="h-8 w-full rounded-md text-[12px] font-medium text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50">
+            {allFrozen ? 'Lepas semua beku' : 'Bekukan semua kolom'}
+          </button>
         </div>
       )}
-    </div>
+    </ToolPopover>
   );
 }

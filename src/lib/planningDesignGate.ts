@@ -14,6 +14,8 @@
 // Tipe di sini sengaja struktural agar tidak menarik modul React/komponen.
 // ---------------------------------------------------------------------------
 
+import { friendlyError } from './friendlyError.ts';
+
 export interface TailorDesignGateRow {
   namaPenjahit: string;
   productNote: string | null;
@@ -166,19 +168,19 @@ export function unqualifiedApprovalRows<T extends TailorDesignGateRow>(
   );
 }
 
-/** Pesan penolakan backend; kode guard dipertahankan agar mudah ditelusuri. */
+/** Pesan penolakan backend dalam kalimat yang bisa ditindaklanjuti. */
 export function describeDesignError(message: string): string {
   const raw = (message ?? '').trim();
   if (raw.includes('TAILOR_DESIGN_REQUIRED')) {
-    return '❌ Desain penjahit belum lolos tes — approval ditolak backend. (TAILOR_DESIGN_REQUIRED)';
+    return 'Desain penjahit ini belum lolos tes.';
   }
   if (raw.includes('TAILOR_ORDER_INVALID')) {
-    return '❌ PO tidak sesuai desain yang lolos untuk penjahit ini — approval ditolak backend. (TAILOR_ORDER_INVALID)';
+    return 'PO tidak sesuai desain yang lolos untuk penjahit ini.';
   }
   if (raw.includes('TAILOR_REAPPROVAL_REQUIRED')) {
-    return '❌ PO, bulan target, produk, kode client, atau penjahit berubah pada baris approved — simpan ulang sebagai draft lalu approve lagi. (TAILOR_REAPPROVAL_REQUIRED)';
+    return 'PO, bulan target, produk, kode client, atau penjahit berubah. Simpan sebagai draft lalu setujui lagi.';
   }
-  return `❌ Error: ${raw}`;
+  return friendlyError(raw);
 }
 
 /**

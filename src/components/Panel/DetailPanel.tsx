@@ -69,7 +69,7 @@ export function DetailPanel({ open, moduleId, row, isAddingNew, onClose, onSave,
       {/* Overlay */}
       <div
         aria-hidden="true"
-        className={`fixed inset-0 bg-slate-900/25 backdrop-blur-[2px] z-40 transition-opacity duration-300 ${
+        className={`fixed inset-0 bg-slate-900/25 backdrop-blur-[2px] z-40 transition-opacity duration-200 ${
           open ? 'opacity-100' : 'opacity-0 pointer-events-none'
         }`}
         onClick={onClose}
@@ -81,8 +81,8 @@ export function DetailPanel({ open, moduleId, row, isAddingNew, onClose, onSave,
         aria-labelledby="detail-panel-title"
         aria-hidden={!open}
         inert={!open}
-        className={`fixed top-0 right-0 w-[440px] h-screen bg-white shadow-[-8px_0_40px_rgba(0,0,0,0.08)] z-50 flex flex-col overflow-hidden transition-transform duration-300 ${
-          open ? 'translate-x-0' : 'translate-x-full'
+        className={`fixed top-0 right-0 w-[440px] max-w-full h-dvh bg-white shadow-[-8px_0_40px_rgba(0,0,0,0.08)] z-50 flex flex-col overflow-hidden transition-[transform,visibility] duration-200 ease-drawer ${
+          open ? 'visible translate-x-0' : 'invisible translate-x-full'
         }`}
         style={{ transitionTimingFunction: 'cubic-bezier(0.16, 1, 0.3, 1)' }}
       >
@@ -94,7 +94,7 @@ export function DetailPanel({ open, moduleId, row, isAddingNew, onClose, onSave,
             type="button"
             aria-label="Tutup panel"
             onClick={onClose}
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition-colors"
+            className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:bg-slate-100 hover:text-slate-600 transition-colors"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -391,7 +391,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   return (
     <div className="mb-6">
       <div className="flex items-center gap-3 mb-3">
-        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest whitespace-nowrap">{title}</span>
+        <span className="text-[11px] font-bold text-muted-foreground uppercase tracking-widest whitespace-nowrap">{title}</span>
         <span className="flex-1 h-px bg-gray-100" />
       </div>
       {children}
@@ -402,7 +402,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 function FormField({ label, required, children }: { label: string; required?: boolean; children: React.ReactNode }) {
   return (
     <div className="mb-3.5">
-      <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1.5">
+      <label className="mb-1.5 block text-[13px] font-medium text-foreground">
         {label}
         {required && <span className="sr-only"> (wajib diisi)</span>}
       </label>
@@ -412,7 +412,7 @@ function FormField({ label, required, children }: { label: string; required?: bo
 }
 
 function Hint({ children }: { children: string }) {
-  return <p className="mt-1 text-[11px] text-slate-400 leading-relaxed whitespace-pre-line">{children}</p>;
+  return <p className="mt-1 text-[11px] text-muted-foreground leading-relaxed whitespace-pre-line">{children}</p>;
 }
 
 function getModuleConfig(moduleId: ModuleId) {

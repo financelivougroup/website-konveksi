@@ -93,7 +93,7 @@ export function variantNumber(value: unknown): number | null {
 
 /** Angka tampil apa adanya (tanpa pemisah ribuan); null → "—". */
 export function formatVariantNumber(value: number | null): string {
-  return value === null ? '—' : String(value);
+  return value === null ? '—' : value.toLocaleString('id-ID');
 }
 
 /** Teks kolom (warna/size/brand) tampil apa adanya; null → "—". */

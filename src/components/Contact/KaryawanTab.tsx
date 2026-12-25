@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, useEffect, useMemo, useCallback, type ReactNode } from 'react';
+import { lazy, Suspense, useState, useMemo, type ReactNode } from 'react';
 import { Loader2, Plus, Search, Trash2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { PermanentDeleteDialog } from '@/components/Modals/PermanentDeleteDialog';
@@ -16,6 +16,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Skeleton } from '@/components/ui/skeleton';
 import {
   Select,
   SelectContent,
@@ -25,6 +26,10 @@ import {
 } from '@/components/ui/select';
 import { softBadgeClass, TABLE_TEMPLATE_WRAPPER } from '@/lib/tableStyles';
 import { DataTable } from '@/components/Table/DataTable';
+import { TableSkeleton } from '@/components/Table/TableSkeleton';
+import { LoadError } from '@/components/LoadError';
+import { useLoadedList } from '@/hooks/useLoadedList';
+import { notify, notifyDeleted } from '@/lib/notify';
 import { useClientPagination } from '@/hooks/useClientPagination';
 import { FilterButton, SortButton, ExportButton } from '@/components/Table/TableTools';
 import { ColumnSettingsButton } from '@/components/Table/ColumnSettings';
@@ -73,7 +78,7 @@ interface KaryawanForm {
 const EMPTY_FORM: KaryawanForm = { picPenjahit: '', posisi: '', status: 'Aktif', tanggalMulaiBekerja: '' };
 
 /** Sel kosong untuk nilai tanggal yang belum diisi (pola `ExpensePage.tsx`). */
-const EMPTY_CELL = <span className="text-gray-300">—</span>;
+const EMPTY_CELL = <span className="text-muted-foreground">—</span>;
 
 /**
  * Tab Karyawan di halaman Contact.
@@ -97,8 +102,7 @@ export function KaryawanTab({ tabs, access = 'full' }: { tabs?: ReactNode; acces
   const canDelete = canPermanentlyDelete(profile.role) && access === 'full';
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deleteIds, setDeleteIds] = useState<readonly string[]>([]);
-  const [items, setItems] = useState<RegisterPenjahitRow[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { items, setItems, loading, error: loadError, retry, refresh } = useLoadedList<RegisterPenjahitRow>(fetchAllKaryawan);
   const [search, setSearch] = useState('');
   const [selectedRows, setSelectedRows] = useState<Set<number>>(new Set());
   const [filters, setFilters] = useState<FilterRule[]>([]);
@@ -108,26 +112,6 @@ export function KaryawanTab({ tabs, access = 'full' }: { tabs?: ReactNode; acces
   const [editTarget, setEditTarget] = useState<RegisterPenjahitRow | null>(null);
   const [form, setForm] = useState<KaryawanForm>(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    const { data } = await fetchAllKaryawan();
-    setItems(data ?? []);
-    setLoading(false);
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    void fetchAllKaryawan().then(({ data }) => {
-      if (cancelled) return;
-      setItems(data ?? []);
-      setLoading(false);
-    });
-
-    return () => { cancelled = true; };
-  }, []);
 
   function openCreate() {
     if (!canManage) return;
@@ -153,12 +137,7 @@ export function KaryawanTab({ tabs, access = 'full' }: { tabs?: ReactNode; acces
   const isValid = form.picPenjahit.trim() && form.posisi && form.tanggalMulaiBekerja;
 
   async function handleSave() {
-    if (!canManage || saving) return;
-    if (!isValid) {
-      setMessage('❌ Lengkapi Nama Karyawan, Posisi, dan Tanggal Mulai Bekerja.');
-      setTimeout(() => setMessage(null), 3000);
-      return;
-    }
+    if (!canManage || saving || !isValid) return;
     setSaving(true);
     const payload = {
       picPenjahit: form.picPenjahit.trim(),
@@ -169,18 +148,18 @@ export function KaryawanTab({ tabs, access = 'full' }: { tabs?: ReactNode; acces
     if (editTarget) {
       const { error } = await updateKaryawan(editTarget.id, payload);
       if (error) {
-        setMessage(`❌ Error: ${error.message}`);
+        notify.error(error, 'Karyawan gagal disimpan.');
       } else {
-        setMessage(`✅ Karyawan "${form.picPenjahit}" berhasil diupdate!`);
+        notify.success(`${payload.picPenjahit} disimpan.`);
         setModalOpen(false);
-        refresh();
+        void refresh();
       }
     } else {
       const { data, error } = await createKaryawan(payload);
       if (error || !data) {
-        setMessage(`❌ Error: ${error?.message ?? 'Karyawan belum terverifikasi. Muat ulang sebelum mencoba lagi.'}`);
+        notify.error(error, 'Karyawan belum terverifikasi. Muat ulang sebelum mencoba lagi.');
       } else {
-        setMessage(`✅ Karyawan "${form.picPenjahit}" berhasil ditambahkan!`);
+        notify.success(`${payload.picPenjahit} ditambahkan.`);
         if (qrAdmin && eligibleForQr(data)) {
           setEditTarget(data);
           // Keep the new employee open for QR setup. Do not repeat the employee insert
@@ -188,12 +167,11 @@ export function KaryawanTab({ tabs, access = 'full' }: { tabs?: ReactNode; acces
           setItems(previous => [...previous.filter(item => item.id !== data.id), data]);
         } else {
           setModalOpen(false);
-          refresh();
+          void refresh();
         }
       }
     }
     setSaving(false);
-    setTimeout(() => setMessage(null), 3500);
   }
 
   const filtered = useMemo(() => {
@@ -216,7 +194,10 @@ export function KaryawanTab({ tabs, access = 'full' }: { tabs?: ReactNode; acces
   // Bentuk kolom untuk DataGrid (variant "plain"). Sel yang butuh badge
   // memakai `render` supaya tabel bersama tidak perlu tahu soal tone status.
   const karyawanColumns = useMemo(() => [
-    { key: 'picPenjahit', label: 'Nama Karyawan', width: '215px' },
+    {
+      key: 'picPenjahit', label: 'Nama Karyawan', width: '215px',
+      render: (row: Record<string, unknown>) => <span className="block truncate" title={row.picPenjahit as string}>{row.picPenjahit as string}</span>,
+    },
     {
       key: 'posisi', label: 'Posisi', width: '130px',
       render: (row: Record<string, unknown>) => {
@@ -254,11 +235,10 @@ export function KaryawanTab({ tabs, access = 'full' }: { tabs?: ReactNode; acces
   // "Select all" is owned by the grid now — it toggles every visible row and
   // replays the difference through `handleToggleRow`.
   const handleToggleRow = (id: number) => setSelectedRows(prev => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  const handleImport = () => { if (!canManage) return; if (selectedRows.size === 0) { alert('Pilih minimal 1!'); return; } alert(`✅ ${selectedRows.size} karyawan di-import`); setSelectedRows(new Set()); };
   const handleExport = () => {
     const esc = (v: string | number | null | undefined) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const header = ['Nama Karyawan', 'Posisi', 'Tanggal Mulai Bekerja', 'Status'];
-    const lines = filtered.map((r) => [r.picPenjahit, r.posisi ?? '', r.tanggalMulaiBekerja, r.status].map(esc).join(','));
+    const lines = rows.map((r) => [r.picPenjahit, r.posisi ?? '', r.tanggalMulaiBekerja, r.status].map(esc).join(','));
     const csv = '﻿' + [header.map(esc).join(','), ...lines].join('\r\n'); // BOM for Excel UTF-8
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
     const a = document.createElement('a');
@@ -280,62 +260,40 @@ export function KaryawanTab({ tabs, access = 'full' }: { tabs?: ReactNode; acces
     setSelectedRows(new Set());
     setDeleteDialogOpen(false);
     await refresh();
-    setMessage(`${result.deletedIds.length} karyawan dihapus permanen.${result.cleanupPending > 0 || result.cleanupError ? ' Pembersihan media masih tertunda; periksa status pembersihan.' : ''}`);
+    notifyDeleted(result, 'karyawan');
   };
-
-  if (loading) {
-    return (
-      <>
-        <div className="px-6 pt-3">{tabs}</div>
-        <div className="flex-1 flex items-center justify-center">
-          <p className="text-slate-400 text-sm">Loading Karyawan...</p>
-        </div>
-      </>
-    );
-  }
 
   const setField = (k: keyof KaryawanForm, v: string) => setForm((f) => ({ ...f, [k]: v }));
 
   return (
     <>
-      <div className="px-6 pt-3 pb-0">
-        <div className="flex items-center justify-between gap-2 mb-4">
-          {tabs}
-          <div className="ml-auto flex items-center gap-2.5">
-            {canManage && (
-              <button onClick={openCreate} className="h-8 px-3.5 text-[12px] font-medium bg-primary text-white rounded-lg hover:bg-primary/90 hover:shadow-md hover:shadow-slate-300 transition-all flex items-center gap-2">
-                <Plus className="w-3.5 h-3.5" /> Add
-              </button>
-            )}
-          </div>
-        </div>
-        {message && <div className="mb-3 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-[12px] text-blue-700">{message}</div>}
+      <div className="flex shrink-0 items-center justify-between gap-2 px-3 pt-2">
+        {tabs}
+        {canManage && <Button size="sm" onClick={openCreate}><Plus />Add</Button>}
       </div>
 
       <div className="flex flex-col flex-1 min-h-0 px-3 pt-2 pb-5 overflow-hidden">
-        <div className="flex items-center gap-2 mb-3">
-          <div className="relative flex-1 max-w-xs">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
+        <div className="flex flex-wrap items-center gap-2 mb-3">
+          <div className="relative w-full min-w-0 md:flex-1 md:max-w-xs">
+            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
             <input type="text" placeholder="Cari nama karyawan..." value={search} onChange={e => setSearch(e.target.value)} className="w-full h-8 pl-8 pr-3 text-[12px] border border-gray-200 rounded-lg outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-200" />
           </div>
           <FilterButton fields={KARYAWAN_FIELDS} value={filters} onChange={setFilters} />
           <SortButton fields={KARYAWAN_FIELDS} value={sorts} onChange={setSorts} />
           <ColumnSettingsButton fields={KARYAWAN_FIELDS} hidden={hiddenCols} onToggle={toggleCol} frozen={frozenCols} onToggleFreeze={toggleFreezeCol} onToggleFreezeAll={toggleFreezeAllCols} headerFrozen={headerFrozen} onToggleHeaderFrozen={setHeaderFrozen} />
           <ExportButton onClick={handleExport} />
-          {canManage && <button onClick={handleImport} className={cn('h-8 px-2.5 text-[11px] rounded-lg flex items-center gap-1.5 font-medium transition-colors', selectedRows.size > 0 ? 'bg-primary text-white hover:bg-primary/90' : 'border border-gray-200 text-slate-400')}>📥 Import ({selectedRows.size})</button>}
           {canDelete && selectedRows.size > 0 && (
             <Button onClick={handleBulkDelete} variant="destructive" size="sm">
-              <Trash2 className="w-3 h-3" /> Delete ({selectedRows.size})
+              <Trash2 /> Hapus ({selectedRows.size})
             </Button>
           )}
-          <span className="text-[11px] text-slate-400 ml-auto">{rows.length} karyawan</span>
         </div>
 
-        <div className={TABLE_TEMPLATE_WRAPPER}>
+        {loading ? <TableSkeleton columns={5} /> : loadError ? <LoadError error={loadError} onRetry={retry} /> : <div className={TABLE_TEMPLATE_WRAPPER}>
           <DataTable
             variant="plain"
             fillTemplate
-                fillHeight
+            fillHeight
             columns={karyawanColumns}
             data={pagination.pageRows as unknown as Record<string, unknown>[]}
             selectedRows={selectedRows}
@@ -349,13 +307,9 @@ export function KaryawanTab({ tabs, access = 'full' }: { tabs?: ReactNode; acces
             pageSize={pagination.pageSize}
             onPageChange={pagination.setPage}
             onPageSizeChange={pagination.onPageSizeChange}
-            emptyMessage={
-              <div className="py-10 text-center text-[13px] text-gray-400">
-                {filtered.length === 0 ? 'Belum ada karyawan terdaftar' : 'Tidak ada hasil yang cocok dengan filter'}
-              </div>
-            }
+            emptyMessage={items.length === 0 ? 'Belum ada karyawan' : 'Tidak ada yang cocok'}
           />
-        </div>
+        </div>}
       </div>
 
       {canDelete && (
@@ -375,9 +329,9 @@ export function KaryawanTab({ tabs, access = 'full' }: { tabs?: ReactNode; acces
           if (!open) setEditTarget(null);
         }}
       >
-        <DialogContent data-qr-admin-light={qrVisible || undefined} className={cn("sm:max-w-[480px]", qrVisible && "max-h-[90dvh] overflow-y-auto text-foreground")}>
+        <DialogContent data-qr-admin-light={qrVisible || undefined} className={cn("flex max-h-[90dvh] flex-col p-4 sm:max-w-[480px] sm:p-6", qrVisible && "text-foreground")}>
           <DialogHeader>
-            <DialogTitle className="text-[14px]">
+            <DialogTitle>
               {editTarget ? 'Edit Karyawan' : 'Tambah Karyawan Baru'}
             </DialogTitle>
             <DialogDescription className="sr-only">
@@ -385,27 +339,27 @@ export function KaryawanTab({ tabs, access = 'full' }: { tabs?: ReactNode; acces
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-3.5 py-1">
+          <div className="relative -mx-4 min-h-0 flex-1 space-y-3.5 overflow-y-auto px-4 py-1 sm:-mx-6 sm:px-6">
             <div className="space-y-1.5">
-              <Label htmlFor="karyawan-nama" className="text-[12px]">
+              <Label htmlFor="karyawan-nama">
                 Nama karyawan
               </Label>
               <Input
                 id="karyawan-nama"
                 value={form.picPenjahit}
                 onChange={(event) => setField('picPenjahit', event.target.value)}
-                placeholder="e.g. Budi Santoso"
+                placeholder="Contoh: Budi Santoso"
                 className="h-9 text-[13px]"
               />
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="karyawan-posisi" className="text-[12px]">
+              <Label htmlFor="karyawan-posisi">
                 Posisi
               </Label>
               <Select value={form.posisi} onValueChange={(value) => setField('posisi', value)}>
                 <SelectTrigger id="karyawan-posisi" className="h-9 text-[13px]">
-                  <SelectValue placeholder="— Pilih Posisi —" />
+                  <SelectValue placeholder="Pilih posisi" />
                 </SelectTrigger>
                 <SelectContent data-qr-admin-light={qrVisible || undefined}>
                   {POSISI_OPTIONS.map((option) => (
@@ -418,7 +372,7 @@ export function KaryawanTab({ tabs, access = 'full' }: { tabs?: ReactNode; acces
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="karyawan-tanggal-mulai" className="text-[12px]">
+              <Label htmlFor="karyawan-tanggal-mulai">
                 Tanggal mulai bekerja
               </Label>
               {/* Tanpa `maxDate`: tanggal masa depan boleh dipilih, sesuai
@@ -428,12 +382,12 @@ export function KaryawanTab({ tabs, access = 'full' }: { tabs?: ReactNode; acces
                 value={form.tanggalMulaiBekerja}
                 onChange={(value) => setField('tanggalMulaiBekerja', value)}
                 popoverClassName={qrVisible ? 'qr-admin-light' : undefined}
-                placeholder="— Pilih Tanggal —"
+                placeholder="Pilih tanggal"
               />
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="karyawan-status" className="text-[12px]">Status</Label>
+              <Label htmlFor="karyawan-status">Status</Label>
               <Select value={form.status} onValueChange={(value) => setField('status', value)}>
                 <SelectTrigger id="karyawan-status" className="h-9 text-[13px]">
                   <SelectValue />
@@ -447,17 +401,17 @@ export function KaryawanTab({ tabs, access = 'full' }: { tabs?: ReactNode; acces
                 </SelectContent>
               </Select>
             </div>
-          </div>
 
-          {qrVisible && eligibleForQr(form) && (!qrAdmin || (editTarget && eligibleForQr(editTarget))
-            ? <Suspense fallback={<p role="status" className="text-xs">Memuat label penjahit…</p>}><QrTailorAdmin key={editTarget?.id} tailorId={qrAdmin ? editTarget?.id : undefined} /></Suspense>
-            : <p className="text-xs text-muted-foreground">Simpan karyawan dahulu untuk memilih avatar dan membuat kode penjahit otomatis.</p>)}
+            {qrVisible && eligibleForQr(form) && (!qrAdmin || (editTarget && eligibleForQr(editTarget))
+              ? <Suspense fallback={<Skeleton className="h-20 w-full rounded-lg" />}><QrTailorAdmin key={editTarget?.id} tailorId={qrAdmin ? editTarget?.id : undefined} /></Suspense>
+              : <p className="text-xs text-muted-foreground">Simpan dulu untuk memilih avatar.</p>)}
+          </div>
 
           <DialogFooter>
             <Button
               type="button"
               variant="outline"
-              className="h-8 text-[12px]"
+              size="sm"
               onClick={() => setModalOpen(false)}
               disabled={saving}
             >
@@ -465,11 +419,11 @@ export function KaryawanTab({ tabs, access = 'full' }: { tabs?: ReactNode; acces
             </Button>
             <Button
               type="button"
-              className="h-8 text-[12px]"
+              size="sm"
               onClick={() => void handleSave()}
               disabled={!isValid || saving}
             >
-              {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Simpan
+              {saving && <Loader2 className="animate-spin" />}Simpan
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
-import { MobilePageTitle } from '@/components/Layout/MobilePageTitle';
-import { Loader2 } from 'lucide-react';
-import { Alert, AlertDescription } from '@/components/ui/alert';
+import { PageHeader } from '@/components/Layout/PageHeader';
+import { Link2, Search } from 'lucide-react';
+import { LoadError } from '@/components/LoadError';
+import { TableSkeleton } from '@/components/Table/TableSkeleton';
+import { copyText } from '@/lib/copyText';
+import { notify } from '@/lib/notify';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -20,9 +22,11 @@ import PublicReceiveForm from './PublicReceiveForm';
 export default function ReceiveBarangPage({ initialOrderId = null, readOnly = false }: { readOnly?: boolean; initialOrderId?: string | null } = {}) {
   const [queue, setQueue] = useState<ReceiveFormData[]>([]);
   const [loading, setLoading] = useState(true);
+  /** Sudah pernah terbaca: muat ulang memperbarui isi di tempat, tidak kembali ke kerangka. */
+  const [loaded, setLoaded] = useState(false);
+  const firstLoad = loading && !loaded;
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
-  const [notice, setNotice] = useState<string | null>(null);
   const { profile } = useAuth();
   const canWrite = !readOnly && ['owner', 'finance', 'inventory'].includes(profile.role);
   const [entry, setEntry] = useState<ReceiveFormData | null>(null);
@@ -37,6 +41,7 @@ export default function ReceiveBarangPage({ initialOrderId = null, readOnly = fa
       const [entries, receipts] = await Promise.all([fetchReceiveQueue(), fetchReceiptHistory()]);
       setHistory(receipts);
       setQueue(entries);
+      setLoaded(true);
       if (initialOrderId && entries.some(entry => entry.order.id === initialOrderId)) setHistoryOrder(initialOrderId);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Daftar order belum dapat dimuat.');
@@ -50,14 +55,13 @@ export default function ReceiveBarangPage({ initialOrderId = null, readOnly = fa
 
   const openEntry = useCallback(async (orderId: string) => {
     setOpening(orderId);
-    setError(null);
     try {
       // Form gudang selalu memuat data segar: karyawan aktif, PIC dan tanggal tersimpan.
       const stage = await fetchReceiveStage(orderId);
       if (stage.order.stage !== 'RECEIVE') { await load(); return; }
       setEntry(stage);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Penerimaan order tidak dapat dimuat.');
+      notify.error(failure, 'Penerimaan order tidak dapat dibuka.');
     } finally { setOpening(null); }
   }, [load]);
 
@@ -106,7 +110,6 @@ export default function ReceiveBarangPage({ initialOrderId = null, readOnly = fa
   function selectOrder(orderId: string) {
     receipts.setPage(1);
     setHistoryOrder(orderId);
-    setNotice(null);
     // Baris antrean langsung membuka riwayat order tersebut.
     document.getElementById('receive-history')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
@@ -116,10 +119,8 @@ export default function ReceiveBarangPage({ initialOrderId = null, readOnly = fa
   const receipts = useClientPagination(historyRows);
   async function copyWarehouseLink() {
     const url = `${window.location.origin}/terima`;
-    try {
-      await navigator.clipboard.writeText(url);
-      setNotice('Link gudang disalin.');
-    } catch { setNotice(url); }
+    if (await copyText(url)) notify.success('Link gudang disalin.');
+    else notify.info(url);
   }
 
   if (entry) return <PublicReceiveForm key={entry.order.id} entry={entry} onBack={() => {
@@ -127,40 +128,31 @@ export default function ReceiveBarangPage({ initialOrderId = null, readOnly = fa
   }} />;
 
   return (
-    <div className="min-h-full min-w-0 shrink-0 space-y-5 px-4 pb-6 pt-3 md:px-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-[17px] font-semibold tracking-tight"><MobilePageTitle>Inbound · Penerimaan Material</MobilePageTitle></h1>
-        </div>
-        <Button variant="outline" size="sm" className="ml-auto" onClick={() => void copyWarehouseLink()}>Salin link gudang</Button>
-        <ActivityLogButton />
-      </div>
-
-      {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
+    <div className="min-h-full min-w-0 shrink-0 space-y-4 px-3 pb-6 pt-3">
+      <PageHeader title="Inbound · Receive Material">
+        <Button variant="outline" size="sm" onClick={() => void copyWarehouseLink()}><Link2 />Salin link gudang</Button>
+      </PageHeader>
 
       <Card className="min-w-0 overflow-hidden shadow-none">
-        <CardHeader className="pb-4">
+        <CardHeader className="px-3 pb-4">
           <div className="flex flex-wrap items-center gap-3">
-            <CardTitle className="text-base">Antrean Receive</CardTitle>
-            <Badge variant="secondary">{queue.length} order</Badge>
+            <CardTitle className="text-[14px]">Antrean Receive</CardTitle>
+            <Badge variant="secondary" className={firstLoad ? 'invisible' : undefined}>{queue.length} order</Badge>
           </div>
         </CardHeader>
         <CardContent className="min-w-0 space-y-3 px-3">
-          <div className="max-w-md">
-            <label htmlFor="receive-barang-search" className="mb-2 block text-sm font-medium">Cari order</label>
+          <div className="relative w-full md:max-w-xs">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
             <Input
               id="receive-barang-search"
-              placeholder="Kode produksi, client, atau produk…"
+              aria-label="Cari order"
+              className="h-8 pl-8 text-[12px]"
+              placeholder="Cari kode, client, atau produk"
               value={search}
               onChange={event => { setSearch(event.target.value); pagination.setPage(1); }}
             />
           </div>
-          {notice && <p role="status" className="mb-2 text-[12px] text-emerald-700">{notice}</p>}
-          {loading ? (
-            <div role="status" className="py-10 text-center text-[13px] text-muted-foreground">
-              <Loader2 className="mr-2 inline h-3.5 w-3.5 animate-spin" /> Memuat order tahap Receive…
-            </div>
-          ) : (
+          {error ? <LoadError error={error} onRetry={() => void load()} /> : firstLoad ? <TableSkeleton columns={6} rows={5} /> : (
             <div className={TABLE_TEMPLATE_WRAPPER}>
             <DataTable
               variant="plain"
@@ -182,8 +174,8 @@ export default function ReceiveBarangPage({ initialOrderId = null, readOnly = fa
         </CardContent>
       </Card>
 
-      <Card id="receive-history">
-        <CardHeader className="pb-2">
+      {!error && !firstLoad && <Card id="receive-history">
+        <CardHeader className="px-3 pb-2">
           <CardTitle className="text-[14px]">Riwayat Inbound</CardTitle>
           {historyOrder && <div className="mt-1 flex items-center gap-2 text-[11px] text-muted-foreground">
             <span>Menampilkan order {queue.find(item => item.order.id === historyOrder)?.order.productionCode || historyOrder}</span>
@@ -207,26 +199,26 @@ export default function ReceiveBarangPage({ initialOrderId = null, readOnly = fa
               </TableRow></TableHeader>
               <TableBody>
                 {historyRows.length === 0 && <TableRow className="border-b border-[#F0F0F0] bg-[#FFFFFF] dark:border-border dark:bg-card hover:bg-[#F2F4F7] dark:hover:bg-muted"><TableCell colSpan={10} className="px-3 py-2 text-center text-[12px] font-normal text-neutral-950 dark:text-foreground">
-                  Belum ada penerimaan tersimpan. Catat lewat form atau pilih order di antrean.
+                  Belum ada penerimaan
                 </TableCell></TableRow>}
                 {receipts.pageRows.map((line, index) => <TableRow key={`${line.orderId}-${line.material}-${index}`} className={index % 2 === 1 ? 'border-b border-[#F0F0F0] bg-[#F9FAFA] dark:border-border dark:bg-muted/40 hover:bg-[#F2F4F7] dark:hover:bg-muted' : 'border-b border-[#F0F0F0] bg-[#FFFFFF] dark:border-border dark:bg-card hover:bg-[#F2F4F7] dark:hover:bg-muted'}>
                   <TableCell className="px-3 py-2 text-[12px] font-normal text-neutral-950 tabular-nums dark:text-foreground">{formatReceiveDate(line.date ?? (line.updatedAt ? line.updatedAt.slice(0, 10) : null))}</TableCell>
-                  <TableCell className="px-3 py-2 text-[12px] font-normal text-neutral-950 dark:text-foreground">{line.receiptNo || '—'}</TableCell>
-                  <TableCell className="px-3 py-2 text-[12px] font-normal text-neutral-950 dark:text-foreground">{line.productionCode || '—'}</TableCell>
-                  <TableCell className="px-3 py-2 text-[12px] font-normal text-neutral-950 dark:text-foreground">{line.brand || '—'}</TableCell>
-                  <TableCell className="px-3 py-2 text-[12px] font-normal text-neutral-950 dark:text-foreground">{line.product || '—'}</TableCell>
-                  <TableCell className="px-3 py-2 text-[12px] font-normal text-neutral-950 dark:text-foreground">{line.material}</TableCell>
+                  <TableCell className="whitespace-nowrap px-3 py-2 text-[12px] font-normal text-neutral-950 dark:text-foreground">{line.receiptNo || '—'}</TableCell>
+                  <TableCell className="whitespace-nowrap px-3 py-2 text-[12px] font-normal text-neutral-950 dark:text-foreground">{line.productionCode || '—'}</TableCell>
+                  <TableCell className="whitespace-nowrap px-3 py-2 text-[12px] font-normal text-neutral-950 dark:text-foreground">{line.brand || '—'}</TableCell>
+                  <TableCell className="whitespace-nowrap px-3 py-2 text-[12px] font-normal text-neutral-950 dark:text-foreground">{line.product || '—'}</TableCell>
+                  <TableCell className="whitespace-nowrap px-3 py-2 text-[12px] font-normal text-neutral-950 dark:text-foreground">{line.material}</TableCell>
                   <TableCell className="px-3 py-2 text-right text-[12px] font-normal text-neutral-950 tabular-nums dark:text-foreground">{line.qty.toLocaleString('id-ID', { maximumFractionDigits: 15 })}</TableCell>
                   <TableCell className="px-3 py-2 text-[12px] font-normal text-neutral-950 dark:text-foreground">{line.unit}</TableCell>
                   <TableCell className="px-3 py-2">{line.photoPath ? <ReceiveProof path={line.photoPath} /> : <span className="text-[11px] text-muted-foreground">—</span>}</TableCell>
-                  <TableCell className="px-3 py-2 text-[12px] font-normal text-neutral-950 dark:text-foreground">{line.picId || '—'}</TableCell>
+                  <TableCell className="whitespace-nowrap px-3 py-2 text-[12px] font-normal text-neutral-950 dark:text-foreground">{line.picName || line.picId || '—'}</TableCell>
                 </TableRow>)}
               </TableBody>
             </Table>
           </div>
           <PageFooter page={receipts.page} pageSize={receipts.pageSize} total={historyRows.length} onPageChange={receipts.setPage} onPageSizeChange={receipts.onPageSizeChange} />
         </CardContent>
-      </Card>
+      </Card>}
     </div>
   );
 }

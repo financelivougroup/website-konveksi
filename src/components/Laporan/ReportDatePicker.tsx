@@ -23,7 +23,7 @@ export function ReportDatePicker({ value, label, options, weekly, onChange }: {
   const last = options[0]?.value ?? value;
   return <Popover open={open} onOpenChange={next => { setYear(active.getFullYear()); setOpen(next); }}>
     <PopoverTrigger asChild>
-      <Button type="button" variant="outline" className="h-10 rounded-full bg-card border-0 px-4 text-xs font-medium gap-2" disabled={!options.length}>
+      <Button type="button" variant="outline" size="sm" className="gap-2 px-3 text-[12px] font-medium shadow-none" disabled={!options.length}>
         <CalendarDays className="size-4" />{label || 'Pilih tanggal'}
       </Button>
     </PopoverTrigger>

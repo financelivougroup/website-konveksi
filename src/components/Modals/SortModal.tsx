@@ -42,12 +42,12 @@ export function SortModal({ open, onClose, columns, sorts, onUpdate, onApply }: 
     <Dialog open={open} onOpenChange={onClose}>
       <DialogContent className="sm:max-w-[600px]">
         <DialogHeader>
-          <DialogTitle className="text-base font-semibold text-slate-800">Sort</DialogTitle>
+          <DialogTitle>Sort</DialogTitle>
         </DialogHeader>
 
         <div className="space-y-2 py-4">
           {sorts.length === 0 ? (
-            <p className="text-sm text-slate-400">No sorts applied. Click "Add Sort" to start.</p>
+            <p className="text-sm text-muted-foreground">No sorts applied. Click "Add Sort" to start.</p>
           ) : (
             sorts.map((s, i) => (
               <div key={i} className="flex items-center gap-2 p-2.5 bg-slate-50 rounded-lg border border-slate-100">
@@ -69,7 +69,7 @@ export function SortModal({ open, onClose, columns, sorts, onUpdate, onApply }: 
                 >
                   {s.dir === 'asc' ? <ArrowUp className="w-3.5 h-3.5" /> : <ArrowDown className="w-3.5 h-3.5" />}
                 </button>
-                <button onClick={() => removeSort(i)} className="w-7 h-7 rounded-md flex items-center justify-center text-slate-400 hover:text-rose-500 hover:bg-rose-50 transition-colors flex-shrink-0">
+                <button onClick={() => removeSort(i)} className="w-7 h-7 rounded-md flex items-center justify-center text-muted-foreground hover:text-rose-500 hover:bg-rose-50 transition-colors flex-shrink-0">
                   <X className="w-3.5 h-3.5" />
                 </button>
               </div>

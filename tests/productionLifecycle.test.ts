@@ -7,6 +7,7 @@ import * as jsxRuntime from 'react/jsx-runtime';
 import * as productionLifecycle from '../src/lib/productionLifecycle.ts';
 import * as legacyLifecycle from '../src/lib/kanbanLifecycle.ts';
 import { productionLifecycleSteps, canViewProductionLifecycleStep, resolveProductionLifecycleStage } from '../src/lib/productionLifecycle.ts';
+import { loadStepTrail } from './stepTrailHarness.ts';
 
 interface Element { type: unknown; props: Record<string, unknown> }
 function elements(node: unknown): Element[] {
@@ -22,9 +23,7 @@ function renderStepper(props: Record<string, unknown>): Element[] {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   }).outputText, { exports, require: (name: string) => {
     if (name === 'react/jsx-runtime') return jsxRuntime;
-    if (name === 'lucide-react') return { Check: 'Check', LockKeyhole: 'LockKeyhole' };
-    if (name === '@/components/ui/button') return { Button: 'Button' };
-    if (name === '@/lib/utils') return { cn: (...values: unknown[]) => values.filter(Boolean).join(' ') };
+    if (name === '@/components/StepTrail') return { StepTrail: loadStepTrail() };
     if (name === '@/lib/productionLifecycle') return productionLifecycle;
     if (name === '@/lib/kanbanLifecycle') return legacyLifecycle;
     if (name === '@/lib/stageEditing') return { EDIT_ANY_STAGE: true };

@@ -7,6 +7,8 @@
     /* Satu keluarga font untuk seluruh aplikasi (Inter, Google Fonts). */
     --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     --font-heading: var(--font-sans);
+    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+    --dialog-scale: 0.97;
     --background: 0 0% 100%;
     --foreground: 240 10% 3.9%;
     --card: 0 0% 100%;
@@ -18,10 +20,11 @@
     --secondary: 240 4.8% 95.9%;
     --secondary-foreground: 240 5.9% 10%;
     --muted: 240 4.8% 95.9%;
-    --muted-foreground: 240 3.8% 46.1%;
+    --muted-foreground: 240 4.4% 40%;
     --accent: 240 4.8% 95.9%;
     --accent-foreground: 240 5.9% 10%;
-    --destructive: 0 84.2% 60.2%;
+    /* Teks putih di atasnya, dan teks merah di atas putih, sama-sama 4,8:1. */
+    --destructive: 0 72% 51%;
     --destructive-foreground: 0 0% 98%;
     --border: 240 5.9% 90%;
     --input: 240 5.9% 90%;
@@ -154,9 +157,67 @@
   * {
     @apply border-border;
   }
+  html {
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+  }
+  /* Isian tersembunyi (sr-only, select asli milik Radix) diposisikan absolute.
+     Tanpa acuan di wadah gulirnya, tingginya ikut dihitung dialog dan isi
+     dialog bisa tergeser ke ruang kosong. */
+  :where([role="dialog"], [role="alertdialog"]) :where(.overflow-y-auto, .overflow-auto) {
+    position: relative;
+  }
+  /* Dashboard punya area gulir sendiri; tarikan di ujungnya jangan memicu
+     muat ulang halaman. Halaman publik tetap bisa ditarik untuk memuat ulang. */
+  html:has([data-workspace]),
+  body:has([data-workspace]) {
+    overscroll-behavior: none;
+  }
   body {
     @apply bg-background text-foreground;
     font-family: var(--font-sans);
+  }
+  /* Popover, menu, dan tooltip Radix memakai kurva masuk yang sama. */
+  [data-state] {
+    animation-timing-function: var(--ease-out);
+  }
+  button,
+  a,
+  summary,
+  [role="button"],
+  [role="tab"] {
+    touch-action: manipulation;
+  }
+  button,
+  [role="button"],
+  [role="tab"] {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+    transition: scale 160ms var(--ease-out);
+  }
+  /* Reaksi tekan untuk semua tombol. `scale` dipisah dari `transform` supaya
+     tidak menggeser tombol yang posisinya diatur lewat `transform`.
+     Tambahkan data-press="none" untuk mematikannya. */
+  :is(button, [role="button"]):active:not(
+      :disabled,
+      [aria-disabled="true"],
+      [role="combobox"],
+      [aria-roledescription="draggable"],
+      [aria-roledescription="sortable"],
+      [data-press="none"]
+    ) {
+    scale: 0.97;
+  }
+  :is(button, [role="button"]).w-full:active:not(
+      :disabled,
+      [aria-disabled="true"],
+      [role="combobox"],
+      [aria-roledescription="draggable"],
+      [aria-roledescription="sortable"],
+      [data-press="none"]
+    ) {
+    scale: 0.985;
   }
   h1, h2, h3, h4, h5, h6 {
     font-family: var(--font-heading);
@@ -226,16 +287,18 @@
 
 /* Form Inputs */
 .form-input {
-  @apply w-full h-9 px-3 text-[13px] border border-gray-200 rounded-lg outline-none transition-all bg-white dark:border-input dark:bg-card dark:text-foreground;
+  @apply w-full h-9 px-3 text-[13px] border border-gray-200 rounded-lg outline-none transition-[border-color,box-shadow] bg-white dark:border-input dark:bg-card dark:text-foreground;
   font-family: inherit;
 }
 .form-input:focus {
   @apply border-slate-400;
   box-shadow: 0 0 0 3px rgba(100, 116, 139, 0.12);
 }
+/* Isian terkunci tetap putih dengan garis yang jelas, bukan abu-abu. */
 .form-input.readonly,
 .form-input:disabled {
-  @apply bg-slate-50 text-slate-400 cursor-not-allowed border-gray-100 dark:bg-muted dark:text-muted-foreground dark:border-border;
+  @apply bg-white text-slate-900 opacity-100 cursor-not-allowed border-slate-300 dark:bg-card dark:text-foreground dark:border-border;
+  -webkit-text-fill-color: currentColor;
 }
 select.form-input {
   @apply appearance-none;
@@ -262,6 +325,11 @@ select.form-input {
 }
 
 /* Animations */
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+}
 @keyframes slideIn {
   from {
     transform: translateX(100%);
@@ -283,10 +351,25 @@ select.form-input {
   }
 }
 .animate-slideIn {
-  animation: slideIn 0.3s ease-out;
+  animation: slideIn 200ms var(--ease-out);
 }
 .animate-scaleIn {
-  animation: scaleIn 0.2s ease-out;
+  animation: scaleIn 200ms var(--ease-out);
+}
+
+/* iPhone memperbesar halaman kalau teks isian di bawah 16px. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"], [type="hidden"]),
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+
+  /* Dropdown dan nilai terkunci di form ikut membesar supaya tidak timpang di sebelah isian 16px. */
+  [data-slot="dialog-content"] button[role="combobox"],
+  [data-slot="dialog-content"] [data-form-value] {
+    font-size: 14px;
+  }
 }
 
 /* Global scrollbar */
@@ -395,11 +478,35 @@ select.form-input {
   }
 }
 
+/* Mode kurangi gerakan: yang berpindah dan membesar dihilangkan, yang memudar
+   dan berganti warna tetap ada supaya perubahan masih terbaca. */
 @media (prefers-reduced-motion: reduce) {
+  :root {
+    --dialog-scale: 1;
+  }
   *,
   *::before,
   *::after {
-    animation-duration: 0.001ms !important;
-    transition-duration: 0.001ms !important;
+    --tw-enter-translate-x: 0px !important;
+    --tw-enter-translate-y: 0px !important;
+    --tw-enter-scale: 1 !important;
+    --tw-exit-translate-x: 0px !important;
+    --tw-exit-translate-y: 0px !important;
+    --tw-exit-scale: 1 !important;
+    scroll-behavior: auto !important;
+  }
+  .transition,
+  .transition-all,
+  .transition-transform,
+  .transition-\[width\],
+  .transition-\[width\,height\] {
+    transition-property: color, background-color, border-color, box-shadow, opacity !important;
+  }
+  :is(button, [role="button"]):active {
+    scale: none !important;
+  }
+  .animate-slideIn,
+  .animate-scaleIn {
+    animation-name: fadeIn;
   }
 }

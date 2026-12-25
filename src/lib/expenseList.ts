@@ -45,6 +45,11 @@ export function requestFields(approval: ExpenseApproval) {
   };
 }
 
+/** Baris impor Excel tidak punya PIC; kolomnya berisi penanda impor, bukan nama orang. */
+export function shownPic(pic: string): string {
+  return pic === 'excel-import' ? '' : pic;
+}
+
 // Requests have string keys and cannot be passed to ledger-only APIs.
 export function expenseList(entries: ExpenseEntry[], approvals: ExpenseApproval[], mine?: string) {
   const posted = new Set(entries.map(row => row.approvalId).filter(Boolean));
@@ -52,7 +57,7 @@ export function expenseList(entries: ExpenseEntry[], approvals: ExpenseApproval[
   const ledger = entries.flatMap(entry => {
     const approval = entry.approvalId ? requests.get(entry.approvalId) : undefined;
     if (mine && approval?.creatorId !== mine) return [];
-    return [{ ...entry, stageLabel: stageNames.POSTED, approval: approval?.stage === 'POSTED' ? approval : undefined }];
+    return [{ ...entry, pic: shownPic(entry.pic), stageLabel: stageNames.POSTED, approval: approval?.stage === 'POSTED' ? approval : undefined }];
   });
   const pending = approvals.flatMap(approval => {
     if (approval.stage === 'POSTED' || posted.has(approval.id) || (mine && approval.creatorId !== mine)) return [];

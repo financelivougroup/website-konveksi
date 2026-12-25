@@ -15,9 +15,11 @@ import {
 import { useFieldArray, useForm } from 'react-hook-form';
 import { z } from 'zod';
 
+import { ListSkeleton } from '@/components/ListSkeleton';
 import { ClientCombobox } from '@/components/OrderEntry/ClientCombobox';
 import { OrderProductGallery } from '@/components/OrderEntry/OrderProductGallery';
 import { productIdFromClientCode, requiresPdff, type PdffOrder } from '@/lib/clientProductionCodes';
+import { isSameDesign, sampleForPdff, sampleMismatch, type DesignLink } from '@/lib/designLinks';
 import * as registerClientSvc from '@/services/registerClient';
 import * as clientProductsSvc from '@/services/clientProducts';
 import * as materialCatalogSvc from '@/services/materialCatalog';
@@ -46,6 +48,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import * as samplingSvc from '@/services/sampling';
+import * as designLinkSvc from '@/services/designLinks';
 import type { SamplingRequest, SamplingProductionSelection, SamplingBomLine } from '@/types/sampling';
 import { cn } from '@/lib/utils';
 import { EDIT_ANY_STAGE } from '@/lib/stageEditing';
@@ -419,6 +422,7 @@ export function OrderEntryDialog({
   const [catalogPrices, setCatalogPrices] = useState<ReadonlyMap<string, number | null>>(new Map());
   const catalogPricesRef = useRef<ReadonlyMap<string, number | null>>(new Map());
   const [galleryClientFilter, setGalleryClientFilter] = useState<string | null>(null);
+  const [designLinks, setDesignLinks] = useState<DesignLink[]>([]);
   const galleryLoadGeneration = useRef(0);
 
   // ===== Sumber material (step Request) =====
@@ -489,7 +493,7 @@ export function OrderEntryDialog({
   const identityLocked = posIdentity || detail?.status === 'DRAFT';
   const canChooseSample = isNewOrder || (detail?.status === 'DRAFT' && sourcingStage === 'REQUEST' && !detail.preparation?.snapshot);
   const product = form.watch('product');
-  const productSamples = samples.filter(sample => !product.trim() || sample.product === product.trim());
+  const productSamples = samples.filter(sample => sampleMismatch(designLinks, { clientId, productId: watchedProductId, product }, sample) === null);
   const matchingSamples = productSamples.filter(sample => clientId && eligibleSample(sample, clientId));
   const missingSample = isNewOrder && !sampleSelection && !saveUnverified;
 
@@ -558,7 +562,7 @@ export function OrderEntryDialog({
     setGalleryLoading(true);
     setGalleryError(null);
     try {
-      const [requests, clientsResult, masterResult] = await Promise.all([
+      const [requests, clientsResult, masterResult, links] = await Promise.all([
         (async () => {
           const collected: SamplingRequest[] = [];
           let afterRequestId: string | null = null;
@@ -573,6 +577,8 @@ export function OrderEntryDialog({
         })(),
         registerClientSvc.fetchAll(),
         clientProductsSvc.listForOrderEntry(),
+        // Tanpa daftar ini server tetap memeriksa; form hanya tidak bisa memilihkan otomatis.
+        designLinkSvc.list().catch((): DesignLink[] => []),
       ]);
       if (generation !== galleryLoadGeneration.current) return;
       if (clientsResult.error || !clientsResult.data) {
@@ -580,6 +586,7 @@ export function OrderEntryDialog({
       }
       const masterProducts = masterResult.error ? [] : masterResult.data ?? [];
       setGalleryClients(clientsResult.data);
+      setDesignLinks(links);
       setGalleryProducts(orderEntryProducts({
         requests,
         clients: clientsResult.data,
@@ -613,15 +620,14 @@ export function OrderEntryDialog({
   function choosePdff(order: PdffOrder) {
     setPickerOpen(false);
     if (!isNewOrder || readOnly || saving || order.code === pdff?.code) return;
-    // V2 boleh memilih produk dari galeri lebih dulu. PDFF yang cocok dengan
-    // client + produk itu tidak boleh menghapus pilihan sample yang sah.
+    // V2 boleh memilih sample dari galeri lebih dulu; pilihan itu dipertahankan
+    // walau namanya beda. Saat berganti PDFF, sample milik produk sebelumnya
+    // hanya ikut bila memang desain yang sama, supaya tidak salah tersambung.
     const keepSample = Boolean(sampleSelection && samples.some(sample =>
       sample.id === sampleSelection.requestId
-      && sample.clientId === order.clientId
-      && sample.product.trim().toLowerCase() === order.product.trim().toLowerCase(),
-    ));
+      && (pdff ? isSameDesign(designLinks, order, sample) : sampleMismatch(designLinks, order, sample) === null)));
     setGalleryClientFilter(order.clientId);
-    const matches = galleryProducts.filter(item => item.clientId === order.clientId && item.name === order.product);
+    const match = sampleForPdff(designLinks, order, galleryProducts);
     setPdff(order);
     setError(null);
     const options = { shouldValidate: true, shouldDirty: true };
@@ -629,10 +635,9 @@ export function OrderEntryDialog({
     form.setValue('brand', order.brand, options);
     form.setValue('productId', productIdFromClientCode(order.code), options);
     form.setValue('product', order.product, options);
-    if (keepSample || matches.length === 1) {
+    if (keepSample || match) {
       setClientId(order.clientId);
-      if (!keepSample) {
-        const match = matches[0];
+      if (!keepSample && match) {
         setSampleSelection({ clientId: match.clientId, requestId: match.requestId, attemptId: match.attemptId, bomRevision: match.bomRevision });
       }
       setSampleError(null);
@@ -664,7 +669,7 @@ export function OrderEntryDialog({
     if (requestId === sampleSelection?.requestId) return;
     if (!sample || !clientId || !eligibleSample(sample, clientId)) return;
     const expected = pdff?.product ?? form.getValues('product').trim();
-    if (expected && sample.product !== expected) return;
+    if (sampleMismatch(designLinks, { clientId, productId: pdff?.productId ?? form.getValues('productId'), product: expected }, sample)) return;
     const attempt = sample.attempts.find(item => item.id === sample.activeAttemptId)!;
     const bom = attempt.bomRevisions.at(-1)!;
     setSampleSelection({ clientId, requestId, attemptId: attempt.id, bomRevision: bom.revision });
@@ -698,6 +703,10 @@ export function OrderEntryDialog({
     if (readOnly || saving) return;
     const product = galleryProducts.find(item => item.id === id);
     if (!product || sampleSelection?.requestId === product.id) return;
+    const samePdff = pdff?.clientId === product.clientId ? pdff : null;
+    const mismatch = samePdff && sampleMismatch(designLinks, samePdff, { clientId: product.clientId, sampleCode: product.sampleCode, product: product.name });
+    if (mismatch) { setError(mismatch); return; }
+    setError(null);
     setGalleryClientFilter(product.clientId);
     setClientId(product.clientId);
     setSampleSelection({
@@ -707,7 +716,8 @@ export function OrderEntryDialog({
       bomRevision: product.bomRevision,
     });
     setSampleError(null);
-    if (pdff && pdff.clientId === product.clientId && pdff.product === product.name) return;
+    // Identitas order tetap dari PDFF; galeri hanya menentukan sample asalnya.
+    if (samePdff) return;
     setPdff(null);
     const options = { shouldValidate: true, shouldDirty: true };
     form.setValue('clientProductionCode', '', options);
@@ -904,6 +914,7 @@ export function OrderEntryDialog({
                   return;
                 }
                 setClientId(String(client.id));
+                void designLinkSvc.list().then(links => { if (!cancelled) setDesignLinks(links); }, () => {});
                 loadSavedSamples(String(client.id), generation);
               });
             }
@@ -1101,7 +1112,7 @@ export function OrderEntryDialog({
       const bom = active?.bomRevisions.at(-1);
       if (!chosen || !clientId || chosen.clientId !== clientId
         || sampleSelection.clientId !== clientId
-        || chosen.product !== values.product.trim()
+        || sampleMismatch(designLinks, { clientId, productId: values.productId, product: values.product }, chosen) !== null
         || !eligibleSample(chosen, clientId)
         || active?.id !== chosen.activeAttemptId
         || !bom || bom.revision !== sampleSelection.bomRevision) {
@@ -1263,9 +1274,7 @@ export function OrderEntryDialog({
                 )}
 
                 {loading ? (
-                  <div className="flex min-h-[320px] items-center justify-center text-[13px] text-slate-500">
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Memuat detail order…
-                  </div>
+                  <ListSkeleton rows={7} className="min-h-[320px] space-y-4" />
                 ) : (
                   <div className="space-y-4">
                     {isNewOrder && (
@@ -1276,11 +1285,6 @@ export function OrderEntryDialog({
                             <AlertTitle className="text-[13px]">Produk eligible tidak dapat dimuat</AlertTitle>
                             <AlertDescription className="text-[12px]">{galleryError}</AlertDescription>
                           </Alert>
-                        )}
-                        {galleryLoading && (
-                          <p role="status" className="flex items-center gap-2 text-[12px] text-slate-500">
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" /> Memuat produk eligible…
-                          </p>
                         )}
 
                         <div className="grid gap-3.5 sm:grid-cols-2">
@@ -1522,7 +1526,7 @@ export function OrderEntryDialog({
                         </Field>
                       </div>
 
-                      {detail?.preparation?.snapshot && <Field label="Sample"><Input readOnly value={detail.preparation.snapshot.sampleCode} /></Field>}
+                      {detail?.preparation?.snapshot && <div className="mt-3.5"><Field label="Sample"><Input readOnly value={detail.preparation.snapshot.sampleCode} /></Field></div>}
                       {canChooseSample && (
                         <div className="mt-3.5 space-y-2">
                           <Field label="Sample">
@@ -1617,7 +1621,7 @@ export function OrderEntryDialog({
 
                               return (
                                 <TableRow key={field.id}>
-                                  <TableCell className={cn( 'px-2 text-center text-[12px] text-slate-400')}>{index + 1}</TableCell>
+                                  <TableCell className={cn( 'px-2 text-center text-[12px] text-muted-foreground')}>{index + 1}</TableCell>
                                   <TableCell className={cn( 'px-2')}>
                                     <div className="flex justify-center">
                                       {thumbUrl ? (
@@ -1650,7 +1654,7 @@ export function OrderEntryDialog({
                                           onChange={(event) => handleVariationPhotoSelected(photoKey, event)}
                                         />
                                       ) : (
-                                        <span className="text-[12px] text-gray-300">—</span>
+                                        <span className="text-[12px] text-muted-foreground">—</span>
                                       )}
                                     </div>
                                   </TableCell>
@@ -1743,11 +1747,11 @@ export function OrderEntryDialog({
                             <datalist id="shipment-units">
                               {['pax', 'roll', 'pcs', 'pack', 'm', 'yard', 'kg', 'lembar'].map(unit => <option key={unit} value={unit} />)}
                             </datalist>
-                            <Table className={`${BOM_TABLE} min-w-[1020px] table-fixed [&_td]:px-2 [&_th]:px-2 [&_td]:[overflow-wrap:anywhere]`}>
+                            <Table className={`${BOM_TABLE} min-w-[940px] table-fixed [&_td]:px-2 [&_th]:px-2 [&_td]:[overflow-wrap:anywhere]`}>
                               <TableHeader><TableRow>
                                 <TableHead>Material</TableHead>
                                 <TableHead className="w-[13%]">Kategori</TableHead>
-                                <TableHead className="w-[170px] !text-right">Qty/pcs</TableHead>
+                                <TableHead className="w-[150px] !text-right">Qty/pcs</TableHead>
                                 <TableHead className="w-[13%] !text-right">Kebutuhan</TableHead>
                                 <TableHead className="w-[128px]">Penyedia</TableHead>
                                 <TableHead className="w-[12%] !text-right">Qty Kirim</TableHead>
@@ -1937,10 +1941,10 @@ export function OrderEntryDialog({
                     </Section>
                     )}
 
-                    {detail?.editBlockReason && (
+                    {readOnly && !embedded && detail?.editBlockReason && (
                       <Alert className="border-slate-200 bg-slate-50 py-3">
                         <LockKeyhole className="h-4 w-4" />
-                        <AlertTitle className="text-[13px]">View only</AlertTitle>
+                        <AlertTitle className="text-[13px]">Hanya bisa dilihat</AlertTitle>
                         <AlertDescription className="text-[12px]">{detail.editBlockReason}</AlertDescription>
                       </Alert>
                     )}
@@ -1980,6 +1984,7 @@ export function OrderEntryDialog({
                     selectedId={sampleSelection?.requestId ?? null}
                     onSelect={applyGalleryProduct}
                     disabled={readOnly || saving || galleryLoading}
+                    loading={galleryLoading}
                   />
                 </aside>
               )}
@@ -2030,7 +2035,7 @@ function OrderProductSummaryPhoto({ path, alt }: { path: string | null; alt: str
 
   if (!src || failed) {
     return (
-      <div aria-hidden="true" className="grid h-[104px] w-[84px] shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-400">
+      <div aria-hidden="true" className="grid h-[104px] w-[84px] shrink-0 place-items-center rounded-lg bg-slate-100 text-muted-foreground">
         <Shirt className="h-8 w-8" strokeWidth={1.25} />
       </div>
     );
@@ -2104,7 +2109,7 @@ function FormLabelStatic({ required, optional, children }: { required?: boolean;
   return (
     <p className="mb-1 text-[12px] text-slate-500">
       {children}
-      {optional && <span className="text-slate-400"> (opsional)</span>}
+      {optional && <span className="text-muted-foreground"> (opsional)</span>}
       {required && <span className="sr-only"> (wajib diisi)</span>}
     </p>
   );

@@ -44,12 +44,12 @@ export function ConditionalColorModal({ open, onClose, columns, rules, onUpdate,
     <Dialog open={open} onOpenChange={onClose}>
       <DialogContent className="sm:max-w-[640px]">
         <DialogHeader>
-          <DialogTitle className="text-base font-semibold text-slate-800">Conditional Coloring</DialogTitle>
+          <DialogTitle>Conditional Coloring</DialogTitle>
         </DialogHeader>
 
         <div className="space-y-2 py-4">
           {rules.length === 0 ? (
-            <p className="text-sm text-slate-400">No rules applied. Click "Add Rule" to start.</p>
+            <p className="text-sm text-muted-foreground">No rules applied. Click "Add Rule" to start.</p>
           ) : (
             rules.map((r, i) => (
               <div key={i} className="flex items-center gap-2 p-2.5 bg-slate-50 rounded-lg border border-slate-100 flex-wrap">
@@ -76,14 +76,14 @@ export function ConditionalColorModal({ open, onClose, columns, rules, onUpdate,
                   placeholder="Value..."
                   className="h-8 px-2 text-sm border border-gray-200 rounded-lg outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-200 w-24"
                 />
-                <span className="text-xs text-slate-300">→</span>
+                <span className="text-xs text-muted-foreground">→</span>
                 <AppSelect
                   bare
                   value={r.color}
                   onValueChange={(next) => updateRule(i, 'color', next)}
                   options={colorOptions.map((c) => ({ value: c.value, label: c.label }))}
                 />
-                <button onClick={() => removeRule(i)} className="w-7 h-7 rounded-md flex items-center justify-center text-slate-400 hover:text-rose-500 hover:bg-rose-50 transition-colors flex-shrink-0">
+                <button onClick={() => removeRule(i)} className="w-7 h-7 rounded-md flex items-center justify-center text-muted-foreground hover:text-rose-500 hover:bg-rose-50 transition-colors flex-shrink-0">
                   <X className="w-3.5 h-3.5" />
                 </button>
               </div>
@@ -96,7 +96,7 @@ export function ConditionalColorModal({ open, onClose, columns, rules, onUpdate,
         </button>
 
         <div className="mt-4 p-4 bg-slate-50 rounded-lg border border-slate-100">
-          <div className="text-xs font-semibold text-slate-400 uppercase tracking-wide mb-3">Preview</div>
+          <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">Preview</div>
           <div className="flex gap-2 flex-wrap">
             <div className="px-3 py-1.5 bg-red-50 rounded-lg text-sm text-red-600 border border-red-100">Red Row</div>
             <div className="px-3 py-1.5 bg-amber-50 rounded-lg text-sm text-amber-600 border border-amber-100">Yellow Row</div>

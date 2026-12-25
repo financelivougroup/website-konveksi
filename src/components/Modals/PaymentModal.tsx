@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppDatePicker } from '@/components/AppDatePicker';
+import { LoadError } from '@/components/LoadError';
+import { RupiahInput } from '@/components/RupiahInput';
+import { FileButton } from '@/components/Upload/FileField';
 import { Paperclip, Plus, Trash2, TriangleAlert, Undo2 } from 'lucide-react';
 import {
   Dialog,
@@ -21,9 +24,9 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import { Skeleton } from '@/components/ui/skeleton';
 import {
   createPayment,
   fetchPaymentsByInvoiceId,
@@ -39,6 +42,8 @@ import {
 } from '@/services/invoicePaymentFiles';
 import { updateInvoice, updateWorkOrderInvoiceStatus } from '@/services/invoices';
 import { computeFinanceValidation, computeOutstanding } from '@/lib/invoiceCompute';
+import { friendlyError } from '@/lib/friendlyError';
+import { formatCurrency } from '@/lib/utils';
 import type { InvoicePaymentFileRow, InvoiceRow } from '@/types/pipeline';
 import { useAuth } from '@/contexts/AuthContext';
 import { canPermanentlyDelete } from '@/lib/permissions';
@@ -79,11 +84,12 @@ const newDraftRow = (): DraftRow => ({
   newProofs: [],
 });
 
-const formatCurrency = (n: number) => new Intl.NumberFormat('id-ID', {
-  style: 'currency',
-  currency: 'IDR',
-  minimumFractionDigits: 0,
-}).format(n);
+/** Kesalahan per isian; ditulis tepat di bawah isiannya. */
+interface RowErrors {
+  date?: string;
+  amount?: string;
+  proof?: string;
+}
 
 function keptProofs(row: DraftRow): InvoicePaymentFileRow[] {
   return row.existingProofs.filter((f) => !row.removedProofIds.includes(f.id));
@@ -108,6 +114,8 @@ export function PaymentModal({ open, invoice, onClose, onSaved, onError, onSucce
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  /** Kesalahan isian baru ditampilkan setelah user mencoba menyimpan. */
+  const [attempted, setAttempted] = useState(false);
   const [confirmCash, setConfirmCash] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<{ paymentId: string; invoice: InvoiceRow } | null>(null);
   const { profile } = useAuth();
@@ -122,7 +130,7 @@ export function PaymentModal({ open, invoice, onClose, onSaved, onError, onSucce
     const { data: payments, error } = await fetchPaymentsByInvoiceId(target.id);
     if (requestId !== loadRequestRef.current) return;
     if (error) {
-      setLoadError(`Gagal load payment: ${error.message}`);
+      setLoadError(friendlyError(error, 'Pembayaran belum bisa dimuat.'));
       setLoading(false);
       return;
     }
@@ -130,7 +138,7 @@ export function PaymentModal({ open, invoice, onClose, onSaved, onError, onSucce
     const { data: files, error: filesError } = await fetchFilesByPaymentIds(list.map((p) => p.id));
     if (requestId !== loadRequestRef.current) return;
     if (filesError) {
-      setLoadError(`Gagal load bukti pembayaran: ${filesError.message}`);
+      setLoadError(friendlyError(filesError, 'Bukti pembayaran belum bisa dimuat.'));
       setLoading(false);
       return;
     }
@@ -143,7 +151,7 @@ export function PaymentModal({ open, invoice, onClose, onSaved, onError, onSucce
     const cashOnly = list.filter((p) => p.paymentType === 'cash');
     const terminOnly = list.filter((p) => p.paymentType === 'termin');
     if (list.length > 0 && (cashOnly.length > 1 || (cashOnly.length > 0 && terminOnly.length > 0))) {
-      setLoadError('Data payment tidak konsisten. Pembayaran cash harus satu baris dan tidak boleh bercampur dengan termin.');
+      setLoadError('Pembayaran cash tercampur dengan termin. Hubungi admin untuk merapikan datanya.');
       setPaymentType('cash');
       setRows([]);
       setStashedRows([]);
@@ -183,6 +191,7 @@ export function PaymentModal({ open, invoice, onClose, onSaved, onError, onSucce
     setStashedRows([]);
     setDeleteTarget(null);
     setLoadError(null);
+    setAttempted(false);
     void reload(invoice);
   }, [open, invoice, reload]);
 
@@ -192,7 +201,7 @@ export function PaymentModal({ open, invoice, onClose, onSaved, onError, onSucce
   );
 
   const validation = useMemo(() => {
-    const rowMessages: Record<string, string[]> = {};
+    const rowErrors: Record<string, RowErrors> = {};
     const blockers: string[] = [];
     if (paymentType === 'cash' && rows.length !== 1) {
       blockers.push('Pembayaran cash harus tepat 1 baris.');
@@ -201,23 +210,23 @@ export function PaymentModal({ open, invoice, onClose, onSaved, onError, onSucce
       blockers.push('Minimal 1 termin.');
     }
     for (const r of rows) {
-      const msgs: string[] = [];
-      if (!r.paymentDate) msgs.push('Tanggal pembayaran wajib diisi.');
-      if (parseAmount(r.amount) === null) msgs.push('Nominal harus angka bulat lebih dari 0.');
-      if (proofCount(r) === 0) msgs.push('Minimal 1 bukti pembayaran.');
-      if (msgs.length > 0) rowMessages[r.localId] = msgs;
+      const errors: RowErrors = {};
+      if (!r.paymentDate) errors.date = 'Isi tanggal pembayaran.';
+      if (parseAmount(r.amount) === null) errors.amount = 'Isi nominal lebih dari 0.';
+      if (proofCount(r) === 0) errors.proof = 'Lampirkan minimal 1 bukti.';
+      if (Object.keys(errors).length > 0) rowErrors[r.localId] = errors;
     }
-    if (Object.keys(rowMessages).length > 0) {
+    if (Object.keys(rowErrors).length > 0) {
       blockers.push('Lengkapi semua baris pembayaran.');
     }
-    return { rowMessages, blockers };
+    return { rowErrors, blockers };
   }, [paymentType, rows]);
 
   if (!invoice) return null;
 
   const outstanding = computeOutstanding(invoice.totalAmount, paymentTotal);
   const isOverpayment = paymentTotal > invoice.totalAmount;
-  const canSave = canEdit && !loading && !submitting && !deleteTarget && !loadError && validation.blockers.length === 0;
+  const canSave = canEdit && !loading && !submitting && !deleteTarget && !loadError;
 
   function updateRow(localId: string, patch: Partial<DraftRow>) {
     setRows((prev) => prev.map((r) => (r.localId === localId ? { ...r, ...patch } : r)));
@@ -225,6 +234,7 @@ export function PaymentModal({ open, invoice, onClose, onSaved, onError, onSucce
 
   function addTerminRow() {
     setRows((prev) => [...prev, newDraftRow()]);
+    setAttempted(false);
   }
 
   function removeRow(row: DraftRow) {
@@ -286,7 +296,8 @@ export function PaymentModal({ open, invoice, onClose, onSaved, onError, onSucce
       return;
     }
     if (validation.blockers.length > 0) {
-      onError(validation.blockers[0]);
+      setAttempted(true);
+      if (Object.keys(validation.rowErrors).length === 0) onError(validation.blockers[0]);
       return;
     }
     const targetInvoice: InvoiceRow = invoice;
@@ -469,29 +480,18 @@ export function PaymentModal({ open, invoice, onClose, onSaved, onError, onSucce
           if (!next && !submitting && !deleteTarget) onClose();
         }}
       >
-        <DialogContent className="sm:max-w-[680px] max-h-[90vh] overflow-y-auto">
+        <DialogContent className="flex max-h-[90dvh] flex-col p-4 sm:max-w-[680px] sm:p-6">
           <DialogHeader>
-            <DialogTitle className="text-[15px]">Payment — {invoice.invoiceCode}</DialogTitle>
-            <DialogDescription className="text-[12px]">
-              Total tagihan {formatCurrency(invoice.totalAmount)}
-              {paymentType === 'termin'
-                ? ' · Termin bisa ditambah berkali-kali; yang tampil di tabel adalah total pelunasan.'
-                : ' · Pembayaran tunai terdiri dari 1 baris.'}
-            </DialogDescription>
+            <DialogTitle>Payment {invoice.invoiceCode}</DialogTitle>
+            <DialogDescription className="text-[13px] tabular-nums">Total tagihan {formatCurrency(invoice.totalAmount)}</DialogDescription>
           </DialogHeader>
 
           {loading ? (
-            <p className="text-[12px] text-slate-500">Memuat data pembayaran…</p>
+            <div role="status" className="space-y-3"><span className="sr-only">Memuat pembayaran</span><Skeleton className="h-5 w-40" /><Skeleton className="h-44 w-full rounded-lg" /></div>
+          ) : loadError ? (
+            <LoadError error={loadError} onRetry={() => void reload(invoice)} />
           ) : (
-            <div className="space-y-3">
-              {loadError && (
-                <Alert variant="destructive">
-                  <TriangleAlert />
-                  <AlertTitle>Data pembayaran belum bisa disimpan</AlertTitle>
-                  <AlertDescription>{loadError}</AlertDescription>
-                </Alert>
-              )}
-
+            <div className="-mx-4 min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-1 sm:-mx-6 sm:px-6">
               <div className="flex items-center gap-6">
                 <RadioGroup
                   value={paymentType}
@@ -513,11 +513,12 @@ export function PaymentModal({ open, invoice, onClose, onSaved, onError, onSucce
               <div className="space-y-2">
                 {rows.map((row, idx) => {
                   const kept = keptProofs(row);
-                  const msgs = validation.rowMessages[row.localId] ?? [];
+                  const errors = (attempted && validation.rowErrors[row.localId]) || {};
+                  const locked = !canEdit || submitting || deleteTarget !== null;
                   return (
-                    <div key={row.localId} className="border border-gray-200 rounded-lg p-3 space-y-2">
+                    <div key={row.localId} className="space-y-3 rounded-lg border border-border p-3">
                       <div className="flex items-center justify-between">
-                        <span className="text-[12px] font-semibold text-slate-700">
+                        <span className="text-[13px] font-semibold text-foreground">
                           {paymentType === 'cash' ? 'Cash' : `Termin ${idx + 1}`}
                         </span>
                         {(row.paymentId ? canDelete : (canEdit && paymentType === 'termin' && rows.length > 1)) && (
@@ -525,65 +526,60 @@ export function PaymentModal({ open, invoice, onClose, onSaved, onError, onSucce
                             type="button"
                             variant="ghost"
                             size="sm"
-                            className="h-6 px-2 text-[11px] text-red-600 hover:bg-red-50"
+                            className="h-8 px-2 text-red-600 hover:bg-red-50 hover:text-red-700"
                             onClick={() => removeRow(row)}
                             disabled={submitting || deleteTarget !== null}
                           >
-                            <Trash2 className="w-3 h-3 mr-1" /> {row.paymentId ? 'Hapus permanen' : 'Hapus termin'}
+                            <Trash2 />{row.paymentId ? 'Hapus permanen' : 'Hapus termin'}
                           </Button>
                         )}
                       </div>
 
-                      <div className="grid grid-cols-2 gap-2">
-                        <div>
-                          <Label htmlFor={`date-${row.localId}`} className="text-[11px]">Tanggal Pembayaran</Label>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <div className="space-y-1.5">
+                          <Label htmlFor={`date-${row.localId}`}>Tanggal pembayaran</Label>
                           <AppDatePicker
                             id={`date-${row.localId}`}
                             value={row.paymentDate}
                             onChange={(value) => updateRow(row.localId, { paymentDate: value })}
-                            className="h-8 text-[12px]"
-                            disabled={!canEdit || submitting || deleteTarget !== null}
+                            disabled={locked}
                           />
+                          <FieldError>{errors.date}</FieldError>
                         </div>
-                        <div>
-                          <Label htmlFor={`amount-${row.localId}`} className="text-[11px]">Nominal</Label>
-                          <Input
+                        <div className="space-y-1.5">
+                          <Label htmlFor={`amount-${row.localId}`}>Nominal (Rp)</Label>
+                          <RupiahInput
                             id={`amount-${row.localId}`}
-                            type="number"
-                            min={1}
                             value={row.amount}
-                            onChange={(e) => updateRow(row.localId, { amount: e.target.value })}
-                            className="h-8 text-[12px] text-right"
-                            disabled={!canEdit || submitting || deleteTarget !== null}
+                            onValueChange={(amount) => updateRow(row.localId, { amount })}
+                            placeholder="0"
+                            className="h-9 text-right text-[13px] tabular-nums"
+                            aria-invalid={errors.amount ? true : undefined}
+                            disabled={locked}
                           />
+                          <FieldError>{errors.amount}</FieldError>
                         </div>
                       </div>
 
-                      <div>
-                        <Label htmlFor={`proof-${row.localId}`} className="text-[11px]">
-                          Bukti Pembayaran (minimal 1, boleh lebih)
-                        </Label>
-                        <Input
-                          id={`proof-${row.localId}`}
-                          type="file"
-                          multiple
-                          accept="image/*,application/pdf"
-                          onChange={(e) => {
-                            const picked = Array.from(e.target.files ?? []);
-                            e.target.value = '';
-                            if (picked.length > 0) {
-                              updateRow(row.localId, { newProofs: [...row.newProofs, ...picked] });
-                            }
-                          }}
-                          className="h-8 text-[11px] py-1"
-                          disabled={!canEdit || submitting || deleteTarget !== null}
-                        />
+                      <div className="relative">
+                        <div className="flex items-center justify-between gap-2">
+                          <Label htmlFor={`proof-${row.localId}`}>Bukti pembayaran</Label>
+                          <FileButton
+                            id={`proof-${row.localId}`}
+                            multiple
+                            accept="image/*,application/pdf"
+                            onPick={(picked) => updateRow(row.localId, { newProofs: [...row.newProofs, ...picked] })}
+                            disabled={locked}
+                          >
+                            {proofCount(row) > 0 ? 'Tambah bukti' : 'Pilih bukti'}
+                          </FileButton>
+                        </div>
 
                         {(kept.length > 0 || row.newProofs.length > 0) && (
                           <ul className="mt-1.5 space-y-1">
                             {kept.map((f) => (
                               <li key={f.id} className="flex items-center gap-2 text-[11px]">
-                                <Paperclip className="w-3 h-3 text-slate-400 shrink-0" />
+                                <Paperclip className="w-3 h-3 text-muted-foreground shrink-0" />
                                 <a
                                   href={f.fileUrl}
                                   target="_blank"
@@ -647,9 +643,7 @@ export function PaymentModal({ open, invoice, onClose, onSaved, onError, onSucce
                           </ul>
                         )}
 
-                        {msgs.length > 0 && (
-                          <p className="mt-1 text-[11px] text-red-600">{msgs.join(' ')}</p>
-                        )}
+                        <FieldError>{errors.proof}</FieldError>
                       </div>
                     </div>
                   );
@@ -661,11 +655,10 @@ export function PaymentModal({ open, invoice, onClose, onSaved, onError, onSucce
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="h-8"
                   onClick={addTerminRow}
                   disabled={!canEdit || submitting || deleteTarget !== null}
                 >
-                  <Plus className="w-3.5 h-3.5 mr-1" /> Tambah Termin
+                  <Plus />Tambah termin
                 </Button>
               )}
 
@@ -674,26 +667,21 @@ export function PaymentModal({ open, invoice, onClose, onSaved, onError, onSucce
                   <TriangleAlert />
                   <AlertTitle>Total pembayaran melebihi tagihan</AlertTitle>
                   <AlertDescription>
-                    Kelebihan {formatCurrency(paymentTotal - invoice.totalAmount)}. Pembayaran tetap bisa disimpan
-                    dan sisa ditampilkan Rp 0.
+                    Kelebihan {formatCurrency(paymentTotal - invoice.totalAmount)}. Tetap bisa disimpan.
                   </AlertDescription>
                 </Alert>
               )}
 
               <div className="grid grid-cols-2 gap-2 border-t border-gray-100 pt-3">
-                <Stat label="Total Dibayar" value={formatCurrency(paymentTotal)} />
+                <Stat label="Total dibayar" value={formatCurrency(paymentTotal)} />
                 <Stat label="Sisa" value={formatCurrency(outstanding)} />
               </div>
             </div>
           )}
 
           <DialogFooter>
-            <Button variant="outline" onClick={onClose} disabled={submitting || deleteTarget !== null}>
-              Cancel
-            </Button>
-            <Button onClick={() => void handleSave()} disabled={!canSave}>
-              {submitting ? 'Saving…' : 'Save Payment'}
-            </Button>
+            <Button size="sm" variant="outline" onClick={onClose} disabled={submitting || deleteTarget !== null}>Batal</Button>
+            <Button size="sm" onClick={() => void handleSave()} disabled={!canSave}>{submitting ? 'Menyimpan…' : 'Simpan'}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -730,9 +718,13 @@ export function PaymentModal({ open, invoice, onClose, onSaved, onError, onSucce
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="border border-gray-100 rounded-lg px-3 py-2 bg-slate-50">
-      <div className="text-[10px] text-slate-400 uppercase tracking-wider">{label}</div>
-      <div className="text-[13px] font-semibold text-slate-700">{value}</div>
+    <div>
+      <div className="text-[12px] text-muted-foreground">{label}</div>
+      <div className="text-[15px] font-semibold tabular-nums text-foreground">{value}</div>
     </div>
   );
+}
+
+function FieldError({ children }: { children?: string }) {
+  return children ? <p role="alert" className="mt-1.5 text-[12px] text-destructive">{children}</p> : null;
 }

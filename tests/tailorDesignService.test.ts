@@ -144,7 +144,7 @@ test('submit rejects invalid input before any RPC', async () => {
     { ...submitInput, qty: 0 },
     { ...submitInput, qty: 1.5 },
     { ...submitInput, note: 'a'.repeat(1001) },
-    { ...submitInput, photos: [jpegOf(1000)] },
+    { ...submitInput, photos: [] },
     { ...submitInput, photos: [jpegOf(1000), jpegOf(1000)] },
     { ...submitInput, photos: [jpegOf(1000), 'data:image/png;base64,AAAA'] },
     { ...submitInput, photos: [jpegOf(1000), jpegOf(350 * 1024 + 1)] },

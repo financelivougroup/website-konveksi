@@ -4,6 +4,7 @@ import {
   AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
   AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { ListSkeleton } from '@/components/ListSkeleton'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -116,7 +117,7 @@ function PermanentDeleteSession({ module, ids, onOpenChange, onDeleted, title }:
           {snapshot.module === 'work_orders' && (
             <p>Penghapusan work order mencakup order produksi induk dan seluruh variasi/work order saudaranya, bukan hanya baris yang dipilih.</p>
           )}
-          {loading && <p role="status" className="flex items-center gap-2"><Loader2 className="size-4 animate-spin" aria-hidden="true" />Memuat dampak penghapusan…</p>}
+          {loading && <ListSkeleton rows={3} rowClassName="h-5" />}
           {error && <p role="alert" className="break-words text-destructive">{error}</p>}
           {preview && (
             <>
@@ -233,7 +234,7 @@ function CleanupSession({ onOpenChange }: { onOpenChange: (open: boolean) => voi
           </AlertDialogDescription>
         </AlertDialogHeader>
         <div className="space-y-2 text-sm" aria-busy={loading || busy}>
-          {loading && <p role="status">Memuat status lampiran…</p>}
+          {loading && <ListSkeleton rows={2} rowClassName="h-5" />}
           {error && <p role="alert" className="break-words text-destructive">{error}</p>}
           {!loading && jobs.length === 0 && !error && (
             <p className="text-muted-foreground">Tidak ada lampiran yang menunggu pembersihan.</p>

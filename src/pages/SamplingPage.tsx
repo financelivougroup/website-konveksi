@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
-import { MobilePageTitle } from '@/components/Layout/MobilePageTitle';
-import { Check, History, ImageOff, LockKeyhole, Plus, Search, X } from 'lucide-react';
+import { PageHeader } from '@/components/Layout/PageHeader';
+import { History, ImageOff, Plus, Search, X } from 'lucide-react';
+import { StepTrail } from '@/components/StepTrail';
 import { samplingAttemptNumber, samplingProductCode } from '@/lib/sampling';
 import { formatCardDate, formatDate } from '@/lib/dateFormat';
 import {
@@ -11,8 +11,11 @@ import {
 import { useAuth } from '@/contexts/AuthContext';
 import * as sampling from '@/services/sampling';
 import { samplingRequestMediaUrl } from '@/services/samplingRequestMedia';
-import { createDesignPreview, designCode, registeredDesign } from '@/lib/samplingDesign';
+import { createDesignPreview, designCode, groupDesigns, registeredDesign } from '@/lib/samplingDesign';
+import { linkedDesignCodes, productionNamesOf, type DesignLink } from '@/lib/designLinks';
+import { useDesignLinks } from '@/hooks/useDesignLinks';
 import { OrderCardCover } from '@/components/OrderCardCover';
+import { SamplingDesignPicker } from '@/components/Sampling/SamplingDesignPicker';
 import { SamplingDesignImage } from '@/components/Sampling/SamplingDesignImage';
 import { fetchAll, type RegisterClientRow } from '@/services/registerClient';
 import { createDesign, listDesigns } from '@/services/designRegister';
@@ -25,6 +28,7 @@ import { RegisterProductPage } from '@/pages/RegisterProductPage';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { KanbanPagination } from '@/components/KanbanPagination';
 import { SamplingAttemptPanel } from '@/components/Sampling/SamplingAttemptPanel';
+import { LoadError } from '@/components/LoadError';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -32,6 +36,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
 
@@ -78,6 +83,19 @@ async function listBoard(search: string, isCurrent: () => boolean) {
     if (next && afterRequestId && next <= afterRequestId) throw new Error('Daftar Sampling tidak lengkap.');
     afterRequestId = next;
   } while (afterRequestId);
+  return [...items.values()];
+}
+
+/** Pencarian juga menemukan sample lewat nama produksinya: "Gena" membuka Pleats Pants. */
+async function searchBoard(search: string, links: readonly DesignLink[], isCurrent: () => boolean) {
+  const found = await listBoard(search, isCurrent);
+  if (!found) return null;
+  const items = new Map(found.map(item => [item.id, item]));
+  for (const code of linkedDesignCodes(links, search)) {
+    const linked = await listBoard(code, isCurrent);
+    if (!linked) return null;
+    for (const item of linked) if (designCode(item.sampleCode) === code) items.set(item.id, item);
+  }
   return [...items.values()];
 }
 
@@ -167,6 +185,7 @@ export function SamplingPage({ onUnresolvedChange, readOnly = false, registerAcc
   const [register, setRegister] = useState<Design[]>([]);
   const manualDesigns = register.filter(row => row.id < 0 && String(row.clientId) === clientId);
   const registerGeneration = useRef(0);
+  const { links: designLinks } = useDesignLinks();
   const [registerError, setRegisterError] = useState('');
   const [designId, setDesignId] = useState('');
   const [historyStatus, setHistoryStatus] = useState('');
@@ -182,6 +201,7 @@ export function SamplingPage({ onUnresolvedChange, readOnly = false, registerAcc
   const operationGeneration = useRef(0);
   const [cancelOpen, setCancelOpen] = useState(false);
   const listGeneration = useRef(0);
+  const clientGeneration = useRef(0);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [searchDraft, setSearchDraft] = useState('');
   const activeSearch = useRef('');
@@ -195,17 +215,28 @@ export function SamplingPage({ onUnresolvedChange, readOnly = false, registerAcc
     void listBoard('', isCurrent).then(items => {
       if (items && isCurrent()) setPage(boardSnapshot(items, {}));
     }).catch(failure => { if (isCurrent()) setError(samplingErrorMessage(failure)); });
+    return () => { alive = false; };
+  }, []);
+
+  function loadClients() {
+    const generation = ++clientGeneration.current;
+    const isCurrent = () => generation === clientGeneration.current;
     void fetchAll().then(registered => {
-      if (!alive) return;
-      if (registered.error) { setClientError(registered.error.message); return; }
+      if (!isCurrent()) return;
+      if (registered.error) { setClientError(samplingErrorMessage(registered.error)); return; }
       const values = registered.data ?? [];
       if (values.some(client => !Number.isSafeInteger(client.id))) {
         setClientError('Client ID tidak aman: data Register Client harus diperbaiki sebelum membuat request.');
         return;
       }
-      setClients(values);
-    }).catch(failure => { if (alive && generation === listGeneration.current) setError(samplingErrorMessage(failure)); });
-    return () => { alive = false; };
+      setClientError(''); setClients(values);
+    }).catch(failure => { if (isCurrent()) setClientError(samplingErrorMessage(failure)); });
+  }
+
+  useEffect(() => {
+    loadClients();
+    const generation = clientGeneration;
+    return () => { ++generation.current; };
   }, []);
 
   useEffect(() => {
@@ -277,7 +308,7 @@ export function SamplingPage({ onUnresolvedChange, readOnly = false, registerAcc
     const generation = ++listGeneration.current;
     setLoading(true); setError('');
     try {
-      const items = await listBoard(activeSearch.current, () => generation === listGeneration.current);
+      const items = await searchBoard(activeSearch.current, designLinks, () => generation === listGeneration.current);
       if (items && generation === listGeneration.current) setPage(current => boardSnapshot(items, current?.pages ?? {}));
     } catch (failure) { if (generation === listGeneration.current) setError(samplingErrorMessage(failure)); }
     finally { if (generation === listGeneration.current) setLoading(false); }
@@ -441,27 +472,20 @@ export function SamplingPage({ onUnresolvedChange, readOnly = false, registerAcc
   }
 
   function renderStepper(currentStage: SamplingStage, activeStage: SamplingStage, onSelect: (stage: SamplingStage) => void) {
+    const currentIndex = lanes.findIndex(lane => lane.stage === currentStage);
     return (
-            <div className="shrink-0 px-2 py-2 pr-10 sm:px-8 sm:py-5 sm:pr-14">
-              {/* Navigation changes only the viewed stage; saved workflow progress remains server-owned. */}
-              <nav aria-label="Tahap Sampling" className="mx-auto flex w-full items-center max-w-[650px]">
-                {lanes.map((lane, index) => {
-                  const currentIndex = lanes.findIndex(step => step.stage === currentStage);
-                  const current = lane.stage === currentStage;
-                  const active = lane.stage === activeStage;
-                  const passed = index < currentIndex;
-                  const future = index > currentIndex;
-                  const tail = index < lanes.length - 1;
-                  return <div key={lane.stage} aria-current={active ? 'step' : undefined} data-sampling-step={lane.stage} data-step-state={current ? 'current' : passed ? 'passed' : 'future'} className="relative flex min-w-0 flex-1 flex-col items-center self-start gap-2">
-                    {tail && <span aria-hidden="true" className={`absolute left-1/2 top-3 h-px w-full ${passed ? 'bg-green-600' : 'bg-border'}`} />}
-                      <Button type="button" variant="ghost" size="icon" aria-label={lane.label} aria-current={active ? 'step' : undefined} disabled={future || locked || loading} onClick={() => { if (!future && !locked && !loading && !running.current && !reading.current && !held.current) onSelect(lane.stage); }} title={future ? 'Tahap ini belum tersedia' : lane.label} className={`relative flex h-6 w-6 shrink-0 disabled:opacity-100 items-center justify-center rounded-full border p-0 text-[11px] font-semibold ${passed ? 'border-green-600 bg-green-600 text-white' : current ? 'bg-foreground text-background' : 'bg-background text-muted-foreground'} ${active ? 'ring-2 ring-foreground/25 ring-offset-1 ring-offset-background' : ''}`}>
-                        {future ? <LockKeyhole className="h-3 w-3" /> : passed ? <Check className="h-3.5 w-3.5" /> : index + 1}
-                      </Button>
-                      <span className={`w-full break-words text-center text-[10px] leading-tight sm:text-[13px] ${active || passed ? 'text-foreground' : 'text-muted-foreground'} ${active ? 'font-medium' : ''}`}>{lane.label}</span>
-                  </div>;
-                })}
-              </nav>
-            </div>
+      <div className="shrink-0 px-2 py-2 pr-10 sm:px-8 sm:py-3 sm:pr-14">
+        {/* Navigation changes only the viewed stage; saved workflow progress remains server-owned. */}
+        <StepTrail
+          aria-label="Tahap Sampling"
+          busy={locked || loading}
+          active={activeStage}
+          onSelect={stage => { if (!running.current && !reading.current && !held.current) onSelect(stage); }}
+          steps={lanes.map((lane, index) => ({
+            id: lane.stage, label: lane.label, state: index < currentIndex ? 'done' : index === currentIndex ? 'open' : 'locked',
+          }))}
+        />
+      </div>
     );
   }
 
@@ -471,8 +495,11 @@ export function SamplingPage({ onUnresolvedChange, readOnly = false, registerAcc
     setCreateOpen(open);
   }
 
+  /** Papan belum pernah terbaca: kolom kosong di keadaan ini akan terlihat seperti tidak ada request. */
+  const boardFailed = !page && !loading && !operation && error !== '';
+
   const recoveryNotice = <>
-    {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
+    {error && !boardFailed && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
     {operation && pending && <p role="status" className="py-2 text-sm">Memproses…</p>}
     {operation && !pending && <Alert><AlertDescription className="space-y-2">
       <p>Operasi belum terselesaikan. Jangan buat ulang atau tinggalkan halaman. Action key: <span className="break-all">{operation.actionKey}</span></p>
@@ -507,6 +534,8 @@ export function SamplingPage({ onUnresolvedChange, readOnly = false, registerAcc
   const design = designs.find(item => item.id === designId && item.clientId === clientId && item.product === product);
   const manual = manualDesigns.find(item => String(item.id) === designId && item.product === product);
   const preview = createDesignPreview(register, designs, clientId, product, design ?? manual);
+  const designGroups = groupDesigns(designs, manualDesigns, clientId);
+  const selectedProductionNames = selected ? productionNamesOf(designLinks, selected) : [];
   const legacyPhoto = designUrl(preview.legacy);
   const isRevision = Boolean(design || manual || preview.register || preview.legacy);
   const reviews = (design?.attempts ?? []).filter(attempt => attempt.decision).sort((a, b) => b.sequence - a.sequence);
@@ -521,23 +550,20 @@ export function SamplingPage({ onUnresolvedChange, readOnly = false, registerAcc
     </TabsList>
   </Tabs> : null;
 
-  return <main data-sampling-board className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 px-4 pb-3 pt-3 sm:px-6">
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <h1 className="min-w-0 text-xl font-semibold"><MobilePageTitle>{tab === 'register' ? 'Register Produk' : 'Sampling'}</MobilePageTitle></h1>
-      <ActivityLogButton />
-    </div>
+  return <main data-sampling-board className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 px-3 pb-3 pt-3">
+    <PageHeader title={tab === 'register' ? 'Register Product' : 'Sampling'} />
     {tab === 'register' && canOpenRegister ? <RegisterProductPage access={registerAccess} tabs={tabs} /> : <>
     {!selected && !createOpen && recoveryNotice}
     <div className="flex flex-wrap items-center gap-2">
-    <form role="search" aria-label="Pencarian Sampling" className="relative w-full max-w-[280px]" onSubmit={event => { event.preventDefault(); if (searchTimer.current) { clearTimeout(searchTimer.current); searchTimer.current = null; } search(searchDraft); }}>
+    <form role="search" aria-label="Pencarian Sampling" className="relative w-full shrink-0 md:w-80" onSubmit={event => { event.preventDefault(); if (searchTimer.current) { clearTimeout(searchTimer.current); searchTimer.current = null; } search(searchDraft); }}>
       <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-      <Input aria-label="Cari Sampling" placeholder="Cari produk, kode sample, atau client..." maxLength={200} value={searchDraft} disabled={locked || loading || running.current} onChange={event => searchChanged(event.target.value)} className="h-8 rounded-lg pl-8 pr-8 text-xs shadow-none" />
-      <Button type="submit" className="sr-only" disabled={locked || running.current}>Cari Sampling</Button>
+      <Input aria-label="Cari Sampling" placeholder="Cari produk, kode, atau client" maxLength={200} value={searchDraft} disabled={locked || loading || running.current} onChange={event => searchChanged(event.target.value)} className="h-8 rounded-lg pl-8 pr-8 text-xs shadow-none" />
+      <Button type="submit" className="sr-only absolute" disabled={locked || running.current}>Cari Sampling</Button>
       {searchDraft && <Button type="button" variant="ghost" size="icon" aria-label="Hapus pencarian Sampling" title="Hapus pencarian" className="absolute right-0 top-0 h-8 w-8 rounded-lg" disabled={locked || running.current} onClick={() => { if (searchTimer.current) { clearTimeout(searchTimer.current); searchTimer.current = null; } search(''); }}><X className="h-3.5 w-3.5" aria-hidden="true" /></Button>}
     </form>
     {tabs}
     </div>
-    <section aria-label="Board Sampling" className="flex min-h-64 min-w-0 flex-1 flex-col">
+    {boardFailed ? <LoadError error={error} onRetry={() => { loadClients(); void load(); }} /> : <section aria-label="Board Sampling" className="flex min-h-64 min-w-0 flex-1 flex-col">
       <p className="sr-only">{page ? `${page.items.length} request dimuat.` : 'Daftar belum tersedia.'}</p>
       <div className="min-h-0 flex-1 overflow-x-auto pb-3" aria-label="Kolom Kanban Sampling" tabIndex={0}>
         <div className="grid h-full min-w-[1120px] grid-cols-4 grid-rows-1 items-stretch gap-3">
@@ -561,10 +587,11 @@ export function SamplingPage({ onUnresolvedChange, readOnly = false, registerAcc
                   const requestDate = item.requestDetails?.requestDate?.trim();
                   const itemSize = item.requestDetails?.size?.trim();
                   const fallback = designUrl(item);
+                  const productionNames = productionNamesOf(designLinks, item);
                   return <Card key={item.id} data-sampling-card={item.sampleCode} className="relative flex min-w-0 flex-col gap-0 rounded-xl border bg-white p-3 shadow-none hover:border-slate-400 dark:bg-card">
                     <Button type="button" aria-label={`Buka ${item.sampleCode}`} variant="ghost" disabled={locked || loading} onClick={() => { void open(item.id); }} className="absolute inset-0 h-full w-full rounded-xl p-0 hover:bg-transparent" />
                     <div className="pointer-events-none [&_button]:pointer-events-auto">
-                      <OrderCardCover product={item.product} sizes={itemSize} brand={clientLabel}>
+                      <OrderCardCover product={item.product} otherName={productionNames.length ? `Produksi: ${productionNames.join(', ')}` : null} sizes={itemSize} brand={clientLabel}>
                         <SamplingDesignImage design={registeredDesign(register, item)} alt={item.product} className="absolute inset-0 size-full object-cover">
                           {fallback && <img src={fallback} alt={item.product} loading="lazy" className="absolute inset-0 size-full object-cover" onError={event => { event.currentTarget.hidden = true; }} />}
                         </SamplingDesignImage>
@@ -572,13 +599,13 @@ export function SamplingPage({ onUnresolvedChange, readOnly = false, registerAcc
                       <div className="mt-2 flex items-center justify-between gap-2">
                         <span className="min-w-0 break-all text-xs font-medium leading-[18px]">{samplingProductCode(item.sampleCode)}</span>
                         <div className="flex shrink-0 gap-1">
-                          {active?.designVersion != null && <Badge variant="secondary" className="rounded-md px-1.5 py-0 text-[10px] font-medium leading-4">v{active.designVersion}</Badge>}
-                          {attemptSequence !== null && <Badge variant="secondary" className="rounded-md px-1.5 py-0 text-[10px] font-medium leading-4">Att. {attemptSequence}</Badge>}
+                          {active?.designVersion != null && <Badge variant="secondary" className="rounded-md px-1.5 py-0 text-[11px] font-medium leading-4">v{active.designVersion}</Badge>}
+                          {attemptSequence !== null && <Badge variant="secondary" className="rounded-md px-1.5 py-0 text-[11px] font-medium leading-4">Att. {attemptSequence}</Badge>}
                         </div>
                       </div>
                       {(active?.decision?.value === 'REJECTED' || rejectedHistory > 0) && <span className="mt-2 flex flex-wrap items-center gap-1.5">
-                        {active?.decision?.value === 'REJECTED' && <Badge variant="destructive" className="px-1.5 py-0 text-[10px] leading-5">Rejected</Badge>}
-                        {rejectedHistory > 0 && <span className="text-[10px] text-muted-foreground">{rejectedHistory} rejected dalam riwayat</span>}
+                        {active?.decision?.value === 'REJECTED' && <Badge variant="destructive" className="px-1.5 py-0 text-[11px] leading-5">Rejected</Badge>}
+                        {rejectedHistory > 0 && <span className="text-[11px] text-muted-foreground">{rejectedHistory} rejected dalam riwayat</span>}
                       </span>}
                       {(pic || requestDate) && <div className="mt-2 flex justify-between gap-2 border-t pt-2 text-[11px] font-normal leading-4 text-muted-foreground">
                         <div className="min-w-0">PIC.<div className="mt-0.5 break-words text-xs font-medium leading-[18px] text-foreground">{pic || '—'}</div></div>
@@ -587,7 +614,9 @@ export function SamplingPage({ onUnresolvedChange, readOnly = false, registerAcc
                     </div>
                   </Card>;
                 })}
-                {items.length === 0 && <p className="rounded-lg border border-dashed px-3 py-6 text-center text-xs text-muted-foreground">{page ? 'Belum ada request yang dimuat di kolom ini.' : 'Data belum tersedia.'}</p>}
+                {items.length === 0 && (page
+                  ? <p className="py-6 text-center text-xs text-muted-foreground">Belum ada kartu</p>
+                  : loading && <Skeleton className="h-64 w-full rounded-xl" />)}
               </CardContent>
               <KanbanPagination lane={lane.label} page={current} total={items.length} onPageChange={next => {
                 if (locked || loading || reading.current || held.current) return;
@@ -597,7 +626,7 @@ export function SamplingPage({ onUnresolvedChange, readOnly = false, registerAcc
           })}
         </div>
       </div>
-    </section>
+    </section>}
     <Dialog open={selected !== null} onOpenChange={closeDetail}>
       <DialogContent className={overlayClass}>
         <DialogTitle data-sampling-title className="sr-only">{selected?.sampleCode} · {selected?.product}</DialogTitle>
@@ -606,7 +635,7 @@ export function SamplingPage({ onUnresolvedChange, readOnly = false, registerAcc
           <aside aria-label="Identitas Sampling" className={sidebarClass}>
             <div data-sampling-detail-photo className="absolute inset-0 h-full w-full overflow-hidden rounded-xl border bg-slate-100" style={cardPhotoStyle}>
               <SamplingDesignImage design={selected ? registeredDesign(register, selected) : undefined} alt={selected?.product ?? ''} className="h-full w-full object-cover">
-                {selectedPhoto ? <img src={selectedPhoto} className="h-full w-full object-cover" alt={selected?.product} /> : <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-4 pb-44 text-center text-slate-400">
+                {selectedPhoto ? <img src={selectedPhoto} className="h-full w-full object-cover" alt={selected?.product} /> : <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-4 pb-44 text-center text-muted-foreground">
                   <ImageOff className="h-8 w-8" aria-hidden="true" />
                   <span className="text-xs">Foto sample belum tersedia</span>
                 </div>}
@@ -615,22 +644,23 @@ export function SamplingPage({ onUnresolvedChange, readOnly = false, registerAcc
             <div data-sampling-detail-identity className="absolute inset-x-0 bottom-0 max-h-full space-y-2 overflow-y-auto rounded-b-xl bg-gradient-to-t from-black/80 via-black/50 to-transparent px-3 pb-3 pt-10">
               <div className="grid grid-cols-4 gap-x-3 gap-y-2 md:grid-cols-2">
                 <div className="min-w-0">
-                  <span className="block text-[10px] uppercase tracking-wide text-white/70">Product</span>
+                  <span className="block text-[11px] uppercase tracking-wide text-white/70">Product</span>
                   <span className="mt-0.5 block break-words text-xs font-semibold leading-snug text-white">{selected?.product}</span>
+                  {selectedProductionNames.length > 0 && <span className="mt-0.5 block break-words text-[11px] leading-[14px] text-white/80">Produksi: {selectedProductionNames.join(', ')}</span>}
                 </div>
                 <div className="min-w-0">
-                  <span className="block text-[10px] uppercase tracking-wide text-white/70">Size</span>
+                  <span className="block text-[11px] uppercase tracking-wide text-white/70">Size</span>
                   <span className="mt-0.5 block break-words text-xs font-semibold text-white">{selectedSize || '—'}</span>
                 </div>
                 <div className="min-w-0">
                   <span className="flex items-center gap-1">
-                    <span className="text-[10px] uppercase tracking-wide text-white/70">Attempt</span>
+                    <span className="text-[11px] uppercase tracking-wide text-white/70">Attempt</span>
                   </span>
                   <span className="mt-0.5 block text-xs font-semibold text-white">{selectedAttemptSequence ?? '—'}</span>
                 </div>
                 <div className="min-w-0">
                   <span className="flex items-center gap-1">
-                    <span className="text-[10px] uppercase tracking-wide text-white/70">Code</span>
+                    <span className="text-[11px] uppercase tracking-wide text-white/70">Code</span>
                   </span>
                   <span className="mt-0.5 block break-all text-xs font-semibold text-white">{selected ? samplingProductCode(selected.sampleCode) : '—'}</span>
                 </div>
@@ -703,7 +733,7 @@ export function SamplingPage({ onUnresolvedChange, readOnly = false, registerAcc
     </Dialog>
     <Dialog open={createOpen} onOpenChange={closeCreate}>
       <DialogContent data-sampling-create className={createOverlayClass} showCloseButton={false} aria-describedby={undefined}>
-        <div data-sampling-create-layout className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto lg:grid-cols-[minmax(0,25fr)_minmax(0,32fr)_minmax(0,43fr)] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden">
+        <div data-sampling-create-layout className={`grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto ${design || historyStatus ? 'lg:grid-cols-[minmax(0,25fr)_minmax(0,32fr)_minmax(0,43fr)]' : 'lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]'} lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden`}>
           <aside aria-label="Identitas Sampling baru" className="flex min-h-[330px] min-w-0 flex-col gap-3 overflow-y-auto rounded-2xl border bg-background p-3 lg:min-h-0">
             <Label htmlFor="sampling-product">Nama produk *</Label>
             <Input id="sampling-product" form="sampling-create" className="h-10 rounded-xl" disabled={createDisabled} aria-invalid={createTouched && !product.trim() || undefined} value={product} onChange={event => {
@@ -711,14 +741,7 @@ export function SamplingPage({ onUnresolvedChange, readOnly = false, registerAcc
               if (designId) setDesignId('');
               setCreateTouched(true); setProduct(event.target.value);
             }} />
-            <Select value={designId} disabled={createDisabled || !clientId || (!designs.length && !manualDesigns.length)} onValueChange={id => chooseDesign(id)}>
-              <SelectTrigger aria-label="Desain sebelumnya" className="h-10 rounded-xl"><SelectValue placeholder="Pilih desain sebelumnya" /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="new">Desain baru</SelectItem>
-                {manualDesigns.map(item => <SelectItem key={item.id} value={String(item.id)}>{item.product} · {item.sampleCode} · Register</SelectItem>)}
-                {designs.map(item => <SelectItem key={item.id} value={item.id}>{item.product} · {item.sampleCode}</SelectItem>)}
-              </SelectContent>
-            </Select>
+            <SamplingDesignPicker groups={designGroups} value={designId} disabled={createDisabled || !clientId || !designGroups.length} onSelect={chooseDesign} />
             {registerError && <p role="status" className="text-sm text-destructive">{registerError}</p>}
             <Separator />
             <div data-sampling-photo className="relative flex min-h-36 flex-1 items-center justify-center overflow-hidden rounded-xl border bg-muted/50">
@@ -729,7 +752,7 @@ export function SamplingPage({ onUnresolvedChange, readOnly = false, registerAcc
               </SamplingDesignImage>
             </div>
           </aside>
-          <section aria-label="Review attempt sebelumnya" className={`${createPanelClass} min-h-32 max-h-80 lg:min-h-0 lg:max-h-none`}>
+          {(design || historyStatus) && <section aria-label="Review attempt sebelumnya" className={`${createPanelClass} min-h-32 max-h-80 lg:min-h-0 lg:max-h-none`}>
             <h2 className="flex shrink-0 items-center gap-2 border-b px-4 py-4 text-sm font-semibold"><History className="size-4" />Review attempt sebelumnya</h2>
             <div className="min-h-0 divide-y overflow-y-auto px-4 text-sm">
               {historyStatus && <p role="status" className="py-3">{historyStatus}</p>}
@@ -740,10 +763,10 @@ export function SamplingPage({ onUnresolvedChange, readOnly = false, registerAcc
                 <p className="whitespace-pre-wrap break-words">{attempt.decision.audit.note}</p>
               </article>)}
             </div>
-          </section>
-          <section aria-label="Request Sampling baru" className={`${createPanelClass} min-h-[75dvh] lg:min-h-0`}>
+          </section>}
+          <section aria-label="Request Sampling baru" className={`${createPanelClass} min-h-[75dvh] max-lg:mb-16 lg:min-h-0`}>
             <div className="flex shrink-0 items-center justify-between border-b px-4 py-1">
-              <DialogTitle className="text-base font-semibold">Request sample baru</DialogTitle>
+              <DialogTitle>Request sample baru</DialogTitle>
               <Button data-sampling-close type="button" size="icon" variant="ghost" disabled={locked || loading} aria-label="Tutup" onClick={() => closeCreate(false)}><X /></Button>
             </div>
             <form id="sampling-create" className="flex min-h-0 flex-1 flex-col" onSubmit={event => { event.preventDefault(); submitCreate(); }}>
@@ -773,7 +796,7 @@ export function SamplingPage({ onUnresolvedChange, readOnly = false, registerAcc
                 </SamplingRequestDetailsForm>
 
               </div>
-              <footer className="flex shrink-0 items-center justify-end gap-2 border-t px-5 py-2 sm:pl-[43%]">
+              <footer className="flex shrink-0 items-center justify-end gap-2 border-t bg-background px-5 py-2 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-10 lg:pl-[43%]">
                 <Button type="button" variant="outline" className="rounded-full" disabled={locked || loading} onClick={() => closeCreate(false)}>Batal</Button>
                 <Button type="submit" className="h-10 rounded-xl px-6" disabled={createDisabled || !!clientError || createIssues.length > 0}>Simpan</Button>
               </footer>

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { ListSkeleton } from '@/components/ListSkeleton';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -39,7 +40,7 @@ export function OrderLifecycleResult({ group, invoiced, canViewFinance }: { grou
       </Table>
     </CardContent></Card>
     {canViewFinance && <>
-      {!orderId ? <p>Order sumber tidak tersedia; invoice tidak dapat dimuat.</p> : !result ? <p>Memuat kesiapan invoice…</p> : result.error ? <Alert variant="destructive"><AlertDescription>{result.error}</AlertDescription></Alert> : <>
+      {!orderId ? <p>Order sumber tidak tersedia; invoice tidak dapat dimuat.</p> : !result ? <ListSkeleton rows={1} rowClassName="h-28" /> : result.error ? <Alert variant="destructive"><AlertDescription>{result.error}</AlertDescription></Alert> : <>
         {result.invoice ? <div className="space-y-3 rounded-md border p-4">
           <h3 className="font-semibold">{result.invoice.invoiceCode}</h3>
           <p>Status invoice: {result.invoice.financeValidation}</p>

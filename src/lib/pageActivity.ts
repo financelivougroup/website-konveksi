@@ -9,7 +9,7 @@ const targets = ['target_jahit','target_jahit_detail','target_biaya'];
 const payments = ['invoices','invoice_payments','payments'];
 const scopes: Record<string,string[]> = {
   'production-monitoring':[...orders,...stages,...prices,...receipts], 'order-entry':orders,'production-data':orders,
-  'planning-produksi':['planning_produksi'], 'sewing-entry':['sewing_records'],
+  'planning-produksi':['planning_produksi'], 'rekomendasi-jahit':['sewing_packages'], 'sewing-entry':['sewing_records'],
   'finishing-entry':['finishing_records'],'selesai-jahit':['selesai_jahit'],'register-jahit':['sewing_records'],
   'qr-operator':['qr_operator_batch_approvals','qr_operator_enrolled_orders',...stages],
   'receive-barang':receipts, delivery:['delivery_notes','delivery_items','delivery_closures','delivery_logistics'],
@@ -28,4 +28,14 @@ labels.set('approval-center','Approval Center'); labels.set('atur-akses','Atur A
 export function activityScope(view:string,role:string) {
   if ((role !== 'owner' && role !== 'finance') || !Object.hasOwn(scopes,view)) return null;
   return {title:labels.get(view) ?? view.split('-').map(w=>w[0].toUpperCase()+w.slice(1)).join(' '),entities:scopes[view]};
+}
+
+/** ID buatan sistem: UUID, `WO-9f18d95b`, `PO-7180a4ed/1`, atau nomor baris. Kode produksi `PO/…` bukan. */
+export function isInternalId(value: unknown): boolean {
+  return typeof value === 'string' && /^(?:\d+|(?:[A-Z]{2}-)?[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[A-Z]{2}-[0-9a-f]{8}(?:\/\d+)?)$/i.test(value);
+}
+
+/** Referensi yang bisa dibaca; kosong bila server hanya punya ID-nya (mis. akun yang sudah dihapus). */
+export function readableRef(row: { ref: string; label?: string | null }): string {
+  return row.label || (isInternalId(row.ref) ? '' : row.ref);
 }

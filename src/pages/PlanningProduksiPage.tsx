@@ -1,11 +1,15 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
-import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
-import { MobilePageTitle } from '@/components/Layout/MobilePageTitle';
-import { Plus, Search, Sparkles, Trash2, Upload } from 'lucide-react';
+import { PageHeader } from '@/components/Layout/PageHeader';
+import { LoadError } from '@/components/LoadError';
+import { MonthField } from '@/components/MonthField';
+import { Plus, Search, Sparkles, Trash2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatMonthYearFromYm } from '@/lib/monthYear';
-import { T_TOOLBAR_BTN, T_TOOLBAR_BTN_IDLE, T_SOFT_BADGE_TONE, T_CODE, TABLE_TEMPLATE_WRAPPER, TABLE_TEMPLATE_EDGE_PAD } from '@/lib/tableStyles';
+import { T_SOFT_BADGE_TONE, T_CODE, TABLE_TEMPLATE_WRAPPER, TABLE_TEMPLATE_EDGE_PAD } from '@/lib/tableStyles';
 import { DataTable } from '@/components/Table/DataTable';
+import { TableSkeleton } from '@/components/Table/TableSkeleton';
+import { useLoadedList } from '@/hooks/useLoadedList';
+import { notify, notifyDeleted } from '@/lib/notify';
 import { useClientPagination } from '@/hooks/useClientPagination';
 import { FilterButton, SortButton, ExportButton } from '@/components/Table/TableTools';
 import { ColumnSettingsButton } from '@/components/Table/ColumnSettings';
@@ -100,8 +104,7 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
   const canDelete = canPermanentlyDelete(profile.role) && access === 'full';
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deleteIds, setDeleteIds] = useState<readonly string[]>([]);
-  const [items, setItems] = useState<PlanningProduksiRow[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { items, setItems, loading, error: loadError, retry, refresh } = useLoadedList<PlanningProduksiRow>(listPlanning);
   const [search, setSearch] = useState('');
   const [selectedRows, setSelectedRows] = useState<Set<number>>(new Set());
   const [filters, setFilters] = useState<FilterRule[]>([]);
@@ -111,10 +114,10 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
   const [editTarget, setEditTarget] = useState<PlanningProduksiRow | null>(null);
   const [form, setForm] = useState<PlanningForm>(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
 
   // Penjahit options for the Nama Penjahit select.
   const [penjahitList, setPenjahitList] = useState<RegisterPenjahitRow[]>([]);
+  const [penjahitStatus, setPenjahitStatus] = useState<'loading' | 'ready' | 'error'>('loading');
 
   // Opsi Kode Produksi Client + varian warna/size-nya, dibentuk dari work order.
   // Dimuat saat dialog dibuka (pola yang sama dengan `loadPenjahit`), bukan saat
@@ -140,20 +143,6 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
   // baris yang dicentang. Lihat `handleGenerate`.
   const [generating, setGenerating] = useState(false);
 
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    const { data } = await listPlanning();
-    setItems(data ?? []);
-    setLoading(false);
-  }, []);
-
-  useEffect(() => { refresh(); }, [refresh]);
-
-  const flashMessage = useCallback((text: string, ms = 4000) => {
-    setMessage(text);
-    setTimeout(() => setMessage(null), ms);
-  }, []);
-
   const refreshDesigns = useCallback(async (): Promise<TailorDesignBundle | null> => {
     setDesignsLoading(true);
     try {
@@ -173,7 +162,9 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
   useEffect(() => { void refreshDesigns(); }, [refreshDesigns]);
 
   const loadPenjahit = useCallback(async () => {
-    const { data } = await fetchAllPenjahit();
+    setPenjahitStatus('loading');
+    const { data, error } = await fetchAllPenjahit();
+    setPenjahitStatus(error ? 'error' : 'ready');
     // Hanya karyawan Aktif berposisi Penjahit yang boleh dipilih. Aturannya ada
     // di `activePenjahitNames` (`src/lib/karyawan.ts`) supaya Entry Jahitan tidak
     // bisa menyimpang lagi seperti dulu (di sana daftarnya masih hardcoded).
@@ -196,9 +187,13 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
    * `eligiblePoOptions` (PO internal sebagai kunci).
    */
   const loadCodeOptions = useCallback(async () => {
-    const { options, variants } = await fetchProductionCodeData();
-    setCodeOptions(options);
-    setCodeVariants(variants);
+    try {
+      const { options, variants } = await fetchProductionCodeData();
+      setCodeOptions(options);
+      setCodeVariants(variants);
+    } catch {
+      setFormError('Kode produksi gagal dimuat. Tutup lalu buka lagi form ini.');
+    }
   }, []);
 
   const openCreate = useCallback(() => {
@@ -245,9 +240,15 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
     setEditTarget(null);
     setFormError(null);
     setPlanSeed({ tailor, designKey });
-    const [codes, penjahitRows] = await Promise.all([fetchProductionCodeData(), fetchAllPenjahit()]);
+    const loaded = await Promise.all([fetchProductionCodeData(), fetchAllPenjahit()]).catch((e: unknown) => {
+      notify.error(e, 'Form planning belum bisa dibuka.');
+      return null;
+    });
+    if (!loaded) return;
+    const [codes, penjahitRows] = loaded;
     setCodeOptions(codes.options);
     setCodeVariants(codes.variants);
+    setPenjahitStatus(penjahitRows.error ? 'error' : 'ready');
     const activeNames = activePenjahitNames(penjahitRows.data ?? []);
     setPenjahitList((penjahitRows.data ?? []).filter((p) => activeNames.includes(p.picPenjahit)));
 
@@ -277,15 +278,8 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
   );
 
   async function handleSave() {
-    if (!canManage) return;
+    if (!canManage || saving || !isValid) return;
     setFormError(null);
-    if (!isValid) {
-      const invalid = '❌ Lengkapi Nama Penjahit, Kode Produksi Client, Produk, Qty, dan Bulan Target.';
-      setFormError(invalid);
-      setMessage(invalid);
-      setTimeout(() => setMessage(null), 3000);
-      return;
-    }
     setSaving(true);
     // 'status' is not user-editable (brief field list excludes it). Its only
     // documented value is 'draft' (DB default). Send it only on create to
@@ -313,25 +307,21 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
       if (error) {
         setFormError(describeDesignError(error.message));
       } else {
-        setMessage(
-          `✅ Planning Produksi untuk "${form.namaPenjahit}" berhasil diupdate!` +
-            (resetDraft ? ' Status dikembalikan ke draft karena PO, bulan target, produk, kode client, atau penjahit berubah.' : ''),
-        );
+        notify.success(`Planning ${form.namaPenjahit} disimpan.${resetDraft ? ' Statusnya kembali ke draft.' : ''}`);
         setModalOpen(false);
-        refresh();
+        void refresh();
       }
     } else {
       const { error } = await createPlanning({ ...payload, status: 'draft' });
       if (error) {
         setFormError(describeDesignError(error.message));
       } else {
-        setMessage(`✅ Planning Produksi untuk "${form.namaPenjahit}" berhasil ditambahkan!`);
+        notify.success(`Planning ${form.namaPenjahit} ditambahkan.`);
         setModalOpen(false);
-        refresh();
+        void refresh();
       }
     }
     setSaving(false);
-    setTimeout(() => setMessage(null), 4000);
   }
 
   // `previousStatus` datang dari baris yang diklik (selnya sudah memegang baris
@@ -347,19 +337,15 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
       const row = items.find((item) => item.id === id);
       if (!row) return;
       if (designsLoading) {
-        flashMessage('❌ Data desain penjahit masih dimuat — coba lagi sebentar.');
+        notify.error('Data desain penjahit masih dimuat. Coba lagi sebentar.');
         return;
       }
       if (!designBundle) {
-        flashMessage(
-          `❌ Data desain penjahit gagal dimuat${designError ? `: ${designError}` : ''}. Approval diblokir.`,
-        );
+        notify.error('Data desain penjahit gagal dimuat, jadi belum bisa di-approve. Muat ulang halaman.');
         return;
       }
       if (!isTailorEligible(designBundle, row.namaPenjahit, row.productNote, row.product)) {
-        flashMessage(
-          `❌ ${row.namaPenjahit} belum punya desain lolos tes untuk PO ${row.productNote ?? '—'} (${row.product}). Approval diblokir.`,
-        );
+        notify.error(`${row.namaPenjahit} belum punya desain lolos tes untuk PO ${row.productNote ?? '—'} (${row.product}).`);
         return;
       }
     }
@@ -368,9 +354,9 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
     const { error } = await updatePlanning(id, { status });
     if (error) {
       setItems(p => p.map(r => (r.id === id ? { ...r, status: previousStatus } : r)));
-      flashMessage(describeDesignError(error.message), 6000);
+      notify.error(describeDesignError(error.message));
     }
-  }, [canManage, items, designBundle, designsLoading, designError, flashMessage]);
+  }, [canManage, items, setItems, designBundle, designsLoading]);
 
   // Bulk status: apply ke semua baris terpilih sekaligus, lalu sinkron state lokal.
   const handleBulkStatus = useCallback(async (status: string) => {
@@ -381,13 +367,11 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
     // Satu baris tidak layak = seluruh aksi dibatalkan, pilihan tetap utuh.
     if (status === 'approved') {
       if (designsLoading) {
-        flashMessage('❌ Data desain penjahit masih dimuat — coba lagi sebentar.');
+        notify.error('Data desain penjahit masih dimuat. Coba lagi sebentar.');
         return;
       }
       if (!designBundle) {
-        flashMessage(
-          `❌ Data desain penjahit gagal dimuat${designError ? `: ${designError}` : ''}. Approval diblokir.`,
-        );
+        notify.error('Data desain penjahit gagal dimuat, jadi belum bisa di-approve. Muat ulang halaman.');
         return;
       }
       const selected = items.filter((item) => selectedRows.has(item.id));
@@ -397,10 +381,7 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
           .slice(0, 3)
           .map((row) => `${row.namaPenjahit} (${row.productNote ?? '—'})`)
           .join(', ');
-        flashMessage(
-          `❌ ${blocked.length} planning belum lolos desain untuk penjahit/PO-nya: ${names}${blocked.length > 3 ? ', …' : ''}. Approval dibatalkan.`,
-          6000,
-        );
+        notify.error(`${blocked.length} planning belum punya desain lolos tes: ${names}${blocked.length > 3 ? ', …' : ''}. Tidak ada yang di-approve.`);
         return;
       }
     }
@@ -412,16 +393,15 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
           setItems(prev => prev.map(r => (done.includes(r.id) ? { ...r, status } : r)));
         }
         setSelectedRows(new Set(ids.filter(id => !done.includes(Number(id)))));
-        flashMessage(describeDesignError(error.message), 6000);
+        notify.error(describeDesignError(error.message));
         return;
       }
       done.push(Number(id));
     }
     setItems(prev => prev.map(r => (selectedRows.has(r.id) ? { ...r, status } : r)));
     setSelectedRows(new Set());
-    setMessage(`✅ ${ids.length} planning di-update ke "${status}"`);
-    setTimeout(() => setMessage(null), 3000);
-  }, [canManage, selectedRows, items, designBundle, designsLoading, designError, flashMessage]);
+    notify.success(`${ids.length} planning menjadi ${status}.`);
+  }, [canManage, selectedRows, items, setItems, designBundle, designsLoading]);
 
   // Generate Target handler — hanya baris yang DICENTANG yang diproses.
   //
@@ -434,57 +414,40 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
     const ids = [...selectedRows];
     if (ids.length === 0) return;
     setGenerating(true);
-    // Pesan yang memuat daftar nama gaji yang belum diinput ditahan lebih lama:
-    // user perlu waktu membacanya dan berpindah ke halaman Expense, sedangkan
-    // 4 detik cukup untuk pesan ringkas biasa.
-    let holdMs = 4000;
     try {
       const result = await generateTargetsFromPlanning(ids);
       if (result.error) {
-        setMessage(`❌ ${result.error.message}`);
-      } else {
-        const bagian: string[] = [];
-        if (result.merged > 0) bagian.push(`${result.merged} target ditambahkan qty-nya`);
-        if (result.created > 0) bagian.push(`${result.created} target baru dibuat`);
-        const catatan: string[] = [];
-        if (result.skippedNotApproved > 0) catatan.push(`${result.skippedNotApproved} belum approved`);
-        if (result.skippedIncomplete > 0) catatan.push(`${result.skippedIncomplete} data belum lengkap`);
+        notify.error(result.error, 'Target gagal dibuat.');
+        return;
+      }
+      const selesai: string[] = [];
+      if (result.merged > 0) selesai.push(`${result.merged} target ditambah qty-nya`);
+      if (result.created > 0) selesai.push(`${result.created} target baru dibuat`);
+      const dilewati: string[] = [];
+      if (result.skippedNotApproved > 0) dilewati.push(`${result.skippedNotApproved} belum approved`);
+      if (result.skippedIncomplete > 0) dilewati.push(`${result.skippedIncomplete} data belum lengkap`);
 
-        // Gaji yang belum diinput disebutkan dengan NAMA dan BULANnya, bukan
-        // sekadar jumlahnya — user perlu tahu siapa yang harus diisi gajinya
-        // dulu sebelum bisa digenerate.
-        const gajiKurang = result.missingSalary.length > 0
-          ? ` Gaji belum diinput: ${result.missingSalary
-            .map((m) => `${m.nama} (${m.bulan})`)
-            .join(', ')} — isi di Expense (MANPOWER › SALARY) lalu generate lagi.`
-          : '';
-
-        if (bagian.length > 0) {
-          setMessage(
-            `✅ ${bagian.join(', ')} dari ${ids.length} planning terpilih.` +
-              (catatan.length > 0 ? ` Dilewati: ${catatan.join(', ')}.` : '') +
-              (gajiKurang ? `⚠️${gajiKurang}` : ''),
-          );
-        } else if (gajiKurang) {
-          // Tidak ada yang berhasil DAN penyebabnya gaji: sampaikan alasannya,
-          // bukan "tidak ada planning yang bisa digenerate" yang menyesatkan.
-          setMessage(`⚠️ Tidak ada yang digenerate.${gajiKurang}`);
-        } else if (result.skippedNotApproved > 0) {
-          setMessage(`⚠️ ${result.skippedNotApproved} planning terpilih belum berstatus approved — ubah statusnya dulu.`);
-        } else {
-          setMessage('⚠️ Tidak ada planning yang bisa digenerate dari pilihan ini.');
-        }
-        if (result.missingSalary.length > 0) holdMs = 15000;
+      if (selesai.length > 0) {
+        notify.success(`${selesai.join(', ')}.${dilewati.length > 0 ? ` Dilewati: ${dilewati.join(', ')}.` : ''}`);
+      } else if (result.missingSalary.length === 0) {
+        notify.error(result.skippedNotApproved > 0
+          ? `${result.skippedNotApproved} planning belum approved. Ubah statusnya dulu.`
+          : 'Tidak ada planning yang bisa digenerate dari pilihan ini.');
+      }
+      // Ditulis dengan NAMA dan BULANnya, dan ditahan lebih lama: user harus
+      // membacanya lalu mengisi gajinya dulu di Expense sebelum mencoba lagi.
+      if (result.missingSalary.length > 0) {
+        const nama = result.missingSalary.map((m) => `${m.nama} (${m.bulan})`).join(', ');
+        notify.error(`Gaji belum diinput: ${nama}. Isi di Expense (MANPOWER › SALARY), lalu generate lagi.`, undefined, 15000);
       }
       // Pilihan dikosongkan setelah berhasil, mengikuti pola `handleBulkStatus`.
       // Karena generate MENAMBAH qty, centang yang tertinggal lalu terklik lagi
       // akan menambah dua kali tanpa disadari.
-      if (result.created > 0 || result.merged > 0) setSelectedRows(new Set());
+      if (selesai.length > 0) setSelectedRows(new Set());
     } catch (e: unknown) {
-      setMessage(`❌ Error: ${e instanceof Error ? e.message : String(e)}`);
+      notify.error(e, 'Target gagal dibuat.');
     } finally {
       setGenerating(false);
-      setTimeout(() => setMessage(null), holdMs);
     }
   }, [canManage, selectedRows]);
 
@@ -522,7 +485,7 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
         const code = row.productNote as string | null;
         return code
           ? <span className={T_CODE} title={code}>{code}</span>
-          : <span className="text-gray-300">—</span>;
+          : <span className="text-muted-foreground">—</span>;
       },
     },
     {
@@ -531,17 +494,17 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
         const code = row.clientProductionCode as string | null;
         return code
           ? <span className={T_CODE} title={code}>{code}</span>
-          : <span className="text-gray-300">—</span>;
+          : <span className="text-muted-foreground">—</span>;
       },
     },
     { key: 'product', label: 'Product', width: '180px' },
     {
       key: 'warna', label: 'Warna', width: '136px',
-      render: (row: Record<string, unknown>) => (row.warna as string) || <span className="text-gray-300">—</span>,
+      render: (row: Record<string, unknown>) => (row.warna as string) || <span className="text-muted-foreground">—</span>,
     },
     {
       key: 'size', label: 'Size', width: '85px',
-      render: (row: Record<string, unknown>) => (row.size as string) || <span className="text-gray-300">—</span>,
+      render: (row: Record<string, unknown>) => (row.size as string) || <span className="text-muted-foreground">—</span>,
     },
     {
       key: 'qty', label: 'Qty', align: 'right' as const, width: '90px',
@@ -600,11 +563,10 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
   // "Select all" is owned by the grid now — it toggles every visible row and
   // replays the difference through `handleToggleRow`.
   const handleToggleRow = (id: number) => setSelectedRows(prev => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  const handleImport = () => { if (!canManage) return; if (selectedRows.size === 0) { alert('Pilih minimal 1!'); return; } alert(`✅ ${selectedRows.size} planning di-import`); setSelectedRows(new Set()); };
   const handleExport = () => {
     const esc = (v: string | number | null | undefined) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const header = ['Nama Penjahit', 'Kode Produksi Konveksi', 'Kode Produksi Client', 'Product', 'Warna', 'Size', 'Qty', 'Bulan Target', 'Status'];
-    const lines = filtered.map((r) => [r.namaPenjahit, r.productNote ?? '', r.clientProductionCode ?? '', r.product, r.warna ?? '', r.size ?? '', r.qty, formatMonthYearFromYm(r.bulanTarget) || r.bulanTarget, r.status].map(esc).join(','));
+    const lines = rows.map((r) => [r.namaPenjahit, r.productNote ?? '', r.clientProductionCode ?? '', r.product, r.warna ?? '', r.size ?? '', r.qty, formatMonthYearFromYm(r.bulanTarget) || r.bulanTarget, r.status].map(esc).join(','));
     const csv = '﻿' + [header.map(esc).join(','), ...lines].join('\r\n'); // BOM for Excel UTF-8
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
     const a = document.createElement('a');
@@ -626,7 +588,7 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
     setSelectedRows(new Set());
     setDeleteDialogOpen(false);
     await refresh();
-    setMessage(`${result.deletedIds.length} planning dihapus permanen.${result.cleanupPending > 0 || result.cleanupError ? ' Pembersihan media masih tertunda; periksa status pembersihan.' : ''}`);
+    notifyDeleted(result, 'planning');
   };
 
   // Kunci pilihan PO = `product_note` (PO internal), bukan kode client: satu
@@ -669,14 +631,6 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
     () => sizeChoicesFor(codeVariants, form.clientCode, form.warna),
     [codeVariants, form.clientCode, form.warna],
   );
-
-  if (loading) {
-    return (
-      <main className="flex-1 flex items-center justify-center">
-        <p className="text-slate-400 text-sm">Loading Planning Produksi...</p>
-      </main>
-    );
-  }
 
   const setField = (k: keyof PlanningForm, v: string) => setForm((f) => ({ ...f, [k]: v }));
 
@@ -755,63 +709,46 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
         onValueChange={(value) => setActiveTab(value === 'design' ? 'design' : 'planning')}
         className="flex-1 flex flex-col min-h-0 min-w-0"
       >
-      <div className="shrink-0 px-6 pt-3 pb-0">
-        <div className="flex flex-col gap-2 mb-1">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h1 className="text-[17px] font-semibold tracking-tight text-slate-900"><MobilePageTitle>Planning Produksi</MobilePageTitle></h1>
-            </div>
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              {activeTab === 'planning' && canManage && (
-                <>
-                  <Button
-                    onClick={handleGenerate}
-                    disabled={generating || selectedRows.size === 0}
-                    size="sm"
-                    className="h-8 px-3.5 bg-primary hover:bg-primary/90 disabled:opacity-100"
-                    title={
-                      selectedRows.size === 0
-                        ? 'Centang planning yang mau digenerate dulu'
-                        : `Generate ${selectedRows.size} planning terpilih`
-                    }
-                  >
-                    <Sparkles className="w-3.5 h-3.5 mr-2" />{' '}
-                    {generating ? 'Generating…' : `Generate Target${selectedRows.size > 0 ? ` (${selectedRows.size})` : ''}`}
-                  </Button>
-                  <Button onClick={openCreate} size="sm" className="h-8 px-3.5 bg-primary hover:bg-primary/90">
-                    <Plus className="w-3.5 h-3.5 mr-2" /> Add
-                  </Button>
-                </>
-              )}
-              <ActivityLogButton />
-            </div>
-          </div>
-          <TabsList className="self-start h-8 p-0.5 bg-slate-100">
-            <TabsTrigger value="planning" className="h-7 px-3 text-[12px]">Planning Jahit</TabsTrigger>
-            <TabsTrigger value="design" className="h-7 px-3 text-[12px]">Register Design</TabsTrigger>
-          </TabsList>
-        </div>
-        {message && <div className="shrink-0 mb-2 px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-sm text-blue-700">{message}</div>}
+      <PageHeader title="Planning Produksi" className="px-3 pt-3">
+        {activeTab === 'planning' && canManage && (
+          <>
+            <Button
+              onClick={() => void handleGenerate()}
+              disabled={generating || selectedRows.size === 0}
+              size="sm"
+              className="disabled:opacity-100"
+              title={
+                selectedRows.size === 0
+                  ? 'Centang planning yang mau digenerate dulu'
+                  : `Generate ${selectedRows.size} planning terpilih`
+              }
+            >
+              <Sparkles />{generating ? 'Membuat target…' : `Generate Target${selectedRows.size > 0 ? ` (${selectedRows.size})` : ''}`}
+            </Button>
+            <Button onClick={openCreate} size="sm"><Plus />Add</Button>
+          </>
+        )}
+      </PageHeader>
+      <div className="shrink-0 px-3 pt-2">
+        <TabsList aria-label="Pilih tampilan Planning Produksi">
+          <TabsTrigger value="planning">Planning Jahit</TabsTrigger>
+          <TabsTrigger value="design">Register Design</TabsTrigger>
+        </TabsList>
       </div>
 
-      <TabsContent value="planning" className="flex-1 flex flex-col min-h-0 overflow-hidden mt-0">
+      <TabsContent value="planning" className="flex-1 flex flex-col min-h-0 overflow-hidden mt-0 data-[state=inactive]:hidden">
       <div className={cn('flex flex-col flex-1 min-h-0 pt-2 pb-3 overflow-hidden', TABLE_TEMPLATE_EDGE_PAD)}>
-        <div className="shrink-0 flex items-center gap-2 mb-2">
-          <div className="relative flex-1 max-w-xs"><Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" /><input type="text" placeholder="Cari planning..." value={search} onChange={e => setSearch(e.target.value)} className="w-full h-8 pl-8 pr-3 text-sm border border-gray-200 rounded-lg outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-200" /></div>
+        <div className="shrink-0 flex flex-wrap items-center gap-2 mb-2">
+          <div className="relative w-full min-w-0 md:flex-1 md:max-w-xs"><Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" /><input type="text" placeholder="Cari planning..." value={search} onChange={e => setSearch(e.target.value)} className="w-full h-8 pl-8 pr-3 text-sm border border-gray-200 rounded-lg outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-200" /></div>
           <FilterButton fields={PLAN_FIELDS} value={filters} onChange={setFilters} />
           <SortButton fields={PLAN_FIELDS} value={sorts} onChange={setSorts} />
           <ColumnSettingsButton fields={PLAN_FIELDS} hidden={hiddenCols} onToggle={toggleCol} frozen={frozenCols} onToggleFreeze={toggleFreezeCol} onToggleFreezeAll={toggleFreezeAllCols} headerFrozen={headerFrozen} onToggleHeaderFrozen={setHeaderFrozen} />
           <ExportButton onClick={handleExport} />
-          {canManage && (
-            <Button onClick={handleImport} size="sm" variant="outline" className={cn(T_TOOLBAR_BTN, T_TOOLBAR_BTN_IDLE)} disabled={selectedRows.size === 0}>
-              <Upload className="w-3 h-3" /> Import
-            </Button>
-          )}
           {canManage && selectedRows.size > 0 && (
             <>
               <Select onValueChange={(v) => void handleBulkStatus(v)}>
-                <SelectTrigger className="h-8 w-[170px] text-[11px] rounded-lg">
-                  <SelectValue placeholder={`Update status (${selectedRows.size})…`} />
+                <SelectTrigger aria-label="Ubah status planning terpilih" className="h-8 w-[170px] text-[12px]">
+                  <SelectValue placeholder={`Ubah status (${selectedRows.size})`} />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="draft">Draft</SelectItem>
@@ -821,21 +758,14 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
               </Select>
               {canDelete && (
                 <Button onClick={handleBulkDelete} size="sm" variant="destructive">
-                  <Trash2 className="w-3 h-3 mr-1.5" /> Delete ({selectedRows.size})
+                  <Trash2 /> Hapus ({selectedRows.size})
                 </Button>
               )}
             </>
           )}
-          <div className="hidden sm:flex items-center ml-auto">
-            <span className="text-[11px] text-slate-400">
-              {selectedRows.size > 0
-                ? `${selectedRows.size} planning dipilih`
-                : 'Centang planning dulu untuk generate target'}
-            </span>
-          </div>
         </div>
 
-        <div className={TABLE_TEMPLATE_WRAPPER}>
+        {loading ? <TableSkeleton columns={9} /> : loadError ? <LoadError error={loadError} onRetry={retry} /> : <div className={TABLE_TEMPLATE_WRAPPER}>
           <DataTable
             variant="plain"
             fillHeight
@@ -853,53 +783,52 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
             pageSize={pagination.pageSize}
             onPageChange={pagination.setPage}
             onPageSizeChange={pagination.onPageSizeChange}
-            emptyMessage={
-              <div className="py-10 text-center text-[13px] text-gray-400">
-                {filtered.length === 0 ? 'Belum ada planning produksi' : 'Tidak ada hasil yang cocok dengan filter'}
-              </div>
-            }
+            emptyMessage={items.length === 0 ? 'Belum ada planning' : 'Tidak ada yang cocok'}
           />
-        </div>
+        </div>}
       </div>
       </TabsContent>
 
-      <TabsContent value="design" className="flex-1 flex flex-col min-h-0 overflow-hidden mt-0">
-        <TailorDesignPanel
-          canManage={canManage}
-          onChange={() => { void refreshDesigns(); }}
-          onPlan={(tailor: string, designKey: string) => { void openPlanForDesign(tailor, designKey); }}
-        />
+      <TabsContent value="design" className="flex-1 flex flex-col min-h-0 overflow-hidden mt-0 data-[state=inactive]:hidden">
+        <div className={cn('flex flex-col flex-1 min-h-0 overflow-y-auto pt-2 pb-3', TABLE_TEMPLATE_EDGE_PAD)}>
+          <TailorDesignPanel
+            canManage={canManage}
+            onChange={() => { void refreshDesigns(); }}
+            onPlan={(tailor: string, designKey: string) => { void openPlanForDesign(tailor, designKey); }}
+          />
+        </div>
       </TabsContent>
       </Tabs>
 
       <Dialog open={canManage && modalOpen} onOpenChange={setModalOpen}>
-        <DialogContent className="sm:max-w-xl p-4 sm:p-6">
+        <DialogContent aria-describedby={undefined} className="flex max-h-[90dvh] flex-col p-4 sm:max-w-xl sm:p-6">
           <DialogHeader>
-            <DialogTitle>{editTarget ? '✏️ Edit Planning Produksi' : '➕ Tambah Planning Produksi'}</DialogTitle>
+            <DialogTitle>{editTarget ? 'Edit Planning' : 'Tambah Planning'}</DialogTitle>
           </DialogHeader>
 
-          <div className="space-y-3 py-2 sm:py-3">
+          <div className="-mx-4 min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-1 sm:-mx-6 sm:px-6">
             <div className="space-y-1.5">
               <Label htmlFor="namaPenjahit">Nama Penjahit</Label>
               <Select value={form.namaPenjahit} onValueChange={selectTailor}>
-                <SelectTrigger id="namaPenjahit" className="h-9 text-[12px]">
+                <SelectTrigger id="namaPenjahit" className="h-9">
                   <SelectValue placeholder="Pilih Penjahit" />
                 </SelectTrigger>
                 <SelectContent>
                   {/* Nama yang tersimpan tetap ditampilkan walau penjahitnya kini Non-Aktif. */}
                   {form.namaPenjahit && !penjahitList.some((p) => p.picPenjahit === form.namaPenjahit) && (
-                    <SelectItem value={form.namaPenjahit} className="text-[12px]">
+                    <SelectItem value={form.namaPenjahit} className="text-[13px]">
                       {form.namaPenjahit} (Non-Aktif)
                     </SelectItem>
                   )}
                   {penjahitList.map((p) => (
-                    <SelectItem key={p.id} value={p.picPenjahit} className="text-[12px]">
+                    <SelectItem key={p.id} value={p.picPenjahit} className="text-[13px]">
                       {p.picPenjahit}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
-              {penjahitList.length === 0 && <p className="text-xs text-slate-400">Belum ada karyawan aktif dengan posisi Penjahit — daftarkan di menu Contact → tab Karyawan.</p>}
+              {penjahitStatus === 'error' && <p role="alert" className="text-xs text-destructive">Daftar penjahit gagal dimuat. <button type="button" className="font-medium underline underline-offset-2" onClick={() => void loadPenjahit()}>Coba lagi</button></p>}
+              {penjahitStatus === 'ready' && penjahitList.length === 0 && <p className="text-xs text-muted-foreground">Belum ada karyawan aktif berposisi Penjahit di Contact.</p>}
             </div>
 
             <div className="space-y-3">
@@ -927,25 +856,22 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
                   disabled={!form.namaPenjahit}
                   allowUnlistedValue
                 />
-                <p className="mt-1 text-[11px] text-slate-400">
-                  Hanya PO dari desain yang lolos tes untuk penjahit ini. PO internal (bukan kode client) jadi kunci pilihan.
-                </p>
               </div>
               <div>
                 {/* Kode Produksi Konveksi — read-only, menyalin gaya kolom
                     derived di ComplainPenaltiPage. Tidak ada `htmlFor` karena
                     memang tidak ada kontrol yang bisa difokus. */}
                 <Label>Kode Produksi Konveksi</Label>
-                <div className="mt-1 flex h-9 items-center rounded-lg border border-slate-200 bg-slate-50 px-3 text-[12px] text-slate-700">
-                  {form.productionCode || <span className="text-slate-400">Terisi otomatis</span>}
+                <div data-form-value="" className="mt-1 flex h-9 items-center rounded-lg border border-slate-300 bg-white px-3 text-[13px] text-slate-900 dark:border-input dark:bg-background dark:text-foreground">
+                  {form.productionCode || <span className="text-muted-foreground">Terisi otomatis</span>}
                 </div>
               </div>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
-              <div>
+              <div className="col-span-2">
                 <Label htmlFor="product">Produk</Label>
-                <Input id="product" type="text" value={form.product} onChange={(e) => setField('product', e.target.value)} placeholder="e.g. Dress" className="mt-1 text-[12px] placeholder:text-slate-400 md:text-[12px]" />
+                <Input id="product" type="text" value={form.product} onChange={(e) => setField('product', e.target.value)} placeholder="Contoh: Dress" className="mt-1" />
               </div>
               <div>
                 {/* Warna & Size tidak lagi diketik manual: pilihannya berasal
@@ -959,7 +885,7 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
                   value={form.warna}
                   onValueChange={selectWarna}
                   options={warnaChoiceOptions.map((w) => ({ value: w, label: w }))}
-                  placeholder={form.clientCode ? '— Pilih Warna —' : 'Pilih Kode Produksi Client dulu'}
+                  placeholder={form.clientCode ? 'Pilih warna' : 'Pilih kode dulu'}
                   emptyMessage="Kode produksi ini belum punya warna di Work Order."
                   disabled={!form.clientCode}
                   allowUnlistedValue
@@ -973,7 +899,7 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
                   value={form.size}
                   onValueChange={(v) => setField('size', v)}
                   options={sizeChoiceOptions.map((s) => ({ value: s, label: s }))}
-                  placeholder={form.clientCode ? '— Pilih Size —' : 'Pilih Kode Produksi Client dulu'}
+                  placeholder={form.clientCode ? 'Pilih size' : 'Pilih kode dulu'}
                   emptyMessage="Kode produksi ini belum punya size di Work Order."
                   disabled={!form.clientCode}
                   allowUnlistedValue
@@ -984,17 +910,15 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <Label htmlFor="qty">Qty</Label>
-                <Input id="qty" type="number" min={0} value={form.qty} onChange={(e) => setField('qty', e.target.value)} placeholder="0" className="mt-1 text-[12px] placeholder:text-slate-400 md:text-[12px]" />
+                <Input id="qty" type="number" min={0} value={form.qty} onChange={(e) => setField('qty', e.target.value)} placeholder="0" className="mt-1" />
               </div>
               <div>
                 <Label htmlFor="bulanTarget">Bulan Target</Label>
-                <Input id="bulanTarget" type="month" value={form.bulanTarget} onChange={(e) => setField('bulanTarget', e.target.value)} className="mt-1 text-[12px] md:text-[12px]" />
+                <MonthField id="bulanTarget" value={form.bulanTarget} onChange={(value) => setField('bulanTarget', value)} className="mt-1" />
               </div>
             </div>
             {editTarget?.status === 'approved' && (
-              <p className="text-[11px] text-slate-500">
-                Baris ini sudah approved. Mengubah PO, bulan target, produk, kode client, atau penjahit akan mengembalikan status ke draft.
-              </p>
+              <p className="text-[12px] text-muted-foreground">Mengubah penjahit, PO, produk, atau bulan target mengembalikan status ke draft.</p>
             )}
             {formError && (
               <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700">
@@ -1004,8 +928,8 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
           </div>
 
           <DialogFooter>
-            <Button onClick={() => setModalOpen(false)} variant="outline" disabled={saving}>Cancel</Button>
-            <Button onClick={handleSave} disabled={!isValid || saving} className="bg-primary hover:bg-primary/90">{saving ? 'Saving…' : editTarget ? 'Update Planning' : 'Save Planning'}</Button>
+            <Button size="sm" onClick={() => setModalOpen(false)} variant="outline" disabled={saving}>Batal</Button>
+            <Button size="sm" onClick={() => void handleSave()} disabled={!isValid || saving}>{saving ? 'Menyimpan…' : 'Simpan'}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

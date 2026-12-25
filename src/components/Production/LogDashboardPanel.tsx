@@ -38,7 +38,6 @@ interface Props {
   onFiltersChange: (next: LaporanFilters) => void;
   /** null = tidak ada kode yang dipilih → dashboard keseluruhan. */
   group: KanbanGroup | null;
-  loading?: boolean;
   /**
    * Kotak pencarian, berdiri sebaris dengan slicer.
    *
@@ -66,7 +65,6 @@ export function LogDashboardPanel({
   filters,
   onFiltersChange,
   group,
-  loading,
   searchQuery,
   onSearchChange,
   targets = [], holidays = [], metricsLoading = false, targetError, calendarError, onRetryMetrics, today = new Date(), cuttingTarget,
@@ -90,10 +88,6 @@ export function LogDashboardPanel({
 
   const hasFilter = Boolean(filters.bulan || filters.produk || filters.pic);
 
-  if (loading) {
-    return <p className="py-10 text-center text-[13px] text-slate-400">Memuat data…</p>;
-  }
-
   // Panel kosong tidak boleh menyembunyikan pencarian dan tombol Entry.
   // Keduanya justru paling dibutuhkan saat kode terpilih belum punya catatan:
   // pencarian adalah satu-satunya jalan menemukan kode lain dari dalam panel,
@@ -116,16 +110,16 @@ export function LogDashboardPanel({
         {/* Pencarian berdiri tepat di sebelah slicer PIC — sebelumnya
             terpisah di baris atas panel kanan, sehingga terlihat seperti
             milik tabel padahal yang disaringnya adalah daftar kode di
-            panel KIRI. Tingginya `h-7` mengikuti trigger AppSelect `bare`
+            panel KIRI. Tingginya `h-8` mengikuti trigger AppSelect `bare`
             di sebelahnya supaya satu baris rata. */}
         <div className="relative w-full sm:w-[190px]">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           <input
             type="text"
             placeholder="Cari kode / produk / PIC..."
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
-            className="h-7 w-full rounded-lg border border-border bg-card pl-8 pr-3 text-[11px] text-slate-700 outline-none transition-colors placeholder:text-slate-400 focus:border-slate-400 focus:ring-2 focus:ring-slate-200"
+            className="h-8 w-full rounded-lg border border-border bg-card pl-8 pr-3 text-[12px] text-slate-700 outline-none transition-colors placeholder:text-muted-foreground focus:border-slate-400 focus:ring-2 focus:ring-slate-200"
           />
         </div>
         {hasScoped && (
@@ -168,7 +162,7 @@ export function LogDashboardPanel({
         {hasFilter && (
           <button
             onClick={() => onFiltersChange(EMPTY_FILTERS)}
-            className="h-7 px-2.5 text-[11px] rounded-lg border border-border bg-card text-slate-600 hover:bg-slate-50 hover:text-blue-700 hover:border-slate-200 transition-all"
+            className="h-8 px-2.5 text-[12px] rounded-lg border border-border bg-card text-slate-600 hover:bg-slate-50 hover:text-blue-700 hover:border-slate-200 transition-colors"
           >
             Reset
           </button>
@@ -176,7 +170,7 @@ export function LogDashboardPanel({
       </div>
 
       {!hasScoped && (
-        <p className="py-10 text-center text-[13px] text-slate-400">
+        <p className="py-10 text-center text-[13px] text-muted-foreground">
           Belum ada catatan untuk {group ? 'kode produksi ini' : 'log ini'}.
         </p>
       )}

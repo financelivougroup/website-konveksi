@@ -12,7 +12,7 @@ function nodes(node: unknown): Element[] {
   const element = node as Element;
   return [element, ...nodes(element.props.children)];
 }
-function harness(unresolved: boolean, confirm: boolean) {
+function harness(unresolved: boolean, confirm: boolean, roleTitle?: string) {
   const states: unknown[] = [];
   let cursor = 0;
   let signOuts = 0;
@@ -28,7 +28,8 @@ function harness(unresolved: boolean, confirm: boolean) {
     },
   });
   const item = () => { cursor = 0; return nodes(exports.NavUser!({ samplingUnresolved: unresolved })).find(node => node.type === 'DropdownMenuItem')!; };
-  return { click: () => (item().props.onClick as () => void)(), disabled: () => item().props.disabled, warnings, signOuts: () => signOuts };
+  const menu = () => { cursor = 0; return nodes(exports.NavUser!({ roleTitle })); };
+  return { menu, click: () => (item().props.onClick as () => void)(), disabled: () => item().props.disabled, warnings, signOuts: () => signOuts };
 }
 
 test('cancelled voluntary logout preserves unresolved Sampling and keeps logout usable', async () => {
@@ -60,4 +61,13 @@ test('only Sampling unresolved state is wired from App through sidebar to volunt
   const sidebar = readFileSync(new URL('../src/components/Layout/AppSidebar.tsx', import.meta.url), 'utf8');
   assert.match(app, /<AppSidebar[\s\S]*?samplingUnresolved=\{samplingUnresolved\}/);
   assert.match(sidebar, /<NavUser samplingUnresolved=\{samplingUnresolved\}/);
+});
+
+test('menu akun menyebut siapa yang masuk dan perannya', () => {
+  const text = (roleTitle?: string) => {
+    const label = harness(false, false, roleTitle).menu().find(node => node.type === 'DropdownMenuLabel')!;
+    return nodes(label.props.children).map(node => String(node.props.children)).join(' · ');
+  };
+  assert.equal(text('Leader'), 'TEST · Leader');
+  assert.equal(text(), 'TEST · Owner', 'tanpa nama peran dari server memakai peran dasarnya');
 });
