@@ -247,6 +247,8 @@ interface DataTableProps<TId extends string | number = number> {
   fillHeight?: boolean;
   /** Actions shown above the table when exactly one row is selected. */
   rowActions?: (row: GridRow) => React.ReactNode;
+  /** Tindakan untuk semua baris terpilih, di bilah yang sama dengan `rowActions`. */
+  bulkActions?: React.ReactNode;
   /** Legacy compatibility; actions are no longer rendered as a column. */
   actionsLabel?: string;
   /** Plain variant: whole-row click. */
@@ -391,30 +393,11 @@ const SELECT_COLUMN_WIDTH_CENTERED = 40;
  * di atas putih. Selektor langsung di tombol (`data-[state=checked]…`
  * tanpa prefix turunan) adalah satu-satunya yang benar-benar match;
  * dipadukan dengan specificity turunan agar menang atas bg-white.
+ *
+ * `flex items-center` memusatkan kotak ke tulisan di baris yang sama; dipakai
+ * kepala dan baris sekaligus supaya posisinya tidak pernah berbeda.
  */
 const SELECT_CHECKBOX_SQUARE_CLASS =
-  'block h-full w-full [&_button[role=checkbox]]:rounded-[4px] [&_button[role=checkbox]]:border-neutral-300 [&_button[role=checkbox]]:bg-white [&_button[role=checkbox]]:dark:border-neutral-600 [&_button[role=checkbox]]:dark:bg-transparent [&_button[role=checkbox]]:h-[16px] [&_button[role=checkbox]]:w-[16px] [&_button[role=checkbox]]:data-[state=checked]:bg-primary [&_button[role=checkbox]]:data-[state=checked]:border-primary [&_button[role=checkbox]]:data-[state=indeterminate]:bg-primary [&_button[role=checkbox]]:data-[state=indeterminate]:border-primary data-[state=checked]:text-primary-foreground data-[state=indeterminate]:text-primary-foreground [&_button[role=checkbox][data-state=checked]]:bg-primary [&_button[role=checkbox][data-state=checked]]:border-primary [&_button[role=checkbox][data-state=indeterminate]]:bg-primary [&_button[role=checkbox][data-state=indeterminate]]:border-primary [&_button[role=checkbox][data-state=checked]]:text-primary-foreground [&_button[role=checkbox][data-state=indeterminate]]:text-primary-foreground';
-/**
- * Wrapper checkbox HEADER khusus jalur `selectCheckboxSquare`: sama
- * bungkusnya dengan body dalam hal lebar horizontal (block w-full —
- * box tetap inset padding sel 12px, delta horizontal header↔baris 0px),
- * TETAPI dengan centering vertikal (`flex items-center`) agar pusat
- * vertikal kotak sejajar pusat baris header/teks Status. Wrapper
- * scoped lama (`block h-full w-full` tanpa flex) menaruh kotak di tepi
- * atas sel header (terukur −11px dari pusat baris) karena tidak ada
- * peregangan vertikal ke kotak 16px. `justify-center` SENGAJA tidak
- * dipakai: wrapper header selebar ruang dalam sel (28px) vs body yang
- * sudah terpusat flex oleh cellDef — justify-center pernah menggeser
- * box header +6px secara horizontal. Jadi hanya sumbu vertikal yang
- * diubah; sumbu horizontal tidak disentuh sama sekali.
- *
- * Karena span ini MEMBAWA kelas varian turunan checkbox, stringnya
- * harus literal utuh di sini (Tailwind tidak menghasilkan CSS untuk
- * kelas yang dirangkai runtime) — memuat ulang seluruh daftar scoped
- * yang sama persis dengan `SELECT_CHECKBOX_SQUARE_CLASS` ditambah
- * `flex items-center`. Duplikasi literal disengaja.
- */
-const SELECT_CHECKBOX_SQUARE_HEADER_CLASS =
   'flex h-full w-full items-center [&_button[role=checkbox]]:rounded-[4px] [&_button[role=checkbox]]:border-neutral-300 [&_button[role=checkbox]]:bg-white [&_button[role=checkbox]]:dark:border-neutral-600 [&_button[role=checkbox]]:dark:bg-transparent [&_button[role=checkbox]]:h-[16px] [&_button[role=checkbox]]:w-[16px] [&_button[role=checkbox]]:data-[state=checked]:bg-primary [&_button[role=checkbox]]:data-[state=checked]:border-primary [&_button[role=checkbox]]:data-[state=indeterminate]:bg-primary [&_button[role=checkbox]]:data-[state=indeterminate]:border-primary data-[state=checked]:text-primary-foreground data-[state=indeterminate]:text-primary-foreground [&_button[role=checkbox][data-state=checked]]:bg-primary [&_button[role=checkbox][data-state=checked]]:border-primary [&_button[role=checkbox][data-state=indeterminate]]:bg-primary [&_button[role=checkbox][data-state=indeterminate]]:border-primary [&_button[role=checkbox][data-state=checked]]:text-primary-foreground [&_button[role=checkbox][data-state=indeterminate]]:text-primary-foreground';
 /**
  * Palet hex List ALL (opt-in `hexPalette`, hanya light). Satu-satunya
@@ -495,7 +478,7 @@ function HeaderMenu({
       className="fixed z-[70] min-w-[200px] bg-white dark:bg-popover dark:text-popover-foreground rounded-xl shadow-xl border border-gray-100 dark:border-border py-1.5 animate-scaleIn"
       style={{ left: x, top: y }}
     >
-      <div className="px-3 py-1.5 text-[10px] font-bold text-slate-400 uppercase tracking-wider border-b border-gray-50 dark:border-border mb-1">
+      <div className="px-3 py-1.5 text-[11px] font-bold text-muted-foreground uppercase tracking-wider border-b border-gray-50 dark:border-border mb-1">
         {col.label}
       </div>
       <button onClick={() => { onEditNote(); onClose(); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-[12px] text-slate-600 dark:text-foreground hover:bg-slate-50 dark:hover:bg-accent transition-colors text-left">
@@ -531,7 +514,7 @@ function SourceIcon({ col }: { col: DisplayColumn }) {
   const option = sourceIconOptions.find((o) => o.value === col._source!.sourceIcon);
   return (
     <span title={col._source.sourceLabel || option?.label || ''}>
-      <IconComp className={`w-3 h-3 ${option?.color || 'text-slate-400'} flex-shrink-0`} />
+      <IconComp className={`w-3 h-3 ${option?.color || 'text-muted-foreground'} flex-shrink-0`} />
     </span>
   );
 }
@@ -755,7 +738,7 @@ export function DataTable<TId extends string | number = number>({
   onResizeColumn, onReorderColumn, onRenameColumn, onUpdateNote,
   onSortColumn, onGroupColumn, onSetSource,
   totalCount, page = 1, pageSize = 50, onPageChange, onPageSizeChange, pageSizes = PAGE_SIZES, pageUnit,
-  variant = 'app', fillHeight = false, rowActions, onRowClick, hiddenColumns, emptyMessage,
+  variant = 'app', fillHeight = false, rowActions, bulkActions, onRowClick, hiddenColumns, emptyMessage,
   bodyTextClass, surfaceClassName, headerRowClassName, selectColumnCentered, truncateCells, selectCheckboxSquare, hexPalette, columnsResizable, fillTemplate,
   expandedRow, isRowExpanded, footer, frozenColumns, headerFrozen = true,
 }: DataTableProps<TId>) {
@@ -907,7 +890,14 @@ export function DataTable<TId extends string | number = number>({
       cell: (ctx) => {
         // A caller-supplied renderer wins over everything: it is the escape
         // hatch for cells this grid has no business knowing about.
-        if (col.render) return col.render(ctx.row.original);
+        if (col.render) {
+          const content = col.render(ctx.row.original);
+          // Teks polos dari perender tetap dijaga di dalam kolomnya sendiri,
+          // sama seperti sel biasa di bawah.
+          return effectiveTruncateCells && (typeof content === 'string' || typeof content === 'number')
+            ? <span title={String(content)} className="block max-w-full truncate">{content}</span>
+            : content;
+        }
         const value = ctx.getValue();
         if (col.badge) {
           const badgeVariant = getBadgeClass(value);
@@ -1118,7 +1108,8 @@ export function DataTable<TId extends string | number = number>({
     features: dataGridFeatures,
     columns: columnDefs,
     data,
-    getRowId: (row: GridRow) => String(row.id),
+    // Ringkasan tanpa `id` memakai urutannya; "undefined" untuk semua baris membuat React menimpanya satu sama lain.
+    getRowId: (row: GridRow, index: number) => String(row.id ?? index),
     manualPagination: true,
     pageCount,
     state: {
@@ -1220,30 +1211,21 @@ export function DataTable<TId extends string | number = number>({
     ? cn('relative min-h-0 min-w-0 flex flex-col', fillHeight && 'flex-1 overflow-hidden')
     : 'flex-1 min-h-0 min-w-0 flex flex-col px-6 pb-4 relative';
 
-  const resolvedEmpty = emptyMessage ?? (
-    <div className="py-10 text-center">
-      <div className="w-14 h-14 mx-auto mb-4 rounded-2xl bg-slate-100 dark:bg-muted flex items-center justify-center">
-        <svg className="w-7 h-7 text-slate-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-          <path strokeLinecap="round" strokeLinejoin="round" d="M20.25 7.5l-.625 10.632a2.25 2.25 0 01-2.247 2.118H6.622a2.25 2.25 0 01-2.247-2.118L3.75 7.5M10 11.25h4M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125z" />
-        </svg>
-      </div>
-      <h3 className="text-sm font-semibold text-slate-700 dark:text-foreground mb-1">No Data Available</h3>
-      <p className="text-xs text-slate-400">Try adjusting your filters or add new data</p>
-    </div>
-  );
+  const resolvedEmpty = emptyMessage ?? 'Belum ada data';
 
   return (
     <div className={containerClass} data-fill-table={(isPlain && fillHeight) || undefined}>
-      {hasRowActions && effectiveSelection && effectiveSelection.size > 0 && (
+      {(hasRowActions || bulkActions) && effectiveSelection && effectiveSelection.size > 0 && (
         <div role="toolbar" aria-label="Tindakan baris terpilih" className="mb-2 flex flex-wrap items-center gap-2 rounded-md border bg-muted/30 px-3 py-2">
           <span className="text-xs text-muted-foreground">{effectiveSelection.size} baris dipilih</span>
-          {selectedActionRow ? rowActions ? rowActions(selectedActionRow) : (
+          {selectedActionRow && (rowActions ? rowActions(selectedActionRow) : (
             <>
               {onViewDetail && <Button type="button" variant="outline" size="sm" onClick={() => onViewDetail(selectedActionRow.id as TId)}><Eye /> Lihat</Button>}
               {editable && onEditDetail && <Button type="button" variant="outline" size="sm" onClick={() => onEditDetail(selectedActionRow.id as TId)}><Pencil /> Edit</Button>}
               {editable && canDelete && onDeleteRow && <Button type="button" variant="destructive" size="sm" onClick={() => onDeleteRow(selectedActionRow.id as TId)}><Trash2 /> Hapus permanen</Button>}
             </>
-          ) : <span className="text-xs text-muted-foreground">Pilih satu baris untuk tindakan per catatan.</span>}
+          ))}
+          {bulkActions}
           <Button type="button" variant="ghost" size="sm" onClick={() => {
             for (const id of effectiveSelection) toggleSelection(id);
           }}>Bersihkan pilihan</Button>
@@ -1255,18 +1237,18 @@ export function DataTable<TId extends string | number = number>({
           <div className="absolute inset-0 bg-slate-900/20" />
           <div className="relative bg-white dark:bg-popover dark:text-popover-foreground rounded-xl shadow-xl border border-gray-100 dark:border-border p-5 w-[360px] animate-scaleIn" onClick={(e) => e.stopPropagation()}>
             <h3 className="text-[13px] font-semibold text-slate-700 dark:text-foreground mb-3">
-              Edit Field Description — {colById.get(noteEditingCol)?.label}
+              Keterangan kolom — {colById.get(noteEditingCol)?.label}
             </h3>
             <textarea
               autoFocus
               value={noteEditValue}
               onChange={(e) => setNoteEditValue(e.target.value)}
-              placeholder="Enter field description..."
+              placeholder="Tulis keterangan"
               className="w-full h-20 px-3 py-2 text-[12px] border border-gray-200 dark:border-input dark:bg-card dark:text-foreground rounded-lg outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-200 dark:focus:ring-ring/30 resize-none"
             />
             <div className="flex justify-end gap-2 mt-3">
-              <button onClick={() => setNoteEditingCol(null)} className="px-3 py-1.5 text-[12px] text-slate-500 dark:text-muted-foreground hover:bg-slate-50 dark:hover:bg-accent rounded-lg">Cancel</button>
-              <button onClick={() => saveNoteEdit(noteEditingCol)} className="px-3 py-1.5 text-[12px] text-primary-foreground bg-primary hover:bg-primary/90 rounded-lg">Save</button>
+              <button onClick={() => setNoteEditingCol(null)} className="px-3 py-1.5 text-[12px] text-slate-500 dark:text-muted-foreground hover:bg-slate-50 dark:hover:bg-accent rounded-lg">Batal</button>
+              <button onClick={() => saveNoteEdit(noteEditingCol)} className="px-3 py-1.5 text-[12px] text-primary-foreground bg-primary hover:bg-primary/90 rounded-lg">Simpan</button>
             </div>
           </div>
         </div>
@@ -1279,15 +1261,15 @@ export function DataTable<TId extends string | number = number>({
           <div className="relative bg-white dark:bg-popover dark:text-popover-foreground rounded-xl shadow-xl border border-gray-100 dark:border-border p-5 w-[380px] animate-scaleIn" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-[13px] font-semibold text-slate-700 dark:text-foreground">
-                Set Source Indicator — {colById.get(sourceEditingCol)?.label}
+                Sumber data — {colById.get(sourceEditingCol)?.label}
               </h3>
-              <button onClick={() => setSourceEditingCol(null)} className="w-6 h-6 rounded-md flex items-center justify-center text-slate-400 hover:bg-slate-100 transition-colors">
+              <button onClick={() => setSourceEditingCol(null)} className="w-6 h-6 rounded-md flex items-center justify-center text-muted-foreground hover:bg-slate-100 transition-colors">
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
 
             <div className="mb-3">
-              <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-2">Icon</label>
+              <label className="mb-2 block text-[13px] font-medium text-foreground">Ikon</label>
               <div className="grid grid-cols-6 gap-2">
                 {sourceIconOptions.map((opt) => {
                   const IconComp = opt.value ? sourceIconMap[opt.value] : CloudOff;
@@ -1296,7 +1278,7 @@ export function DataTable<TId extends string | number = number>({
                       key={opt.value}
                       onClick={() => setSourceIconValue(opt.value)}
                       className={cn(
-                        'flex flex-col items-center gap-1 p-2 rounded-lg border transition-all',
+                        'flex flex-col items-center gap-1 p-2 rounded-lg border transition-colors',
                         sourceIconValue === opt.value
                           ? 'border-slate-400 bg-slate-50 dark:border-ring dark:bg-accent shadow-sm'
                           : 'border-gray-100 dark:border-border hover:border-gray-200 dark:hover:border-input hover:bg-slate-50 dark:hover:bg-accent',
@@ -1304,7 +1286,7 @@ export function DataTable<TId extends string | number = number>({
                       title={opt.label}
                     >
                       {IconComp && <IconComp className={cn('w-4 h-4', opt.color)} />}
-                      <span className="text-[9px] text-slate-500">{opt.label}</span>
+                      <span className="text-[11px] text-slate-500">{opt.label}</span>
                     </button>
                   );
                 })}
@@ -1312,19 +1294,19 @@ export function DataTable<TId extends string | number = number>({
             </div>
 
             <div className="mb-4">
-              <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1.5">Tooltip Label</label>
+              <label className="mb-1.5 block text-[13px] font-medium text-foreground">Keterangan</label>
               <input
                 autoFocus
                 value={sourceLabelValue}
                 onChange={(e) => setSourceLabelValue(e.target.value)}
-                placeholder="e.g. Sync from Supabase, Manual input..."
+                placeholder="mis. Input manual"
                 className="w-full px-3 py-2 text-[12px] border border-gray-200 dark:border-input dark:bg-card dark:text-foreground rounded-lg outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-200 dark:focus:ring-ring/30"
               />
             </div>
 
             <div className="flex justify-end gap-2">
-              <button onClick={() => setSourceEditingCol(null)} className="px-3 py-1.5 text-[12px] text-slate-500 dark:text-muted-foreground hover:bg-slate-50 dark:hover:bg-accent rounded-lg">Cancel</button>
-              <button onClick={() => saveSourceEdit(sourceEditingCol)} className="px-3 py-1.5 text-[12px] text-primary-foreground bg-primary hover:bg-primary/90 rounded-lg">Save</button>
+              <button onClick={() => setSourceEditingCol(null)} className="px-3 py-1.5 text-[12px] text-slate-500 dark:text-muted-foreground hover:bg-slate-50 dark:hover:bg-accent rounded-lg">Batal</button>
+              <button onClick={() => saveSourceEdit(sourceEditingCol)} className="px-3 py-1.5 text-[12px] text-primary-foreground bg-primary hover:bg-primary/90 rounded-lg">Simpan</button>
             </div>
           </div>
         </div>
@@ -1354,7 +1336,7 @@ export function DataTable<TId extends string | number = number>({
           base: effectiveBodyTextClass,
         }}
       >
-        <div className="flex min-h-0 flex-1 flex-col gap-2.5">
+        <div className="flex min-h-0 flex-1 flex-col">
           <Card ref={cardRef} className={cn('min-h-0 min-w-0 flex flex-1 flex-col overflow-hidden p-0', isPlain && 'rounded-none border-0 shadow-none', fillTemplate && isPlain && 'rounded-lg border-0 bg-white dark:bg-card shadow-none', surfaceClassName)}>
           <DataGridContainer className="flex-1 min-h-0 flex flex-col">
             <DataGridScrollArea className="h-full">
@@ -1371,7 +1353,7 @@ export function DataTable<TId extends string | number = number>({
                         {selectHeader && (
                           <DataGridTableHeadRowCell header={selectHeader}>
                             {effectiveSelectCheckboxSquare ? (
-                              <span className={SELECT_CHECKBOX_SQUARE_HEADER_CLASS}>
+                              <span className={SELECT_CHECKBOX_SQUARE_CLASS}>
                                 {flexRender(selectHeader.column.columnDef.header, selectHeader.getContext())}
                               </span>
                             ) : flexRender(selectHeader.column.columnDef.header, selectHeader.getContext())}
@@ -1481,7 +1463,7 @@ export function DataTable<TId extends string | number = number>({
 
           {isPaginated && (
             <PageFooter
-              className="grow-0 shrink-0 rounded-t-none"
+              className="grow-0 shrink-0"
               page={currentPage}
               pageSize={currentPageSize}
               total={recordCount}

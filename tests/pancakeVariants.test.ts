@@ -62,7 +62,8 @@ test('status sinkron & label sumber tidak lagi tampil; footer menyebut varian', 
   assert.match(pageSource, /unit="varian"/, 'footer menghitung baris varian');
   assert.equal((pageSource.match(/<Table className="w-full min-w-\[1120px\] text-\[12px\]">/g) ?? []).length, 2, 'kedua tabel mengisi lebar dan melebar saat sempit');
   assert.doesNotMatch(pageSource, /table-fixed/, 'table-fixed memampatkan kolom kanan dan harus dibuang');
-  assert.doesNotMatch(pageSource, /text-right/, 'semua kolom rata kiri mengikuti header');
+  assert.equal((pageSource.match(/'w-\[1%\] whitespace-nowrap text-right'/g) ?? []).length, 6, 'judul enam kolom jumlah ikut rata kanan');
+  assert.equal((pageSource.match(/className=\{TABLE_NUM\}/g) ?? []).length, 6, 'isi enam kolom jumlah rata kanan');
   assert.doesNotMatch(pageSource, /item di halaman ini/, 'hitungan "N item di halaman ini" harus hilang');
   assert.doesNotMatch(pageSource, /varian cocok/, 'hitungan di samping search Produk harus hilang');
 });
@@ -167,7 +168,8 @@ test('kolom kosong tampil "—", angka 0 tetap 0', () => {
   assert.equal(formatVariantNumber(null), '—');
   assert.equal(formatVariantNumber(0), '0');
   assert.equal(formatVariantNumber(5), '5');
-  assert.equal(formatVariantNumber(12.5), '12.5');
+  assert.equal(formatVariantNumber(1250), '1.250');
+  assert.equal(formatVariantNumber(12.5), '12,5');
 });
 
 test('status hanya Published/Draft yang dikenal; nilai lain tampil apa adanya', () => {

@@ -6,7 +6,7 @@ const role = z.union([base, z.literal('owner')]);
 const level = z.enum(['full', 'edit', 'view', 'none']);
 const rules = z.record(z.string(), level);
 const id = z.string().uuid();
-const me = z.object({ id, role, rules });
+const me = z.object({ id, role, rules, title:z.string().optional() });
 const config = z.object({
   levels: z.record(z.string(), z.array(level).min(1)).optional(),
   roles: z.array(z.object({ id, base, name:z.string(), system:z.boolean(), builtin:z.boolean().optional(), rules, revision:z.number().int() })).min(1),

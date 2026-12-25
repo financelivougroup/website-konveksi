@@ -23,7 +23,8 @@ describe('Target Jahit — cakupan Bonus Target & isolasi staf', () => {
     assert.match(page, /const inventoryDenied = profile\.role === 'inventory';/);
     assert.match(page, /if \(inventoryDenied \|\| access === 'none'\)/);
     assert.match(page, /if \(!canViewTargets \|\| !scope\) return;/);
-    assert.match(page, /if \(scopeError\)/);
+    assert.match(page, /if \(scopeLoading \|\| scopeError\)/);
+    assert.match(page, /scopeError \? <LoadError error=\{scopeError\} onRetry=\{retryScope\} \/>/);
   });
 
   test('staf non-tim hanya membawa nama sendiri; jahit diambil per pic_penjahit', () => {
@@ -51,7 +52,7 @@ describe('Target Jahit — cakupan Bonus Target & isolasi staf', () => {
     assert.doesNotMatch(page, /utang-staf|Utang Staff/);
     assert.doesNotMatch(page, /tab === 'benefit'/);
     assert.match(page, /type TabKey = 'target' \| 'belum-jahit' \| 'bonus';/);
-    assert.match(page, />\s*Bonus Target\s*<\/button>/);
+    assert.match(page, /\{ id: 'bonus', label: 'Bonus Target' \}/);
     assert.match(page, /<BonusTargetPanel entries=\{bonusEntries\} payments=\{bonusPayments\} \/>/);
   });
 

@@ -8,6 +8,7 @@ import { formatCurrency } from '../src/lib/utils.ts';
 import * as approval from '../src/lib/expenseApproval.ts';
 import * as totals from '../src/lib/expenseTotals.ts';
 import * as expenseList from '../src/lib/expenseList.ts';
+import { friendlyError } from '../src/lib/friendlyError.ts';
 
 interface Element { type: unknown; props: Record<string, unknown> }
 function nodes(node: unknown): Element[] {
@@ -18,18 +19,25 @@ function nodes(node: unknown): Element[] {
 }
 function text(node: unknown): string {
   if (Array.isArray(node)) return node.map(text).join('');
-  if (node && typeof node === 'object' && 'props' in node) return text((node as Element).props.children);
+  if (node && typeof node === 'object' && 'props' in node) {
+    const { type, props } = node as Element;
+    return (type === 'DetailRow' || type === 'FormRow' ? String(props.label) : '') + text(props.children);
+  }
   return typeof node === 'string' || typeof node === 'number' ? String(node) : '';
 }
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const hasReceiveSection = (tree: unknown) => nodes(tree).some(node => node.props.title === 'Penerimaan Barang');
-const labels = (tree: unknown) => nodes(tree).filter(node => node.type === 'dt').map(node => text(node));
-const values = (tree: unknown) => nodes(tree).filter(node => node.type === 'dd').map(node => text(node));
-const stepper = (tree: unknown) => {
-  const bar = nodes(tree).find(node => node.props['aria-label'] === 'Tahap approval');
-  assert.ok(bar, 'stepper ada');
-  return text(bar);
+/** Baris baca saja: label dan nilainya. Label yang tidak tampil mengembalikan `undefined`. */
+const valueOf = (tree: unknown, label: string) => {
+  const row = nodes(tree).find(node => node.type === 'DetailRow' && node.props.label === label);
+  return row && text(row.props.children);
 };
+const steps = (tree: unknown) => {
+  const trail = nodes(tree).find(node => node.type === 'StepTrail' && node.props['aria-label'] === 'Tahap approval');
+  assert.ok(trail, 'penanda langkah ada');
+  return trail.props.steps as Array<{ id: string; label: string; state: string }>;
+};
+const stepper = (tree: unknown) => steps(tree).map(step => step.label).join(' ');
 
 interface HookSlot { value?: unknown; cleanup?: (() => void) | undefined; deps?: unknown[] }
 
@@ -85,6 +93,8 @@ function detailHarness() {
       if (name === '@/lib/expenseTotals') return totals;
       if (name === '@/lib/utils') return { formatCurrency, cn: (...values: unknown[]) => values.filter(Boolean).join(' ') };
       if (name === '@/lib/expenseList') return expenseList;
+      if (name === '@/lib/friendlyError') return { friendlyError };
+      if (name === '@/lib/tableStyles') return { softBadgeClass: (tone: string) => tone };
       if (name === '@/services/expenseApprovals') return {
         downloadEvidence: (...args: unknown[]) => calls.push(['download', ...args]),
         sendBackApproval: (...args: unknown[]) => calls.push(['sendBack', ...args]),
@@ -130,10 +140,11 @@ test('inventory dan owner dapat mengisi penerimaan: foto-only, pratinjau, konfir
 
     const proof = nodes(tree).find(node => node.props.id === 'receive-proof')!;
     assert.ok(proof, `${role}: input bukti barang ada`);
+    assert.equal(proof.type, 'FileField', `${role}: pemilih berkas bersama`);
     assert.equal(proof.props.accept, 'image/jpeg,image/png,image/webp', `${role}: hanya foto`);
-    assert.equal(proof.props.type, 'file');
 
-    (proof.props.onChange as (e: unknown) => void)({ target: { files: [new File(['x'], 'bukti.pdf', { type: 'application/pdf' })] } });
+    const choose = (file: File | null) => (nodes(tree).find(node => node.props.id === 'receive-proof')!.props.onChange as (file: File | null) => void)(file);
+    choose(new File(['x'], 'bukti.pdf', { type: 'application/pdf' }));
     tree = h.render(props);
     assert.match(text(tree), /Bukti Barang harus foto JPG, PNG, atau WebP maks\. 3 MB\./);
     assert.equal(action()!.props.disabled, true, `${role}: PDF tidak membuka tombol`);
@@ -141,7 +152,7 @@ test('inventory dan owner dapat mengisi penerimaan: foto-only, pratinjau, konfir
 
     const huge = new File(['x'], 'besar.png', { type: 'image/png' });
     Object.defineProperty(huge, 'size', { value: 3 * 1024 * 1024 + 1 });
-    (nodes(tree).find(node => node.props.id === 'receive-proof')!.props.onChange as (e: unknown) => void)({ target: { files: [huge] } });
+    choose(huge);
     tree = h.render(props);
     assert.match(text(tree), /Bukti Barang harus foto JPG, PNG, atau WebP maks\. 3 MB\./);
 
@@ -152,16 +163,16 @@ test('inventory dan owner dapat mengisi penerimaan: foto-only, pratinjau, konfir
     assert.equal(action()!.props.disabled, true, `${role}: tanggal saja belum cukup`);
 
     const first = new File(['x'], 'terima.png', { type: 'image/png' });
-    (nodes(tree).find(node => node.props.id === 'receive-proof')!.props.onChange as (e: unknown) => void)({ target: { files: [first] } });
+    choose(first);
     tree = h.render(props);
     let image = nodes(tree).find(node => node.type === 'img');
     assert.ok(image, `${role}: thumbnail tampil`);
     assert.equal(image!.props.src, 'blob:preview-1');
-    assert.match(text(tree), /terima\.png/, `${role}: nama file tampil`);
+    assert.equal(nodes(tree).find(node => node.props.id === 'receive-proof')!.props.file, first, `${role}: berkas terpilih diteruskan`);
     assert.equal(action()!.props.disabled, false, `${role}: tanggal + foto membuka tombol`);
 
     const second = new File(['y'], 'terima2.jpg', { type: 'image/jpeg' });
-    (nodes(tree).find(node => node.props.id === 'receive-proof')!.props.onChange as (e: unknown) => void)({ target: { files: [second] } });
+    choose(second);
     tree = h.render(props);
     image = nodes(tree).find(node => node.type === 'img');
     assert.equal(image!.props.src, 'blob:preview-2', `${role}: pratinjau mengikuti file baru`);
@@ -184,7 +195,7 @@ test('inventory dan owner dapat mengisi penerimaan: foto-only, pratinjau, konfir
 
 test('onSaved menandai posted untuk RECEIVE dan FINANCE, bukan untuk tahap lain', async () => {
   for (const [stage, role, label, expected] of [
-    ['REVIEW', 'owner', 'Approve', false],
+    ['REVIEW', 'owner', 'Setujui', false],
     ['FINANCE', 'finance', 'Validasi & catat Expense', true],
   ] as const) {
     const h = detailHarness();
@@ -206,10 +217,10 @@ test('finance tidak dapat mengisi penerimaan (read-only); tanggal tersimpan tamp
   const saved = { ...row, stage: 'FINANCE', receiveName: 'terima.png', receiveDate: '2026-12-15' };
   const tree = h.render({ row: saved, form: {}, profile: { id: 'fin', role: 'finance' }, canEdit: true, onClose() {}, onSaved() {} });
   assert.equal(hasReceiveSection(tree), true, 'section 04 read-only dirender');
-  assert.match(text(tree), /Tanggal Diterima.*15\/12\/2026/);
+  assert.equal(valueOf(tree, 'Tanggal Diterima'), '15/12/2026');
   assert.doesNotMatch(text(tree), /2026-12-15/);
   assert.equal(nodes(tree).some(node => node.props.id === 'receive-proof'), false, 'tidak ada input berkas read-only');
-  const button = nodes(tree).find(node => node.type === 'Button' && text(node).includes('Bukti barang · terima.png'));
+  const button = nodes(tree).find(node => node.type === 'AttachmentButton' && node.props.name === 'terima.png');
   assert.ok(button, 'tombol unduh bukti barang ada');
   (button!.props.onClick as () => void)();
   await tick();
@@ -251,42 +262,40 @@ test('SALDO SHOPEE menyembunyikan langkah PAYMENT di stepper; data lama di PAYME
   assert.match(stepper(normal), /Awaiting Payment/, 'non-Shopee tetap melalui PAYMENT');
 });
 
+test('langkah yang sudah lewat tercentang, langkah berjalan aktif, POSTED mencentang semuanya', () => {
+  const h = detailHarness();
+  const props = { form: {}, profile: { id: 'own', role: 'owner' }, canEdit: false, onClose() {}, onSaved() {} };
+  const received = h.render({ ...props, row });
+  assert.deepEqual(Array.from(steps(received), step => step.state), ['done', 'done', 'open', 'open']);
+  assert.equal(nodes(received).find(node => node.type === 'StepTrail')!.props.active, 'RECEIVE');
+  const posted = h.render({ ...props, row: { ...row, stage: 'POSTED', expenseId: 1 } });
+  assert.ok(steps(posted).every(step => step.state === 'done'));
+  assert.equal(nodes(posted).find(node => node.type === 'StepTrail')!.props.active, null);
+});
+
 test('section 02 menampilkan Jenis material read-only saat payload.material_type ada', () => {
   const h = detailHarness();
-  const tree = h.render({ row, form: {}, profile: { id: 'fin', role: 'finance' }, canEdit: false, onClose() {}, onSaved() {} });
-  const fieldLabels = labels(tree);
-  const fieldValues = values(tree);
-  const index = fieldLabels.findIndex(label => label.startsWith('Jenis'));
-  assert.ok(index >= 0, 'label Jenis ada');
-  assert.match(fieldLabels[index], /Material atau non-material/);
-  assert.equal(fieldValues[index], 'Material');
-
-  const h2 = detailHarness();
+  const viewer = { form: {}, profile: { id: 'fin', role: 'finance' }, canEdit: false, onClose() {}, onSaved() {} };
+  assert.equal(valueOf(h.render({ ...viewer, row }), 'Jenis barang'), 'Material');
   const without = { ...row, payload: { ...row.payload, material_type: undefined } };
-  const plain = h2.render({ row: without, form: {}, profile: { id: 'fin', role: 'finance' }, canEdit: false, onClose() {}, onSaved() {} });
-  assert.equal(nodes(plain).some(node => node.type === 'dt' && text(node).startsWith('Jenis')), false, 'Jenis tidak tampil tanpa material_type');
+  assert.equal(valueOf(detailHarness().render({ ...viewer, row: without }), 'Jenis barang'), undefined, 'Jenis tidak tampil tanpa material_type');
 });
 
 test('section 02 menampilkan informasi konversi hanya bila payload punya unit/konversi', () => {
-  const h = detailHarness();
-  const plain = h.render({ row, form: {}, profile: { id: 'fin', role: 'finance' }, canEdit: false, onClose() {}, onSaved() {} });
-  assert.equal(labels(plain).some(label => label.startsWith('Satuan')), false, 'tanpa unit tidak ada baris Satuan');
-  assert.equal(labels(plain).some(label => label.startsWith('Konversi')), false, 'tanpa factor tidak ada baris Konversi');
+  const viewer = { form: {}, profile: { id: 'fin', role: 'finance' }, canEdit: false, onClose() {}, onSaved() {} };
+  const plain = detailHarness().render({ ...viewer, row });
+  assert.equal(valueOf(plain, 'Satuan'), undefined, 'tanpa unit tidak ada baris Satuan');
+  assert.equal(valueOf(plain, 'Konversi'), undefined, 'tanpa factor tidak ada baris Konversi');
 
-  const converted = { ...row, payload: { ...row.payload, unit: 'pcs', conversion_factor: 2, conversion_unit: 'm', quantity: 2 } };
-  const h2 = detailHarness();
-  const tree = h2.render({ row: converted, form: {}, profile: { id: 'fin', role: 'finance' }, canEdit: false, onClose() {}, onSaved() {} });
-  const fieldLabels = labels(tree);
-  const fieldValues = values(tree);
-  const valueOf = (label: string) => fieldValues[fieldLabels.findIndex(entry => entry.startsWith(label))];
-  assert.equal(valueOf('Satuan'), 'pcs');
-  assert.equal(valueOf('Konversi'), '1 pcs = 2 m');
-  assert.equal(valueOf('Qty Hasil Konversi'), '4 m');
+  const payload = { ...row.payload, unit: 'pcs', conversion_factor: 2, conversion_unit: 'm', quantity: 2 };
+  const tree = detailHarness().render({ ...viewer, row: { ...row, payload } });
+  assert.equal(valueOf(tree, 'Satuan'), 'pcs');
+  assert.equal(valueOf(tree, 'Konversi'), '1 pcs = 2 m');
+  assert.equal(valueOf(tree, 'Qty Hasil Konversi'), '4 m');
 
-  const h3 = detailHarness();
-  const override = { ...row, payload: { ...row.payload, unit: 'pcs', conversion_factor: 2, conversion_unit: 'm', quantity: 2, converted_qty: 5 } };
-  const withOverride = h3.render({ row: override, form: {}, profile: { id: 'fin', role: 'finance' }, canEdit: false, onClose() {}, onSaved() {} });
-  const overrideLabels = labels(withOverride);
-  const overrideValues = values(withOverride);
-  assert.equal(overrideValues[overrideLabels.findIndex(entry => entry.startsWith('Qty Hasil Konversi'))], '5 m');
+  const roll = detailHarness().render({ ...viewer, row: { ...row, payload: { ...payload, unit: 'roll', conversion_factor: 50 } } });
+  assert.equal(valueOf(roll, 'Konversi'), '1 roll = 50 m', 'satuan asalnya ikut, bukan selalu pcs');
+
+  const override = detailHarness().render({ ...viewer, row: { ...row, payload: { ...payload, converted_qty: 5 } } });
+  assert.equal(valueOf(override, 'Qty Hasil Konversi'), '5 m');
 });

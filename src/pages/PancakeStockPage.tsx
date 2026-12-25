@@ -1,6 +1,8 @@
+import { friendlyError } from '@/lib/friendlyError';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
-import { MobilePageTitle } from '@/components/Layout/MobilePageTitle';
+import { LoadError } from '@/components/LoadError';
+import { PageHeader } from '@/components/Layout/PageHeader';
+import { TableSkeleton } from '@/components/Table/TableSkeleton';
 import { CloudDownload, PackageSearch, RefreshCw, Search } from 'lucide-react';
 import { PillTabs, type PillTabItem } from '@/components/Production/PillTabs';
 import { Badge } from '@/components/ui/badge';
@@ -105,6 +107,8 @@ function groupErrors(errors: PancakeSourceError[]): { source: PancakeSource; mes
 const TABLE_TH = 'sticky top-0 z-10 h-8 whitespace-nowrap border-b border-border border-b-[#F0F0F0] bg-background bg-[#F2F4F7] dark:bg-card px-2 px-3 text-left text-[13px] font-normal text-foreground h-10 text-[12px] font-medium text-[#101828] dark:text-foreground bg-[#F2F4F7] dark:bg-card border-b-[#F0F0F0] px-3';
 /** Isi baris 12px nowrap; warna/weight template via scoped [&_td] di TableBody (terakhir di cn). */
 const TABLE_TD = 'px-3 py-2 align-middle text-[12px] whitespace-nowrap';
+/** Kolom jumlah: rata kanan bersama judulnya. */
+const TABLE_NUM = `${TABLE_TD} text-right tabular-nums`;
 
 /**
  * Lebar per kolom Stock In. `w-[1%]` + nowrap = kolom selebar isi terpanjang
@@ -119,10 +123,10 @@ const STOCK_IN_HEAD_CLASS: Record<(typeof PANCAKE_STOCK_IN_COLUMNS)[number], str
   'Variant ID': 'w-[1%] whitespace-nowrap',
   Color: 'w-[1%] whitespace-nowrap',
   Size: 'w-[1%] whitespace-nowrap',
-  'Sellable stock': 'w-[1%] whitespace-nowrap',
-  'Total quantity': 'w-[1%] whitespace-nowrap',
+  'Sellable stock': 'w-[1%] whitespace-nowrap text-right',
+  'Total quantity': 'w-[1%] whitespace-nowrap text-right',
   Supplier: 'w-[1%] whitespace-nowrap',
-  Quantity: 'w-[1%] whitespace-nowrap',
+  Quantity: 'w-[1%] whitespace-nowrap text-right',
   'Date Request': 'w-[1%] whitespace-nowrap',
 };
 
@@ -132,9 +136,9 @@ const VARIANT_HEAD_CLASS: Record<PancakeVariantColumn, string> = {
   'Variant ID': 'w-[1%] whitespace-nowrap',
   Color: 'w-[1%] whitespace-nowrap',
   Size: 'w-[1%] whitespace-nowrap',
-  Stock: 'w-[1%] whitespace-nowrap',
-  Sellable: 'w-[1%] whitespace-nowrap',
-  'Total received': 'w-[1%] whitespace-nowrap',
+  Stock: 'w-[1%] whitespace-nowrap text-right',
+  Sellable: 'w-[1%] whitespace-nowrap text-right',
+  'Total received': 'w-[1%] whitespace-nowrap text-right',
   Brand: 'w-[1%] whitespace-nowrap',
   Source: 'w-[1%] whitespace-nowrap',
   'Status Product': 'w-[1%] whitespace-nowrap',
@@ -220,7 +224,15 @@ export function PancakeStockPage({ loader = loadPancakeOverview }: PancakeStockP
   }, [refresh]);
 
   const groupedErrors = groupErrors(overview?.errors ?? []);
+  const failedSource = (source: PancakeSource) => groupedErrors.find(group => group.source === source);
   const counts = overview?.totals ?? { stockItems: 0, products: 0, variants: 0 };
+  /** Sumber tab ini gagal dan belum ada satu baris pun: "Belum ada data" akan menyesatkan. */
+  const tabFailure = tab === 'stock-in'
+    ? counts.stockItems === 0 ? failedSource('purchases') : undefined
+    : counts.variants === 0 ? failedSource('products') : undefined;
+  const tabError = loadError !== null && updatedAt === null ? loadError : tabFailure?.messages.join(' · ') ?? null;
+  const tabLabel = (label: string, source: PancakeSource, count: number) =>
+    loading || (loadError && !updatedAt) || (count === 0 && failedSource(source)) ? label : `${label} (${count})`;
   const pages = overview?.pages ?? {
     stockIn: { ...stockPage, total: 0, loaded: 0 },
     products: { ...productPage, total: 0, loaded: 0 },
@@ -255,36 +267,32 @@ export function PancakeStockPage({ loader = loadPancakeOverview }: PancakeStockP
   }, [overview, productPage.page, productPage.pageSize]);
 
   return (
-    <div className="flex h-full min-h-0 flex-1 flex-col gap-3 overflow-hidden px-3 py-4 pb-0">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-semibold"><MobilePageTitle>Data Pancake</MobilePageTitle></h1>
-        </div>
-        <div className="flex items-center gap-2">
-          {updatedAt !== null && (
-            <span className="text-[11px] text-muted-foreground">
-              Diperbarui {new Date(updatedAt).toLocaleTimeString('id-ID')}
-            </span>
-          )}
-          <Button
-            variant="outline"
-            size="sm"
-            aria-label="Muat ulang Data Pancake"
-            disabled={refreshing}
-            onClick={() => void refresh(false)}
-          >
-            <RefreshCw className={`mr-1 size-4 ${refreshing ? 'animate-spin' : ''}`} />Muat ulang
-          </Button>
-          <ActivityLogButton />
-        </div>
-      </div>
+    <div className="flex h-full min-h-0 flex-1 flex-col gap-3 overflow-hidden px-3 pt-3">
+      <PageHeader title="Data Pancake">
+        {updatedAt !== null && tabError === null && (
+          <span className="text-[11px] tabular-nums text-muted-foreground max-sm:hidden">
+            Diperbarui {new Date(updatedAt).toLocaleTimeString('id-ID')}
+          </span>
+        )}
+        <Button
+          variant="outline"
+          size="icon"
+          className="size-8"
+          aria-label="Muat ulang Data Pancake"
+          title="Muat ulang"
+          disabled={refreshing}
+          onClick={() => void refresh(false)}
+        >
+          <RefreshCw className={refreshing ? 'animate-spin' : ''} />
+        </Button>
+      </PageHeader>
 
-      {loadError !== null && (
-        <p role="alert" className="text-sm text-destructive">Gagal memuat Data Pancake: {loadError}</p>
+      {loadError !== null && updatedAt !== null && (
+        <p role="alert" className="text-xs text-destructive">Belum bisa diperbarui. {friendlyError(loadError)}</p>
       )}
-      {groupedErrors.map(group => (
+      {tabError === null && groupedErrors.map(group => (
         <p key={group.source} role="alert" className="text-sm text-destructive">
-          {SOURCE_LABEL[group.source]} belum bisa dibaca: {group.messages.join(' · ')}
+          {SOURCE_LABEL[group.source]} belum bisa dibaca: {friendlyError(group.messages.join(' · '))}
         </p>
       ))}
 
@@ -292,7 +300,7 @@ export function PancakeStockPage({ loader = loadPancakeOverview }: PancakeStockP
         <PillTabs
           items={TABS.map(item => ({
             ...item,
-            label: item.id === 'stock-in' ? `Stock In (${counts.stockItems})` : `Produk (${counts.variants})`,
+            label: item.id === 'stock-in' ? tabLabel('Stock In', 'purchases', counts.stockItems) : tabLabel('Produk', 'products', counts.variants),
           }))}
           active={tab}
           onChange={setTab}
@@ -300,20 +308,22 @@ export function PancakeStockPage({ loader = loadPancakeOverview }: PancakeStockP
         />
       </div>
 
-      {tab === 'stock-in' ? (
+      {loading || (refreshing && tabError !== null) ? <TableSkeleton columns={8} />
+        : tabError !== null ? <LoadError error={tabError} onRetry={() => void refresh(false)} />
+        : tab === 'stock-in' ? (
         <>
           <div className="flex flex-wrap items-center gap-2">
-            <div className="relative w-full max-w-xs">
+            <div className="relative w-full md:max-w-xs">
               <Search
                 aria-hidden="true"
-                className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+                className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
               />
               <Input
                 value={stockQuery}
                 onChange={event => setStockQuery(event.target.value)}
-                placeholder="Cari brand, produk, color…"
+                placeholder="Cari brand, produk, atau warna"
                 aria-label="Cari item Stock In"
-                className="h-8 pl-7 text-[12px]"
+                className="h-8 pl-8 text-[12px]"
               />
             </div>
           </div>
@@ -338,28 +348,16 @@ export function PancakeStockPage({ loader = loadPancakeOverview }: PancakeStockP
                 </TableRow>
               </TableHeader>
               <TableBody className="[&_td]:py-2 [&_td]:text-[12px] [&_td]:font-normal [&_td]:text-neutral-950 dark:[&_td]:text-foreground">
-                {loading ? (
-                  <TableRow>
-                    <TableCell colSpan={PANCAKE_STOCK_IN_COLUMNS.length} className="py-8 text-center text-muted-foreground">
-                      Memuat data Stock In…
-                    </TableCell>
-                  </TableRow>
-                ) : counts.stockItems === 0 ? (
+                {counts.stockItems === 0 ? (
                   <TableRow>
                     <TableCell colSpan={PANCAKE_STOCK_IN_COLUMNS.length} className="py-8 text-center text-muted-foreground">
                       {EMPTY_MESSAGE}
-                      <span className="mt-1 block text-xs">
-                        Tabel item penerimaan masih kosong. Data akan muncul setelah skrip sinkronisasi berjalan.
-                      </span>
                     </TableCell>
                   </TableRow>
                 ) : visibleStockItems.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={PANCAKE_STOCK_IN_COLUMNS.length} className="py-8 text-center text-muted-foreground">
-                      Tidak ada item yang cocok dengan pencarian “{stockQuery.trim()}”.
-                      <span className="mt-1 block text-xs">
-                        Ubah kata kunci untuk melihat item lain di halaman ini.
-                      </span>
+                      Tidak ada yang cocok dengan “{stockQuery.trim()}”
                     </TableCell>
                   </TableRow>
                 ) : visibleStockItems.map((item, index) => (
@@ -371,10 +369,10 @@ export function PancakeStockPage({ loader = loadPancakeOverview }: PancakeStockP
                     <TableCell className={TABLE_TD}><MonoId value={item.variationId} /></TableCell>
                     <TableCell className={`${TABLE_TD}`}>{item.colour ?? '—'}</TableCell>
                     <TableCell className={`${TABLE_TD}`}>{item.size ?? '—'}</TableCell>
-                    <TableCell className={TABLE_TD}>{formatStockInNumber(item.sellable)}</TableCell>
-                    <TableCell className={TABLE_TD}>{formatStockInNumber(item.totalQuantity)}</TableCell>
+                    <TableCell className={TABLE_NUM}>{formatStockInNumber(item.sellable)}</TableCell>
+                    <TableCell className={TABLE_NUM}>{formatStockInNumber(item.totalQuantity)}</TableCell>
                     <TableCell className={`${TABLE_TD}`}>{item.supplier ?? '—'}</TableCell>
-                    <TableCell className={TABLE_TD}>{formatStockInNumber(item.quantity)}</TableCell>
+                    <TableCell className={TABLE_NUM}>{formatStockInNumber(item.quantity)}</TableCell>
                     <TableCell
                       className={`${TABLE_TD}`}
                       title={stockInDateKey(item) ?? undefined}
@@ -401,17 +399,17 @@ export function PancakeStockPage({ loader = loadPancakeOverview }: PancakeStockP
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-2">
-            <div className="relative w-full max-w-xs">
+            <div className="relative w-full md:max-w-xs">
               <Search
                 aria-hidden="true"
-                className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+                className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
               />
               <Input
                 value={query}
                 onChange={event => setQuery(event.target.value)}
-                placeholder="Cari produk, varian, color, size…"
+                placeholder="Cari produk, varian, atau warna"
                 aria-label="Cari varian produk"
-                className="h-8 pl-7 text-[12px]"
+                className="h-8 pl-8 text-[12px]"
               />
             </div>
           </div>
@@ -428,28 +426,16 @@ export function PancakeStockPage({ loader = loadPancakeOverview }: PancakeStockP
                 </TableRow>
               </TableHeader>
               <TableBody className="[&_td]:py-2 [&_td]:text-[12px] [&_td]:font-normal [&_td]:text-neutral-950 dark:[&_td]:text-foreground">
-                {loading ? (
-                  <TableRow>
-                    <TableCell colSpan={VARIANT_COLUMN_COUNT} className="py-8 text-center text-muted-foreground">
-                      Memuat data produk…
-                    </TableCell>
-                  </TableRow>
-                ) : counts.variants === 0 ? (
+                {counts.variants === 0 ? (
                   <TableRow>
                     <TableCell colSpan={VARIANT_COLUMN_COUNT} className="py-8 text-center text-muted-foreground">
                       {EMPTY_MESSAGE}
-                      <span className="mt-1 block text-xs">
-                        Tabel varian produk masih kosong. Data akan muncul setelah skrip sinkronisasi berjalan.
-                      </span>
                     </TableCell>
                   </TableRow>
                 ) : visibleVariants.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={VARIANT_COLUMN_COUNT} className="py-8 text-center text-muted-foreground">
-                      Tidak ada varian yang cocok dengan pencarian “{query.trim()}”.
-                      <span className="mt-1 block text-xs">
-                        Ubah kata kunci untuk melihat varian lain.
-                      </span>
+                      Tidak ada yang cocok dengan “{query.trim()}”
                     </TableCell>
                   </TableRow>
                 ) : visibleVariants.map((variant, index) => (
@@ -462,9 +448,9 @@ export function PancakeStockPage({ loader = loadPancakeOverview }: PancakeStockP
                     </TableCell>
                     <TableCell className={`${TABLE_TD}`}>{formatVariantText(variant.colour)}</TableCell>
                     <TableCell className={`${TABLE_TD}`}>{formatVariantText(variant.size)}</TableCell>
-                    <TableCell className={TABLE_TD}>{formatVariantNumber(variant.stock)}</TableCell>
-                    <TableCell className={TABLE_TD}>{formatVariantNumber(variant.sellable)}</TableCell>
-                    <TableCell className={TABLE_TD}>{formatVariantNumber(variant.totalReceived)}</TableCell>
+                    <TableCell className={TABLE_NUM}>{formatVariantNumber(variant.stock)}</TableCell>
+                    <TableCell className={TABLE_NUM}>{formatVariantNumber(variant.sellable)}</TableCell>
+                    <TableCell className={TABLE_NUM}>{formatVariantNumber(variant.totalReceived)}</TableCell>
                     <TableCell className={`${TABLE_TD}`}>{variant.brand ?? '—'}</TableCell>
                     <TableCell className={`${TABLE_TD}`}>{variant.source ?? '—'}</TableCell>
                     <TableCell className={TABLE_TD}>

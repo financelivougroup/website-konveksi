@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
-import { MobilePageTitle } from '@/components/Layout/MobilePageTitle';
 import { AppDatePicker } from '@/components/AppDatePicker';
-import { Calendar as CalendarIcon, ChevronDown, ChevronRight } from 'lucide-react';
+import { AppSelect } from '@/components/AppSelect';
+import { PageHeader } from '@/components/Layout/PageHeader';
+import { LoadError } from '@/components/LoadError';
+import { PillTabs } from '@/components/Production/PillTabs';
+import { ChevronRight } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, ReferenceLine, XAxis, YAxis } from 'recharts';
 import { cn, formatCurrency } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import { formatRupiahRingkas } from '@/lib/targetJahitReport';
 import { formatMonthYearFromYm } from '@/lib/monthYear';
 import {
@@ -33,22 +36,16 @@ import {
 } from '@/services/profitLoss';
 
 /**
- * Laba & Rugi (Profit & Loss) — dibangun mengikuti gambar referensi pemilik produk.
+ * Profit & Loss — isi kartu dan tabelnya mengikuti gambar referensi pemilik produk.
  *
- * TATA LETAK MENGIKUTI REFERENSI, dan sengaja TIDAK mengikuti pola halaman
- * laporan lain di repo ini. Perbedaan yang disengaja:
- *
- *   - Judulnya "Laba & Rugi" (bukan "Profit & Loss"), dengan subjudul.
- *   - Judul DI DALAM area konten dengan latar halaman terang, dan kartunya
- *     berlatar PUTIH — bukan `bg-card` yang mengikuti mode gelap seperti
- *     halaman lain. Referensi memang putih; mode gelap halaman ini belum
- *     dirancang, dan menebaknya sendiri bukan pekerjaan yang diminta.
+ *   - Kepala halaman, tab, dan garis kiri sama dengan halaman lain
+ *     (audit UI 24 Des 2026); judulnya sama dengan nama menunya.
+ *   - Kartunya PUTIH di atas latar terang. Mode gelap halaman ini belum
+ *     dirancang.
  *   - Halaman ini MONOKROM. Angka negatif ditulis dengan tanda minus di teks
- *     gelap biasa — TIDAK merah — persis seperti referensi, walaupun merah
- *     lebih menonjol untuk dashboard operasional. Itu keputusan pemilik produk.
- *   - Angka di kartu KPI memakai format Indonesia ("Rp 4.000.000") sedangkan
- *     angka di dalam tabel memakai pemisah koma ("4,000,000"). Keduanya PERSIS
- *     seperti referensi, termasuk `Rp -2.000.000` yang menaruh minus SETELAH "Rp".
+ *     gelap biasa — TIDAK merah — persis seperti referensi. Itu keputusan
+ *     pemilik produk, termasuk `Rp -2.000.000` yang menaruh minus SETELAH "Rp".
+ *   - Kartu dan tabel memakai format angka yang sama: titik ribuan.
  */
 
 /** Tiga tab di kartu ringkasan, persis referensi. */
@@ -77,10 +74,15 @@ const CHART_CONFIG = {
   expense: { label: 'Pengeluaran', theme: { light: '#e34948', dark: '#e66767' } },
 } satisfies ChartConfig;
 
-/** Angka tabel: pemisah ribuan koma, tanpa simbol mata uang — persis referensi. */
+/** Satu angka di belakang koma, mengikuti format Indonesia. */
+function formatDecimal(value: number): string {
+  return value.toFixed(1).replace('.', ',');
+}
+
+/** Angka tabel: titik ribuan seperti kartu KPI, tanpa simbol mata uang. */
 function formatTableNumber(value: number): string {
   const n = Number.isFinite(value) ? value : 0;
-  return n.toLocaleString('en-US');
+  return n.toLocaleString('id-ID');
 }
 
 /** Angka kartu KPI: format Indonesia dengan awalan "Rp " — persis referensi. */
@@ -90,13 +92,14 @@ function formatKpiCurrency(value: number): string {
 }
 
 function formatPercent(value: number | null): string {
-  return value === null ? '—' : `${value.toFixed(1)}%`;
+  return value === null ? '—' : `${formatDecimal(value)}%`;
 }
 
 export function ProfitLossPage() {
   const [data, setData] = useState<ProfitLossData | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [attempt, setAttempt] = useState(0);
   const [tab, setTab] = useState<SummaryTab>('kategori');
   const [selectedMonth, setSelectedMonth] = useState<string>('');
   const [customWindow, setCustomWindow] = useState<Window | null>(null);
@@ -110,13 +113,13 @@ export function ProfitLossPage() {
 
     void fetchProfitLossData().then(({ data: result, error }) => {
       if (cancelled) return;
-      if (error) setErrorMessage(`Gagal memuat laporan: ${error.message}`);
-      else setData(result);
+      setLoadError(error?.message ?? null);
+      if (!error) setData(result);
       setLoading(false);
     });
 
     return () => { cancelled = true; };
-  }, []);
+  }, [attempt]);
 
   const months = useMemo(() => data?.months ?? [], [data]);
 
@@ -187,7 +190,7 @@ export function ProfitLossPage() {
     if (!previous) return { income: vs, expense: vs, profit: vs, margin: vs };
     const f = (cur: number, prev: number) => {
       const d = deltaPercent(cur, prev);
-      return d === null ? vs : `${d.toFixed(1)}% ${vs}`;
+      return d === null ? vs : `${formatDecimal(d)}% ${vs}`;
     };
     return {
       income: f(current.income, previous.income),
@@ -244,30 +247,28 @@ export function ProfitLossPage() {
     return next;
   });
 
-  if (loading) {
-    return (
-      <div className="flex-1 flex items-center justify-center">
-        <p className="text-slate-400 text-sm">Loading laporan laba/rugi...</p>
-      </div>
-    );
-  }
-
   const hasAnyData = months.length > 0;
 
   return (
     <main className="flex-1 min-h-0 min-w-0 overflow-auto bg-slate-50">
-      <div className="mx-auto w-full max-w-[1200px] px-6 pt-4 pb-6">
-
-        {/* Header: judul + subjudul di kiri, dua pil filter di kanan. */}
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-4">
-          <h1 className="text-[26px] font-bold tracking-tight text-slate-900"><MobilePageTitle>Laba &amp; Rugi</MobilePageTitle></h1>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Rentang tanggal bebas. Dua input tanggal native dengan ikon
-                kalender di dalam pilnya — meniru pil tanggal di referensi
-                tanpa menambah komponen baru. */}
-            <div className="flex h-9 items-center gap-1.5 rounded-full border border-slate-200 bg-white pl-3 pr-2">
-              <CalendarIcon className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden />
+      <div className="w-full px-3 pt-3 pb-6">
+        <PageHeader title={<>Profit &amp; Loss</>} className="mb-3" filters={hasAnyData && <>
+            <AppSelect
+              bare
+              value={customWindow ? '__custom' : selectedMonth}
+              onValueChange={(value) => {
+                setCustomWindow(null);
+                setSelectedMonth(value === '__custom' ? '' : value);
+              }}
+              placeholder="Semua Waktu"
+              triggerClassName="h-8 w-[168px] bg-white text-[12px] max-sm:w-full"
+              options={[
+                // Terbaru dulu secara kronologis: `monthOptions` mengurutkan lewat kunci 'YYYY-MM'.
+                ...bulanOptions.map((o) => ({ value: o.value, label: formatMonthYearFromYm(o.value) })),
+                ...(customWindow ? [{ value: '__custom', label: 'Rentang khusus' }] : []),
+              ]}
+            />
+            <div className="flex min-w-0 items-center gap-1.5 max-sm:w-full">
               <AppDatePicker
                 aria-label="Tanggal awal periode"
                 value={customWindow?.start ?? ''}
@@ -275,9 +276,9 @@ export function ProfitLossPage() {
                   setSelectedMonth('');
                   setCustomWindow((prev) => (start ? { start, end: prev?.end ?? start } : null));
                 }}
-                className="w-[150px] [&>input]:h-7 [&>input]:border-0 [&>input]:shadow-none [&>input]:text-[11px] [&>input]:tabular-nums [&>input]:text-slate-600 [&>button]:h-7 [&>button]:w-7"
+                className="w-[148px] max-sm:w-auto max-sm:flex-1 [&>button]:size-8 [&>input]:h-8 [&>input]:text-[12px] [&>input]:bg-white [&>input]:tabular-nums"
               />
-              <span className="text-slate-300">-</span>
+              <span className="text-muted-foreground">–</span>
               <AppDatePicker
                 aria-label="Tanggal akhir periode"
                 value={customWindow?.end ?? ''}
@@ -285,56 +286,27 @@ export function ProfitLossPage() {
                   setSelectedMonth('');
                   setCustomWindow((prev) => (end ? { start: prev?.start ?? end, end } : null));
                 }}
-                className="w-[150px] [&>input]:h-7 [&>input]:border-0 [&>input]:shadow-none [&>input]:text-[11px] [&>input]:tabular-nums [&>input]:text-slate-600 [&>button]:h-7 [&>button]:w-7"
+                className="w-[148px] max-sm:w-auto max-sm:flex-1 [&>button]:size-8 [&>input]:h-8 [&>input]:text-[12px] [&>input]:bg-white [&>input]:tabular-nums"
               />
             </div>
+          </>} />
 
-            {/* Pemilih bulan cepat. Pilihannya diisi dari bulan yang benar-benar
-                ada datanya, jadi tidak ada pilihan yang pasti kosong. */}
-            <div className="relative">
-              <select
-                aria-label="Pilih periode"
-                value={customWindow ? '__custom' : (selectedMonth || '')}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  setCustomWindow(null);
-                  setSelectedMonth(v === '__custom' ? '' : v);
-                }}
-                className="h-9 appearance-none rounded-full border border-slate-200 bg-white pl-3.5 pr-8 text-[11px] text-slate-600 outline-none"
-              >
-                <option value="">Semua Waktu</option>
-                {/* Terbaru dulu secara kronologis (bukan sekadar reverse input):
-                    `monthOptions` mengurutkan ulang lewat kunci 'YYYY-MM'. */}
-                {bulanOptions.map((o) => (
-                  <option key={o.value} value={o.value}>{formatMonthYearFromYm(o.value)}</option>
-                ))}
-                {customWindow && <option value="__custom">Rentang khusus</option>}
-              </select>
-              <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" aria-hidden />
-            </div>
-            <ActivityLogButton />
-          </div>
-        </div>
-
-        {errorMessage && (
-          <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[12px] text-red-700">
-            {errorMessage}
-          </div>
-        )}
-
-        {!hasAnyData ? (
-          <div className="rounded-xl border border-slate-200 bg-white py-14 text-center">
-            <p className="text-[13px] text-slate-400">
-              Belum ada invoice maupun catatan biaya, jadi belum ada yang bisa dilaporkan.
-            </p>
-            <p className="mt-1 text-[11px] text-slate-400">
-              Angka akan muncul setelah ada invoice di Invoicing atau biaya di Expense.
-            </p>
-          </div>
+        {loading ? (
+          <ProfitLossSkeleton />
+        ) : loadError ? (
+          <LoadError
+            error={loadError}
+            onRetry={() => { setLoading(true); setAttempt((value) => value + 1); }}
+            className="rounded-xl border border-slate-200 bg-white"
+          />
+        ) : !hasAnyData ? (
+          <p role="status" className="rounded-xl border border-slate-200 bg-white py-14 text-center text-[13px] text-muted-foreground">
+            Belum ada invoice maupun biaya
+          </p>
         ) : (
           <>
             {/* Empat kartu KPI — satu baris, lebar sama. */}
-            <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
               <KpiCard label="Total Pemasukan" value={formatKpiCurrency(current.income)} note={deltaLabels.income} />
               <KpiCard label="Total Pengeluaran" value={formatKpiCurrency(current.expense)} note={deltaLabels.expense} />
               <KpiCard label="Profit Bersih" value={formatKpiCurrency(current.profit)} note={deltaLabels.profit} />
@@ -347,29 +319,10 @@ export function ProfitLossPage() {
 
             {/* Kartu "Ringkasan Kategori" */}
             <div className="rounded-xl border border-slate-200 bg-white">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 py-3">
                 <h2 className="text-[14px] font-semibold text-slate-900">Ringkasan Kategori</h2>
 
-                {/* Segmented control: track abu, chip aktif putih. */}
-                <div className="flex items-center gap-0.5 rounded-full bg-slate-100 p-1" role="tablist" aria-label="Pilih tampilan ringkasan">
-                  {TABS.map((t) => (
-                    <button
-                      key={t.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={tab === t.id}
-                      onClick={() => setTab(t.id)}
-                      className={cn(
-                        'rounded-full px-3 py-1 text-[11px] font-medium transition-colors',
-                        tab === t.id
-                          ? 'bg-white text-slate-900 shadow-sm'
-                          : 'text-slate-500 hover:text-slate-700',
-                      )}
-                    >
-                      {t.label}
-                    </button>
-                  ))}
-                </div>
+                <PillTabs size="sm" aria-label="Pilih tampilan ringkasan" items={TABS} active={tab} onChange={setTab} />
               </div>
 
               {tab === 'kategori' && (
@@ -390,18 +343,26 @@ export function ProfitLossPage() {
                 walaupun referensi tidak memuat grafik sama sekali — pemilik
                 produk memintanya. Ditaruh di bawah tabel supaya kartu
                 ringkasan tetap persis seperti referensi. */}
-            <div className="mt-4 rounded-xl border border-slate-200 bg-white p-4">
-              <div className="mb-3 flex items-center justify-between">
-                <h2 className="text-[13px] font-semibold text-slate-900">Pemasukan vs Pengeluaran per Bulan</h2>
-                <div className="flex items-center gap-3 text-[11px] text-slate-500">
-                  <LegendDot color="var(--color-income)" label="Pemasukan" />
-                  <LegendDot color="var(--color-expense)" label="Pengeluaran" />
+            <div className="mt-3 rounded-xl border border-slate-200 bg-white p-4">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+                <h2 className="text-[14px] font-semibold text-slate-900">Pemasukan vs Pengeluaran per Bulan</h2>
+                <div className="flex items-center gap-3 text-[12px] text-slate-600">
+                  <LegendDot series="income" />
+                  <LegendDot series="expense" />
                 </div>
               </div>
               <ChartContainer config={CHART_CONFIG} className="h-[240px] w-full">
                 <BarChart data={monthlyRows} margin={{ top: 8, right: 12, bottom: 4, left: 4 }}>
                   <CartesianGrid vertical={false} stroke="hsl(var(--border))" strokeWidth={1} />
-                  <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} fontSize={11} />
+                  <XAxis
+                    dataKey="label"
+                    tickLine={false}
+                    axisLine={false}
+                    tickMargin={8}
+                    fontSize={11}
+                    interval="equidistantPreserveStart"
+                    tickFormatter={(label: string) => `${label.slice(0, 3)} ’${label.slice(-2)}`}
+                  />
                   <YAxis
                     tickLine={false}
                     axisLine={false}
@@ -436,26 +397,52 @@ export function ProfitLossPage() {
  */
 function KpiCard({ label, value, note }: { label: string; value: string; note: string }) {
   return (
-    <div className="rounded-xl border border-slate-200 bg-white px-5 py-4">
-      <p className="text-[12px] text-slate-500">{label}</p>
-      <p className="mt-1.5 truncate text-[24px] font-bold leading-tight tracking-tight text-slate-900" title={value}>
+    <div className="min-w-0 rounded-xl border border-slate-200 bg-white px-4 py-3.5">
+      <p className="text-[12px] text-slate-600">{label}</p>
+      {/* Angka uang tidak pernah dipotong; kalau kartunya sempit, ia turun baris. */}
+      <p data-kpi-value="" className="mt-1 break-words text-[24px] font-bold leading-8 tracking-tight tabular-nums text-slate-900">
         {value}
       </p>
-      {note && <p className="mt-1 text-[11px] text-slate-400">{note}</p>}
+      {note && <p className="mt-0.5 text-[12px] text-muted-foreground">{note}</p>}
     </div>
   );
 }
 
-function LegendDot({ color, label }: { color: string; label: string }) {
+/**
+ * Warna diambil langsung dari `CHART_CONFIG`: variabel `--color-*` hanya ada di
+ * dalam `ChartContainer`, sedangkan legenda ini berada di luarnya.
+ */
+function LegendDot({ series }: { series: keyof typeof CHART_CONFIG }) {
   return (
     <span className="flex items-center gap-1.5">
-      <span className="inline-block h-2 w-2 rounded-sm" style={{ backgroundColor: color }} aria-hidden />
-      {label}
+      <span className="inline-block size-2.5 rounded-[3px]" style={{ backgroundColor: CHART_CONFIG[series].theme.light }} aria-hidden />
+      {CHART_CONFIG[series].label}
     </span>
   );
 }
 
-const NUM_CELL = cn(T_TD, 'text-right tabular-nums whitespace-nowrap');
+function ProfitLossSkeleton() {
+  return (
+    <div role="status" aria-busy="true">
+      <span className="sr-only">Memuat laporan</span>
+      <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {[0, 1, 2, 3].map((card) => (
+          <div key={card} className="h-[106px] space-y-3 rounded-xl border border-slate-200 bg-white px-4 py-4">
+            <Skeleton className="h-3 w-28" />
+            <Skeleton className="h-6 w-44" />
+            <Skeleton className="h-3 w-20" />
+          </div>
+        ))}
+      </div>
+      <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
+        {[0, 1, 2, 3, 4, 5].map((row) => <Skeleton key={row} className="h-5 w-full" />)}
+      </div>
+      <Skeleton className="mt-3 h-[300px] w-full rounded-xl" />
+    </div>
+  );
+}
+
+const NUM_CELL = cn(T_TD, 'px-4 text-right tabular-nums whitespace-nowrap');
 
 interface CategoryRow {
   name: string;
@@ -498,7 +485,7 @@ function CategoryTable({
         <tbody>
           {rows.length === 0 && (
             <tr>
-              <td colSpan={5} className="py-10 text-center text-[13px] text-slate-400">
+              <td colSpan={5} className="py-10 text-center text-[13px] text-muted-foreground">
                 Belum ada pengeluaran pada periode ini
               </td>
             </tr>
@@ -508,21 +495,21 @@ function CategoryTable({
             const isOpen = expanded.has(row.name);
             return [
               <tr key={row.name} className="border-b border-slate-100">
-                <td className={cn(T_TD, 'text-left font-semibold text-slate-900')}>
-                  <Button type="button" variant="ghost" size="sm" onClick={() => onToggle(row.name)} aria-expanded={isOpen} className="h-auto gap-2 p-0 text-inherit">
+                <td className={cn(T_TD, 'px-4 text-left font-semibold text-slate-900')}>
+                  <Button type="button" variant="ghost" size="sm" onClick={() => onToggle(row.name)} aria-expanded={isOpen} className="h-auto gap-2 p-0 align-middle text-inherit pointer-coarse:after:-inset-y-2.5">
                     <ChevronRight className={cn('h-3.5 w-3.5 transition-transform', isOpen && 'rotate-90')} />
                     {row.name}
                   </Button>
                 </td>
-                <td className={cn(NUM_CELL, 'text-slate-400')}>{row.income === null ? '—' : formatTableNumber(row.income)}</td>
+                <td className={cn(NUM_CELL, 'text-muted-foreground')}>{row.income === null ? '—' : formatTableNumber(row.income)}</td>
                 <td className={cn(NUM_CELL, 'text-slate-700')}>{formatTableNumber(row.expense)}</td>
-                <td className={cn(NUM_CELL, 'text-slate-400')}>{row.profit === null ? '—' : formatTableNumber(row.profit)}</td>
+                <td className={cn(NUM_CELL, 'text-muted-foreground')}>{row.profit === null ? '—' : formatTableNumber(row.profit)}</td>
                 <td className={cn(NUM_CELL, 'text-slate-700')}>{formatPercent(row.margin)}</td>
               </tr>,
               ...(isOpen
                 ? row.subs.map((sub) => (
                     <tr key={`${row.name}::${sub.name}`} className="border-b border-slate-100">
-                      <td className={cn(T_TD, 'pl-10 text-left text-slate-600')}>{sub.name}</td>
+                      <td className={cn(T_TD, 'px-4 pl-10 text-left text-slate-600')}>{sub.name}</td>
                       <td className={NUM_CELL} />
                       <td className={cn(NUM_CELL, 'text-slate-600')}>{formatTableNumber(sub.total)}</td>
                       <td className={NUM_CELL} />
@@ -535,7 +522,7 @@ function CategoryTable({
 
           {rows.length > 0 && (
             <tr className="border-t-2 border-slate-200 font-semibold">
-              <td className={cn(T_TD, 'text-left font-bold text-slate-900')}>TOTAL</td>
+              <td className={cn(T_TD, 'px-4 text-left font-bold text-slate-900')}>TOTAL</td>
               <td className={cn(NUM_CELL, 'font-bold text-slate-900')}>{formatTableNumber(totals.income)}</td>
               <td className={cn(NUM_CELL, 'font-bold text-slate-900')}>{formatTableNumber(totals.expense)}</td>
               <td className={cn(NUM_CELL, 'font-bold text-slate-900')}>{formatTableNumber(totals.profit)}</td>
@@ -544,10 +531,6 @@ function CategoryTable({
           )}
         </tbody>
       </table>
-      <p className="px-5 py-3 text-[11px] leading-relaxed text-slate-400">
-        Pemasukan per kategori tidak diukur: invoice tidak menyimpan kategori biaya, jadi kolom
-        Pemasukan, Profit, dan Margin per kategori dikosongkan (—). Angka nyata hanya pada baris TOTAL.
-      </p>
     </div>
   );
 }
@@ -568,27 +551,27 @@ function StatusTable({ rows, totalExpense }: { rows: Array<{ name: string; expen
         <tbody>
           {rows.length === 0 && (
             <tr>
-              <td colSpan={4} className="py-10 text-center text-[13px] text-slate-400">
+              <td colSpan={4} className="py-10 text-center text-[13px] text-muted-foreground">
                 Belum ada pengeluaran pada periode ini
               </td>
             </tr>
           )}
           {rows.map((row) => (
             <tr key={row.name} className="border-b border-slate-100">
-              <td className={cn(T_TD, 'text-left text-slate-700')}>{row.name}</td>
+              <td className={cn(T_TD, 'px-4 text-left text-slate-700')}>{row.name}</td>
               <td className={cn(NUM_CELL, 'text-slate-700')}>{formatTableNumber(row.expense)}</td>
               <td className={cn(NUM_CELL, 'text-slate-500')}>{row.count}</td>
               <td className={cn(NUM_CELL, 'text-slate-500')}>
-                {totalExpense > 0 ? `${((row.expense / totalExpense) * 100).toFixed(1)}%` : '—'}
+                {totalExpense > 0 ? `${formatDecimal(((row.expense / totalExpense) * 100))}%` : '—'}
               </td>
             </tr>
           ))}
           {rows.length > 0 && (
             <tr className="border-t-2 border-slate-200">
-              <td className={cn(T_TD, 'text-left font-bold text-slate-900')}>TOTAL</td>
+              <td className={cn(T_TD, 'px-4 text-left font-bold text-slate-900')}>TOTAL</td>
               <td className={cn(NUM_CELL, 'font-bold text-slate-900')}>{formatTableNumber(totalExpense)}</td>
               <td className={NUM_CELL} />
-              <td className={cn(NUM_CELL, 'font-bold text-slate-900')}>100.0%</td>
+              <td className={cn(NUM_CELL, 'font-bold text-slate-900')}>100,0%</td>
             </tr>
           )}
         </tbody>
@@ -618,14 +601,14 @@ function MonthlyTable({ rows }: { rows: Array<{ month: string; label: string; in
         <tbody>
           {rows.length === 0 && (
             <tr>
-              <td colSpan={5} className="py-10 text-center text-[13px] text-slate-400">
+              <td colSpan={5} className="py-10 text-center text-[13px] text-muted-foreground">
                 Belum ada data bulanan
               </td>
             </tr>
           )}
           {rows.map((row) => (
             <tr key={row.month} className="border-b border-slate-100">
-              <td className={cn(T_TD, 'text-left text-slate-700')}>{row.label}</td>
+              <td className={cn(T_TD, 'px-4 text-left text-slate-700')}>{row.label}</td>
               <td className={cn(NUM_CELL, 'text-slate-700')}>{formatTableNumber(row.income)}</td>
               <td className={cn(NUM_CELL, 'text-slate-700')}>{formatTableNumber(row.expense)}</td>
               <td className={cn(NUM_CELL, 'text-slate-900')}>{formatTableNumber(row.profit)}</td>
@@ -634,7 +617,7 @@ function MonthlyTable({ rows }: { rows: Array<{ month: string; label: string; in
           ))}
           {rows.length > 0 && (
             <tr className="border-t-2 border-slate-200">
-              <td className={cn(T_TD, 'text-left font-bold text-slate-900')}>TOTAL</td>
+              <td className={cn(T_TD, 'px-4 text-left font-bold text-slate-900')}>TOTAL</td>
               <td className={cn(NUM_CELL, 'font-bold text-slate-900')}>
                 {formatTableNumber(rows.reduce((s, r) => s + r.income, 0))}
               </td>

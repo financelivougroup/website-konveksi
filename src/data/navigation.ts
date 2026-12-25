@@ -39,6 +39,7 @@ export const sidebarModules: SidebarModule[] = [
       { id: 'production-monitoring', label: 'Production Order', icon: 'Layers' },
       { id: 'sampling', label: 'Sampling', icon: 'FlaskConical' },
       { id: 'planning-produksi', label: 'Planning Produksi', icon: 'CalendarRange' },
+      { id: 'rekomendasi-jahit', label: 'Rekomendasi Jahit', icon: 'ListOrdered' },
       { id: 'target-jahit', label: 'Target Jahit', icon: 'Target' },
       { id: 'qr-operator', label: 'Stasiun QR', icon: 'ScanLine' },
       // Pindah dari Laporan: penerimaan material adalah langkah produksi,

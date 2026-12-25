@@ -154,7 +154,7 @@ export function AddClientDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-[480px]">
         <DialogHeader>
-          <DialogTitle className="text-[14px]">
+          <DialogTitle>
             {isEdit ? 'Edit Client' : 'Tambah Client Baru'}
           </DialogTitle>
           <DialogDescription className="sr-only">
@@ -164,7 +164,7 @@ export function AddClientDialog({
 
         <div className="space-y-3.5 py-1">
           <div className="space-y-1.5">
-            <Label htmlFor="add-client-nama" className="text-[12px]">
+            <Label htmlFor="add-client-nama">
               Nama client
             </Label>
             <Input
@@ -177,7 +177,7 @@ export function AddClientDialog({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="add-client-kode" className="text-[12px]">
+            <Label htmlFor="add-client-kode">
               Kode client
             </Label>
             <Input
@@ -191,7 +191,7 @@ export function AddClientDialog({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="add-client-hp" className="text-[12px]">No HP</Label>
+            <Label htmlFor="add-client-hp">No HP</Label>
             <Input
               id="add-client-hp"
               value={form.noHp}
@@ -202,7 +202,7 @@ export function AddClientDialog({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="add-client-alamat" className="text-[12px]">Alamat</Label>
+            <Label htmlFor="add-client-alamat">Alamat</Label>
             <Input
               id="add-client-alamat"
               value={form.alamat}
@@ -213,7 +213,7 @@ export function AddClientDialog({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="add-client-status" className="text-[12px]">Status</Label>
+            <Label htmlFor="add-client-status">Status</Label>
             <Select value={form.status} onValueChange={(value) => setField('status', value)}>
               <SelectTrigger id="add-client-status" className="h-9 text-[13px]">
                 <SelectValue />

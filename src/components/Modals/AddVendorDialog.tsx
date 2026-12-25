@@ -117,7 +117,7 @@ export function AddVendorDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-[480px]">
         <DialogHeader>
-          <DialogTitle className="text-[14px]">
+          <DialogTitle>
             {isEdit ? 'Edit Vendor' : 'Tambah Vendor Baru'}
           </DialogTitle>
           <DialogDescription className="sr-only">
@@ -127,7 +127,7 @@ export function AddVendorDialog({
 
         <div className="space-y-3.5 py-1">
           <div className="space-y-1.5">
-            <Label htmlFor="add-vendor-nama" className="text-[12px]">
+            <Label htmlFor="add-vendor-nama">
               Nama vendor
             </Label>
             <Input
@@ -140,7 +140,7 @@ export function AddVendorDialog({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="add-vendor-kontak" className="text-[12px]">Kontak</Label>
+            <Label htmlFor="add-vendor-kontak">Kontak</Label>
             <Input
               id="add-vendor-kontak"
               value={form.kontak}
@@ -151,7 +151,7 @@ export function AddVendorDialog({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="add-vendor-catatan" className="text-[12px]">Catatan</Label>
+            <Label htmlFor="add-vendor-catatan">Catatan</Label>
             <Input
               id="add-vendor-catatan"
               value={form.catatan}
@@ -162,7 +162,7 @@ export function AddVendorDialog({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="add-vendor-status" className="text-[12px]">Status</Label>
+            <Label htmlFor="add-vendor-status">Status</Label>
             <Select value={form.status} onValueChange={(value) => setField('status', value)}>
               <SelectTrigger id="add-vendor-status" className="h-9 text-[13px]">
                 <SelectValue />

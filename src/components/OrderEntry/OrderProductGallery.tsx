@@ -5,6 +5,7 @@ import { BrandBadge } from '@/components/BrandBadge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { Skeleton } from '@/components/ui/skeleton';
 import { useProductPhotoUrl } from '@/hooks/useProductPhotoUrl';
 import { cn } from '@/lib/utils';
 
@@ -23,6 +24,7 @@ export interface OrderProductGalleryProps {
   selectedId: string | null;
   onSelect: (id: string) => void;
   disabled?: boolean;
+  loading?: boolean;
 }
 
 /** Dua kolom × dua baris per halaman, sama seperti panel Pilih Produk. */
@@ -73,7 +75,7 @@ function ProductPhoto({ path }: { path: string | null }) {
 
   if (!url || failed) {
     return (
-      <div aria-hidden="true" className="absolute inset-0 grid place-items-center text-slate-400">
+      <div aria-hidden="true" className="absolute inset-0 grid place-items-center text-muted-foreground">
         <Shirt className="size-10" strokeWidth={1.25} />
       </div>
     );
@@ -153,6 +155,7 @@ export function OrderProductGallery({
   selectedId,
   onSelect,
   disabled = false,
+  loading = false,
 }: OrderProductGalleryProps) {
   const [query, setQuery] = useState('');
   const [requestedPage, setRequestedPage] = useState(1);
@@ -177,7 +180,7 @@ export function OrderProductGallery({
       <div className="flex shrink-0 items-center justify-between gap-3">
         <h2 className="text-base font-semibold leading-6">Pilih Produk</h2>
         <span className="shrink-0 text-xs text-muted-foreground" aria-live="polite">
-          {filtered.length} produk
+          {loading ? '' : `${filtered.length} produk`}
         </span>
       </div>
 
@@ -217,7 +220,12 @@ export function OrderProductGallery({
         data-order-product-scroll=""
         className="mt-3 min-h-0 flex-1"
       >
-        {visibleItems.length > 0 ? (
+        {loading ? (
+          <div role="status" aria-busy="true" className="grid w-full grid-cols-2 content-start gap-2 sm:gap-3">
+            <span className="sr-only">Memuat produk</span>
+            {Array.from({ length: ORDER_PRODUCT_PAGE_SIZE }, (_, index) => <Skeleton key={index} className="aspect-[3/4] w-full rounded-xl" />)}
+          </div>
+        ) : visibleItems.length > 0 ? (
           <div className="grid w-full grid-cols-2 content-start gap-2 sm:gap-3">
             {visibleItems.map(item => (
               <ProductCard

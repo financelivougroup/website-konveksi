@@ -206,7 +206,7 @@ export function AppDatePicker({
           onBlur={revertDraft}
           onKeyDown={handleKeyDown}
           className={cn(
-            'min-w-0 flex-1 text-[12px]',
+            'min-w-0 flex-1',
             invalid && 'border-destructive text-destructive focus-visible:ring-destructive/40',
           )}
         />

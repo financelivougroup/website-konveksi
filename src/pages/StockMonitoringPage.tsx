@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
-import { MobilePageTitle } from '@/components/Layout/MobilePageTitle';
 import { ListFilter, RefreshCw, Search } from 'lucide-react';
 import { AppSelect } from '@/components/AppSelect';
+import { PageHeader } from '@/components/Layout/PageHeader';
+import { LoadError } from '@/components/LoadError';
 import { toOptions } from '@/components/selectOptions';
 import { PageFooter } from '@/components/Table/PageFooter';
-import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -14,6 +13,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { buildLowStock, filterLowStockRows, LOW_STOCK_LIMIT } from '@/lib/lowStock';
+import { notify } from '@/lib/notify';
 import { clampPage, paginate } from '@/lib/pagination';
 import { fetchLowStock } from '@/services/lowStock';
 import type { LowStockFilters, LowStockRow, LowStockSnapshot, StockBrand } from '@/types/lowStock';
@@ -52,7 +52,7 @@ function BrandTable({ brand, rows }: { brand: StockBrand; rows: LowStockRow[] })
               <Button size="sm" variant="outline" onClick={() => change({ search: filters.search })}>Reset filter</Button>
             </PopoverContent>
           </Popover>
-          <div className="relative min-w-0 max-w-56">
+          <div className="relative min-w-0 max-w-56 max-sm:max-w-none max-sm:flex-1">
             <Search className="absolute left-2.5 top-2 size-4 text-muted-foreground" />
             <Input type="search" aria-label={`Cari produk atau variasi ${brand}`} className="h-8 pl-8 text-xs" placeholder="Cari produk, variasi…"
               value={filters.search ?? ''} onChange={event => change({ ...filters, search: event.target.value })} />
@@ -61,29 +61,41 @@ function BrandTable({ brand, rows }: { brand: StockBrand; rows: LowStockRow[] })
         <div className={pageSize > 10 ? '[&>div]:max-h-96' : undefined}>
           <Table className="whitespace-nowrap text-xs [&_td]:px-2 [&_td]:py-1.5 [&_th]:h-8 [&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-muted [&_th]:px-2 [&_th]:text-xs">
             <TableHeader><TableRow>
-              <TableHead>Urutan</TableHead><TableHead>Nama Produk</TableHead><TableHead>Variasi</TableHead>
-              <TableHead aria-sort="ascending" className="text-right">Stok jual ↑</TableHead>
+              <TableHead className="w-10 text-right">No</TableHead><TableHead>Nama Produk</TableHead>
+              <TableHead aria-sort="ascending" className="text-right">Stok jual ↑</TableHead><TableHead>Variasi</TableHead>
             </TableRow></TableHeader>
             <TableBody>
               {paginate(filtered, current, pageSize).map((row, i) => (
                 <TableRow key={row.id}>
-                  <TableCell className="tabular-nums text-muted-foreground">{(current - 1) * pageSize + i + 1}</TableCell>
-                  <TableCell title={row.productId ?? undefined}>{row.product}</TableCell>
+                  <TableCell className="text-right tabular-nums text-muted-foreground">{(current - 1) * pageSize + i + 1}</TableCell>
+                  <TableCell title={[row.product, row.productId].filter(Boolean).join(' · ')} className="max-w-[260px] truncate max-sm:max-w-[190px]">{row.product}</TableCell>
+                  <TableCell className="text-right font-medium tabular-nums">{row.sellable}</TableCell>
                   <TableCell title={row.variationId ?? undefined}>
                     <Badge variant="secondary" className="mr-1 bg-sky-100 font-normal text-sky-900">Color: {row.color ?? '—'}</Badge>
                     <Badge variant="secondary" className="bg-violet-100 font-normal text-violet-900">Size: {row.size ?? '—'}</Badge>
                   </TableCell>
-                  <TableCell className="text-right font-medium tabular-nums">{row.sellable}</TableCell>
                 </TableRow>
               ))}
-              {!filtered.length && <TableRow><TableCell colSpan={4} className="h-20 text-center text-muted-foreground">Tidak ada variasi yang sesuai.</TableCell></TableRow>}
+              {!filtered.length && <TableRow><TableCell colSpan={4} className="h-20 text-center text-muted-foreground">Tidak ada variasi yang sesuai</TableCell></TableRow>}
             </TableBody>
           </Table>
         </div>
-        <PageFooter page={current} pageSize={pageSize} total={filtered.length} unit="variasi" className="border-0 border-t"
+        <PageFooter page={current} pageSize={pageSize} total={filtered.length} unit="variasi"
           pageSizes={[10, 20, 50]} onPageChange={setPage} onPageSizeChange={size => { setPageSize(size); setPage(1); }} />
       </Card>
     </article>
+  );
+}
+
+function StockSkeleton() {
+  return (
+    <div role="status" aria-busy="true" className="space-y-4">
+      <span className="sr-only">Memuat stok</span>
+      <Skeleton className="h-11 w-full rounded-lg" />
+      <div className="grid gap-4 md:grid-cols-2">
+        {brands.map(brand => <div key={brand} className="space-y-2"><Skeleton className="h-6 w-24" /><Skeleton className="h-[430px] w-full rounded-lg" /></div>)}
+      </div>
+    </div>
   );
 }
 
@@ -100,7 +112,8 @@ export default function StockMonitoringPage() {
       const next = await fetchLowStock();
       if (request === generation.current) setSnapshot(next);
     } catch (err) {
-      if (request === generation.current) setError(err instanceof Error ? err.message : 'Gagal memuat monitoring stok.');
+      if (request !== generation.current) return;
+      setError(err instanceof Error ? err.message : 'Gagal memuat stok.');
     } finally {
       if (request === generation.current) setLoading(false);
     }
@@ -110,17 +123,18 @@ export default function StockMonitoringPage() {
     const gen = generation;
     return () => { gen.current++; };
   }, [load]);
+  // Data lama tetap tampil bila muat ulang gagal; kegagalannya cukup lewat notifikasi.
+  useEffect(() => { if (error && snapshot) notify.error(error, 'Stok gagal dimuat ulang.'); }, [error, snapshot]);
+  const refresh = () => { void load(); };
   const result = useMemo(() => snapshot && buildLowStock(snapshot), [snapshot]);
 
   return (
-    <div className="min-h-full shrink-0 space-y-5 p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-lg font-semibold"><MobilePageTitle>Low Stock Monitoring</MobilePageTitle> <Badge variant="secondary">Stok jual &lt; {LOW_STOCK_LIMIT} pcs</Badge></h1>
-        <Button variant="outline" size="sm" disabled={loading} onClick={load}><RefreshCw className={loading ? 'animate-spin' : ''} />Muat ulang</Button>
-        <ActivityLogButton />
-      </div>
-      {error && <Alert variant="destructive"><AlertDescription>{result && 'Menampilkan data sebelumnya. '}{error}</AlertDescription></Alert>}
-      {loading && !result && <Skeleton className="h-72 w-full" />}
+    <div className="min-h-full shrink-0 space-y-4 px-3 pb-4 pt-3">
+      <PageHeader title="Stock Monitoring" badge={<Badge variant="secondary" className="whitespace-nowrap"><span className="max-sm:hidden">Stok jual&nbsp;</span>&lt; {LOW_STOCK_LIMIT} pcs</Badge>}>
+        <Button variant="outline" size="icon" className="size-8 shadow-none" aria-label="Muat ulang stok" title="Muat ulang" disabled={loading} onClick={refresh}><RefreshCw className={loading ? 'animate-spin' : ''} /></Button>
+      </PageHeader>
+      {error && !result && <LoadError error={error} onRetry={load} />}
+      {loading && !result && <StockSkeleton />}
       {result && (['inProduction', 'waitingProduction'] as const).map(key => {
         const active = key === 'inProduction';
         return (

@@ -1,4 +1,5 @@
 import { parseSamplingCode, samplingProductCode } from './sampling.ts';
+import { designCode } from './samplingDesign.ts';
 import type { SamplingRequest } from '../types/sampling.ts';
 
 /** Minimal master-product projection needed to link an approved attempt. */
@@ -23,6 +24,8 @@ export interface OrderEntryProduct {
   readonly name: string;
   readonly brand: string;
   readonly code: string;
+  /** Kode desain sample tanpa nomor attempt, misalnya SMPL_LVU-01. */
+  readonly sampleCode: string;
   readonly photo: string | null;
   readonly version: number | null;
   readonly attempt: number | null;
@@ -91,6 +94,7 @@ export function orderEntryProducts(input: {
       name: request.product,
       brand,
       code: productId,
+      sampleCode: designCode(request.sampleCode),
       photo,
       version: attempt.designVersion ?? null,
       attempt: attemptNumber,

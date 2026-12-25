@@ -1,6 +1,9 @@
+import { LoadError } from '@/components/LoadError';
+import { notifyDeleted } from '@/lib/notify';
+import { PillTabs } from '@/components/Production/PillTabs';
 import { useState, useEffect, useMemo, useCallback, type ReactNode } from 'react';
-import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
-import { MobilePageTitle } from '@/components/Layout/MobilePageTitle';
+import { PageHeader } from '@/components/Layout/PageHeader';
+import { TableSkeleton } from '@/components/Table/TableSkeleton';
 import { ChevronDown, ChevronRight, Search, Trash2 } from 'lucide-react';
 import { cn, formatCurrency } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -40,6 +43,7 @@ import { canPermanentlyDelete, canViewAllStaffMoney } from '@/lib/permissions';
 import type { AccessLevel } from '@/lib/dashboardAccess';
 import type { PermanentDeleteResult } from '@/types/permanentDeletion';
 import { formatDateForFilename } from '@/lib/dateFormat';
+import { formatNumber, formatRatio } from '@/lib/numberFormat';
 
 // Map live snake_case target_jahit columns to camelCase render keys.
 const TARGET_COLUMN_ALIAS: Record<string, string> = {
@@ -103,12 +107,12 @@ type TabKey = 'target' | 'belum-jahit' | 'bonus';
 function formatRate(rate: SummaryRate): ReactNode {
   if (rate.kind === 'single') return formatCurrency(rate.value);
   if (rate.kind === 'varied') return 'Bervariasi';
-  return <span className="text-gray-300">—</span>;
+  return <span className="text-muted-foreground">—</span>;
 }
 
 // Tarif eksak per Work Order; null bila Register PO-nya tidak punya komponen.
 function formatRateValue(rate: number | null): ReactNode {
-  return rate == null ? <span className="text-gray-300">—</span> : formatCurrency(rate);
+  return rate == null ? <span className="text-muted-foreground">—</span> : formatCurrency(rate);
 }
 
 function renderCell(col: ColDef, row: Record<string, unknown>) {
@@ -120,7 +124,7 @@ function renderCell(col: ColDef, row: Record<string, unknown>) {
     // ('November 2026' tetap 'November 2026'; '2026-11' → 'November 2026')
     // via helper bersama `formatMonthYearFromYm` yang menerima semua format —
     // tabel bulan TIDAK diduplikasi di halaman ini.
-    return s ? formatMonthYearFromYm(s) : <span className="text-gray-300">—</span>;
+    return s ? formatMonthYearFromYm(s) : <span className="text-muted-foreground">—</span>;
   }
   // Target Cost / Posisi = GAJI bulan itu. Bila gajinya belum diinput, kolomnya
   // menampilkan "—" plus badge penjelas — BUKAN "Rp 0", yang akan terbaca seolah
@@ -130,7 +134,7 @@ function renderCell(col: ColDef, row: Record<string, unknown>) {
     if (row.salaryAmount == null) {
       return (
         <span className="inline-flex items-center gap-1.5">
-          <span className="text-gray-300">—</span>
+          <span className="text-muted-foreground">—</span>
           <span className={softBadgeClass('amber')}>Gaji belum diinput</span>
         </span>
       );
@@ -145,15 +149,15 @@ function renderCell(col: ColDef, row: Record<string, unknown>) {
   // generik (yang akan menampilkan "Belum tersedia" / Rp 0).
   if (col.key === 'targetDaily' || col.key === 'selisihCostPosisi') {
     if (row.salaryAmount == null || v == null || (col.key === 'selisihCostPosisi' && row.selisihCostPosisi == null)) {
-      return <span className="text-gray-300">—</span>;
+      return <span className="text-muted-foreground">—</span>;
     }
     return formatCurrency(Number(v));
   }
-  if (col.format === 'currency') return v == null || v === '' || !Number.isFinite(Number(v)) ? <span className="text-gray-400">Belum tersedia</span> : formatCurrency(Number(v));
-  if (col.format === 'percent') return v == null || v === '' ? <span className="text-gray-300">—</span> : `${(Number(v) * 100).toFixed(1)}%`;
+  if (col.format === 'currency') return v == null || v === '' || !Number.isFinite(Number(v)) ? <span className="text-muted-foreground">Belum tersedia</span> : formatCurrency(Number(v));
+  if (col.format === 'percent') return v == null || v === '' ? <span className="text-muted-foreground">—</span> : formatRatio(Number(v));
   if (col.badge) {
     const s = String(v ?? '').trim();
-    if (!s) return <span className="text-gray-300">—</span>;
+    if (!s) return <span className="text-muted-foreground">—</span>;
     // Badge memakai token soft bersama (lihat `softBadgeClass`) supaya seragam
     // dengan tabel lain. Sebelumnya pill solid `rounded-full bg-*-100` dengan
     // padding `py-0.5` tanpa `leading-none` — bentuk dan tingginya berbeda dari
@@ -167,7 +171,7 @@ function renderCell(col: ColDef, row: Record<string, unknown>) {
     }
     return <span className={softBadgeClass(tone)}>{s}</span>;
   }
-  return v == null || v === '' ? <span className="text-gray-300">—</span> : String(v);
+  return v == null || v === '' ? <span className="text-muted-foreground">—</span> : typeof v === 'number' ? formatNumber(v) : String(v);
 }
 
 export function TargetJahitPage({ access = 'full' }: { access?: AccessLevel } = {}) {
@@ -178,7 +182,6 @@ export function TargetJahitPage({ access = 'full' }: { access?: AccessLevel } = 
 }
 
 function TargetJahitPageContent({ profile, access }: { profile: Profile; access: AccessLevel }) {
-  const canManage = access !== 'view' && access !== 'none';
   // Owner & finance melihat seluruh staf; akun lain hanya barisnya sendiri.
   // Aturan yang sama ditegakkan `staff_settlement_read` di database — UI ini
   // cerminnya, bukan penggantinya.
@@ -196,13 +199,13 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
   const [tab, setTab] = useState<TabKey>('target');
 
   // Target tab state.
+  const [targetError, setTargetError] = useState<string | null>(null);
   const [items, setItems] = useState<TargetJahitRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [selectedRows, setSelectedRows] = useState<Set<number>>(new Set());
   const [filters, setFilters] = useState<FilterRule[]>([]);
   const [sorts, setSorts] = useState<SortRule[]>([]);
-  const [message, setMessage] = useState<string | null>(null);
 
   // Derived-columns source data (live compute — never written back to DB).
   const [libur, setLibur] = useState<string[]>([]);
@@ -252,6 +255,12 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
     && scope !== null
     && (teamScope || scopeName.length > 0);
 
+  const [scopeAttempt, setScopeAttempt] = useState(0);
+  const retryScope = () => {
+    setScopeState({ profileId: profile.id, data: null, loading: true, error: null });
+    setScopeAttempt((value) => value + 1);
+  };
+
   useEffect(() => {
     let cancelled = false;
     void Promise.resolve().then(async () => {
@@ -269,7 +278,7 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
       setScopeState({ profileId: profile.id, data: result.data, loading: false, error: null });
     });
     return () => { cancelled = true; };
-  }, [profile.id]);
+  }, [profile.id, scopeAttempt]);
 
   const refresh = useCallback(async () => {
     if (!canViewTargets || !scope) return;
@@ -286,6 +295,7 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
       includeMoney ? registerPenjahitSvc.fetchAll() : Promise.resolve({ data: [], error: null }),
       includeMoney ? fetchStaffSettlements() : Promise.resolve({ data: [], error: null }),
     ]);
+    setTargetError(t.error?.message ?? null);
     const rawTargets = t.data ?? [];
     // Staf non-tim hanya boleh membawa barisnya sendiri ke state halaman.
     // Tim (owner/finance/leader/supervisor) menerima seluruh baris dari RLS.
@@ -559,7 +569,7 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
         render: (row: Record<string, unknown>) => {
           const open = expandedNotes.has(String(row.key));
           return (
-            <span className="text-slate-400">
+            <span className="text-muted-foreground">
               {open
                 ? <ChevronDown className="w-3.5 h-3.5 inline-block" />
                 : <ChevronRight className="w-3.5 h-3.5 inline-block" />}
@@ -573,7 +583,7 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
         width: '160px',
         render: (row: Record<string, unknown>) => {
           const note = String(row.productNote ?? '').trim();
-          return note ? note : <span className="text-gray-300">—</span>;
+          return note ? note : <span className="text-muted-foreground">—</span>;
         },
       },
       { key: 'productLabel', label: 'Product', width: '160px' },
@@ -585,7 +595,7 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
         width: '120px',
         align: 'right' as const,
         render: (row: Record<string, unknown>) => (
-          <span className="font-semibold text-rose-600 tabular-nums">{String(row.totalBelumJahit)}</span>
+          <span className="font-semibold text-rose-700 tabular-nums">{formatNumber(row.totalBelumJahit)}</span>
         ),
       },
       {
@@ -612,7 +622,7 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
         width: '110px',
         render: (row: Record<string, unknown>) => {
           const w = String(row.warna ?? '').trim();
-          return w ? w : <span className="text-gray-300">—</span>;
+          return w ? w : <span className="text-muted-foreground">—</span>;
         },
       },
       {
@@ -621,7 +631,7 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
         width: '80px',
         render: (row: Record<string, unknown>) => {
           const s = String(row.size ?? '').trim();
-          return s ? s : <span className="text-gray-300">—</span>;
+          return s ? s : <span className="text-muted-foreground">—</span>;
         },
       },
       {
@@ -629,14 +639,14 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
         label: 'Qty Order',
         width: '90px',
         align: 'right' as const,
-        render: (row: Record<string, unknown>) => <span className="tabular-nums text-gray-700">{String(row.qtyOrder)}</span>,
+        render: (row: Record<string, unknown>) => <span className="tabular-nums text-gray-700">{formatNumber(row.qtyOrder)}</span>,
       },
       {
         key: 'qtyJahit',
         label: 'Qty Jahit',
         width: '90px',
         align: 'right' as const,
-        render: (row: Record<string, unknown>) => <span className="tabular-nums text-gray-700">{String(row.qtyJahit)}</span>,
+        render: (row: Record<string, unknown>) => <span className="tabular-nums text-gray-700">{formatNumber(row.qtyJahit)}</span>,
       },
       {
         key: 'totalBelumJahit',
@@ -644,7 +654,7 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
         width: '120px',
         align: 'right' as const,
         render: (row: Record<string, unknown>) => (
-          <span className="font-semibold text-rose-600 tabular-nums">{String(row.totalBelumJahit)}</span>
+          <span className="font-semibold text-rose-700 tabular-nums">{formatNumber(row.totalBelumJahit)}</span>
         ),
       },
       {
@@ -669,7 +679,7 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
         width: '160px',
         render: (row: Record<string, unknown>) => {
           const note = String(row.productNote ?? '').trim();
-          return note ? note : <span className="text-gray-300">—</span>;
+          return note ? note : <span className="text-muted-foreground">—</span>;
         },
       },
       { key: 'productLabel', label: 'Product', width: '160px' },
@@ -679,7 +689,7 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
         width: '120px',
         align: 'right' as const,
         render: (row: Record<string, unknown>) => (
-          <span className="font-semibold text-rose-600 tabular-nums">{String(row.totalBelumJahit)}</span>
+          <span className="font-semibold text-rose-700 tabular-nums">{formatNumber(row.totalBelumJahit)}</span>
         ),
       },
       {
@@ -700,7 +710,6 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
   // "Pilih semua" kini milik grid: ia men-toggle seluruh baris yang tampil dan
   // memutar selisihnya lewat `handleToggleRow`, jadi tidak ada checkbox header
   // manual di sini lagi.
-  const handleImport = () => { if (!canManage) return; if (selectedRows.size === 0) { alert('Pilih minimal 1!'); return; } alert(`✅ ${selectedRows.size} target di-import`); setSelectedRows(new Set()); };
   const handleExport = () => {
     // Guard sebelum export: jangan pernah mengekspor baris di luar cakupan.
     if (!canViewTargets || !scope) return;
@@ -709,7 +718,7 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
     const header = visibleColumns.map((c) => c.label);
     const lines = normalized.map((r) => visibleColumns.map((c) => {
       const v = r[c.key];
-      return c.format === 'percent' && v != null && v !== '' ? `${v}%` : (v as string | number | null | undefined);
+      return c.format === 'percent' && v != null && v !== '' ? formatRatio(Number(v)) : (v as string | number | null | undefined);
     }).map(esc).join(','));
     const csv = '﻿' + [header.map(esc).join(','), ...lines].join('\r\n'); // BOM for Excel UTF-8
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
@@ -730,7 +739,7 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
     setSelectedRows(new Set());
     setDeleteDialogOpen(false);
     await refresh();
-    setMessage(`${result.deletedIds.length} ${deleteModule === 'target_jahit_detail' ? 'rincian target' : 'target'} dihapus permanen.${result.cleanupPending > 0 || result.cleanupError ? ' Pembersihan media masih tertunda; periksa status pembersihan.' : ''}`);
+    notifyDeleted(result, deleteModule === 'target_jahit_detail' ? 'rincian target' : 'target');
   };
 
   if (inventoryDenied || access === 'none') {
@@ -740,17 +749,11 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
       </main>
     );
   }
-  if (scopeLoading) {
+  if (scopeLoading || scopeError) {
     return (
-      <main className="flex-1 flex items-center justify-center">
-        <p className="text-slate-400 text-sm">Memeriksa akses Bonus Target...</p>
-      </main>
-    );
-  }
-  if (scopeError) {
-    return (
-      <main className="flex-1 flex items-center justify-center">
-        <p role="alert" className="text-sm text-destructive">Gagal memuat akses Bonus Target: {scopeError}</p>
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 px-3 pt-3">
+        <PageHeader title="Target Jahit" />
+        {scopeError ? <LoadError error={scopeError} onRetry={retryScope} /> : <TableSkeleton columns={8} />}
       </main>
     );
   }
@@ -761,14 +764,6 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
       </main>
     );
   }
-  if (loading && tab !== 'belum-jahit') {
-    return (
-      <main className="flex-1 flex items-center justify-center">
-        <p className="text-slate-400 text-sm">Loading Target Jahit...</p>
-      </main>
-    );
-  }
-
   // Baris yang dibuka di overlay detail. Dihitung sebelum render supaya dialog
   // hanya benar-benar terbuka bila barisnya ada — kalau tidak, `open` tetap
   // false dan tidak muncul dialog kosong tanpa judul.
@@ -780,49 +775,13 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
         <PermanentDeleteDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}
           module={deleteModule} ids={deleteIds} onDeleted={handleDeleted} />
       )}
-      <div className="px-6 pt-3 pb-0">
-        <div className="flex items-center justify-between mb-3">
-          <div>
-            <h1 className="text-[17px] font-semibold tracking-tight text-slate-900"><MobilePageTitle>Target Jahit</MobilePageTitle></h1>
-          </div>
-          <div className="flex items-center gap-2.5">
-            <ActivityLogButton />
-          </div>
-        </div>
-        {message && <div className="mb-3 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-[12px] text-blue-700">{message}</div>}
-
-        {/* Tabs — segmented control, pola Production Monitoring */}
-        <div className="flex flex-wrap items-center gap-2 max-sm:[&>button]:px-2">
-          <button
-            onClick={() => setTab('target')}
-            className={cn(
-              'h-8 px-4 text-[12px] font-medium rounded-lg transition-colors',
-              tab === 'target' ? 'bg-primary text-white shadow-md shadow-slate-300' : 'bg-white text-slate-600 border border-gray-200 hover:bg-slate-50 hover:text-blue-700',
-            )}
-          >
-            Target
-          </button>
-          {teamScope && (
-            <button
-              onClick={() => setTab('belum-jahit')}
-              className={cn(
-                'h-8 px-4 text-[12px] font-medium rounded-lg transition-colors',
-                tab === 'belum-jahit' ? 'bg-primary text-white shadow-md shadow-slate-300' : 'bg-white text-slate-600 border border-gray-200 hover:bg-slate-50 hover:text-blue-700',
-              )}
-            >
-              Belum Jahit
-            </button>
-          )}
-          <button
-            onClick={() => setTab('bonus')}
-            className={cn(
-              'h-8 px-4 text-[12px] font-medium rounded-lg transition-colors',
-              tab === 'bonus' ? 'bg-primary text-white shadow-md shadow-slate-300' : 'bg-white text-slate-600 border border-gray-200 hover:bg-slate-50 hover:text-blue-700',
-            )}
-          >
-            Bonus Target
-          </button>
-        </div>
+      <div className="px-3 pt-3">
+        <PageHeader title="Target Jahit" className="mb-3" />
+        <PillTabs<TabKey> aria-label="Target Jahit" active={tab} onChange={setTab} items={[
+          { id: 'target', label: 'Target' },
+          ...(teamScope ? [{ id: 'belum-jahit' as const, label: 'Belum Jahit' }] : []),
+          { id: 'bonus', label: 'Bonus Target' },
+        ]} />
       </div>
 
       {/* Wrapper konten TIDAK overflow sendiri: tiap tab standalone memakai
@@ -831,12 +790,12 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
           inilah yang membuat roda mouse macet sebelumnya (scroll vertikal
           di sini menumpuk di atas scroll internal DataTable). Tab Target
           memakai pola yang sama untuk tabel Monthly-nya. */}
-      <div className={cn('flex flex-col flex-1 min-h-0 overflow-hidden pt-4 pb-5', TABLE_TEMPLATE_EDGE_PAD)}>
-        {tab === 'target' && (
+      <div className={cn('flex flex-col flex-1 min-h-0 overflow-hidden pt-3 pb-5', TABLE_TEMPLATE_EDGE_PAD)}>
+        {tab === 'target' && (targetError && !loading ? <LoadError error={targetError} onRetry={() => void refresh()} /> : loading ? <TableSkeleton columns={8} /> : (
           <>
             <div className="flex flex-wrap items-center gap-2 mb-3">
-              <div className="relative w-full min-w-0 flex-1 sm:max-w-xs">
-                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
+              <div className="relative w-full min-w-0 md:flex-1 md:max-w-xs">
+                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
                 <input
                   type="text"
                   placeholder="Cari target..."
@@ -849,13 +808,12 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
               <SortButton fields={visibleColumns.map((c) => ({ key: c.key, label: c.label })) as FieldOption[]} value={sorts} onChange={setSorts} />
               <ColumnSettingsButton fields={roleColumns.map((c) => ({ key: c.key, label: c.label }))} hidden={hiddenCols} onToggle={toggleCol} frozen={frozenCols} onToggleFreeze={toggleFreezeCol} onToggleFreezeAll={toggleFreezeAllCols} headerFrozen={headerFrozen} onToggleHeaderFrozen={setHeaderFrozen} />
               <ExportButton onClick={handleExport} />
-              {canManage && <button onClick={handleImport} className={cn('h-8 px-2.5 text-[11px] rounded-lg flex items-center gap-1.5 font-medium transition-colors', selectedRows.size > 0 ? 'bg-primary text-white hover:bg-primary/90' : 'border border-gray-200 text-slate-400')}>📥 Import ({selectedRows.size})</button>}
               {canDelete && selectedRows.size > 0 && (
                 <Button onClick={handleBulkDelete} variant="destructive" size="sm">
                   <Trash2 className="w-3 h-3" /> Delete ({selectedRows.size})
                 </Button>
               )}
-              <span className="text-[11px] text-slate-400 ml-auto">{normalized.length} target jahit</span>
+              <span className="text-[11px] text-muted-foreground ml-auto">{normalized.length} target jahit</span>
             </div>
 
             <div className={TABLE_TEMPLATE_WRAPPER}>
@@ -880,21 +838,20 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
                 onPageChange={pagination.setPage}
                 onPageSizeChange={pagination.onPageSizeChange}
                 emptyMessage={
-                  <div className="py-10 text-center text-[13px] text-gray-400">
+                  <div className="py-10 text-center text-[13px] text-muted-foreground">
                     {enriched.length === 0 ? 'Belum ada target jahit' : 'Tidak ada hasil yang cocok dengan filter'}
                   </div>
                 }
               />
             </div>
-
           </>
-        )}
+        ))}
 
-        {teamScope && tab === 'belum-jahit' && (
+        {teamScope && tab === 'belum-jahit' && (loading ? <TableSkeleton columns={6} /> : (
           <>
             <div className="flex flex-wrap items-center gap-2 mb-3">
-              <div className="relative w-full min-w-0 flex-1 sm:max-w-xs">
-                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
+              <div className="relative w-full min-w-0 md:flex-1 md:max-w-xs">
+                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
                 <input
                   type="text"
                   placeholder="Cari product note, work code, warna, size..."
@@ -903,7 +860,7 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
                   className="w-full h-8 pl-8 pr-3 text-[12px] border border-gray-200 rounded-lg outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-200"
                 />
               </div>
-              <span className="text-[11px] text-slate-400 ml-auto">{visibleBacklogGroups.length} product note belum jahit</span>
+              <span className="text-[11px] text-muted-foreground ml-auto">{visibleBacklogGroups.length} product note belum jahit</span>
             </div>
 
             {rateError && (
@@ -913,13 +870,11 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
             )}
 
             {backlogError ? (
-              <div className="py-10 text-center">
-                <p className="text-[13px] text-rose-600 mb-3">Gagal memuat data Work Order: {backlogError}</p>
-              </div>
+              <LoadError error={backlogError} onRetry={() => void refresh()} />
             ) : backlogGroups.length === 0 ? (
-              <p className="text-slate-400 text-sm">Semua Work Order sudah selesai dijahit.</p>
+              <p className="py-10 text-center text-[13px] text-muted-foreground">Semua sudah selesai dijahit</p>
             ) : visibleBacklogGroups.length === 0 ? (
-              <p className="text-slate-400 text-sm">Tidak ada hasil yang cocok dengan pencarian.</p>
+              <p className="py-10 text-center text-[13px] text-muted-foreground">Tidak ada yang cocok</p>
             ) : (
               <div className={TABLE_TEMPLATE_WRAPPER}>
                 <DataTable
@@ -955,7 +910,7 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
                     );
                   }}
                   emptyMessage={
-                    <div className="py-10 text-center text-[13px] text-gray-400">
+                    <div className="py-10 text-center text-[13px] text-muted-foreground">
                       Tidak ada hasil yang cocok dengan pencarian.
                     </div>
                   }
@@ -963,13 +918,13 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
               </div>
             )}
           </>
-        )}
+        ))}
 
-        {tab === 'bonus' && (
+        {tab === 'bonus' && (loading ? <TableSkeleton columns={5} /> : (
           <div className="min-h-0 flex-1 overflow-y-auto pb-3" aria-label="Bonus Target">
             <BonusTargetPanel entries={bonusEntries} payments={bonusPayments} />
           </div>
-        )}
+        ))}
       </div>
 
       {/* ===== Full-screen detail overlay (pola Kanban card detail) ===== */}
@@ -1020,9 +975,9 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
               {/* pr-12 memberi ruang bagi tombol tutup bawaan DialogContent. */}
               <DialogHeader className="shrink-0 border-b border-gray-100 px-6 py-4 pr-12">
                 <DialogTitle className="flex items-center gap-3">
-                  <span className="truncate text-[15px] font-bold text-slate-900">{src.nama}</span>
-                  <span className="text-[12px] font-normal text-slate-400">{formatMonthYearFromYm(src.bulan_tahun)}</span>
-                  {src.posisi && <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold whitespace-nowrap bg-slate-100 text-slate-600">{src.posisi}</span>}
+                  <span className="truncate">{src.nama}</span>
+                  <span className="text-[12px] font-normal text-muted-foreground">{formatMonthYearFromYm(src.bulan_tahun)}</span>
+                  {src.posisi && <span className="inline-block px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap bg-slate-100 text-slate-600">{src.posisi}</span>}
                 </DialogTitle>
               </DialogHeader>
 
@@ -1034,26 +989,26 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
                   ? 'grid-cols-2 md:grid-cols-3 lg:grid-cols-5'
                   : 'grid-cols-2 md:grid-cols-4')}>
                   <div className="rounded-xl border border-gray-200 p-3">
-                    <p className="text-[10px] text-slate-400 font-semibold uppercase tracking-wider">Target Bulanan</p>
-                    <p className="text-[15px] font-semibold text-slate-800 mt-0.5 tabular-nums">{src.target_monthly} pcs</p>
+                    <p className="text-[11px] text-muted-foreground font-semibold uppercase tracking-wider">Target Bulanan</p>
+                    <p className="text-[15px] font-semibold text-slate-800 mt-0.5 tabular-nums">{formatNumber(src.target_monthly)} pcs</p>
                   </div>
                   <div className="rounded-xl border border-gray-200 p-3">
-                    <p className="text-[10px] text-slate-400 font-semibold uppercase tracking-wider">Realisasi</p>
-                    <p className="text-[15px] font-semibold text-slate-800 mt-0.5 tabular-nums">{src.realisasiMonthly} pcs</p>
+                    <p className="text-[11px] text-muted-foreground font-semibold uppercase tracking-wider">Realisasi</p>
+                    <p className="text-[15px] font-semibold text-slate-800 mt-0.5 tabular-nums">{formatNumber(src.realisasiMonthly)} pcs</p>
                   </div>
                   <div className="rounded-xl border border-gray-200 p-3">
-                    <p className="text-[10px] text-slate-400 font-semibold uppercase tracking-wider">Sisa Target</p>
-                    <p className="text-[15px] font-semibold text-slate-800 mt-0.5 tabular-nums">{src.sisaTargetMonthly} pcs</p>
+                    <p className="text-[11px] text-muted-foreground font-semibold uppercase tracking-wider">Sisa Target</p>
+                    <p className="text-[15px] font-semibold text-slate-800 mt-0.5 tabular-nums">{formatNumber(src.sisaTargetMonthly)} pcs</p>
                   </div>
                   <div className="rounded-xl border border-gray-200 p-3">
-                    <p className="text-[10px] text-slate-400 font-semibold uppercase tracking-wider">Status</p>
+                    <p className="text-[11px] text-muted-foreground font-semibold uppercase tracking-wider">Status</p>
                     <p className="mt-0.5">
-                      <span className={cn('inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold whitespace-nowrap', src.statusFinal === 'Tercapai' ? 'bg-emerald-100 text-emerald-700' : src.statusFinal === 'Tidak Tercapai' ? 'bg-rose-100 text-rose-700' : 'bg-blue-100 text-blue-700')}>{src.statusFinal}</span>
+                      <span className={cn('inline-block px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap', src.statusFinal === 'Tercapai' ? 'bg-emerald-100 text-emerald-700' : src.statusFinal === 'Tidak Tercapai' ? 'bg-rose-100 text-rose-700' : 'bg-blue-100 text-blue-700')}>{src.statusFinal}</span>
                     </p>
                   </div>
                   {remainingMoney != null && (
                     <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3">
-                      <p className="text-[10px] text-amber-700 font-semibold uppercase tracking-wider">Sisa Uang yang Harus Dikejar</p>
+                      <p className="text-[11px] text-amber-700 font-semibold uppercase tracking-wider">Sisa Uang yang Harus Dikejar</p>
                       <p className="text-[15px] font-semibold text-amber-800 mt-0.5 tabular-nums">{formatCurrency(remainingMoney)}</p>
                     </div>
                   )}
@@ -1063,10 +1018,10 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
                 <div className="mb-6">
                   <div className="flex items-center justify-between mb-1.5">
                     <p className="text-[12px] font-bold text-slate-700">Progress Bulanan</p>
-                    <p className="text-[12px] font-semibold text-slate-600 tabular-nums">{progressPct.toFixed(1)}%</p>
+                    <p className="text-[12px] font-semibold text-slate-600 tabular-nums">{formatRatio(progressPct / 100)}</p>
                   </div>
                   <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
-                    <div className={cn('h-full rounded-full transition-all', progressPct >= 100 ? 'bg-emerald-500' : 'bg-slate-400')} style={{ width: `${Math.min(progressPct, 100)}%` }} />
+                    <div className={cn('h-full rounded-full transition-[width]', progressPct >= 100 ? 'bg-emerald-500' : 'bg-slate-400')} style={{ width: `${Math.min(progressPct, 100)}%` }} />
                   </div>
                 </div>
 
@@ -1074,7 +1029,7 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
                 <h3 className="text-[12px] font-bold text-slate-700 mb-2">Rincian Realisasi per Desain</h3>
                 <div className="bg-white border border-gray-200 rounded-lg overflow-hidden">
                   {myDetails.length === 0 ? (
-                    <p className="text-[13px] text-slate-400 py-8 text-center">Tidak ada rincian desain untuk bulan ini.</p>
+                    <p className="text-[13px] text-muted-foreground py-8 text-center">Tidak ada rincian desain untuk bulan ini.</p>
                   ) : (
                     <DataTable
                       variant="plain"
@@ -1086,7 +1041,7 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
                           width: '150px',
                           render: (row: Record<string, unknown>) => {
                             const note = String(row.productNote ?? '').trim();
-                            return note ? note : <span className="text-gray-300">—</span>;
+                            return note ? note : <span className="text-muted-foreground">—</span>;
                           },
                         },
                         { key: 'product', label: 'Product', width: '150px' },
@@ -1096,7 +1051,7 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
                           width: '110px',
                           render: (row: Record<string, unknown>) => {
                             const w = String(row.warna ?? '').trim();
-                            return w ? w : <span className="text-gray-300">—</span>;
+                            return w ? w : <span className="text-muted-foreground">—</span>;
                           },
                         },
                         {
@@ -1104,14 +1059,14 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
                           label: 'Qty Target',
                           width: '90px',
                           align: 'right' as const,
-                          render: (row: Record<string, unknown>) => <span className="tabular-nums text-gray-700">{String(row.qtyTarget)}</span>,
+                          render: (row: Record<string, unknown>) => <span className="tabular-nums text-gray-700">{formatNumber(row.qtyTarget)}</span>,
                         },
                         {
                           key: 'qtyRealisasi',
                           label: 'Qty Realisasi',
                           width: '110px',
                           align: 'right' as const,
-                          render: (row: Record<string, unknown>) => <span className="tabular-nums text-gray-700">{String(row.qtyRealisasi)}</span>,
+                          render: (row: Record<string, unknown>) => <span className="tabular-nums text-gray-700">{formatNumber(row.qtyRealisasi)}</span>,
                         },
                         {
                           key: 'progress',
@@ -1161,8 +1116,8 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
                             render: (row: Record<string, unknown>) => {
                               const extra = Number(row.extraProduction) || 0;
                               return extra > 0
-                                ? <span className="font-semibold text-emerald-600 tabular-nums">+{extra}</span>
-                                : <span className="text-gray-300">—</span>;
+                                ? <span className="font-semibold text-emerald-600 tabular-nums">+{formatNumber(extra)}</span>
+                                : <span className="text-muted-foreground">—</span>;
                             },
                           },
                           {
@@ -1183,7 +1138,7 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
                               const amount = Number(row.benefitAmount) || 0;
                               return amount > 0
                                 ? <span className="font-semibold tabular-nums text-gray-900">{formatCurrency(amount)}</span>
-                                : <span className="text-gray-300">—</span>;
+                                : <span className="text-muted-foreground">—</span>;
                             },
                           },
                         ] : []),
@@ -1228,7 +1183,7 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
                   <>
                     <h3 className="text-[12px] font-bold text-slate-700 mt-6 mb-2">Product Note Belum Jahit</h3>
                     {backlogGroups.length === 0 ? (
-                      <p className="text-[13px] text-slate-400 py-6 text-center border border-gray-200 rounded-lg">Semua Work Order sudah selesai dijahit.</p>
+                      <p className="text-[13px] text-muted-foreground py-6 text-center border border-gray-200 rounded-lg">Semua Work Order sudah selesai dijahit.</p>
                     ) : (
                       <>
                         <div className="bg-white border border-gray-200 rounded-lg overflow-hidden">

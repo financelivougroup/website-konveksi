@@ -231,6 +231,8 @@ function looksLikeJson(value: string): boolean {
  * anything JSON-shaped or empty. Raw JSON never survives this function.
  */
 export function samplingErrorMessage(error: unknown): string {
+  const raw = typeof error === 'string' ? error : (error as { message?: unknown } | null)?.message;
+  if (typeof raw === 'string' && /failed to fetch|fetch failed|networkerror|network request failed|load failed/i.test(raw)) return 'Koneksi terputus. Coba lagi.';
   const mapped = mapSamplingIssues(error);
   if (mapped.length) return mapped.join('; ');
   if (typeof error === 'string') return error.trim() && !looksLikeJson(error) ? error.trim() : 'Operasi gagal tanpa detail.';

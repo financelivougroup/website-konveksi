@@ -154,7 +154,7 @@ export function AddCategoryDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-[520px]">
         <DialogHeader>
-          <DialogTitle className="text-[14px]">
+          <DialogTitle>
             {isEdit ? `Ganti Nama ${levelLabel(level)}` : `Tambah ${levelLabel(level)}`}
           </DialogTitle>
           <DialogDescription className="text-[12px]">
@@ -169,7 +169,7 @@ export function AddCategoryDialog({
               bahwa ia tidak bisa diubah dari sini. */}
           {isEdit ? (
             <div className="space-y-1.5">
-              <Label className="text-[12px]">Letak</Label>
+              <Label>Letak</Label>
               <p className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 font-sans text-[11px] tabular-nums text-slate-600">
                 {pathOf(rows, initial.id)}
               </p>
@@ -190,7 +190,7 @@ export function AddCategoryDialog({
           )}
 
           <div className="space-y-1.5">
-            <Label htmlFor="add-category-nama" className="text-[12px]">
+            <Label htmlFor="add-category-nama">
               Nama {levelLabel(level)}
             </Label>
             <Input
@@ -204,7 +204,7 @@ export function AddCategoryDialog({
 
           {!isEdit && (
             <div className="space-y-1.5">
-              <Label className="text-[12px]">Akan tersimpan di</Label>
+              <Label>Akan tersimpan di</Label>
               <p className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 font-sans text-[11px] tabular-nums text-slate-600">
                 {previewPath}
               </p>

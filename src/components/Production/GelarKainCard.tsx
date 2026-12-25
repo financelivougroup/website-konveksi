@@ -156,7 +156,7 @@ export function GelarKainCard({
     </CardHeader>
     <CardContent className="space-y-2">
       <Card className={BOM_TABLE_CARD}><CardContent className={`${BOM_TABLE_CONTENT} overflow-x-auto`}>
-        <Table className={`${BOM_TABLE} min-w-[1080px]`}>
+        <Table className={`${BOM_TABLE} min-w-[880px]`}>
           <TableHeader><TableRow>
             <TableHead className="w-10">No</TableHead>
             <TableHead>Workcode kain</TableHead>
@@ -180,7 +180,7 @@ export function GelarKainCard({
                   onChange={event => onRowChange(index, { workCode: event.target.value })} /></TableCell>
                 <TableCell className="whitespace-nowrap text-[12px] font-medium">
                   <div>{row.color}</div>
-                  {!row.isOwner && <Badge variant="outline" className="mt-0.5 h-5 px-1.5 text-[10px] font-normal">
+                  {!row.isOwner && <Badge variant="outline" className="mt-0.5 h-5 px-1.5 text-[11px] font-normal">
                     Ikut marker {ownerLabel(row)}
                   </Badge>}
                 </TableCell>
@@ -220,11 +220,11 @@ export function GelarKainCard({
     <Dialog open={shareIndex != null} onOpenChange={open => { if (!open) setShareIndex(null); }}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle className="text-base">Marker bersama{shareRow ? ` — ${shareRow.color}` : ''}</DialogTitle>
+          <DialogTitle>Marker bersama{shareRow ? ` — ${shareRow.color}` : ''}</DialogTitle>
         </DialogHeader>
         {shareRow && <div className="space-y-3">
           <div className="space-y-1">
-            <Label htmlFor="share-own-pcs" className="text-sm font-medium">Pcs/gelar order ini</Label>
+            <Label htmlFor="share-own-pcs">Pcs/gelar order ini</Label>
             <Input id="share-own-pcs" type="number" min={0} step={0.01} inputMode="decimal"
               aria-label={`Pcs/gelar order ini ${shareRow.color}`} className="h-8 w-32 text-right text-[12px]"
               disabled={locked} value={shareRow.pcsPerGelar}
@@ -235,7 +235,7 @@ export function GelarKainCard({
               const options = optionsFor(entry);
               return <div key={entryIndex} className="flex items-end gap-2">
                 <div className="min-w-0 flex-1 space-y-1">
-                  <Label className="text-sm font-medium">Order</Label>
+                  <Label>Order</Label>
                   <Select value={entry.orderId || undefined} disabled={locked}
                     onValueChange={value => updateShare(entryIndex, { orderId: value })}>
                     <SelectTrigger aria-label={`Order bersama ${shareRow.color} ${entryIndex + 1}`} className="h-8 text-[12px]">
@@ -247,7 +247,7 @@ export function GelarKainCard({
                   </Select>
                 </div>
                 <div className="space-y-1">
-                  <Label className="text-sm font-medium">Pcs/gelar</Label>
+                  <Label>Pcs/gelar</Label>
                   <Input type="number" min={0} step={0.01} inputMode="decimal"
                     aria-label={`Pcs/gelar order bersama ${shareRow.color} ${entryIndex + 1}`}
                     className="h-8 w-24 text-right text-[12px]" disabled={locked} value={entry.pcsPerGelar}

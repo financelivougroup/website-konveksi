@@ -78,20 +78,14 @@ const WARNA_SWATCH: Record<string, string> = {
   denim: '#3B5A7A',
 };
 
-/**
- * Warna swatch untuk sebuah nama warna.
- * Nama tidak dikenal → warna HSL stabil dari hash nama (hue 0-359).
- */
-export function warnaSwatch(nama: string): string {
+/** Jangan tampilkan tebakan warna untuk nama yang belum dikenali. */
+function dasar(nama: string) {
   const key = nama.trim().toLowerCase();
-  if (!key) return '#CBD5E1';
-  if (WARNA_SWATCH[key]) return WARNA_SWATCH[key];
-
-  let hash = 0;
-  for (let i = 0; i < key.length; i += 1) {
-    hash = (hash * 31 + key.charCodeAt(i)) % 360;
-  }
-  return `hsl(${hash} 45% 48%)`;
+  return [key, ...key.split(/[^a-z]+/).reverse()].find(token => Object.hasOwn(WARNA_SWATCH, token));
+}
+export function warnaSwatch(nama: string): string | undefined {
+  const token = dasar(nama);
+  return token ? WARNA_SWATCH[token] : undefined;
 }
 
 /**
@@ -99,7 +93,7 @@ export function warnaSwatch(nama: string): string {
  * tidak menyatu dengan latar kartu tabel.
  */
 export function warnaButuhBorder(nama: string): boolean {
-  const key = nama.trim().toLowerCase();
+  const key = dasar(nama);
   return key === 'white' || key === 'ivory' || key === 'cream' || key === 'silver';
 }
 

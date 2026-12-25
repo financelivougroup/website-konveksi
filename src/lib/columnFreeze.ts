@@ -76,6 +76,17 @@ export function parseTableSettings(raw: unknown): TableColumnSettings {
 }
 
 /**
+ * Pengaturan awal satu tabel.
+ *
+ * Freeze bawaan hanya dipakai selama user belum pernah menyimpan apa pun.
+ * Daftar beku kosong yang TERSIMPAN berarti kolomnya sengaja dilepas.
+ */
+export function initialTableSettings(raw: unknown, defaultFrozen: string[]): TableColumnSettings {
+  const stored = parseTableSettings(raw);
+  return raw === undefined ? { ...stored, frozen: [...defaultFrozen] } : stored;
+}
+
+/**
  * Pengaturan yang tidak menyimpang dari default tidak perlu disimpan, supaya
  * localStorage tidak menumpuk entri kosong (perilaku lama: entri dihapus saat
  * tidak ada kolom tersembunyi).

@@ -17,6 +17,7 @@ import {
   type ChartConfig,
 } from '@/components/ui/chart';
 import { cn, formatCurrency } from '@/lib/utils';
+import { formatRatio } from '@/lib/numberFormat';
 import { formatRupiahRingkas } from '@/lib/targetJahitReport';
 /**
  * Kontrak minimal yang benar-benar dibaca grafik. Sengaja bukan `MonthAggregate`
@@ -262,7 +263,7 @@ export function PencapaianPerBulan({ months, className, height = 260 }: Pencapai
               }}
               formatter={(value) => (
                 <span className="font-semibold tabular-nums text-foreground">
-                  {Number(value).toFixed(1)}%
+                  {formatRatio(Number(value) / 100)}
                 </span>
               )}
             />

@@ -1,5 +1,6 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import { PAGE_SIZES as LIB_PAGE_SIZES, LOG_PAGE_SIZES as LIB_LOG_PAGE_SIZES } from '@/lib/pagination';
 
@@ -25,7 +26,7 @@ export interface PageFooterProps {
 
 /**
  * Footer paginasi bersama — satu-satunya pola footer di aplikasi, diangkat
- * dari PageFooter PancakeStockPage (‹ nomor halaman › + select "N / page").
+ * dari PageFooter PancakeStockPage (‹ nomor halaman › + pilihan "N per halaman").
  * Left: "Menampilkan X–Y dari N <unit>"; right: ukuran halaman. Nomor halaman
  * dan panah mengandalkan aria-label, bukan teks, supaya tetap ringkas visual.
  */
@@ -54,21 +55,22 @@ export function PageFooter({
     <div
       data-testid="page-footer"
       className={cn(
-        'flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-b-md border border-t-0 bg-background px-2 py-1.5',
+        'flex shrink-0 flex-wrap items-center justify-between gap-2 border-t bg-background px-2 py-1.5',
         className,
       )}
     >
       <div className="flex flex-wrap items-center gap-3">
-        <span className="text-[11px] text-muted-foreground" role="status">
+        <span className="text-[12px] tabular-nums text-muted-foreground" role="status">
           {total === 0
             ? `Tidak ada${unitSuffix}`
-            : `Menampilkan ${from.toLocaleString('id-ID')}–${to.toLocaleString('id-ID')} dari ${total.toLocaleString('id-ID')}${unitSuffix}`}
+            // Di HP cukup angkanya, supaya footer tetap satu baris.
+            : <><span className="max-sm:hidden">Menampilkan </span>{`${from.toLocaleString('id-ID')}–${to.toLocaleString('id-ID')} dari ${total.toLocaleString('id-ID')}`}<span className="max-sm:hidden">{unitSuffix}</span></>}
         </span>
         <div className="flex items-center gap-1">
           <Button
             variant="outline"
             size="icon"
-            className="size-7"
+            className="relative size-7 shadow-none pointer-coarse:after:absolute pointer-coarse:after:-inset-1.5"
             aria-label="Halaman sebelumnya"
             disabled={safePage <= 1}
             onClick={() => onPageChange(safePage - 1)}
@@ -85,7 +87,7 @@ export function PageFooter({
           <Button
             variant="outline"
             size="icon"
-            className="size-7"
+            className="relative size-7 shadow-none pointer-coarse:after:absolute pointer-coarse:after:-inset-1.5"
             aria-label="Halaman berikutnya"
             disabled={safePage >= totalPages}
             onClick={() => onPageChange(safePage + 1)}
@@ -95,19 +97,16 @@ export function PageFooter({
         </div>
       </div>
       {onPageSizeChange && (
-        <label className="flex items-center gap-1.5">
-          <span className="sr-only">Baris per halaman</span>
-          <select
-            aria-label="Baris per halaman"
-            value={safePageSize}
-            onChange={event => onPageSizeChange(Number(event.target.value))}
-            className="h-7 rounded-md border border-input bg-background px-1.5 text-[11px] text-foreground"
-          >
+        <Select value={String(safePageSize)} onValueChange={value => onPageSizeChange(Number(value))}>
+          <SelectTrigger aria-label="Baris per halaman" className="h-7 w-auto gap-1.5 px-2 text-[12px] shadow-none pointer-coarse:after:-inset-y-1.5">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent align="end">
             {sizes.map(size => (
-              <option key={size} value={size}>{size} / page</option>
+              <SelectItem key={size} value={String(size)} className="text-[12px]">{size} per halaman</SelectItem>
             ))}
-          </select>
-        </label>
+          </SelectContent>
+        </Select>
       )}
     </div>
   );

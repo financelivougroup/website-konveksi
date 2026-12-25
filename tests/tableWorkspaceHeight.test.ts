@@ -24,7 +24,7 @@ test('fill height is opt-in, and workspace token has no viewport subtraction', (
 for (const name of ['PlanningProduksi', 'RegisterHarga', 'Expense', 'Invoicing', 'ComplainPenalti', 'TargetJahit']) {
   test(`${name} workspace opts into remaining height`, () => {
     const page = source(`src/pages/${name}Page.tsx`);
-    assert.match(page, /min-h-0 min-w-0 overflow-hidden/);
+    assert.match(page, /min-h-0 min-w-0 [^"'`]*overflow-hidden/);
     // Template FINAL: wrapper template tanpa border + DataTable fillHeight/fillTemplate (urutan prop fleksibel).
     if (['RegisterHarga'].includes(name)) {
       assert.match(page, /className=\{TABLE_TEMPLATE_WRAPPER\}/);
@@ -74,7 +74,7 @@ test('material catalog fills while multi-section reports retain outer scrolling'
 // dialog detail overlay (bukan scroll halaman).
 test('TargetJahit content wrapper does not nest a second vertical scroller', () => {
   const page = source('src/pages/TargetJahitPage.tsx');
-  assert.match(page, /cn\('flex flex-col flex-1 min-h-0 overflow-hidden pt-4 pb-5', TABLE_TEMPLATE_EDGE_PAD\)/);
+  assert.match(page, /cn\('flex flex-col flex-1 min-h-0 overflow-hidden pt-3 pb-5', TABLE_TEMPLATE_EDGE_PAD\)/);
   assert.doesNotMatch(page, /cn\('flex flex-col flex-1 min-h-0 overflow-y-auto pt-4 pb-5'/);
   assert.match(page, /<div className=\{TABLE_TEMPLATE_WRAPPER\}>\s*<DataTable\s+variant="plain"\s+fillHeight\s+fillTemplate\s+columns=\{targetColumns\}/, 'Monthly standalone dalam TABLE_TEMPLATE_WRAPPER');
   assert.match(page, /overflow-y-auto pb-3" aria-label="Bonus Target"[\s\S]{0,120}<BonusTargetPanel/);

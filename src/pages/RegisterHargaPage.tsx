@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
-import { MobilePageTitle } from '@/components/Layout/MobilePageTitle';
+import { useMemo, useState } from 'react';
+import { PageHeader } from '@/components/Layout/PageHeader';
+import { LoadError } from '@/components/LoadError';
 import { ChevronDown, Search, Trash2 } from 'lucide-react';
 import { formatCurrency } from '@/lib/utils';
 import { T_CODE, TABLE_TEMPLATE_WRAPPER } from '@/lib/tableStyles';
@@ -16,6 +16,9 @@ import {
 import { FilterButton, SortButton, ExportButton } from '@/components/Table/TableTools';
 import { ColumnSettingsButton } from '@/components/Table/ColumnSettings';
 import { DataTable } from '@/components/Table/DataTable';
+import { TableSkeleton } from '@/components/Table/TableSkeleton';
+import { useLoadedList } from '@/hooks/useLoadedList';
+import { notifyDeleted } from '@/lib/notify';
 import { useClientPagination } from '@/hooks/useClientPagination';
 import { useColumnSettings } from '@/lib/columnSettings';
 import {
@@ -61,9 +64,12 @@ const HARGA_FIELDS: FieldOption[] = [
 // `useColumnSettings` tidak perlu memoisasinya ulang.
 const HARGA_COLUMN_KEYS = HARGA_FIELDS.map((c) => c.key);
 
+/** Tabelnya jauh lebih lebar dari layar, jadi kode produksi tetap terlihat saat digeser ke kolom harga. */
+const HARGA_DEFAULT_FROZEN = ['savedAt', 'productionCode'];
+
 /** Penanda nilai kosong, mengikuti pola Register Client. */
 function Empty() {
-  return <span className="text-gray-300">—</span>;
+  return <span className="text-muted-foreground">—</span>;
 }
 
 /**
@@ -117,7 +123,7 @@ function PoCodeCell({
         <button
           type="button"
           title="Buka PO ini di halaman lain"
-          className={`group inline-flex items-center gap-1 text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 rounded ${T_CODE}`}
+          className={`group relative inline-flex items-center gap-1 text-primary underline-offset-2 pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-2.5 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 rounded ${T_CODE}`}
         >
           {item.productionCode}
           <ChevronDown className="w-3 h-3 opacity-0 transition-opacity group-hover:opacity-60" />
@@ -135,7 +141,7 @@ function PoCodeCell({
             className="flex flex-col items-start gap-0.5"
           >
             <span className="text-[12px]">{destination.label}</span>
-            <span className="text-[10px] text-muted-foreground">{destination.hint}</span>
+            <span className="text-[11px] text-muted-foreground">{destination.hint}</span>
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>
@@ -157,8 +163,7 @@ export function RegisterHargaPage({
   onOpenPo?: (target: ModuleId, jump: PoJump) => void;
   access?: AccessLevel;
 } = {}) {
-  const [items, setItems] = useState<RegisterHargaAliased[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { items, loading, error: loadError, retry, refresh } = useLoadedList<RegisterHargaAliased>(fetchAll);
   const [search, setSearch] = useState('');
   const [filters, setFilters] = useState<FilterRule[]>([]);
   const [sorts, setSorts] = useState<SortRule[]>([]);
@@ -167,33 +172,11 @@ export function RegisterHargaPage({
   const canDelete = canPermanentlyDelete(profile.role) && access === 'full';
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deleteIds, setDeleteIds] = useState<readonly string[]>([]);
-  const [message, setMessage] = useState<string | null>(null);
   const {
     hidden: hiddenCols, toggle: toggleCol,
     frozen: frozenCols, toggleFreeze: toggleFreezeCol, toggleFreezeAll: toggleFreezeAllCols,
     headerFrozen, setHeaderFrozen,
-  } = useColumnSettings('register-harga', HARGA_COLUMN_KEYS);
-
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    const { data } = await fetchAll();
-    setItems(data ?? []);
-    setLoading(false);
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    void fetchAll().then(({ data }) => {
-      if (cancelled) return;
-      setItems(data ?? []);
-      setLoading(false);
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  } = useColumnSettings('register-harga', HARGA_COLUMN_KEYS, HARGA_DEFAULT_FROZEN);
 
   const filtered = useMemo(() => {
     if (!search) return items;
@@ -280,7 +263,7 @@ export function RegisterHargaPage({
       ),
     },
     ...ORDER_PRICE_COMPONENTS.map((component) => ({
-      key: component.key, label: component.label, align: 'right' as const, width: '120px',
+      key: component.key, label: component.label, align: 'right' as const, width: component.label.length > 15 ? '160px' : '120px',
       render: (row: Record<string, unknown>) => {
         // Komponen yang TIDAK ada di snapshot harga ditampilkan "—", bukan
         // "Rp 0". Rp 0 berarti komponen memang diisi nol; "—" berarti
@@ -319,7 +302,7 @@ export function RegisterHargaPage({
     setSelectedRows(new Set());
     setDeleteDialogOpen(false);
     await refresh();
-    setMessage(`${result.deletedIds.length} harga dihapus permanen.${result.cleanupPending > 0 || result.cleanupError ? ' Pembersihan media masih tertunda; periksa status pembersihan.' : ''}`);
+    notifyDeleted(result, 'harga');
   };
 
   /**
@@ -367,34 +350,18 @@ export function RegisterHargaPage({
     URL.revokeObjectURL(url);
   };
 
-  if (loading) {
-    return (
-      <main className="flex-1 flex items-center justify-center">
-        <p className="text-slate-400 text-sm">Loading Register Harga...</p>
-      </main>
-    );
-  }
-
   return (
     <main className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden">
       {canDelete && (
         <PermanentDeleteDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}
           module="register_harga" ids={deleteIds} onDeleted={handleDeleted} />
       )}
-      {message && <p role="status" className="mx-6 mt-3 text-sm text-muted-foreground">{message}</p>}
-      <div className="px-6 pt-3 pb-0">
-        <div className="flex items-center justify-between mb-3">
-          <div>
-            <h1 className="text-[17px] font-semibold tracking-tight text-slate-900"><MobilePageTitle>Register Harga</MobilePageTitle></h1>
-          </div>
-          <ActivityLogButton />
-        </div>
-      </div>
+      <PageHeader title="Register Harga" className="px-3 pt-3" />
 
       <div className="flex flex-col flex-1 min-h-0 px-3 pt-4 pb-5 overflow-hidden">
-        <div className="flex items-center gap-2 mb-3">
-          <div className="relative flex-1 max-w-xs">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
+        <div className="flex flex-wrap items-center gap-2 mb-3">
+          <div className="relative w-full min-w-0 md:flex-1 md:max-w-xs">
+            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
             <input
               type="text"
               placeholder="Cari harga..."
@@ -409,17 +376,16 @@ export function RegisterHargaPage({
           <ExportButton onClick={handleExport} count={selectedRows.size} />
           {canDelete && selectedRows.size > 0 && (
             <Button onClick={handleBulkDelete} size="sm" variant="destructive">
-              <Trash2 className="w-3 h-3 mr-1.5" /> Hapus ({selectedRows.size})
+              <Trash2 /> Hapus ({selectedRows.size})
             </Button>
           )}
-          <span className="text-[11px] text-slate-400 ml-auto">{rows.length} baris</span>
         </div>
 
-        <div className={TABLE_TEMPLATE_WRAPPER}>
+        {loading ? <TableSkeleton columns={8} /> : loadError ? <LoadError error={loadError} onRetry={retry} /> : <div className={TABLE_TEMPLATE_WRAPPER}>
           <DataTable
             variant="plain"
             fillTemplate
-                fillHeight
+            fillHeight
             columns={hargaColumns}
             data={pagination.pageRows as unknown as Record<string, unknown>[]}
             selectedRows={selectedRows}
@@ -432,15 +398,9 @@ export function RegisterHargaPage({
             pageSize={pagination.pageSize}
             onPageChange={pagination.setPage}
             onPageSizeChange={pagination.onPageSizeChange}
-            emptyMessage={
-              <div className="mx-auto max-w-md whitespace-normal px-4 py-10 text-center text-[13px] leading-relaxed text-gray-500">
-                {items.length === 0
-                  ? 'Belum ada harga tercatat. Harga muncul otomatis setelah order disimpan di Order Entry.'
-                  : 'Tidak ada harga yang cocok dengan pencarian atau filter yang dipakai.'}
-              </div>
-            }
+            emptyMessage={items.length === 0 ? 'Belum ada harga' : 'Tidak ada yang cocok'}
           />
-        </div>
+        </div>}
       </div>
     </main>
   );

@@ -17,7 +17,8 @@ const decisionInput = z.strictObject({ id: z.uuid(), approve: z.boolean() });
 const inventorySchema = z.strictObject({
   counts: z.array(countInput.extend({status: z.enum(['PENDING','APPROVED','REJECTED']), mine: z.boolean()})),
   requirements: z.array(z.strictObject({orderId: z.string(), material: z.string(), unit: z.string(),
-    required: z.number().nullable(), actual: z.number(), waste: z.number()})),
+    required: z.number().nullable(), bomUnit: z.string().nullable().optional(),
+    stage: z.string().nullable().optional(), actual: z.number(), waste: z.number()})),
   balances: z.array(balanceSchema), movements: z.array(movementSchema), total: z.int().nonnegative(),
 });
 export type MaterialInventory = z.infer<typeof inventorySchema>;

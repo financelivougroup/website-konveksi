@@ -5,6 +5,7 @@ import {
   SAMPLING_UNIT_OPTIONS, defaultSamplingUnit, validateSamplingRequestDetails,
 } from '@/lib/samplingFormErrors';
 import { AppDatePicker } from '@/components/AppDatePicker';
+import { FileField } from '@/components/Upload/FileField';
 import * as catalog from '@/services/materialCatalog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -105,8 +106,7 @@ export function SamplingRequestDetailsForm({ value, disabled, onChange, children
       {!designRevision && onDesignPhotoChange && <div data-request-row="design-photo" className="sampling-row sampling-compact-row">
         <CompactFieldLabel htmlFor="sampling-design-photo" hint="Foto desain baru (JPG/PNG/WebP, maks. 20 MB)">Foto Desain</CompactFieldLabel>
         <div className="min-w-0 space-y-2">
-          <Input id="sampling-design-photo" type="file" accept="image/jpeg,image/png,image/webp" disabled={disabled} onChange={event => { const file = event.target.files?.[0] ?? null; onDesignPhotoChange(file); event.target.value = ''; }} />
-          {designPhotoName && <div className="flex items-center justify-between gap-2 text-xs"><span className="min-w-0 break-all text-muted-foreground">{designPhotoName}</span><Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={() => onDesignPhotoChange(null)}>Hapus foto</Button></div>}
+          <FileField id="sampling-design-photo" file={designPhotoName ? { name: designPhotoName } : null} onChange={onDesignPhotoChange} accept="image/jpeg,image/png,image/webp" maxMb={20} disabled={disabled} />
         </div>
       </div>}
       <div data-request-row="version" className="sampling-row sampling-compact-row">
@@ -123,7 +123,7 @@ export function SamplingRequestDetailsForm({ value, disabled, onChange, children
       </div>
       <div data-request-row="workcode" className="sampling-row sampling-compact-row">
         <CompactFieldLabel htmlFor="sampling-workcode" hint="Kode kerja sample">Workcode Sample</CompactFieldLabel>
-        <Input id="sampling-workcode" readOnly value={sampleCode || 'Menunggu save server'} />
+        <Input id="sampling-workcode" readOnly value={sampleCode || 'Terisi setelah disimpan'} />
       </div>
       <h3 className="pt-6 text-sm font-semibold">Material</h3>
       <div data-request-row="material-source" className="sampling-row sampling-compact-row">
@@ -217,7 +217,7 @@ export function SamplingRequestDetailsForm({ value, disabled, onChange, children
     </div>
     <h3 className="pt-7 text-sm font-semibold">Identitas Sample</h3>
     <div data-request-row="workcode-design">
-      <div className="sampling-row"><Label htmlFor="sampling-workcode">Workcode Sample</Label><Input id="sampling-workcode" readOnly value={sampleCode || 'Menunggu save server'} /></div>
+      <div className="sampling-row"><Label htmlFor="sampling-workcode">Workcode Sample</Label><Input id="sampling-workcode" readOnly value={sampleCode || 'Terisi setelah disimpan'} /></div>
     </div>
   </fieldset>;
 }

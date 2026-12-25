@@ -1,6 +1,5 @@
 import { lazy, Suspense, useState } from 'react';
-import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
-import { MobilePageTitle } from '@/components/Layout/MobilePageTitle';
+import { PageHeader } from '@/components/Layout/PageHeader';
 import { PillTabs, type PillTabItem } from '@/components/Production/PillTabs';
 import { KaryawanTab } from '@/components/Contact/KaryawanTab';
 import { ClientTab } from '@/components/Contact/ClientTab';
@@ -54,14 +53,7 @@ export function ContactPage({ qrDemo = false, access = 'full' }: { qrDemo?: bool
 
   return (
     <main data-qr-admin-light={qrEmployeeView || undefined} className={`flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden ${qrEmployeeView ? 'bg-background text-foreground' : ''}`}>
-      <div className="px-6 pt-3 pb-0">
-        <div className="flex items-center justify-between mb-3">
-          <div>
-            <h1 className="text-[17px] font-semibold tracking-tight text-slate-900"><MobilePageTitle>Contact</MobilePageTitle></h1>
-          </div>
-          <ActivityLogButton />
-        </div>
-      </div>
+      <PageHeader title="Contact" className="px-3 pt-3" />
 
       {/* Isi tab mengisi sisa tinggi; tiap tab menggulir sendiri di dalamnya. */}
       <div className="flex-1 flex flex-col min-h-0">

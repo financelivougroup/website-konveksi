@@ -1,5 +1,4 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { MobilePageTitle } from '@/components/Layout/MobilePageTitle';
 import { Camera, Check, ScanLine, Square } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -430,9 +429,11 @@ export function QrOperatorStation({ service, scanOnly = false, canPublish = fals
     </span>
   </div>;
   return <section aria-label="Stasiun QR" className="mx-auto w-full max-w-[484px] shrink-0 overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-950">
-    <header className="border-b border-slate-200 bg-white px-5 py-5">
-      <p className="text-sm font-medium text-slate-600"><MobilePageTitle>{step === 'forms' ? 'Stasiun QR' : 'Anda sedang mengisi form'}</MobilePageTitle></p>
-      <h2 className="mt-1 text-[clamp(1.7rem,7vw,2.35rem)] font-black leading-none tracking-tight">{step === 'forms' ? 'Pilih form' : stages[station].toUpperCase()}</h2>
+    <header className="border-b border-slate-200 bg-white px-4 py-4">
+      {step === 'forms' ? <h2 className="text-[15px] font-semibold leading-5">Pilih form</h2> : <>
+        <p className="text-[13px] font-medium text-slate-600">Anda sedang mengisi form</p>
+        <h2 className="mt-1 text-[clamp(1.7rem,7vw,2.35rem)] font-black leading-none tracking-tight">{stages[station].toUpperCase()}</h2>
+      </>}
     </header>
     <div className="space-y-3 p-4">
       {scanOnly && <p role="status" className="text-sm text-slate-700">Hanya cek format QR. Penyimpanan produksi belum tersedia.</p>}

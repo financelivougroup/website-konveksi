@@ -126,11 +126,12 @@ test('urutan date_request terbaru dulu, cadangan pancake_inserted_at, lalu nama 
   assert.deepEqual(undated.map(item => item.id), ['old', 'none']);
 });
 
-test('angka tampil apa adanya: null jadi "—", 0 tetap 0', () => {
+test('angka memakai titik ribuan; null jadi "—", 0 tetap 0', () => {
   assert.equal(formatStockInNumber(null), '—');
   assert.equal(formatStockInNumber(0), '0');
   assert.equal(formatStockInNumber(120), '120');
-  assert.equal(formatStockInNumber(5.5), '5.5');
+  assert.equal(formatStockInNumber(1250), '1.250');
+  assert.equal(formatStockInNumber(5.5), '5,5');
   const items = build(rows);
   const second = items.find(item => item.id === 'it-2');
   assert.ok(second);

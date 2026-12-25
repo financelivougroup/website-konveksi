@@ -1,15 +1,19 @@
 import { useRef, useState } from 'react';
 import { AppDatePicker } from '@/components/AppDatePicker';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { FileField } from '@/components/Upload/FileField';
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { uploadToR2 } from '@/services/r2Storage';
+import type { RegisterPenjahitRow } from '@/services/registerPenjahit';
 import type { WorkOrder } from '@/types/pipeline';
 import { randomUuid } from '@/lib/utils';
 
 export interface CuttingEvidence { evidencePath: string; executionDate: string; executionPic: string; quantity: number }
-export function CuttingEvidenceDialog({ workOrder, onClose, onSave, defaultDate}: { defaultDate?: string; 
+export function CuttingEvidenceDialog({ workOrder, onClose, onSave, defaultDate, people }: { defaultDate?: string;
+  people: readonly Pick<RegisterPenjahitRow, 'picPenjahit'>[];
   workOrder: WorkOrder; onClose: () => void; onSave: (value: CuttingEvidence) => Promise<void>;
 }) {
   const [quantity, setQuantity] = useState('');
@@ -20,6 +24,7 @@ export function CuttingEvidenceDialog({ workOrder, onClose, onSave, defaultDate}
   const [busy, setBusy] = useState(false);
   const guard = useRef(false);
   const uploaded = useRef<{ file: File; path: string } | null>(null);
+  const picNames = Array.from(new Set(people.map(person => person.picPenjahit.trim()).filter(Boolean)));
   async function submit() {
     if (guard.current) return;
     guard.current = true; setBusy(true); setError('');
@@ -38,15 +43,42 @@ export function CuttingEvidenceDialog({ workOrder, onClose, onSave, defaultDate}
     } catch (failure) { setError((failure as { message?: string }).message ?? 'Cutting gagal. Muat ulang hasil sebelum retry.'); }
     finally { guard.current = false; setBusy(false); }
   }
-  return <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}><DialogContent><DialogHeader><DialogTitle>Actual Cutting · {workOrder.warna} / {workOrder.size}</DialogTitle></DialogHeader>
-    <Label>Actual Cutting (pcs)<Input type="number" min={1} step={1} disabled={busy} value={quantity} onChange={event => setQuantity(event.target.value)} /></Label>
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-      <Label className="min-w-0 space-y-2">PIC pelaksanaan<Input value={pic} disabled={busy} onChange={event => setPic(event.target.value)} /></Label>
-      <Label className="min-w-0 space-y-2">Tanggal pelaksanaan<AppDatePicker id="cutting-evidence-date" aria-label="Tanggal pelaksanaan" disabled={busy} value={date} onChange={setDate} /></Label>
-    </div>
-    <Label>Foto bukti<Input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={event => setFile(event.target.files?.[0] ?? null)} /></Label>
-    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-    <p className="text-xs text-muted-foreground">Foto wajib berhasil diunggah; tidak menerima URL ketikan. Jika penyimpanan gagal, periksa hasil yang sudah tersimpan sebelum retry.</p>
-    <Button disabled={busy} onClick={() => { void submit(); }}>{busy ? 'Menyimpan…' : 'Simpan realisasi'}</Button>
-  </DialogContent></Dialog>;
+  return <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}>
+    <DialogContent aria-describedby={undefined} className="sm:max-w-[480px]">
+      <DialogHeader><DialogTitle>Actual Cutting · {workOrder.warna} / {workOrder.size}</DialogTitle></DialogHeader>
+      <div className="space-y-3.5">
+        <div className="space-y-1.5">
+          <Label htmlFor="cutting-evidence-quantity">Actual Cutting (pcs)</Label>
+          <Input id="cutting-evidence-quantity" type="number" min={1} step={1} disabled={busy} value={quantity} onChange={event => setQuantity(event.target.value)} />
+        </div>
+        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+          <div className="min-w-0 space-y-1.5">
+            <Label htmlFor="cutting-evidence-pic">PIC pelaksanaan</Label>
+            <Select value={pic || undefined} onValueChange={setPic} disabled={busy}>
+              <SelectTrigger id="cutting-evidence-pic" aria-label="PIC pelaksanaan">
+                <SelectValue placeholder="Pilih PIC" />
+              </SelectTrigger>
+              <SelectContent>
+                {picNames.map(name => <SelectItem key={name} value={name}>{name}</SelectItem>)}
+                {pic && !picNames.includes(pic) && <SelectItem value={pic}>{pic}</SelectItem>}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="min-w-0 space-y-1.5">
+            <Label htmlFor="cutting-evidence-date">Tanggal pelaksanaan</Label>
+            <AppDatePicker id="cutting-evidence-date" aria-label="Tanggal pelaksanaan" disabled={busy} value={date} onChange={setDate} />
+          </div>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="cutting-evidence-photo">Foto bukti</Label>
+          <FileField id="cutting-evidence-photo" file={file} onChange={setFile} accept="image/jpeg,image/png,image/webp" maxMb={10} disabled={busy} />
+        </div>
+        {error && <p role="alert" className="text-[13px] text-destructive">{error}</p>}
+      </div>
+      <DialogFooter>
+        <Button type="button" variant="outline" size="sm" disabled={busy} onClick={onClose}>Batal</Button>
+        <Button type="button" size="sm" disabled={busy} onClick={() => { void submit(); }}>{busy ? 'Menyimpan…' : 'Simpan realisasi'}</Button>
+      </DialogFooter>
+    </DialogContent>
+  </Dialog>;
 }

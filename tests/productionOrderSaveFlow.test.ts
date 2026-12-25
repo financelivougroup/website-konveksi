@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import { z } from 'zod';
 import { requiresPdff, productIdFromClientCode } from '../src/lib/clientProductionCodes.ts';
+import { sampleMismatch } from '../src/lib/designLinks.ts';
 import { hasDuplicateVariations, orderEntryValuesFromDetail, sampleOrderVariationIssue } from '../src/lib/orderEntry.ts';
 
 // Exercise the actual dialog event boundary; all IO is isolated, never Supabase.
@@ -24,7 +25,7 @@ function dialogHarness() {
   const detail = { id: 'PO-existing', status: 'DRAFT', variations: [] };
   const sample = { id: 'sample', sampleCode: 'SMP-1', product: 'Shirt', clientId: '42', stage: 'COMPLETED', activeAttemptId: 'attempt', attempts: [{ id: 'attempt', stage: 'COMPLETED', decision: { value: 'APPROVED' }, bomRevisions: [{ revision: 1, confirmation: { recordedBy: 'owner' }, lines: [{ materialId: 'cotton', quantity: null, unit: 'm' }] }] }] };
   const context = vm.createContext({
-    Error, pdff: null, productIdFromClientCode, requiresPdff: (brand: string) => /^(Cassca|Livou)$/.test(brand), readOnly: false, pendingStart: null, detail: null, effectiveMode: 'create', orderId: null, actor: 'Inventory',
+    Error, designLinks: [], sampleMismatch, pdff: null, productIdFromClientCode, requiresPdff: (brand: string) => /^(Cassca|Livou)$/.test(brand), readOnly: false, pendingStart: null, detail: null, effectiveMode: 'create', orderId: null, actor: 'Inventory',
     clientId: '42', samples: [sample], eligibleSample: () => true,
     sampleOrderVariationIssue, productionSizes: () => ['M'],
     materialSourcingPayload: (rows: Array<{ providedBy?: string; qtyPerPiece?: string }>) => {
@@ -291,10 +292,19 @@ test('Request never uploads a product photo and leaves no photo warning', async 
 
 test('Create New Order re-checks sample identity at submit', async () => {
   const h = dialogHarness();
-  h.context.samples[0].product = 'Other Product';
+  const linked = { clientId: '42', client: 'Buyer', productId: 'PRODUCT-ID', product: 'Shirt', orders: 1, sampleCode: 'SMP-2', sampleProduct: 'Blouse' };
+  h.context.designLinks = [linked];
   await h.context.submit(h.values);
   assert.equal(h.calls.saves.length, 0);
   assert.match(h.calls.errors.at(-1)!, /sample Completed/);
+  h.context.designLinks = [];
+  h.context.samples[0].product = 'Other Product';
+  await h.context.submit({ ...h.values, productId: '' });
+  assert.equal(h.calls.saves.length, 0);
+  assert.match(h.calls.errors.at(-1)!, /sample Completed/);
+  // Nama boleh beda selama ada Product ID yang belum tersambung ke desain lain.
+  await h.context.submit(h.values);
+  assert.equal(h.calls.saves.length, 1);
 });
 
 test('new orders require manual sample selection and reject invalid plans; legacy edits retain their behavior', async () => {

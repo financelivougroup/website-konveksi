@@ -61,16 +61,16 @@ export function LogMobileKodePicker({
           <Layers className="h-4 w-4" />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[12.5px] font-semibold leading-tight text-slate-900">
+          <span className="block truncate text-[13px] font-semibold leading-tight text-slate-900">
             {selectedEntry ? selectedEntry.group.productNote : 'Semua Kode Produksi'}
           </span>
-          <span className="mt-0.5 block truncate text-[10.5px] text-muted-foreground">
+          <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
             {selectedEntry
               ? `${selectedEntry.group.product || '—'} · ${selectedEntry.group.brand || '—'} · ${n(selectedEntry.rowQty)} pcs · ketuk untuk ganti`
               : `${n(entries.length)} kode · ${n(totalQty)} pcs · ketuk untuk ganti`}
           </span>
         </span>
-        <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />
+        <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
       </button>
 
       {open && (
@@ -101,14 +101,14 @@ export function LogMobileKodePicker({
                 </button>
               </div>
               <div className="relative">
-                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
                 <input
                   type="text"
                   data-search-input
                   placeholder="Cari Order"
                   value={searchQuery}
                   onChange={(event) => onSearchChange(event.target.value)}
-                  className="h-8 w-full rounded-lg border border-border bg-card pl-8 pr-3 text-[12px] text-slate-700 outline-none transition-colors placeholder:text-slate-400 focus:border-slate-400 focus:ring-2 focus:ring-slate-200"
+                  className="h-8 w-full rounded-lg border border-border bg-card pl-8 pr-3 text-[12px] text-slate-700 outline-none transition-colors placeholder:text-muted-foreground focus:border-slate-400 focus:ring-2 focus:ring-slate-200"
                 />
               </div>
             </div>

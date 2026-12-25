@@ -46,6 +46,7 @@ function harness(disabled = false, showFieldErrors = false) {
       if (name === '@/lib/samplingFormErrors') return samplingFormErrors;
       if (name === '@/services/materialCatalog') return {};
       if (name === '@/components/AppDatePicker') return { AppDatePicker: datePicker };
+      if (name === '@/components/Upload/FileField') return { FileField: 'FileField' };
       if (name.startsWith('@/components/ui/')) return new Proxy({}, { get: (_, key) => String(key) });
       throw new Error(name);
     },
@@ -105,7 +106,7 @@ test('compact create keeps required-field flags, date preview and read-only plac
   assert.equal(date.props.value, '25/12/2026');
   assert.equal(fields.find(node => node.props.id === 'sampling-attempt')!.props.value, 'Belum ada attempt');
   assert.equal(fields.find(node => node.props.id === 'sampling-code')!.props.value, 'Belum disimpan');
-  assert.equal(fields.find(node => node.props.id === 'sampling-workcode')!.props.value, 'Menunggu save server');
+  assert.equal(fields.find(node => node.props.id === 'sampling-workcode')!.props.value, 'Terisi setelah disimpan');
 });
 
 test('compact create rows align label/helper left and equal controls right in the panel container', () => {

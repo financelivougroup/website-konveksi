@@ -6,7 +6,7 @@ import ts from 'typescript';
 import * as jsx from 'react/jsx-runtime';
 import * as inventoryModule from '../src/components/MaterialInventory/inventory.ts';
 import {
-  clientInventory, deliveryProofFor, formatDateDMY, loadInventory, lotRows, permissions,
+  USED_STAGES, clientInventory, deliveryProofFor, formatDateDMY, loadInventory, lotRows, permissions,
   physicalCount, receivedQty, retryKeys, sisaQty, terpakaiQty, qty,
 } from '../src/components/MaterialInventory/inventory.ts';
 
@@ -48,8 +48,8 @@ function sample() {
       { id: 'c3', lotId: 'b', expected: 5, actual: 5, reason: 'Hitung fisik', status: 'APPROVED', mine: false },
     ],
     requirements: [
-      { orderId: 'PO1', material: 'Katun', unit: 'm', required: 13, actual: 0, waste: 0 },
-      { orderId: 'PO2', material: 'Kain', unit: 'm', required: null, actual: 0, waste: 0 },
+      { orderId: 'PO1', material: 'Katun', unit: 'm', required: 13, bomUnit: 'm', stage: 'CUTTING', actual: 0, waste: 0 },
+      { orderId: 'PO2', material: 'Kain', unit: 'm', required: null, bomUnit: 'm', stage: 'PROGRESS', actual: 0, waste: 0 },
     ],
     total: 5,
   };
@@ -68,11 +68,22 @@ test('received only totals RECEIVE movements for the lot, including every page o
   assert.equal(receivedQty('missing', movements), 0);
 });
 
-test('usage comes from the BOM requirement; a missing requirement is zero and shortage may be negative', () => {
-  const requirement = { required: 13 };
-  assert.equal(terpakaiQty(requirement), 13);
-  assert.equal(terpakaiQty({ required: null }), 0);
-  assert.equal(terpakaiQty(null), 0);
+test('usage starts at CUTTING and falls back to received when the lot unit differs', () => {
+  const requirement = { required: 13, unit: 'm', bomUnit: 'm', stage: 'CUTTING' };
+  assert.equal(USED_STAGES.has('CUTTING'), true);
+  assert.equal(USED_STAGES.has('PREPARE'), false);
+  assert.equal(terpakaiQty(requirement, 5), 13);
+  assert.equal(terpakaiQty({ ...requirement, stage: 'PROGRESS' }, 5), 13);
+  assert.equal(terpakaiQty({ ...requirement, stage: 'COMPLETED' }, 5), 13);
+  assert.equal(terpakaiQty({ ...requirement, stage: 'PREPARE' }, 5), 0);
+  assert.equal(terpakaiQty({ ...requirement, stage: 'RECEIVE' }, 5), 0);
+  assert.equal(terpakaiQty({ ...requirement, stage: undefined }, 5), 0);
+  assert.equal(terpakaiQty({ required: 64, unit: 'roll', bomUnit: 'm', stage: 'CUTTING' }, 1), 1);
+  assert.equal(terpakaiQty({ required: 64, unit: 'roll', bomUnit: null, stage: 'PROGRESS' }, 1), 64);
+  assert.equal(terpakaiQty({ required: 64, unit: 'roll', stage: 'PROGRESS' }, 1), 64);
+  assert.equal(terpakaiQty({ ...requirement, required: null }, 5), 0);
+  assert.equal(terpakaiQty(null, 5), 0);
+  assert.equal(terpakaiQty(undefined, 0), 0);
   assert.equal(sisaQty(12, 13), -1);
   assert.equal(sisaQty(12, 0), 12);
   assert.equal(sisaQty(0, 0), 0);
@@ -99,6 +110,30 @@ test('lot rows merge balances, BOM requirements, received movements and newest c
   assert.equal(clientB[0].count?.id, 'c3');
 
   assert.deepEqual(lotRows(data, '').map(row => row.lot.lotId), ['a', 'b', 'c']);
+});
+
+test('lot rows use received for CUTTING when lot unit differs from bomUnit and ignore PREPARE', () => {
+  const rollLot = { ...lot, lotId: 'd', orderId: 'PO3', lot: 'D', material: 'Kain', unit: 'roll' };
+  const prepareLot = { ...lot, lotId: 'e', orderId: 'PO4', lot: 'E', material: 'Benang', unit: 'roll' };
+  const movement = (actionKey: string, lotId: string, quantity: number) =>
+    ({ actionKey, lotId, kind: 'RECEIVE', quantity, orderId: null, at: '2026-12-01T00:00:00Z', note: null });
+  const data = {
+    balances: [rollLot, prepareLot],
+    movements: [movement('m1', 'd', 2), movement('m2', 'e', 3)],
+    counts: [],
+    requirements: [
+      { orderId: 'PO3', material: 'Kain', unit: 'roll', required: 64, bomUnit: 'm', stage: 'CUTTING', actual: 0, waste: 0 },
+      { orderId: 'PO4', material: 'Benang', unit: 'roll', required: 50, bomUnit: 'm', stage: 'PREPARE', actual: 0, waste: 0 },
+    ],
+    total: 2,
+  };
+  const rows = lotRows(data, '');
+  assert.equal(rows[0].received, 2);
+  assert.equal(rows[0].terpakai, 2);
+  assert.equal(rows[0].sisa, 0);
+  assert.equal(rows[1].received, 3);
+  assert.equal(rows[1].terpakai, 0);
+  assert.equal(rows[1].sisa, 3);
 });
 
 test('Client scope joins exact lots and orders, retains unmatched units and newest movements first', () => {
@@ -199,9 +234,17 @@ test('page source has one table without tabs, mutation dialogs or old columns', 
   assert.match(page, /const headers = \['Client', 'Order', 'Material', 'Satuan', 'Diterima', 'Terpakai', 'Sisa', 'Fisik', 'Bukti Keluar'\]/);
   assert.match(page, /loadInventory\(read, true, signal\)/);
   assert.match(page, /row\.sisa < 0 \? 'text-destructive'/);
-  assert.match(page, /Sisa bahan dikirim bersama hasil produksi/);
+  assert.doesNotMatch(page, /Sisa bahan dikirim/, 'tanpa teks penjelas');
   assert.match(page, /Simpan hitung fisik/);
-  assert.match(page, /Lihat bukti/);
+  assert.equal(page.includes('Lihat bukti'), false);
+  assert.equal(page.includes('max-h-24'), false);
+  assert.match(page, /Foto penerimaan/);
+  assert.match(page, /Tanda tangan penerima/);
+  assert.match(page, /max-h-44/);
+  assert.match(page, /Memuat…/);
+  assert.match(page, /variant="link" size="sm" className="h-auto w-fit p-0 text-xs"/);
+  assert.match(page, /role="alert" className="text-xs text-destructive"/);
+  assert.match(page, /received\.receipt\.receiver/);
   assert.match(page, /Belum dikirim/);
   assert.match(page, /Dikirim, belum diterima/);
 });
@@ -242,8 +285,11 @@ function proofSnapshot() {
   ] };
 }
 
-async function renderPage(options: { role?: string; access?: string; initialCount?: string; deliveryError?: boolean } = {}) {
-  const { role = 'owner', access = 'full', initialCount, deliveryError = false } = options;
+type Orders = { data: { id: string; productionCode: string }[] | null };
+const knownOrders = async (): Promise<Orders> => ({ data: [{ id: 'PO1', productionCode: 'PO/01-LVU/1' }] });
+
+async function renderPage(options: { role?: string; access?: string; initialCount?: string; deliveryError?: boolean; orders?: () => Promise<Orders> } = {}) {
+  const { role = 'owner', access = 'full', initialCount, deliveryError = false, orders = knownOrders } = options;
   const data = sample();
   const states: unknown[] = [];
   const effects: (() => void)[] = [];
@@ -274,13 +320,17 @@ async function renderPage(options: { role?: string; access?: string; initialCoun
   }
 
   const modules: Record<string, Record<string, unknown>> = {
-    '@/components/Control/ActivityLogButton': { ActivityLogButton: 'ActivityLogButton' },
-    '@/components/Layout/MobilePageTitle': { MobilePageTitle: 'MobilePageTitle' },
+    '@/components/Layout/PageHeader': { PageHeader: ({ title, filters, children }: Record<string, unknown>) => ({ type: 'PageHeader', props: { children: [title, filters, children] } }) },
+    '@/components/LoadError': { LoadError: 'LoadError' },
+    '@/components/Table/TableSkeleton': { TableSkeleton: 'TableSkeleton' },
+    '@/lib/notify': { notify: { success: () => undefined } },
+    '@/services/productionOrders': { fetchAll: orders },
     '@/components/AppSelect': { AppSelect: 'AppSelect' },
     '@/components/Table/ProductionListGrid': { ProductionListGrid: 'Grid' },
     '@/components/ui/badge': { Badge: 'Badge' },
     '@/components/ui/button': { Button: 'Button' },
     '@/components/ui/input': { Input: 'Input' },
+    '@/components/ui/skeleton': { Skeleton: 'Skeleton' },
     '@/components/MaterialInventory/inventory': inventoryModule,
     '@/contexts/AuthContext': { useAuth: () => ({ profile: { id: 'u1', role } }) },
     '@/lib/utils': { randomUuid: () => '33333333-3333-4333-8333-333333333333' },
@@ -327,8 +377,7 @@ async function renderPage(options: { role?: string; access?: string; initialCoun
 test('page renders one merged table with inline physical input and delivery proof cells', async () => {
   const { tree } = await renderPage();
   const content = text(tree);
-  assert.match(content, /Stok Material/);
-  assert.match(content, /Sisa bahan dikirim bersama hasil produksi/);
+  assert.match(content, /Material Inventory/);
   for (const removed of ['Mutasi', 'Stok opname', 'Pemakaian', 'Catat mutasi']) {
     assert.equal(content.includes(removed), false, `render should not include ${removed}`);
   }
@@ -343,7 +392,7 @@ test('page renders one merged table with inline physical input and delivery proo
   assert.deepEqual(rows.map(row => row.lot.lotId), ['a', 'b', 'c']);
   const cells = (grid.props.cells as (row: unknown) => unknown[])(rows[0]);
   assert.equal(cells[0], 'Client A');
-  assert.equal(cells[1], 'PO1');
+  assert.equal(cells[1], 'PO/01-LVU/1', 'kode produksi konveksi, bukan id internal');
   assert.equal(cells[4], '12');
   assert.equal(cells[5], '13');
   assert.equal(text(cells[6]), '-1');
@@ -378,4 +427,14 @@ test('page keeps the table usable when delivery access fails and respects view-o
   const viewerRows = structuredClone(viewerGrid.props.rows) as ReturnType<typeof lotRows>;
   const viewerCells = (viewerGrid.props.cells as (row: unknown) => unknown[])(viewerRows[0]);
   assert.equal((((viewerCells[7] as Element).props.rights as { write: boolean }).write), false);
+});
+
+test('id internal tidak berkedip sebelum Kode Produksi datang', async () => {
+  const orderCell = async (orders: () => Promise<Orders>) => {
+    const { tree } = await renderPage({ orders });
+    const grid = nodes(tree).find(node => node.type === 'Grid')!;
+    return (grid.props.cells as (row: unknown) => unknown[])((grid.props.rows as unknown[])[0])[1];
+  };
+  assert.equal((await orderCell(() => new Promise(() => undefined)) as Element).type, 'Skeleton');
+  assert.equal(await orderCell(() => Promise.reject(new Error('putus'))), 'PO1', 'gagal memuat kode tetap bisa dilacak');
 });

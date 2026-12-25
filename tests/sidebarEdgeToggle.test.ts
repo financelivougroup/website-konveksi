@@ -86,7 +86,7 @@ test('fallback row only shows when no page title is mounted', () => {
   assert.match(provider, /toggleSidebar/);
 });
 
-test('ProductionMonitoring puts MobilePageTitle inside its existing h1', () => {
-  const page = read('../src/pages/ProductionMonitoring.tsx');
-  assert.match(page, /<h1[^>]*><MobilePageTitle>Production Order<\/MobilePageTitle><\/h1>/);
+test('kepala halaman bersama menaruh MobilePageTitle di dalam h1', () => {
+  assert.match(read('../src/components/Layout/PageHeader.tsx'), /<h1[^>]*>\s*<MobilePageTitle>\{title\}<\/MobilePageTitle>\s*<\/h1>/);
+  assert.match(read('../src/pages/ProductionMonitoring.tsx'), /<PageHeader title="Production Order"/);
 });

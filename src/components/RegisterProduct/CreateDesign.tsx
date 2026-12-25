@@ -12,7 +12,7 @@ import { DesignPhoto } from './DesignPhoto';
 import { appendMedia } from './photos';
 
 const field =
-  'h-[50px] rounded-2xl px-4 shadow-none placeholder:text-neutral-400 focus-visible:ring-2 focus-visible:ring-neutral-300 md:text-[17px]';
+  'h-[50px] rounded-2xl px-4 shadow-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-neutral-300 md:text-[17px]';
 const heading = 'text-base font-semibold leading-6 md:text-lg';
 
 type Props = { close: () => void; created: (id: number) => void };
@@ -73,7 +73,7 @@ export function CreateDesign({ close, created }: Props) {
           }}
         >
           <DialogHeader className="relative shrink-0 gap-1 border-b p-4 text-left sm:px-6 sm:py-5">
-            <DialogTitle className="text-xl font-bold leading-8 sm:text-2xl">Tambah desain</DialogTitle>
+            <DialogTitle className="text-xl leading-8 sm:text-2xl">Tambah desain</DialogTitle>
             <DialogDescription className="pr-8 text-[15px] leading-5">
               Daftarkan desain baru untuk sampling.
             </DialogDescription>
@@ -131,7 +131,7 @@ export function CreateDesign({ close, created }: Props) {
                 />
                 {invalid && <span className="text-sm text-destructive">{invalidCode}</span>}
               </div>
-              <p className="text-[13.5px] leading-6 tracking-tight text-muted-foreground">
+              <p className="text-[13px] leading-6 tracking-tight text-muted-foreground">
                 Brand dibaca dari formula Base setelah desain disimpan.
               </p>
             </div>

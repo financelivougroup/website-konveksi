@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { format } from 'date-fns';
 import { AppDatePicker } from '@/components/AppDatePicker';
+import { ListSkeleton } from '@/components/ListSkeleton';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -97,7 +98,7 @@ export default function PublicReceiveForm({ token, entry, onBack }: { token?: st
       <h1 className="text-lg font-semibold">{data?.order.product ?? 'Penerimaan Barang'}</h1>
       {data && <p className="break-words text-sm">{data.order.brand} · {data.order.productionCode}</p>}
     </header>
-    {!data && !error && <p role="status">Memuat material client…</p>}
+    {!data && !error && <ListSkeleton rows={4} rowClassName="h-16" />}
     {saved ? <div className="space-y-3">
       <p role="status">{completed ? 'MATERIAL BERHASIL DITERIMA LENGKAP' : 'Penerimaan tersimpan.'}</p>
       {!onBack && !completed && <Button onClick={() => {

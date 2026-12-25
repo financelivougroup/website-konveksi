@@ -73,6 +73,8 @@ function formatAngka(v: number): string {
 
 interface Props {
   sample?: ProductionDesign;
+  /** Nama sample bila beda dengan nama produksinya. */
+  sampleName?: string | null;
   group: KanbanGroup;
   lifecycleStage?: ProductionLifecycleStage | 'NEW';
   newContent?: ReactNode;
@@ -95,7 +97,7 @@ interface Props {
 }
 
 export function KanbanCardDetail({
-  group, sample,
+  group, sample, sampleName,
   lifecycleStage = 'PROGRESS',
   newContent,
   costingContent,
@@ -199,7 +201,7 @@ export function KanbanCardDetail({
         render: (row: Record<string, unknown>) => {
           const qty = Number(row.quantity) || 0;
           // 0 = belum diterima dari POS client (lihat catatan di RAW_FIELDS).
-          if (qty <= 0) return <span className="text-gray-300">{EM_DASH}</span>;
+          if (qty <= 0) return <span className="text-muted-foreground">{EM_DASH}</span>;
           return <span className="tabular-nums">{qty.toLocaleString('id-ID')}</span>;
         },
       },
@@ -214,7 +216,7 @@ export function KanbanCardDetail({
         key: 'tanggal', label: 'Tanggal', width: `${PO_W.createdAt}px`,
         render: (row: Record<string, unknown>) => (
           <span className="whitespace-nowrap">
-            {row.tanggal ? formatDate(String(row.tanggal)) : <span className="text-gray-300">{EM_DASH}</span>}
+            {row.tanggal ? formatDate(String(row.tanggal)) : <span className="text-muted-foreground">{EM_DASH}</span>}
           </span>
         ),
       },
@@ -229,16 +231,16 @@ export function KanbanCardDetail({
         key: 'warna', label: 'Warna', width: `${PO_W.warna}px`,
         render: (row: Record<string, unknown>) => {
           const warna = String(row.warna ?? '');
-          if (!warna) return <span className="text-gray-300">{EM_DASH}</span>;
+          if (!warna) return <span className="text-muted-foreground">{EM_DASH}</span>;
           return (
             <span className="inline-flex max-w-full items-center gap-1.5 whitespace-nowrap">
-              <span
+              {warnaSwatch(warna) && <span
                 className={cn(
                   'inline-block w-3 h-3 rounded-full shrink-0',
                   warnaButuhBorder(warna) && 'ring-1 ring-gray-300',
                 )}
                 style={{ backgroundColor: warnaSwatch(warna) }}
-              />
+              />}
               <span className="truncate" title={warna}>{warna}</span>
             </span>
           );
@@ -248,7 +250,7 @@ export function KanbanCardDetail({
         key: 'size', label: 'Size', width: `${PO_W.size}px`,
         render: (row: Record<string, unknown>) => (
           <span className="block truncate" title={String(row.size ?? '')}>
-            {row.size ? String(row.size) : <span className="text-gray-300">{EM_DASH}</span>}
+            {row.size ? String(row.size) : <span className="text-muted-foreground">{EM_DASH}</span>}
           </span>
         ),
       },
@@ -264,14 +266,14 @@ export function KanbanCardDetail({
         key: 'pic', label: 'PIC', width: '120px',
         render: (row: Record<string, unknown>) => (
           <span className="block truncate" title={String(row.pic ?? '')}>
-            {row.pic ? String(row.pic) : <span className="text-gray-300">{EM_DASH}</span>}
+            {row.pic ? String(row.pic) : <span className="text-muted-foreground">{EM_DASH}</span>}
           </span>
         ),
       },
       {
         key: 'bukti', label: 'Bukti', width: '80px', align: 'center' as const,
         render: (row: Record<string, unknown>) => {
-          if (!row.bukti) return <span className="text-gray-300">{EM_DASH}</span>;
+          if (!row.bukti) return <span className="text-muted-foreground">{EM_DASH}</span>;
           const bukti = String(row.bukti);
           return (
             <span title={bukti}>
@@ -313,10 +315,11 @@ export function KanbanCardDetail({
           <p className="truncate text-[13px] font-semibold leading-tight text-white">{group.product || EM_DASH}
             {group.brand && <span className="font-normal text-white/60"> · {group.brand}</span>}
           </p>
+          {sampleName && <p className="!mt-0.5 truncate text-[11px] leading-[14px] text-white/80" title={sampleName}>Sample: {sampleName}</p>}
           <dl className="grid grid-cols-[56px_minmax(0,1fr)] items-baseline gap-x-2 gap-y-1">
-            <dt className="text-[10px] uppercase tracking-wide text-white/60">Konveksi</dt>
+            <dt className="text-[11px] uppercase tracking-wide text-white/60">Konveksi</dt>
             <dd className="min-w-0 truncate text-[11px] font-medium text-white" title={group.productNote}>{group.productNote}</dd>
-            <dt className="text-[10px] uppercase tracking-wide text-white/60">Client</dt>
+            <dt className="text-[11px] uppercase tracking-wide text-white/60">Client</dt>
             <dd className="min-w-0 truncate text-[11px] font-medium text-white" title={group.clientProductionCode ?? undefined}>
               {group.clientProductionCode || EM_DASH}
             </dd>
@@ -325,11 +328,11 @@ export function KanbanCardDetail({
       </aside>
 
       <section aria-label="Konten lifecycle" className="production-order-tables flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border bg-background">
-        <div data-order-toolbar className="relative shrink-0 border-b px-24 py-3">
+        <div data-order-toolbar className="flex items-center gap-2 shrink-0 border-b pl-3 pr-12 py-3">
           {lifecycleNavigation}
-          <div data-order-actions className="absolute right-12 top-3">{lifecycleActions}</div>
+          <div data-order-actions className="shrink-0">{lifecycleActions}</div>
         </div>
-        {lifecycleStage === 'PROGRESS' ? <div className="min-h-0 flex-1 overflow-y-auto p-4 flex flex-col gap-4">
+        {lifecycleStage === 'PROGRESS' ? <div className="relative min-h-0 flex-1 overflow-y-auto p-4 flex flex-col gap-4">
           {/* Tabel variasi */}
           <div className="flex flex-col gap-2">
             <h3 className="text-[12px] font-bold text-slate-700">Daftar Variasi</h3>
@@ -354,7 +357,7 @@ export function KanbanCardDetail({
           <div className="rounded-lg border border-border bg-card p-3">
             <p className="mb-2 text-[12px] font-bold text-slate-700">Pergerakan Harian</p>
             {days.length === 0 ? (
-              <p className="py-4 text-center text-[12px] text-slate-400">
+              <p className="py-4 text-center text-[12px] text-muted-foreground">
                 Belum ada laporan untuk {scopeLabel}.
               </p>
             ) : (
@@ -413,8 +416,9 @@ export function KanbanCardDetail({
                       strokeLinejoin="round"
                       fill={`var(--color-${key})`}
                       fillOpacity={0.14}
-                      dot={{ r: 3, fill: `var(--color-${key})`, strokeWidth: 2, stroke: 'hsl(var(--card))' }}
-                      activeDot={{ r: 5, strokeWidth: 2, stroke: 'hsl(var(--card))' }}
+                      // Tanpa fillOpacity sendiri, titik ikut 14% milik area dan hilang saat datanya baru sehari.
+                      dot={{ r: days.length === 1 ? 6 : 3, fill: `var(--color-${key})`, fillOpacity: 1, strokeWidth: 2, stroke: 'hsl(var(--card))' }}
+                      activeDot={{ r: 6, fillOpacity: 1, strokeWidth: 2, stroke: 'hsl(var(--card))' }}
                     />
                   ))}
                 </AreaChart>
@@ -436,7 +440,7 @@ export function KanbanCardDetail({
                   columns={historyColumns}
                   data={pageRows as unknown as Record<string, unknown>[]}
                   emptyMessage={
-                    <div className="py-4 text-center text-[13px] text-gray-400">
+                    <div className="py-4 text-center text-[13px] text-muted-foreground">
                       {hasRows ? `Belum ada catatan ${scopeLabel}.` : 'Belum ada catatan untuk kode ini.'}
                     </div>
                   }
@@ -468,12 +472,12 @@ export function KanbanCardDetail({
           </div>
         </div> : <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         {lifecycleStage === 'REQUEST' || lifecycleStage === 'NEW' ? <div className="flex min-h-0 w-full flex-1 flex-col overflow-hidden">{newContent}</div>
-          : lifecycleStage === 'COSTING' ? <div className="min-h-0 flex-1 overflow-y-auto p-4">{costingContent}</div>
-          : lifecycleStage === 'RECEIVE' ? <div className="min-h-0 flex-1 overflow-y-auto p-4">{receiveContent}</div>
-          : lifecycleStage === 'PREPARE' ? <div className="min-h-0 flex-1 overflow-y-auto p-4">{preparationContent}</div>
-          : lifecycleStage === 'CUTTING' ? <div className="min-h-0 flex-1 overflow-y-auto p-4">{cuttingContent}</div>
-          : lifecycleStage === 'DELIVERY' ? <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto p-1">{deliveryContent}</div>
-          : <div className="min-h-0 flex-1 overflow-y-auto"><OrderLifecycleResult canViewFinance={canViewFinance} key={`${group.productNote}-${group.sourceOrderId ?? group.workOrders[0]?.sourceOrderId ?? 'legacy'}`} group={group} invoiced={group.status === 'INVOICED'} /></div>}
+          : lifecycleStage === 'COSTING' ? <div className="relative min-h-0 flex-1 overflow-y-auto p-4">{costingContent}</div>
+          : lifecycleStage === 'RECEIVE' ? <div className="relative min-h-0 flex-1 overflow-y-auto p-4">{receiveContent}</div>
+          : lifecycleStage === 'PREPARE' ? <div className="relative min-h-0 flex-1 overflow-y-auto p-4">{preparationContent}</div>
+          : lifecycleStage === 'CUTTING' ? <div className="relative min-h-0 flex-1 overflow-y-auto p-4">{cuttingContent}</div>
+          : lifecycleStage === 'DELIVERY' ? <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-auto p-1">{deliveryContent}</div>
+          : <div className="relative min-h-0 flex-1 overflow-y-auto"><OrderLifecycleResult canViewFinance={canViewFinance} key={`${group.productNote}-${group.sourceOrderId ?? group.workOrders[0]?.sourceOrderId ?? 'legacy'}`} group={group} invoiced={group.status === 'INVOICED'} /></div>}
       </div>}
       </section>
 

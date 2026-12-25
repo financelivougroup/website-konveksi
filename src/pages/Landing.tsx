@@ -68,7 +68,7 @@ export function Landing({ onEnterApp }: LandingProps) {
           </div>
           <button
             onClick={onEnterApp}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-[13px] font-semibold text-white bg-gradient-to-r from-sky-400 to-sky-500 hover:from-sky-500 hover:to-sky-600 rounded-xl transition-all shadow-md shadow-sky-200/60 hover:shadow-lg hover:shadow-sky-200/80 active:scale-[0.98]"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-[13px] font-semibold text-white bg-gradient-to-r from-sky-400 to-sky-500 hover:from-sky-500 hover:to-sky-600 rounded-xl transition-[background-color,border-color,box-shadow,transform] shadow-md shadow-sky-200/60 hover:shadow-lg hover:shadow-sky-200/80 active:scale-[0.98]"
           >
             Open App <ArrowRight className="w-3.5 h-3.5" />
           </button>
@@ -88,13 +88,13 @@ export function Landing({ onEnterApp }: LandingProps) {
             <div className="mt-8 flex flex-wrap gap-3">
               <a
                 href="#contact"
-                className="inline-flex items-center gap-2 px-5 py-2.5 text-[14px] font-semibold text-white bg-gradient-to-r from-sky-400 to-sky-500 hover:from-sky-500 hover:to-sky-600 rounded-xl transition-all shadow-lg shadow-sky-200/70 hover:shadow-xl hover:shadow-sky-300/60 active:scale-[0.98]"
+                className="inline-flex items-center gap-2 px-5 py-2.5 text-[14px] font-semibold text-white bg-gradient-to-r from-sky-400 to-sky-500 hover:from-sky-500 hover:to-sky-600 rounded-xl transition-[background-color,border-color,box-shadow,transform] shadow-lg shadow-sky-200/70 hover:shadow-xl hover:shadow-sky-300/60 active:scale-[0.98]"
               >
                 Start a project <ArrowRight className="w-4 h-4" />
               </a>
               <a
                 href="#process"
-                className="inline-flex items-center gap-2 px-5 py-2.5 text-[14px] font-semibold text-slate-700 glass hover:bg-white/80 rounded-xl transition-all active:scale-[0.98]"
+                className="inline-flex items-center gap-2 px-5 py-2.5 text-[14px] font-semibold text-slate-700 glass hover:bg-white/80 rounded-xl transition-[background-color,border-color,box-shadow,transform] active:scale-[0.98]"
               >
                 See the process
               </a>
@@ -326,7 +326,7 @@ export function Landing({ onEnterApp }: LandingProps) {
                 <input
                   required
                   type="text"
-                  className="w-full h-11 px-3.5 text-[14px] bg-white/70 border border-white/80 rounded-xl outline-none placeholder:text-slate-400 focus:border-sky-300 focus:ring-4 focus:ring-sky-100/60 transition-all"
+                  className="w-full h-11 px-3.5 text-[14px] bg-white/70 border border-white/80 rounded-xl outline-none placeholder:text-slate-400 focus:border-sky-300 focus:ring-4 focus:ring-sky-100/60 transition-[background-color,border-color,box-shadow,transform]"
                   placeholder="Your name"
                 />
               </div>
@@ -337,7 +337,7 @@ export function Landing({ onEnterApp }: LandingProps) {
                 <input
                   required
                   type="email"
-                  className="w-full h-11 px-3.5 text-[14px] bg-white/70 border border-white/80 rounded-xl outline-none placeholder:text-slate-400 focus:border-sky-300 focus:ring-4 focus:ring-sky-100/60 transition-all"
+                  className="w-full h-11 px-3.5 text-[14px] bg-white/70 border border-white/80 rounded-xl outline-none placeholder:text-slate-400 focus:border-sky-300 focus:ring-4 focus:ring-sky-100/60 transition-[background-color,border-color,box-shadow,transform]"
                   placeholder="you@brand.com"
                 />
               </div>
@@ -348,13 +348,13 @@ export function Landing({ onEnterApp }: LandingProps) {
                 <textarea
                   required
                   rows={3}
-                  className="w-full p-3.5 text-[14px] bg-white/70 border border-white/80 rounded-xl outline-none placeholder:text-slate-400 focus:border-sky-300 focus:ring-4 focus:ring-sky-100/60 transition-all resize-none"
+                  className="w-full p-3.5 text-[14px] bg-white/70 border border-white/80 rounded-xl outline-none placeholder:text-slate-400 focus:border-sky-300 focus:ring-4 focus:ring-sky-100/60 transition-[background-color,border-color,box-shadow,transform] resize-none"
                   placeholder="Quantity, fabric, deadline"
                 />
               </div>
               <button
                 type="submit"
-                className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 text-[14px] font-semibold text-white bg-gradient-to-r from-sky-400 to-sky-500 hover:from-sky-500 hover:to-sky-600 rounded-xl transition-all shadow-md shadow-sky-200/60 active:scale-[0.98]"
+                className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 text-[14px] font-semibold text-white bg-gradient-to-r from-sky-400 to-sky-500 hover:from-sky-500 hover:to-sky-600 rounded-xl transition-[background-color,border-color,box-shadow,transform] shadow-md shadow-sky-200/60 active:scale-[0.98]"
               >
                 Send inquiry <ArrowRight className="w-4 h-4" />
               </button>

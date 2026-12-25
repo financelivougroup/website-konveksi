@@ -10,7 +10,6 @@
 
   [data-sampling-board], [data-production-workspace] > div { padding-inline: .75rem; }
   [data-sampling-board] { gap: .625rem; }
-  [data-sampling-board] h1 { font-size: 1.0625rem; }
   [data-production-workspace] > :first-child { flex-shrink: 0; }
   [data-production-workspace] > :first-child [role="tablist"] {
     flex-wrap: nowrap;
@@ -21,7 +20,6 @@
   [data-production-workspace] > :has(> .production-kanban),
   [data-sampling-board] > section { min-height: 20rem; }
   [data-sampling-board] input, .production-kanban input { height: 2.25rem; font-size: 1rem; }
-  .production-kanban input[data-search-input] { height: 1.75rem; font-size: 0.6875rem; }
 
   [data-slot="dialog-content"]:has(> :is([data-kanban-layout], [data-sampling-detail-layout], [data-sampling-create-layout])) {
     width: 100%;
@@ -63,12 +61,12 @@
   [data-order-actions] [role="alert"] { max-height: 3rem; overflow: auto; }
   /* All seven stages stay reachable without a horizontal swipe. */
   [data-order-toolbar] nav { grid-column: 1 / -1; }
-  [data-order-toolbar] nav > div { flex: 1 1 0; justify-content: center; }
-  [data-order-toolbar] nav > div > div { padding: 0; gap: 0; }
-  [data-order-toolbar] nav button { width: clamp(1.75rem, 9vw, 2.25rem); height: clamp(1.75rem, 9vw, 2.25rem); }
-  [data-order-toolbar] nav span.truncate, [data-order-toolbar] nav span[aria-hidden] { display: none; }
-  [data-order-toolbar] nav > div:has([aria-current]) { flex: 0 0 auto; }
-  [data-order-toolbar] nav [aria-current] + span.truncate { display: block; padding-inline: .375rem; font-size: .75rem; }
+  [data-step-trail] > div { flex: 1 1 0; justify-content: center; }
+  [data-step-trail] > div > div { padding: 0; gap: 0; }
+  [data-step-trail] button, [data-step-trail] [data-step-dot] { width: clamp(1.75rem, 9vw, 2.25rem); height: clamp(1.75rem, 9vw, 2.25rem); }
+  [data-step-trail] span.truncate, [data-step-trail] span[aria-hidden] { display: none; }
+  [data-step-trail] > div:has([aria-current]) { flex: 0 0 auto; }
+  [data-step-trail] [aria-current] + span.truncate { display: block; padding-inline: .375rem; font-size: .75rem; }
   [data-kanban-layout] form > .overflow-y-auto { padding: .625rem; }
   [data-kanban-layout] form section > div { padding-inline: .625rem; }
   :is([data-kanban-layout], [data-sampling-detail-layout], [data-sampling-create-layout]) :is(input, textarea):not([type=file], [type=hidden], table *, [data-compact-input]) { font-size: 1rem; }

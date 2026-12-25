@@ -33,7 +33,7 @@ export function CostingNotice({ onOpen }: { onOpen: () => void }) {
   return <div className="flex justify-center pb-2" aria-live="polite">
     <Button type="button" variant="ghost" size="icon" className="relative" title={label} aria-label={label} onClick={onOpen}>
       <Bell className="size-5" />
-      <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-primary px-1 text-[10px] leading-4 text-primary-foreground">{label.split(' ')[0]}</span>
+      <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-primary px-1 text-[11px] leading-4 text-primary-foreground">{label.split(' ')[0]}</span>
     </Button>
   </div>;
 }

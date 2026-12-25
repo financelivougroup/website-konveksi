@@ -14,6 +14,8 @@ import * as approval from '../src/lib/expenseApproval.ts';
 import * as totals from '../src/lib/expenseTotals.ts';
 import * as expenseLib from '../src/lib/expenseEntries.ts';
 import * as expenseCategories from '../src/lib/expenseCategories.ts';
+import { friendlyError } from '../src/lib/friendlyError.ts';
+import { toOptions } from '../src/components/selectOptions.ts';
 
 interface Element { type: unknown; props: Record<string, unknown> }
 function nodes(node: unknown): Element[] {
@@ -24,7 +26,10 @@ function nodes(node: unknown): Element[] {
 }
 function text(node: unknown): string {
   if (Array.isArray(node)) return node.map(text).join('');
-  if (node && typeof node === 'object' && 'props' in node) return text((node as Element).props.children);
+  if (node && typeof node === 'object' && 'props' in node) {
+    const { type, props } = node as Element;
+    return (type === 'DetailRow' || type === 'FormRow' ? String(props.label) : '') + text(props.children);
+  }
   return typeof node === 'string' || typeof node === 'number' ? String(node) : '';
 }
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -78,7 +83,8 @@ interface Column {
  * juga di-stub karena hook aslinya memanggil React asli yang dispatchernya
  * null di luar renderer.
  */
-function harness(rows: Array<Record<string, unknown>> = [entry], role = 'owner', access = 'full') {
+function harness(rows: Array<Record<string, unknown>> = [entry], role = 'owner', access = 'full', failures: { ledger?: string; approvals?: string } = {}) {
+  const messages: string[] = [];
   const states: unknown[] = [];
   const effects: Array<() => void> = [];
   let cursor = 0;
@@ -110,10 +116,20 @@ function harness(rows: Array<Record<string, unknown>> = [entry], role = 'owner',
       case '@/lib/utils': return { cn, formatCurrency };
       case '@/lib/dateFormat': return { formatDate, formatDateForFilename };
       case '@/lib/tableStyles': return {
-        T_FILL: 'bg-card border border-border rounded-lg flex flex-1 min-h-0 flex-col overflow-hidden',
         T_ROW_BTN: 'w-[19px] h-[19px] rounded-md flex items-center justify-center transition-colors',
-        T_SOFT_BADGE: 'inline-block px-2.5 py-0.5 rounded-md border text-[11px] font-medium leading-none whitespace-nowrap',
+        TABLE_TEMPLATE_EDGE_PAD: 'px-3',
+        TABLE_TEMPLATE_WRAPPER: 'flex min-h-0 flex-1 flex-col',
+        softBadgeClass: (tone: string) => tone,
       };
+      case '@/lib/notify': return {
+        notify: {
+          success: (message: string) => messages.push(message),
+          info: (message: string) => messages.push(message),
+          error: (error: unknown, fallback?: string) => messages.push(friendlyError(error, fallback)),
+        },
+        notifyDeleted: () => messages.push('dihapus'),
+      };
+      case '@/components/selectOptions': return { toOptions };
       case '@/lib/tableQuery': return { applyFilters, applySorts };
       case '@/lib/pagination': return { LOG_PAGE_SIZE, clampPage, paginate };
       case '@/lib/permissions': return permissions;
@@ -133,12 +149,15 @@ function harness(rows: Array<Record<string, unknown>> = [entry], role = 'owner',
       };
       case '@/lib/expenseList': return expenseList;
       case '@/lib/expenseApproval': return approval;
-      case '@/services/expenseApprovals': return { listApprovals: async () => [] };
+      case '@/services/expenseApprovals': return { listApprovals: async () => {
+        if (failures.approvals) throw new Error(failures.approvals);
+        return [];
+      } };
       case '@/lib/expenseEntries': return expenseLib;
-      case '@/lib/expenseCategories': return { pathOf: () => '' };
       case '@/contexts/AuthContext': return { useAuth: () => ({ profile: { role, id: 'self' } }) };
       case '@/components/Table/DataTable': return { DataTable: 'DataTable' };
-      case '@/services/expenseEntries': return { fetchAll: async () => ({ data: rows, error: null }) };
+      case '@/services/expenseEntries': return { fetchAll: async () => failures.ledger
+        ? { data: null, error: new Error(failures.ledger) } : { data: rows, error: null } };
       case '@/services/expenseCategories': return { fetchAll: async () => ({ data: [], error: null }) };
       case '@/services/vendors': return { fetchActive: async () => ({ data: [], error: null }) };
       case '@/services/registerPenjahit': return { fetchAll: async () => ({ data: [], error: null }) };
@@ -159,9 +178,14 @@ function harness(rows: Array<Record<string, unknown>> = [entry], role = 'owner',
     effects.splice(0).forEach(effect => effect());
     return tree;
   };
+  const openList = () => {
+    const tabs = nodes(render()).find(node => node.type === 'PillTabs');
+    assert.ok(tabs, 'pilihan Kanban | List ada');
+    (tabs.props.onChange as (value: string) => void)('table');
+    return render();
+  };
   const columns = (): Column[] => {
-    const tabs = nodes(render()).find(node => node.type === 'Tabs');
-    (tabs!.props.onValueChange as (value: string) => void)('table');
+    openList();
     const table = nodes(render()).find(node => node.type === 'DataTable');
     assert.ok(table, 'DataTable dirender ExpensePage');
     return table.props.columns as Column[];
@@ -177,7 +201,7 @@ function harness(rows: Array<Record<string, unknown>> = [entry], role = 'owner',
     assert.ok(column?.render, `kolom ${key} punya render`);
     return text(column.render(row));
   };
-  return { render, columns, tableProps, renderColumn };
+  return { render, openList, columns, tableProps, renderColumn, messages };
 }
 
 test('Ongkir + Admin nol tampil sebagai rupiah nol, bukan sel kosong', async () => {
@@ -228,8 +252,7 @@ test('inventory receipt tasks show amounts, flow and payment proof', async () =>
   for (const key of ['unitPrice', 'total', 'shippingAdmin', 'discountCashback', 'totalPayment'] as const) {
     assert.equal(h.renderColumn(key, row), formatCurrency(row[key]), key);
   }
-  const flow = h.columns().find(c => c.key === 'flowTransaction')!.render!(row) as Element;
-  assert.equal(flow.props.value, 'Cash');
+  assert.equal(h.renderColumn('flowTransaction', row), 'Cash');
   assert.equal(h.renderColumn('proofPayment', row), 'Bukti bayar');
   assert.match(h.renderColumn('stageLabel', row), /Proses/);
 });
@@ -238,8 +261,13 @@ test('dashboard view-only overrides assigned actions and creation', async () => 
   const h = harness([], 'inventory', 'view');
   h.render();
   await tick();
-  assert.doesNotMatch(text(h.render()), /Create/);
-  assert.match(h.renderColumn('stageLabel', { approval: { stage: 'RECEIVE', creatorId: 'self' } }), /View/);
+  assert.doesNotMatch(text(h.render()), /Buat Pengajuan/);
+  assert.equal(h.renderColumn('stageLabel', { stageLabel: 'Receive', approval: { stage: 'RECEIVE', creatorId: 'self' } }), 'Receive');
+
+  const editor = harness([], 'inventory', 'edit');
+  editor.render();
+  await tick();
+  assert.match(text(editor.render()), /Buat Pengajuan/);
 });
 test('receipt tasks allow financial review and downloads independently of edit permission', async () => {
   const downloads: string[] = [];
@@ -258,6 +286,8 @@ test('receipt tasks allow financial review and downloads independently of edit p
       if (path === '@/lib/utils') return { formatCurrency, cn: (...values: unknown[]) => values.filter(Boolean).join(' ') };
       if (path === '@/lib/expenseTotals') return { computeTotal: (q: number, price: number) => q * price };
       if (path === '@/lib/dateFormat') return { formatDate: (v: string) => v };
+      if (path === '@/lib/friendlyError') return { friendlyError };
+      if (path === '@/lib/tableStyles') return { softBadgeClass: (tone: string) => tone };
       if (path === '@/services/expenseApprovals') return {
         downloadEvidence: (request: { id: string }, kind: string) => downloads.push(`${request.id}:${kind}`),
       };
@@ -273,9 +303,9 @@ test('receipt tasks allow financial review and downloads independently of edit p
   const actions = (stage: string, role: string, creatorId = 'other', canEdit = true) => text(components.ApprovalDetail({
     profile: { ...profile, role }, canEdit, row: { ...row, receiptOnly: false, stage, creatorId },
   }));
-  assert.match(actions('REVIEW', 'owner', 'self'), /Send Back.*Approve/);
-  assert.doesNotMatch(actions('REVIEW', 'owner', 'self', false), /Send Back|Approve/);
-  assert.doesNotMatch(actions('PAYMENT', 'owner'), /Send Back/);
+  assert.match(actions('REVIEW', 'owner', 'self'), /Tolak.*Minta revisi.*Setujui/);
+  assert.doesNotMatch(actions('REVIEW', 'owner', 'self', false), /Tolak|Minta revisi|Setujui/);
+  assert.doesNotMatch(actions('PAYMENT', 'owner'), /Minta revisi/);
   assert.match(actions('FINANCE', 'finance'), /Edit.*Validasi & catat/);
   assert.doesNotMatch(actions('FINANCE', 'owner'), /Edit|Validasi & catat/);
   assert.match(actions('REVISION', 'staff', 'self'), /Edit/);
@@ -288,24 +318,22 @@ test('receipt tasks allow financial review and downloads independently of edit p
     assert.match(body, /Kain.*Kain/);
     assert.match(body, /EXP-2026-0001Toko Kain MakmurMain CategoryMOBILITYSub CategoryDELIVERYTotalRp 104Invoice terlampir/);
     assert.match(body, /26 Sep 2026JSJan Chun Siong/);
-    const fields = nodes(rendered).filter(node => node.type === 'dd').map(node => text(node));
-    const labels = nodes(rendered).filter(node => node.type === 'dt').map(node => text(node));
+    const details = nodes(rendered).filter(node => node.type === 'DetailRow');
     for (const [label, expected] of Object.entries({
       'Payment Type': 'Transfer', 'Flow Transaction': 'REIMBURSEMENT',
       'Nama Barang': 'Kain', Quantity: '2', 'Harga per Item': 'Rp 50', Subtotal: 'Rp 100',
       'Ongkir + Admin': 'Rp 5', 'Discount/Cashback': 'Rp 1', 'Grand Total': 'Rp 104',
-    })) assert.equal(fields[labels.findIndex(key => key.startsWith(label))], expected, label);
-    assert.match(body, /Attachment Invoice.*Invoice · invoice.pdf.*Bukti Pembayaran.*Bukti pembayaran · proof.pdf/);
+    })) assert.equal(text(details.find(node => node.props.label === label)?.props.children), expected, label);
     assert.doesNotMatch(body, /\bNotes\b|\bTahap\b/);
     downloads.length = 0;
-    for (const name of ['Invoice · invoice.pdf', 'Bukti pembayaran · proof.pdf']) {
-      const button = nodes(rendered).find(node => node.type === 'Button' && text(node) === name);
+    for (const name of ['invoice.pdf', 'proof.pdf']) {
+      const button = nodes(rendered).find(node => node.type === 'AttachmentButton' && node.props.name === name);
       if (!button) assert.fail(`Missing download: ${name}`);
       (button.props.onClick as () => void)();
       await tick();
     }
     assert.deepEqual(downloads, ['r:invoice', 'r:payment']);
-    assert.doesNotMatch(body, /Konfirmasi pembayaran|Approve|Validasi & catat/);
+    assert.doesNotMatch(body, /Konfirmasi pembayaran|Setujui|Validasi & catat/);
     assert.equal(body.includes('Konfirmasi penerimaan'), canEdit);
     assert.equal(body.includes('Tolak'), canEdit);
   }
@@ -313,7 +341,7 @@ test('receipt tasks allow financial review and downloads independently of edit p
 test('only the original editor can process a returned request, including their own Owner request', async () => {
   for (const [role, access, creatorId, action] of [
     ['owner', 'full', 'self', 'Proses'], ['staff', 'edit', 'self', 'Proses'],
-    ['finance', 'edit', 'other', 'View'], ['owner', 'full', 'other', 'View'], ['staff', 'view', 'self', 'View'],
+    ['finance', 'edit', 'other', ''], ['owner', 'full', 'other', ''], ['staff', 'view', 'self', ''],
   ]) {
     const h = harness([], role, access);
     h.render();
@@ -389,30 +417,88 @@ test('revision form keeps saved IDs; Finance has no manual payment upload and ca
   }
 });
 
-test('owner dapat mengedit baris hasil approval lewat menu baris; role lain tetap View', async () => {
+const buttons = (tree: unknown) => nodes(tree).filter(node => node.type === 'Button').map(node => text(node).trim());
+
+test('owner dapat mengedit baris hasil approval; role lain hanya melihat', async () => {
   const row = { ...entry, approvalId: 'approval-1' };
-  const owner = harness([], 'owner', 'full');
+  const owner = harness([row], 'owner', 'full');
   owner.render();
   await tick();
-  const ownerActions = owner.tableProps().rowActions as (r: Record<string, unknown>) => unknown;
-  const menu = nodes(ownerActions(row));
-  assert.ok(menu.some(node => node.type === 'DropdownMenuItem' && text(node).trim() === 'View'), 'owner melihat View');
-  const edit = menu.find(node => node.type === 'DropdownMenuItem' && text(node).trim() === 'Edit');
-  assert.ok(edit, 'owner melihat Edit');
-  assert.equal(menu.some(node => node.type === 'DropdownMenuItem' && text(node).trim() === 'Delete'), false, 'Delete tidak tersedia untuk baris approval');
-  (edit!.props.onClick as () => void)();
+  const bar = (owner.tableProps().rowActions as (r: Record<string, unknown>) => unknown)(row);
+  assert.deepEqual(buttons(bar), ['Lihat', 'Duplikat', 'Invoice', 'Edit'], 'Hapus tidak tersedia untuk baris approval');
+  (nodes(bar).find(node => node.type === 'Button' && text(node).trim() === 'Edit')!.props.onClick as () => void)();
   const dialog = nodes(owner.render()).find(node => node.type === 'ExpenseDialog');
-  assert.ok(dialog, 'ExpenseDialog terbuka');
-  assert.deepEqual(dialog!.props.initial, row);
-  assert.notEqual(dialog!.props.readOnly, true);
+  assert.ok(dialog, 'form edit terbuka');
+  assert.deepEqual(dialog.props.entry, row);
 
   for (const role of ['finance', 'inventory', 'staff']) {
-    const other = harness([], role, 'full');
+    const other = harness([row], role, 'full');
     other.render();
     await tick();
-    const actions = other.tableProps().rowActions as (r: Record<string, unknown>) => unknown;
-    const tree = actions(row);
-    assert.equal(nodes(tree).some(node => node.type === 'DropdownMenu'), false, `${role} hanya View`);
-    assert.match(text(tree), /View/);
+    const props = other.tableProps();
+    assert.deepEqual(buttons((props.rowActions as (r: Record<string, unknown>) => unknown)(row)), ['Lihat'], role);
+    (props.onToggleRow as (id: number) => void)(1);
+    assert.equal((other.tableProps().selectedRows as Set<number>).size, 0, `${role} tidak bisa mencentang catatan hasil approval`);
   }
+});
+
+test('klik baris membuka detail baca-saja; tindakannya mengikuti izin', async () => {
+  const detail = (h: ReturnType<typeof harness>) => nodes(h.render()).find(node => node.type === 'ExpenseDetail');
+  for (const [role, access, expected] of [
+    ['owner', 'full', ['Hapus', 'Duplikat', 'Invoice', 'Edit']],
+    ['finance', 'edit', ['Duplikat', 'Invoice', 'Edit']],
+    ['owner', 'view', []],
+  ] as const) {
+    const h = harness([entry], role, access);
+    h.render();
+    await tick();
+    (h.tableProps().onRowClick as (row: Record<string, unknown>) => void)(entry);
+    const opened = detail(h);
+    assert.ok(opened, `${role}/${access}: detail terbuka`);
+    assert.deepEqual(opened.props.entry, entry);
+    assert.deepEqual(buttons(opened.props.actions), expected, `${role}/${access}`);
+    (opened.props.onClose as () => void)();
+    assert.equal(detail(h), undefined, 'detail tertutup');
+  }
+});
+
+test('hapus massal hanya memuat catatan yang bukan hasil approval', async () => {
+  const approved = { ...entry, id: 2, approvalId: 'approval-2' };
+  const h = harness([entry, approved], 'owner', 'full');
+  h.render();
+  await tick();
+  const toggle = h.tableProps().onToggleRow as (id: number) => void;
+  toggle(1);
+  (h.tableProps().onToggleRow as (id: number) => void)(2);
+  const props = h.tableProps();
+  assert.equal((props.selectedRows as Set<number>).size, 2);
+  assert.deepEqual(buttons(props.bulkActions), ['Hapus (1)']);
+  (nodes(props.bulkActions)[0].props.onClick as () => void)();
+  const dialog = nodes(h.render()).find(node => node.type === 'PermanentDeleteDialog')!;
+  assert.equal(dialog.props.open, true);
+  assert.deepEqual(Array.from(dialog.props.ids as string[]), ['1']);
+});
+
+test('selama dimuat tampil kerangka; gagal dimuat menampilkan pesan dan coba lagi, bukan tabel kosong', async () => {
+  const waiting = harness([entry]);
+  assert.ok(nodes(waiting.openList()).some(node => node.type === 'TableSkeleton'));
+  assert.equal(nodes(waiting.render()).some(node => node.type === 'DataTable'), false);
+
+  const broken = harness([entry], 'owner', 'full', { ledger: 'server menolak' });
+  broken.render();
+  await tick();
+  assert.equal(nodes(broken.render()).some(node => node.type === 'LoadError'), false, 'papan tidak bergantung pada catatan');
+  const tree = broken.openList();
+  const error = nodes(tree).find(node => node.type === 'LoadError');
+  assert.ok(error, 'pesan gagal tampil di List');
+  assert.equal(error.props.error, 'server menolak');
+  assert.equal(typeof error.props.onRetry, 'function');
+  assert.equal(nodes(tree).some(node => node.type === 'DataTable'), false);
+
+  const board = harness([entry], 'owner', 'full', { approvals: 'pengajuan gagal' });
+  board.render();
+  await tick();
+  const boardTree = board.render();
+  assert.equal(nodes(boardTree).find(node => node.type === 'LoadError')?.props.error, 'pengajuan gagal');
+  assert.equal(nodes(boardTree).find(node => node.type === 'ExpenseApprovals')?.props.kanban, false);
 });

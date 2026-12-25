@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, Search, Send, Trash2, X } from 'lucide-react';
 
+import { ListSkeleton } from '@/components/ListSkeleton';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -192,10 +193,7 @@ export function DiscussionPanel({ productNote, onClose }: Props) {
       {/* `min-h-0` + `overflow-y-auto`: daftar ini yang bergulir, bukan dialognya. */}
       <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
         {loading ? (
-          <div className="flex items-center gap-2 py-6 text-[12px] text-muted-foreground">
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            Memuat diskusi…
-          </div>
+          <ListSkeleton rows={3} rowClassName="h-14 rounded-lg" />
         ) : visible.length === 0 ? (
           <div className="rounded-lg border border-dashed border-border px-3 py-8 text-center text-[12px] text-muted-foreground">
             {searching

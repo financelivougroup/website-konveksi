@@ -1,9 +1,11 @@
 import { useEffect, useState, type CSSProperties } from 'react';
-import { MobilePageTitle } from '@/components/Layout/MobilePageTitle';
-import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
-import { Check, LockKeyhole, MoreVertical, Plus, Search, ShieldCheck, Trash2 } from 'lucide-react';
+import { AccountDialog, type AccountTarget } from '@/components/Control/AccountDialog';
+import { PageHeader } from '@/components/Layout/PageHeader';
+import { LoadError } from '@/components/LoadError';
+import { Check, KeyRound, LockKeyhole, MoreVertical, Plus, Search, ShieldCheck, Trash2, UserCog } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Command, CommandInput, CommandItem, CommandList, CommandEmpty } from '@/components/ui/command';
@@ -11,9 +13,11 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Toggle } from '@/components/ui/toggle';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { notify } from '@/lib/notify';
 import { cn } from '@/lib/utils';
 import { sidebarModules } from '@/data/navigation';
 import { effectiveRules, type AccessLevel, type Rules } from '@/lib/dashboardAccess';
@@ -23,8 +27,8 @@ const modules = sidebarModules.filter(group => group.id !== 'sistem');
 const entries = modules.flatMap(group => group.items);
 const choices = ['full', 'edit', 'view', 'none'] as const;
 const pillChoices = ['none', 'view', 'edit'] as const;
-const labels = { full: 'Full Access', edit: 'Can Edit', view: 'View Only', none: 'No Access' };
-const shortLabels = { none: 'Hide', view: 'View', edit: 'Edit' };
+/** Satu istilah per tingkat, dipakai di tabel, dialog, dan keterangan tombol. */
+const labels = { full: 'Full Access', edit: 'Edit', view: 'View', none: 'Hide' };
 const descriptions = {
   full: 'Semua tindakan yang diizinkan peran dasar.',
   edit: 'Tambah dan ubah sesuai peran, tanpa hapus.',
@@ -53,15 +57,29 @@ function draftFor(config: AccessConfig, id: string): RoleDraft {
 
 export function DashboardAccessPage() {
   const [data, setData] = useState<AccessConfig>();
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let active = true;
-    readAccess().then(result => { if (active) setData(result); }).catch(() => { if (active) setError(true); });
+    readAccess().then(result => { if (active) setData(result); }).catch((failure: unknown) => { if (active) setError(failure ?? true); });
     return () => { active = false; };
-  }, []);
-  if (error) return <div role="alert" className="space-y-3 p-6 text-sm"><p>Gagal memuat pengaturan akses.</p><Button onClick={() => location.reload()}>Muat ulang</Button></div>;
-  if (!data) return <p role="status" className="p-6 text-sm">Memuat pengaturan akses…</p>;
-  return <RoleEditor initial={data} />;
+  }, [attempt]);
+  if (data) return <RoleEditor initial={data} />;
+  return <section className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-white">
+    <PageHeader title="Atur Akses" className="px-3 pt-3" />
+    {error ? <LoadError error={error} onRetry={() => { setError(null); setAttempt(value => value + 1); }} /> : <AccessSkeleton />}
+  </section>;
+}
+
+const frame = 'mx-auto flex min-h-0 w-full min-w-0 max-w-[clamp(1100px,80%,1460px)] flex-1 flex-col';
+
+function AccessSkeleton() {
+  return <div role="status" aria-busy="true" className={cn(frame, 'gap-5 px-3 pt-2')}>
+    <span className="sr-only">Memuat pengaturan akses</span>
+    <Skeleton className="h-8 w-40" />
+    <Skeleton className="-mt-2 h-[58px] w-full rounded-[18px]" />
+    {[8, 5, 2].map(rows => <Skeleton key={rows} className="w-full rounded-[18px]" style={{ height: rows * 36 }} />)}
+  </div>;
 }
 
 function RoleEditor({ initial }: { initial: AccessConfig }) {
@@ -69,9 +87,26 @@ function RoleEditor({ initial }: { initial: AccessConfig }) {
   const [view, setView] = useState<RoleView>('role');
   const [drafts, setDrafts] = useState<Record<string, RoleDraft>>({});
   const [dialogKey, setDialogKey] = useState<string | null>(null);
+  /** Isi draf saat dialog dibuka. Batal, ✕, dan Esc mengembalikannya. */
+  const [opened, setOpened] = useState<RoleDraft | undefined>();
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
   const [staffSearch, setStaffSearch] = useState('');
+  const [account, setAccount] = useState<AccountTarget | null>(null);
+  async function accountSaved(id: string) {
+    const created = account === 'new';
+    setAccount(null);
+    notify.success(created ? 'Akun dibuat.' : 'Password diganti.');
+    if (!created) return;
+    setStaffSearch('');
+    setBusy(true);
+    try {
+      const fresh = await readAccess();
+      if (!fresh.users.some(u => u.id === id)) throw new Error();
+      setData(fresh);
+    } catch {
+      notify.info('Daftar belum diperbarui. Muat ulang halaman.');
+    } finally { setBusy(false); }
+  }
 
   const bases = data.roles.filter(r => r.system);
   const orderedRoles: Role[] = [
@@ -93,7 +128,6 @@ function RoleEditor({ initial }: { initial: AccessConfig }) {
 
   function updateDraft(key: string, patch: Partial<RoleDraft>) {
     setDrafts(prev => ({ ...prev, [key]: { ...(prev[key] ?? draftFor(data, key)), ...patch } }));
-    setMessage('');
   }
 
   function roleInfo(role: Role) {
@@ -128,20 +162,30 @@ function RoleEditor({ initial }: { initial: AccessConfig }) {
     updateDraft(role.id, { rules });
   }
 
+  function openRole(key: string) {
+    setOpened(drafts[key]);
+    setDialogKey(key);
+  }
+
   function openCreate() {
-    setDrafts(prev => prev.new ? prev : { ...prev, new: draftFor(data, 'new') });
+    setOpened(undefined);
+    setDrafts(prev => ({ ...prev, new: draftFor(data, 'new') }));
     setDialogKey('new');
   }
 
+  /** Hanya perubahan di dalam dialog yang dibatalkan; centang di tabel tetap. */
   function cancelRole(key: string) {
-    setDrafts(prev => { const next = { ...prev }; delete next[key]; return next; });
-    setMessage('');
+    if (busy) return;
+    setDrafts(prev => {
+      const next = { ...prev };
+      if (opened) next[key] = opened; else delete next[key];
+      return next;
+    });
     setDialogKey(null);
   }
 
   function cancelAll() {
     setDrafts({});
-    setMessage('');
     setDialogKey(null);
   }
 
@@ -150,7 +194,6 @@ function RoleEditor({ initial }: { initial: AccessConfig }) {
     const keys = Object.keys(drafts).filter(key => isDirty(key, drafts[key]));
     if (!keys.length) return false;
     setBusy(true);
-    setMessage('');
     let fresh = data;
     const remaining: Record<string, RoleDraft> = { ...drafts };
     let ok = true;
@@ -162,7 +205,7 @@ function RoleEditor({ initial }: { initial: AccessConfig }) {
           fresh = result.fresh;
           delete remaining[key];
         } catch (e) {
-          setMessage(e instanceof Error ? e.message : 'Gagal menyimpan. Muat ulang untuk memeriksa.');
+          notify.error(e, 'Akses gagal disimpan. Muat ulang untuk memeriksa.');
           ok = false;
           break;
         }
@@ -172,7 +215,7 @@ function RoleEditor({ initial }: { initial: AccessConfig }) {
       setDrafts(ok ? {} : remaining);
       setBusy(false);
     }
-    if (ok) setMessage('Akses tersimpan.');
+    if (ok) notify.success('Akses tersimpan.');
     return ok;
   }
 
@@ -190,29 +233,22 @@ function RoleEditor({ initial }: { initial: AccessConfig }) {
   const saveable = dirtyKeys.every(key => getDraft(key).name.trim());
 
   return <section className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-white text-slate-900">
-    <div className="mx-auto flex h-full min-h-0 w-full min-w-0 max-w-[clamp(1100px,80%,1460px)] flex-1 flex-col">
-      <div className="flex shrink-0 items-center justify-between gap-2 px-[10px] pt-[10px]">
-        <h1 className="text-sm font-semibold md:hidden"><MobilePageTitle>Atur Akses</MobilePageTitle></h1>
+    <PageHeader title="Atur Akses" className="px-3 pt-3" />
+    <div className={frame}>
+      <div className="flex shrink-0 items-center justify-between gap-2 px-3 pt-2">
         <Tabs value={view} onValueChange={value => setView(value as RoleView)}>
-          <TabsList className="h-[37px] rounded-full border border-slate-200 bg-slate-100 p-[2px]">
-            <TabsTrigger value="staff" className="h-[31px] rounded-full px-3 text-[12px] font-medium text-slate-500 data-[state=active]:bg-white data-[state=active]:text-slate-900 data-[state=active]:shadow-sm">
-              Staff <span className="ml-1 text-[10px] text-slate-400">{data.users.length}</span>
-            </TabsTrigger>
-            <TabsTrigger value="role" className="h-[31px] rounded-full px-3 text-[12px] font-medium text-slate-500 data-[state=active]:bg-white data-[state=active]:text-slate-900 data-[state=active]:shadow-sm">
-              Role <span className="ml-1 text-[10px] text-slate-400">{orderedRoles.length}</span>
-            </TabsTrigger>
+          <TabsList aria-label="Atur Akses">
+            <TabsTrigger value="staff">Staff <span className="tabular-nums text-muted-foreground">{data.users.length}</span></TabsTrigger>
+            <TabsTrigger value="role">Role <span className="tabular-nums text-muted-foreground">{orderedRoles.length}</span></TabsTrigger>
           </TabsList>
         </Tabs>
-        <div className="flex items-center gap-1">
-          <ActivityLogButton className="size-8" />
-          <Button type="button" variant="outline" size="icon" aria-label="Tambah peran" title="Tambah peran"
-            className="size-8 rounded-full border-slate-200 bg-white p-0 shadow-none" onClick={openCreate}>
-            <Plus className="size-4" />
-          </Button>
-        </div>
+        <Button type="button" variant="outline" size="icon" aria-label="Tambah peran" title="Tambah peran"
+          className="size-8 rounded-full border-slate-200 bg-white p-0 shadow-none pointer-coarse:size-10" onClick={openCreate}>
+          <Plus className="size-4" />
+        </Button>
       </div>
 
-      {view === 'role' ? <div className="min-h-0 flex-1 overflow-auto px-[10px] pb-[10px] pt-3">
+      {view === 'role' ? <div className="min-h-0 flex-1 overflow-auto px-3 pb-3 pt-3">
         <div style={{ minWidth }}>
           <div className="sticky top-0 z-20 grid h-[58px] items-stretch overflow-clip rounded-[18px] border border-slate-200 bg-white shadow-sm" style={gridStyle}>
             <div className="sticky left-0 z-30 flex items-center rounded-l-[18px] bg-white px-3 text-[11px] font-medium text-slate-500">Akses</div>
@@ -223,10 +259,10 @@ function RoleEditor({ initial }: { initial: AccessConfig }) {
                 <span className="size-[9px] shrink-0 rounded-full" style={{ backgroundColor: colorOf(role.id) }} aria-hidden="true" />
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-[12px] font-medium leading-4 text-slate-900">{roleLabel(role)}</div>
-                  <div className="text-[10px] leading-3 text-slate-400">{count} staff</div>
+                  <div className="text-[11px] leading-3 text-muted-foreground">{count} staff</div>
                 </div>
                 <Button type="button" variant="ghost" size="icon" aria-label={`Detail peran ${roleLabel(role)}`} title="Detail peran"
-                  className="size-6 shrink-0 text-slate-400 hover:text-slate-700" onClick={() => setDialogKey(role.id)}>
+                  className="size-6 shrink-0 text-muted-foreground hover:text-slate-700 pointer-coarse:after:-inset-2" onClick={() => openRole(role.id)}>
                   <MoreVertical className="size-3.5" />
                 </Button>
               </div>;
@@ -236,7 +272,7 @@ function RoleEditor({ initial }: { initial: AccessConfig }) {
           {modules.map(group => <section key={group.id} className="mt-5">
             <h2 className="mb-2 px-1 text-[11px] font-medium text-slate-500">{group.label}</h2>
             <div className="overflow-clip rounded-[18px] border border-slate-200 bg-white">
-              {group.items.map(item => <div key={item.id} data-module={item.id} className="grid h-9 items-stretch border-b border-slate-100 last:border-b-0" style={gridStyle}>
+              {group.items.map(item => <div key={item.id} data-module={item.id} className="grid h-9 items-stretch border-b border-slate-100 last:border-b-0 pointer-coarse:h-12" style={gridStyle}>
                 <div className="sticky left-0 z-10 flex items-center bg-white px-3 text-[12px] font-medium text-slate-700">{item.label}</div>
                 {orderedRoles.map(role => {
                   const { inherited, effective } = roleInfo(role);
@@ -245,7 +281,7 @@ function RoleEditor({ initial }: { initial: AccessConfig }) {
                   const available: AccessLevel[] = data.levels?.[item.id] ?? [...choices];
                   return <div key={role.id} data-role={role.id} className="flex items-center justify-center border-l border-slate-100 px-[7px]">
                     <div role="group" aria-label={`Akses ${item.label} untuk ${roleLabel(role)}`}
-                      className="grid h-5 w-full grid-cols-3 rounded-full bg-slate-100 p-[1.5px] ring-1 ring-inset ring-slate-200">
+                      className="grid h-5 w-full grid-cols-3 rounded-full bg-slate-100 pointer-coarse:h-10 p-[1.5px] ring-1 ring-inset ring-slate-200">
                       {pillChoices.map(choice => {
                         const pressed = choice === 'edit' ? (level === 'edit' || level === 'full') : level === choice;
                         const enabled = canSetCell(role, inherited, item.id, choice);
@@ -253,18 +289,18 @@ function RoleEditor({ initial }: { initial: AccessConfig }) {
                         return <Toggle key={choice} pressed={pressed} disabled={!enabled}
                           onPressedChange={() => setCell(role, item.id, choice)}
                           data-level={choice} aria-pressed={pressed}
-                          aria-label={`${shortLabels[choice]} · ${item.label} · ${roleLabel(role)}${choice === 'edit' && full ? ' · Full Access' : ''}`}
-                          title={choice === 'edit' && full ? 'Full Access — termasuk hapus' : unavailable ? 'Tidak tersedia untuk modul ini.' : shortLabels[choice]}
-                          className={cn('relative h-[17px] min-w-0 w-full gap-0 rounded-full px-0 text-[10px] font-medium leading-none hover:bg-white/80 [&_svg]:size-2',
+                          aria-label={`${labels[choice]} · ${item.label} · ${roleLabel(role)}${choice === 'edit' && full ? ' · Full Access' : ''}`}
+                          title={choice === 'edit' && full ? 'Full Access — termasuk hapus' : unavailable ? 'Tidak tersedia untuk modul ini' : labels[choice]}
+                          className={cn('relative h-[17px] pointer-coarse:h-[37px] min-w-0 w-full gap-0 rounded-full px-0 text-[11px] font-medium leading-none hover:bg-white/80 [&_svg]:size-2',
                             pressed
                               ? choice === 'none'
                                 ? 'data-[state=on]:bg-[#585b62] data-[state=on]:text-white data-[state=on]:hover:bg-[#585b62]'
                                 : choice === 'view'
                                   ? 'data-[state=on]:bg-[#3478f6] data-[state=on]:text-white data-[state=on]:hover:bg-[#3478f6]'
                                   : 'data-[state=on]:bg-[#21a55b] data-[state=on]:text-white data-[state=on]:hover:bg-[#21a55b]'
-                              : 'text-slate-500 disabled:opacity-50')}>
+                              : 'text-slate-600 disabled:opacity-50')}>
                           {choice === 'edit' && full && <ShieldCheck aria-hidden="true" className="absolute left-1 top-1/2 -translate-y-1/2" />}
-                          {shortLabels[choice]}
+                          {labels[choice]}
                         </Toggle>;
                       })}
                     </div>
@@ -274,60 +310,80 @@ function RoleEditor({ initial }: { initial: AccessConfig }) {
             </div>
           </section>)}
         </div>
-      </div> : <div className="min-h-0 flex-1 overflow-y-auto px-[10px] pb-[10px] pt-3">
+      </div> : <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3 pt-3">
         <div className="overflow-clip rounded-[18px] border border-slate-200 bg-white">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-3 py-2.5">
-            <h2 className="text-[12px] font-medium text-slate-700">Staff ({visibleStaff.length})</h2>
+            <div className="flex items-center gap-3">
+              <h2 className="text-[12px] font-medium text-slate-700">Staff ({visibleStaff.length})</h2>
+              <Button type="button" size="sm" disabled={busy || dirtyKeys.length > 0} title={dirtyKeys.length > 0 ? 'Simpan atau batalkan perubahan akses dulu' : undefined}
+                onClick={() => setAccount('new')}><Plus className="size-3.5" />Buat Akun</Button>
+            </div>
+            {account && <AccountDialog target={account} close={() => setAccount(null)} saved={accountSaved} />}
             <div className="relative w-full sm:w-64">
-              <Search className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-slate-400" />
-              <Input aria-label="Cari staff" placeholder="Cari nama, username, atau departemen" value={staffSearch}
-                onChange={e => setStaffSearch(e.target.value)} className="h-8 pl-8 text-[12px] shadow-none" />
+              <Search className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Input aria-label="Cari staff" placeholder="Cari nama atau departemen" value={staffSearch}
+                onChange={e => setStaffSearch(e.target.value)} className="h-8 pl-8 text-[12px] shadow-none md:text-[12px]" />
             </div>
           </div>
           <Table aria-label="Daftar staff" className="table-fixed text-[12px]">
             <TableHeader><TableRow className="hover:bg-transparent">
-              <TableHead className="h-8 w-[48%] pl-3 text-[11px] font-normal">Staff</TableHead>
-              <TableHead className="h-8 w-[24%] text-[11px] font-normal">Departemen</TableHead>
-              <TableHead className="h-8 w-[28%] text-[11px] font-normal">Peran</TableHead>
+              <TableHead className="h-8 w-[44%] pl-3 text-[11px] font-normal max-sm:w-auto">Staff</TableHead>
+              <TableHead className="h-8 w-[24%] text-[11px] font-normal max-sm:hidden">Departemen</TableHead>
+              <TableHead className="h-8 text-[11px] font-normal max-sm:w-[104px]">Peran</TableHead>
+              <TableHead className="h-8 w-12 p-0"><span className="sr-only">Aksi</span></TableHead>
             </TableRow></TableHeader>
             <TableBody>
               {visibleStaff.map(u => {
                 const role = roleForUser(u);
                 return <TableRow key={u.id} className="h-9 border-b border-slate-100 last:border-b-0">
                   <TableCell className="py-1 pl-3"><div className="flex items-center gap-2">
-                    <Avatar className="size-6"><AvatarFallback className="bg-blue-50 text-[9px] font-medium text-blue-700">{(u.name || u.username).trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase()}</AvatarFallback></Avatar>
-                    <span title={u.username} className="truncate">{u.name || u.username}</span>
+                    <Avatar className="size-6"><AvatarFallback className="bg-blue-50 text-[11px] font-medium text-blue-700">{(u.name || u.username).trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase()}</AvatarFallback></Avatar>
+                    <span title={u.username} className="min-w-0">
+                      <span className="block truncate">{u.name || u.username}</span>
+                      {/* Di HP departemen ikut nama supaya kolom Peran muat utuh. */}
+                      {u.department && <span className="block truncate text-[11px] leading-4 text-slate-500 sm:hidden">{u.department}</span>}
+                    </span>
                   </div></TableCell>
-                  <TableCell className="truncate py-1 text-slate-500">{u.department || '—'}</TableCell>
+                  <TableCell className="truncate py-1 text-slate-500 max-sm:hidden">{u.department || '—'}</TableCell>
                   <TableCell className="py-1 pr-2">
-                    {role ? <Button type="button" variant="ghost" size="sm" className="h-7 w-full justify-start gap-2 px-1.5 text-[12px] font-normal text-slate-700"
-                      aria-label={`Atur peran ${u.name || u.username} · ${roleLabel(role)}`} onClick={() => setDialogKey(role.id)}>
+                    {role ? <span className="flex min-w-0 items-center gap-2">
                       <span className="size-[9px] shrink-0 rounded-full" style={{ backgroundColor: colorOf(role.id) }} aria-hidden="true" />
                       <span className="truncate">{roleLabel(role)}</span>
-                      <MoreVertical className="ml-auto size-3.5 text-slate-400" />
-                    </Button> : <span className="text-slate-400">—</span>}
+                    </span> : <span className="text-muted-foreground">—</span>}
+                  </TableCell>
+                  <TableCell className="p-0 pr-1.5 text-right">
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button type="button" variant="ghost" size="icon" disabled={busy} aria-label={`Aksi untuk ${u.name || u.username}`} title="Aksi"
+                          className="size-7 text-muted-foreground hover:text-foreground pointer-coarse:after:-inset-2"><MoreVertical className="size-4" /></Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        {role && <DropdownMenuItem onSelect={() => openRole(role.id)}><UserCog />Atur peran</DropdownMenuItem>}
+                        {u.base !== 'owner' && <DropdownMenuItem onSelect={() => setAccount(u)}><KeyRound />Reset Password</DropdownMenuItem>}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
                   </TableCell>
                 </TableRow>;
               })}
-              {!visibleStaff.length && <TableRow><TableCell colSpan={3} className="py-8 text-center text-[12px] text-slate-400">{staffQuery ? 'Tidak ada hasil.' : 'Belum ada staff.'}</TableCell></TableRow>}
+              {!visibleStaff.length && <TableRow><TableCell colSpan={4} className="py-8 text-center text-[12px] text-muted-foreground">{staffQuery ? 'Tidak ada yang cocok' : 'Belum ada staff'}</TableCell></TableRow>}
             </TableBody>
           </Table>
         </div>
       </div>}
 
-      <footer className="flex shrink-0 items-center justify-end gap-2 px-[10px] pb-[10px] pt-2">
-        <span className="mr-auto text-[11px] text-slate-500" role="status">{message || (dirtyKeys.length ? 'Perubahan belum disimpan' : '')}</span>
-        <Button variant="outline" className="h-8 text-xs" disabled={busy || !dirtyKeys.length} onClick={cancelAll}>Batal</Button>
-        <Button className="h-8 bg-blue-600 text-xs text-white hover:bg-blue-700" disabled={busy || !dirtyKeys.length || !saveable} onClick={saveAll}>
+      <footer className="flex shrink-0 items-center justify-end gap-2 px-3 pb-3 pt-2">
+        <span className="mr-auto text-[12px] text-muted-foreground" role="status">{dirtyKeys.length ? 'Perubahan belum disimpan' : ''}</span>
+        <Button size="sm" variant="outline" disabled={busy || !dirtyKeys.length} onClick={cancelAll}>Batal</Button>
+        <Button size="sm" disabled={busy || !dirtyKeys.length || !saveable} onClick={saveAll}>
           <Check />{busy ? 'Menyimpan…' : 'Simpan'}
         </Button>
       </footer>
     </div>
 
     {dialogKey && dialogDraft && <RoleDetailsDialog key={dialogKey} role={dialogRole} draftKey={dialogKey} draft={dialogDraft}
-      data={data} bases={bases} color={dialogRole ? colorOf(dialogRole.id) : '#94a3b8'} busy={busy} message={message}
+      data={data} bases={bases} color={dialogRole ? colorOf(dialogRole.id) : '#94a3b8'} busy={busy}
       dirty={isDirty(dialogKey, dialogDraft)} staffCount={dialogRole ? roleMembers(dialogRole, dialogDraft).length : 0}
-      onChange={patch => updateDraft(dialogKey, patch)} onClose={() => setDialogKey(null)}
+      onChange={patch => updateDraft(dialogKey, patch)} onSaved={() => setDialogKey(null)}
       onCancel={() => cancelRole(dialogKey)} onSave={saveAll} />}
   </section>;
 }
@@ -340,16 +396,15 @@ interface RoleDetailsProps {
   bases: Role[];
   color: string;
   busy: boolean;
-  message: string;
   dirty: boolean;
   staffCount: number;
   onChange: (patch: Partial<RoleDraft>) => void;
-  onClose: () => void;
+  onSaved: () => void;
   onCancel: () => void;
   onSave: () => Promise<boolean>;
 }
 
-function RoleDetailsDialog({ role, draftKey, draft, data, bases, color, busy, message, dirty, staffCount, onChange, onClose, onCancel, onSave }: RoleDetailsProps) {
+function RoleDetailsDialog({ role, draftKey, draft, data, bases, color, busy, dirty, staffCount, onChange, onSaved, onCancel, onSave }: RoleDetailsProps) {
   const [tab, setTab] = useState('modules');
   const [current, setCurrent] = useState(() => entries.find(e => e.id === 'sampling')?.id ?? entries[0]?.id ?? '');
   const [query, setQuery] = useState('');
@@ -381,15 +436,13 @@ function RoleDetailsDialog({ role, draftKey, draft, data, bases, color, busy, me
     onChange({ rules });
   }
 
-  const tabStyle = 'h-9 rounded-none border-b-2 border-transparent px-0 py-0 text-[12px] font-normal text-slate-600 data-[state=active]:border-blue-600 data-[state=active]:bg-transparent data-[state=active]:text-blue-600 data-[state=active]:shadow-none';
-
-  return <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
+  return <Dialog open onOpenChange={open => { if (!open) onCancel(); }}>
     <DialogContent className="max-w-3xl gap-0 overflow-hidden p-0" showCloseButton>
       <DialogHeader className="gap-1 border-b border-slate-100 px-5 py-4 pr-12">
-        <DialogTitle className="flex items-center gap-2 text-[14px] font-semibold text-slate-900">
+        <DialogTitle className="flex items-center gap-2">
           <span className="size-[9px] shrink-0 rounded-full" style={{ backgroundColor: color }} aria-hidden="true" />
           <span className="truncate">{title}</span>
-          <span className="text-[11px] font-normal text-slate-400">{staffCount} staff</span>
+          <span className="text-[11px] font-normal text-muted-foreground">{staffCount} staff</span>
         </DialogTitle>
         <DialogDescription className="text-[11px] text-slate-500">
           {owner ? 'Owner terkunci — semua akses penuh.' : system ? 'Peran sistem — anggota mengikuti akun sistem.' : builtin ? `Peran bawaan · basis ${base?.name ?? draft.base}` : 'Atur nama, akses modul, dan anggota peran.'}
@@ -407,9 +460,9 @@ function RoleDetailsDialog({ role, draftKey, draft, data, bases, color, busy, me
           </Select>
         </div>}
         <Tabs value={tab} onValueChange={setTab}>
-          <TabsList className="h-9 justify-start gap-7 rounded-none bg-transparent p-0">
-            <TabsTrigger value="modules" className={tabStyle}>Modul</TabsTrigger>
-            <TabsTrigger value="users" className={tabStyle}>Pengguna ({members.length})</TabsTrigger>
+          <TabsList aria-label="Detail peran">
+            <TabsTrigger value="modules">Modul</TabsTrigger>
+            <TabsTrigger value="users">Pengguna <span className="tabular-nums text-muted-foreground">{members.length}</span></TabsTrigger>
           </TabsList>
         </Tabs>
 
@@ -421,14 +474,14 @@ function RoleDetailsDialog({ role, draftKey, draft, data, bases, color, busy, me
               return items.length > 0 && <div key={group.id}><h3 className="px-2 py-1.5 text-[11px] font-semibold text-slate-500">{group.label}</h3>
                 {items.map(e => <Button key={e.id} type="button" variant={current === e.id ? 'secondary' : 'ghost'} aria-pressed={current === e.id}
                   className="h-8 w-full justify-between px-2 text-[12px] font-normal" onClick={() => setCurrent(e.id)}><span className="truncate">{e.label}</span>
-                  <span className="text-[11px] font-normal text-slate-400">{summary(effective[e.id])}</span></Button>)}
+                  <span className="text-[11px] font-normal text-muted-foreground">{summary(effective[e.id])}</span></Button>)}
               </div>;
             })}
           </div>
           <div className="rounded-xl border border-slate-200">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-2.5">
               <h3 className="text-[12px] font-semibold text-slate-900">{item?.label}</h3>
-              <span className="text-[11px] text-slate-400">{owner ? 'Owner · terkunci' : `Batas ${base?.name}: ${summary(ceiling)}`}</span>
+              <span className="text-[11px] text-muted-foreground">{owner ? 'Owner · terkunci' : `Batas ${base?.name}: ${summary(ceiling)}`}</span>
             </div>
             <RadioGroup className="gap-1 p-2" aria-label={`Akses ${item?.label}`} value={selectedLevel} onValueChange={setLevel}>
               {choices.map(level => {
@@ -437,7 +490,7 @@ function RoleDetailsDialog({ role, draftKey, draft, data, bases, color, busy, me
                   <RadioGroupItem aria-label={labels[level]} value={level} disabled={!enabled} />
                   <span className="grid gap-0.5">
                     <span className="font-medium">{labels[level]}</span>
-                    <span className="text-[11px] leading-4 text-slate-400">{!available.includes(level) ? 'Tidak tersedia untuk modul ini.' : descriptions[level]}</span>
+                    <span className="text-[11px] leading-4 text-muted-foreground">{!available.includes(level) ? 'Tidak tersedia untuk modul ini.' : descriptions[level]}</span>
                   </span>
                 </Label>;
               })}
@@ -447,7 +500,7 @@ function RoleDetailsDialog({ role, draftKey, draft, data, bases, color, busy, me
           <div className="flex flex-wrap items-center justify-between gap-3 pb-2">
             <h3 className="text-[12px] font-medium text-slate-700">Anggota ({members.length})</h3>
             {system ? <div className="relative w-full sm:w-64">
-              <Search className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-slate-400" />
+              <Search className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input aria-label="Cari pengguna" placeholder="Cari pengguna" value={search} onChange={e => setSearch(e.target.value)} className="h-8 pl-8 text-xs shadow-none" />
             </div> : <Popover open={adding} onOpenChange={setAdding}>
               <PopoverTrigger asChild><Button type="button" disabled={busy} variant="outline" className="h-8 w-full justify-start gap-2 px-2.5 text-xs font-normal text-slate-500 shadow-none sm:w-64"><Search />Cari dan tambahkan pengguna</Button></PopoverTrigger>
@@ -463,7 +516,7 @@ function RoleDetailsDialog({ role, draftKey, draft, data, bases, color, busy, me
                         onChange({ members: [...draft.members, u.id] }); setAdding(false); setSearch('');
                       }}>
                         <span className="min-w-0 truncate">{u.name || u.username}</span>
-                        <span className="ml-auto text-slate-400">{assigned ? assigned.name : <Plus className="size-4" />}</span>
+                        <span className="ml-auto text-muted-foreground">{assigned ? assigned.name : <Plus className="size-4" />}</span>
                       </CommandItem>;
                     })}
                   </CommandList>
@@ -481,15 +534,15 @@ function RoleDetailsDialog({ role, draftKey, draft, data, bases, color, busy, me
               <TableBody>
                 {visible.map(u => <TableRow key={u.id} className="h-10 border-b border-slate-100 last:border-b-0">
                   <TableCell className="py-1.5 pl-3"><div className="flex items-center gap-2.5">
-                    <Avatar className="size-7"><AvatarFallback className="bg-blue-50 text-[10px] font-medium text-blue-700">{(u.name || u.username).trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase()}</AvatarFallback></Avatar>
+                    <Avatar className="size-7"><AvatarFallback className="bg-blue-50 text-[11px] font-medium text-blue-700">{(u.name || u.username).trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase()}</AvatarFallback></Avatar>
                     <span title={u.username} className="truncate">{u.name || u.username}</span>
                   </div></TableCell>
                   <TableCell className="break-words py-1.5 text-slate-500">{u.department || '—'}</TableCell>
-                  <TableCell className="p-0 text-right">{system ? <LockKeyhole className="ml-auto mr-2 size-3.5 text-slate-400" aria-label="Mengikuti akun sistem" /> :
+                  <TableCell className="p-0 text-right">{system ? <LockKeyhole className="ml-auto mr-2 size-3.5 text-muted-foreground" aria-label="Mengikuti akun sistem" /> :
                     <Button type="button" variant="ghost" size="icon" className="size-8 text-slate-500 hover:text-red-600" disabled={busy} aria-label={`Lepaskan ${u.name} dari ${title}`} onClick={() => onChange({ members: draft.members.filter(id => id !== u.id) })}><Trash2 /></Button>}
                   </TableCell>
                 </TableRow>)}
-                {!visible.length && <TableRow><TableCell colSpan={3} className="py-8 text-center text-xs text-slate-400">{search ? 'Tidak ada hasil.' : 'Belum ada anggota.'}</TableCell></TableRow>}
+                {!visible.length && <TableRow><TableCell colSpan={3} className="py-8 text-center text-xs text-muted-foreground">{search ? 'Tidak ada hasil.' : 'Belum ada anggota.'}</TableCell></TableRow>}
               </TableBody>
             </Table>
           </div>
@@ -497,10 +550,10 @@ function RoleDetailsDialog({ role, draftKey, draft, data, bases, color, busy, me
       </div>
 
       <DialogFooter className="items-center gap-2 border-t border-slate-100 px-5 py-3">
-        <span className="mr-auto text-[11px] text-slate-500" role="status">{message || (dirty ? 'Perubahan belum disimpan' : '')}</span>
-        <Button type="button" variant="outline" className="h-8 text-xs" onClick={onCancel}>Batal</Button>
-        <Button type="button" className="h-8 bg-blue-600 text-xs text-white hover:bg-blue-700" disabled={busy || owner || !dirty || !draft.name.trim()}
-          onClick={async () => { if (await onSave()) onClose(); }}><Check />{busy ? 'Menyimpan…' : 'Simpan'}</Button>
+        <span className="mr-auto text-[12px] text-muted-foreground" role="status">{dirty && draft.id ? 'Perubahan belum disimpan' : ''}</span>
+        <Button type="button" size="sm" variant="outline" disabled={busy} onClick={onCancel}>Batal</Button>
+        <Button type="button" size="sm" disabled={busy || owner || !dirty || !draft.name.trim()}
+          onClick={async () => { if (await onSave()) onSaved(); }}><Check />{busy ? 'Menyimpan…' : 'Simpan'}</Button>
       </DialogFooter>
     </DialogContent>
   </Dialog>;

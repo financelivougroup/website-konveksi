@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 import { productIdFromClientCode } from '../src/lib/clientProductionCodes.ts';
+import { isSameDesign, sampleForPdff, sampleMismatch } from '../src/lib/designLinks.ts';
 
 function harness() {
   const source = readFileSync(new URL('../src/components/OrderEntry/OrderEntryDialog.tsx', import.meta.url), 'utf8');
@@ -33,6 +34,7 @@ function harness() {
     setSampleLoading: () => {},
     setSourcingError: () => {}, form: { getValues: () => '', setValue: (...args: unknown[]) => changes.push(args) },
     galleryProducts: [], setGalleryClientFilter: () => {}, productIdFromClientCode,
+    designLinks: [], isSameDesign, sampleForPdff, sampleMismatch,
   });
   const joined = 'let sourcingRowSequence = 0;\n' + methods.join('\n');
   vm.runInContext(ts.transpileModule(joined, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, context);
@@ -62,7 +64,7 @@ test('client-scoped pages retain eligible confirmed samples, paginate, and auto-
 test('reopened Request preloads BOM names with inherited quantity and blank supplier', () => {
   const h = harness();
   h.context.isNewOrder = false;
-  h.context.form.getValues = () => 'Shirt';
+  h.context.form.getValues = (name: string) => name === 'product' ? 'Shirt' : '';
   h.context.samples = [completed];
   h.context.chooseSample('sample');
   assert.equal(h.context.sampleSelection.requestId, 'sample');
@@ -121,15 +123,15 @@ test('choosing PDFF fills identity, not qty or sample, and reselect keeps manual
   assert.equal(h.context.sampleSelection, undefined);
   assert.equal(h.context.previewBrand, 'Cassca');
   h.context.sampleSelection = { requestId: 'sample' };
-  h.context.samples = [{ id: 'sample', clientId: '42', product: 'Noir Pants' }];
+  h.context.samples = [{ id: 'sample', clientId: '42', sampleCode: 'SMPL_CSC-14_AT-1', product: 'Noir Pants' }];
   h.context.choosePdff(row);
   assert.equal(h.context.sampleSelection.requestId, 'sample');
 });
 
-test('reopened Request keeps its product and only accepts a matching completed sample', () => {
+test('reopened Request without a Product ID only accepts a sample with the same name', () => {
   const h = harness();
   h.context.isNewOrder = false;
-  h.context.form.getValues = () => 'Noir Pants';
+  h.context.form.getValues = (name: string) => name === 'product' ? 'Noir Pants' : '';
   h.context.samples = [completed, { ...completed, id: 'correct', product: 'Noir Pants' }];
   h.context.chooseSample('sample');
   assert.equal(h.context.sampleSelection, undefined);
@@ -138,14 +140,49 @@ test('reopened Request keeps its product and only accepts a matching completed s
   assert.equal(h.changes.length, 0);
 });
 
-test('PDFF does not select a sample or replace the Pancake product with another design', () => {
+const gena = { code: 'PDFF_LVU-PNT-02_B-05_PRDN', clientId: '42', productId: 'LVU-PNT-02', product: 'Gena Pants', brand: 'Livou', quantity: 0 };
+const pleats = { ...completed, id: 'pleats', sampleCode: 'SMPL_LVU-01_AT-21', product: 'Pleats Pants' };
+const row = { ...completed, id: 'row', sampleCode: 'SMPL_LVU-14_AT-2', product: 'Row Pants' };
+const link = { clientId: '42', client: 'Livou', productId: 'LVU-PNT-02', product: 'Gena Pants', orders: 3, sampleCode: 'SMPL_LVU-01', sampleProduct: 'Pleats Pants' };
+
+test('the first order may use a sample with another name and keeps the production name', () => {
   const h = harness();
-  h.context.pdff = { product: 'Noir Pants' };
-  h.context.samples = [{ ...completed, product: 'Mii Pants' }];
-  h.context.chooseSample('sample');
-  assert.equal(h.context.sampleSelection, undefined);
-  h.context.samples = [{ ...completed, product: 'Noir Pants' }];
-  h.context.chooseSample('sample');
-  assert.equal(h.context.sampleSelection.requestId, 'sample');
+  h.context.choosePdff(gena);
+  h.changes.length = 0;
+  h.context.samples = [pleats, row];
+  h.context.chooseSample('pleats');
+  assert.equal(h.context.sampleSelection.requestId, 'pleats');
   assert.equal(h.changes.length, 0);
+});
+
+test('once linked, a product only accepts attempts of its own design', () => {
+  const h = harness();
+  h.context.designLinks = [link];
+  h.context.choosePdff(gena);
+  h.context.samples = [row, pleats];
+  h.context.chooseSample('row');
+  assert.equal(h.context.sampleSelection, undefined);
+  h.context.chooseSample('pleats');
+  assert.equal(h.context.sampleSelection.requestId, 'pleats');
+});
+
+test('choosing a linked PDFF picks the latest completed attempt of that design automatically', () => {
+  const h = harness();
+  h.context.designLinks = [link];
+  const card = (id: string, name: string, sampleCode: string, attempt: number) =>
+    ({ id, clientId: '42', name, sampleCode, attempt, requestId: id, attemptId: `${id}-attempt`, bomRevision: 1 });
+  h.context.galleryProducts = [card('row', 'Row Pants', 'SMPL_LVU-14', 30), card('at4', 'Pleats Pants', 'SMPL_LVU-01', 4), card('at21', 'Pleats Pants', 'SMPL_LVU-01', 21)];
+  h.context.choosePdff(gena);
+  assert.equal(h.context.sampleSelection.requestId, 'at21');
+});
+
+test('a sample picked first survives the PDFF, but not a later switch to another unlinked product', () => {
+  const h = harness();
+  h.context.samples = [pleats];
+  h.context.sampleSelection = { requestId: 'pleats' };
+  h.context.choosePdff(gena);
+  assert.equal(h.context.sampleSelection.requestId, 'pleats');
+  h.context.samples = [pleats];
+  h.context.choosePdff({ ...gena, code: 'PDFF_LVU-TOP-04_B-01_PRDN', productId: 'LVU-TOP-04', product: 'Seraphine Top' });
+  assert.equal(h.context.sampleSelection, undefined);
 });

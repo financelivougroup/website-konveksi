@@ -21,7 +21,7 @@ function mountLane() {
       productNote: `G${i}`, workOrders: [{ createdAt: `2026-11-${20 - i}T12:00:00Z` }],
     }));
     const drafts = [{ id: 'draft', productionCode: 'D', createdAt: '2026-11-19T15:00:00Z' }];
-    const [header, list, footer] = render({ groups, drafts, label: 'Request', children: 'Create' }).props.children;
+    const [header, list, footer] = render({ groups, drafts, label: 'Request', children: 'Create', sampleName: () => null }).props.children;
     const cards = React.Children.toArray(list.props.children).filter(React.isValidElement<{ group?: { productNote: string }; children: React.ReactElement<{ group: { productNote: string } }> }>);
     return {
       total: header.props.children.at(-1).props.children,

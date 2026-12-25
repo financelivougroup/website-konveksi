@@ -167,7 +167,20 @@ test('Delivery page exposes compact Surat Jalan / Tracking PO tabs and partial r
   assert.match(page, /Tracking PO/);
   assert.match(page, /receivePartial/);
   assert.match(page, /permissions\.write/);
-  assert.match(page, /MobilePageTitle/);
+  assert.match(page, /<PageHeader title="Outbound · Delivery">/);
+  assert.match(page, /<LoadError error=\{error\} onRetry=/, 'gagal memuat menawarkan coba lagi');
   assert.match(tracking, /trackingView/);
   assert.match(tracking, /Cari PO/);
+});
+
+test('tab Delivery yang tidak aktif tidak memakan tinggi layar', () => {
+  const page = readFileSync(new URL('../src/pages/DeliveryPage.tsx', import.meta.url), 'utf8');
+  const tabs = [...page.matchAll(/<TabsContent value="(sj|tracking)" className="([^"]+)">/g)];
+  assert.equal(tabs.length, 2);
+  for (const tab of tabs) {
+    assert.ok(
+      tab[2].includes('data-[state=inactive]:hidden'),
+      `TabsContent ${tab[1]} harus menyembunyikan state inactive`,
+    );
+  }
 });

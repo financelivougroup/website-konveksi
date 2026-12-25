@@ -49,9 +49,27 @@ test('Progress keeps variation/log/chart controls without the redundant notice a
 
 test('Cutting execution PIC and date share responsive columns using existing inputs', () => {
   const dialog = read('components/Production/CuttingEvidenceDialog.tsx');
-  assert.match(dialog, /grid grid-cols-1 gap-4 sm:grid-cols-2[\s\S]*PIC pelaksanaan[\s\S]*Tanggal pelaksanaan[\s\S]*<\/div>/);
+  assert.match(dialog, /grid grid-cols-1 gap-3\.5 sm:grid-cols-2[\s\S]*PIC pelaksanaan[\s\S]*Tanggal pelaksanaan[\s\S]*<\/div>/);
+  assert.match(dialog, /people: readonly Pick<RegisterPenjahitRow, 'picPenjahit'>\[\]/);
+  assert.match(dialog, /<Select value=\{pic \|\| undefined\} onValueChange=\{setPic\} disabled=\{busy\}>/);
+  assert.match(dialog, /<SelectTrigger id="cutting-evidence-pic" aria-label="PIC pelaksanaan"[^>]*>[\s\S]*?<SelectValue placeholder="Pilih PIC" \/>/);
+  assert.match(dialog, /\{picNames\.map\(name => <SelectItem key=\{name\} value=\{name\}>\{name\}<\/SelectItem>\)\}/);
+  assert.match(dialog, /\{pic && !picNames\.includes\(pic\) && <SelectItem value=\{pic\}>\{pic\}<\/SelectItem>\}/);
+  assert.doesNotMatch(dialog, /<Input value=\{pic\}/);
   assert.match(dialog, /executionPic: pic.trim\(\), executionDate: date/);
   assert.match(dialog, /guard.current/);
+});
+
+test('PIC Cutting memakai dropdown karyawan dari preparationPeople', () => {
+  assert.match(page, /import \{ Select, SelectContent, SelectItem, SelectTrigger, SelectValue \} from '@\/components\/ui\/select';/);
+  assert.match(page, /Array\.from\(new Set\(preparationPeople\.map\(p => p\.picPenjahit\.trim\(\)\)\.filter\(Boolean\)\)\)/);
+  assert.match(page, /<Select value=\{cuttingPic \|\| undefined\} onValueChange=\{setCuttingPic\} disabled=\{lifecycleBusy\}>/);
+  assert.match(page, /<SelectTrigger id="cutting-pic" aria-label="PIC Cutting" className="h-8 w-\[190px\] text-\[12px\]">/);
+  assert.match(page, /<SelectValue placeholder="PIC Cutting" \/>/);
+  assert.match(page, /\{cuttingPicNames\.map\(name => <SelectItem key=\{name\} value=\{name\}>\{name\}<\/SelectItem>\)\}/);
+  assert.match(page, /\{cuttingPic && !cuttingPicNames\.includes\(cuttingPic\) && <SelectItem value=\{cuttingPic\}>\{cuttingPic\}<\/SelectItem>\}/);
+  assert.doesNotMatch(page, /<Input aria-label="PIC Cutting"/);
+  assert.match(page, /people=\{preparationPeople\}/);
 });
 
 const identityAside = () => detail.split('aria-label="Identitas produksi"')[1].split('</aside>')[0];
@@ -81,8 +99,8 @@ test('identity overlay: product line then aligned Konveksi/Client codes without 
   // Label & kode sejajar dalam grid dua kolom; badge Otomatis dihapus.
   assert.match(overlay, /<dl className="grid grid-cols-\[56px_minmax\(0,1fr\)\] items-baseline gap-x-2 gap-y-1">/);
   assert.doesNotMatch(overlay, /Otomatis/);
-  assert.match(overlay, /<dt className="text-\[10px\] uppercase tracking-wide text-white\/60">Konveksi<\/dt>/);
-  assert.match(overlay, /<dt className="text-\[10px\] uppercase tracking-wide text-white\/60">Client<\/dt>/);
+  assert.match(overlay, /<dt className="text-\[11px\] uppercase tracking-wide text-white\/60">Konveksi<\/dt>/);
+  assert.match(overlay, /<dt className="text-\[11px\] uppercase tracking-wide text-white\/60">Client<\/dt>/);
   assert.match(overlay, /min-w-0 truncate text-\[11px\] font-medium text-white" title=\{group\.productNote\}>\{group\.productNote\}/);
   assert.match(overlay, /min-w-0 truncate text-\[11px\] font-medium text-white" title=\{group\.clientProductionCode \?\? undefined\}/);
   assert.doesNotMatch(overlay, /break-all|shrink-0/);
@@ -198,19 +216,19 @@ test('section Material actual Cutting dan caption legacy sudah dihapus dari sumb
 
 test('List ALL berpaginasi client-side 50/100/200 dengan footer ala Pancake', () => {
   // Footer kini PageFooter bersama (dulu inline di halaman ini): teks
-  // "Menampilkan … dari … work orders", aria-label panah, dan pilihan
+  // "Menampilkan … dari … variasi", aria-label panah, dan pilihan
   // 50/100/200 tinggal di komponen bersama; halaman hanya memilikinya state.
   const sharedFooter = read('components/Table/PageFooter.tsx');
   assert.match(page, /const \[listPage, setListPage\] = useState\(1\)/);
   assert.match(page, /const \[listPageSize, setListPageSize\] = useState\(50\)/);
   assert.match(page, /paginate\(rawRows, clampPage\(listPage, rawRows\.length, listPageSize\), listPageSize\)/);
   assert.match(page, /useEffect\(\(\) => \{ setListPage\(1\); \}, \[rawFilters, rawSorts, searchQuery, decoratedWO\]\)/);
-  assert.match(page, /<PageFooter[\s\S]*?unit="work orders"/);
+  assert.match(page, /<PageFooter[\s\S]*?unit="variasi"/);
   assert.match(sharedFooter, /Menampilkan .*dari/);
   assert.match(sharedFooter, /aria-label="Halaman sebelumnya"/);
   assert.match(sharedFooter, /aria-label="Halaman berikutnya"/);
   assert.match(sharedFooter, /aria-label="Baris per halaman"/);
-  assert.match(sharedFooter, /\{size\} \/ page/);
+  assert.match(sharedFooter, /\{size\} per halaman/);
   assert.match(read('lib/pagination.ts'), /PAGE_SIZES = \[50, 100, 200\]/, 'ukuran baku [50,100,200] tinggal di lib/pagination');
 });
 

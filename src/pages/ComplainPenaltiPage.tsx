@@ -1,12 +1,16 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
-import { MobilePageTitle } from '@/components/Layout/MobilePageTitle';
+import { PageHeader } from '@/components/Layout/PageHeader';
+import { LoadError } from '@/components/LoadError';
+import { PillTabs, type PillTabItem } from '@/components/Production/PillTabs';
 import type { ChangeEvent } from 'react';
 import { Plus, Search, Camera, X, Trash2, Check, ChevronsUpDown } from 'lucide-react';
 import { cn, formatCurrency } from '@/lib/utils';
 import { T_CODE, softBadgeClass, TABLE_TEMPLATE_WRAPPER, TABLE_TEMPLATE_EDGE_PAD } from '@/lib/tableStyles';
 import { formatDate } from '@/lib/dateFormat';
 import { DataTable } from '@/components/Table/DataTable';
+import { TableSkeleton } from '@/components/Table/TableSkeleton';
+import { useLoadedList } from '@/hooks/useLoadedList';
+import { notify, notifyDeleted } from '@/lib/notify';
 import { useClientPagination } from '@/hooks/useClientPagination';
 import { FilterButton, SortButton, ExportButton } from '@/components/Table/TableTools';
 import { ColumnSettingsButton } from '@/components/Table/ColumnSettings';
@@ -75,6 +79,12 @@ import type { PermanentDeleteResult } from '@/types/permanentDeletion';
 
 const MAX_PHOTOS = 3;
 
+type ComplainTab = 'complain' | 'summary';
+const TABS: PillTabItem<ComplainTab>[] = [
+  { id: 'complain', label: 'Complain' },
+  { id: 'summary', label: 'Summary' },
+];
+
 const POSISI_OPTIONS = [
   { key: 'jahit', label: 'Jahit' },
   { key: 'obras', label: 'Obras' },
@@ -118,7 +128,7 @@ const STATUS_OPTIONS = [
 ];
 
 /** Sel kosong untuk nilai yang belum diisi (pola `ExpensePage.tsx`). */
-const EMPTY_CELL = <span className="text-gray-300">—</span>;
+const EMPTY_CELL = <span className="text-muted-foreground">—</span>;
 
 function today(): string {
   return new Date().toISOString().slice(0, 10); // 'YYYY-MM-DD'
@@ -159,8 +169,6 @@ interface PendingFile {
   previewUrl: string;
 }
 
-const labelCls = 'text-slate-500 text-[11px] font-medium';
-
 interface Option {
   value: string;
   label: string;
@@ -195,15 +203,15 @@ function FormSelect({
 
   return (
     <Select value={value} onValueChange={onSelect} disabled={disabled}>
-      <SelectTrigger id={id} className={cn('h-9 text-[12px]', !hasValue && 'text-slate-400')}>
+      <SelectTrigger id={id} className={cn('h-9', !hasValue && 'text-muted-foreground')}>
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
       <SelectContent>
         {items.length === 0 ? (
-          <div className="px-3 py-2 text-[12px] text-slate-400">Tidak ada pilihan.</div>
+          <div className="px-3 py-2 text-[12px] text-muted-foreground">Tidak ada pilihan.</div>
         ) : (
           items.map((o) => (
-            <SelectItem key={o.value} value={o.value} className="text-[12px]">
+            <SelectItem key={o.value} value={o.value} className="text-[13px]">
               {o.label}
             </SelectItem>
           ))
@@ -248,8 +256,8 @@ function SearchSelect({
           aria-expanded={open}
           disabled={disabled}
           className={cn(
-            'h-9 w-full justify-between px-3 text-[12px] font-normal',
-            value ? 'text-slate-800' : 'text-slate-400',
+            'h-9 w-full justify-between px-3 text-[13px] font-normal',
+            value ? 'text-slate-800' : 'text-muted-foreground',
           )}
         >
           <span className="truncate">{value || placeholder}</span>
@@ -258,9 +266,9 @@ function SearchSelect({
       </PopoverTrigger>
       <PopoverContent className="w-[--radix-popover-trigger-width] p-0" align="start">
         <Command>
-          <CommandInput placeholder={searchPlaceholder} className="h-8 text-[12px]" />
+          <CommandInput placeholder={searchPlaceholder} className="h-8 text-[13px]" />
           <CommandList>
-            <CommandEmpty className="py-2 text-center text-[12px] text-slate-400">
+            <CommandEmpty className="py-2 text-center text-[12px] text-muted-foreground">
               {emptyHint}
             </CommandEmpty>
             <CommandGroup>
@@ -268,7 +276,7 @@ function SearchSelect({
                 <CommandItem
                   key={option}
                   value={option}
-                  className="text-[12px]"
+                  className="text-[13px]"
                   onSelect={() => {
                     onSelect(option);
                     setOpen(false);
@@ -306,17 +314,15 @@ export function ComplainPenaltiPage({ access = 'full' }: { access?: AccessLevel 
    * sudah dipakai Target Jahit (Target / Belum Jahit / Utang Staff / Benefit)
    * dan Production Monitoring — lihat keputusan user saat ditanya.
    */
-  const [tab, setTab] = useState<'complain' | 'summary'>('complain');
+  const [tab, setTab] = useState<ComplainTab>('complain');
 
   // ===== Data tabel =====
-  const [items, setItems] = useState<ComplainPenaltiRow[]>([]);
+  const { items, setItems, loading, error: loadError, retry, refresh: refreshItems } = useLoadedList<ComplainPenaltiRow>(listComplain);
   const [fileCounts, setFileCounts] = useState<Record<string, number>>({});
-  const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [selectedRows, setSelectedRows] = useState<Set<number>>(new Set());
   const [filters, setFilters] = useState<FilterRule[]>([]);
   const [sorts, setSorts] = useState<SortRule[]>([]);
-  const [message, setMessage] = useState<string | null>(null);
   /**
    * Baris yang statusnya sedang disimpan.
    *
@@ -329,6 +335,8 @@ export function ComplainPenaltiPage({ access = 'full' }: { access?: AccessLevel 
   // ===== Opsi form (dari data produksi) =====
   const [complainOptions, setComplainOptions] = useState<ComplainProductionOption[]>([]);
   const [staffOptions, setStaffOptions] = useState<string[]>([]);
+  const [optionsStatus, setOptionsStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [optionsAttempt, setOptionsAttempt] = useState(0);
 
   // ===== Modal state =====
   const [modalOpen, setModalOpen] = useState(false);
@@ -340,47 +348,36 @@ export function ComplainPenaltiPage({ access = 'full' }: { access?: AccessLevel 
 
   // Saran potongan terakhir yang diterapkan — supaya saran tidak menimpa input manual user.
   const lastSuggestionRef = useRef<string | null>(null);
-  // Timer flash pesan — clear sebelum jadwalkan yang baru agar pesan beruntun tidak saling potong.
-  const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // useCallback supaya identitasnya stabil: `flash` dipakai di dalam
-  // `handleStatusChange`, dan `handleStatusChange` sendiri dipakai di dalam
-  // useMemo kolom. Tanpa ini keduanya dibuat ulang tiap render dan memo kolom
-  // jadi sia-sia.
-  const flash = useCallback((msg: string, ms = 3500) => {
-    if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
-    setMessage(msg);
-    flashTimerRef.current = setTimeout(() => setMessage(null), ms);
-  }, []);
+  // Jumlah foto hanya pelengkap: kalau gagal dimuat, daftar complain tetap tampil.
+  const loadFileCounts = useCallback(() => fetchFileCounts().then(setFileCounts, () => undefined), []);
+  useEffect(() => { void loadFileCounts(); }, [loadFileCounts]);
 
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    const [{ data }, counts] = await Promise.all([listComplain(), fetchFileCounts()]);
-    setItems(data ?? []);
-    setFileCounts(counts);
-    setLoading(false);
-  }, []);
+  const refresh = useCallback(
+    () => Promise.all([refreshItems(), loadFileCounts()]),
+    [refreshItems, loadFileCounts],
+  );
 
+  // Muat opsi cascade (work orders) + daftar PIC aktif (Contact).
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    let cancelled = false;
+    Promise.all([fetchComplainOptions(), fetchStaff()])
+      .then(([options, staff]) => {
+        if (staff.error) throw new Error(staff.error.message);
+        if (cancelled) return;
+        const active = (staff.data ?? []).filter((s) => s.status === 'Aktif' && s.picPenjahit);
+        setComplainOptions(options);
+        setStaffOptions([...new Set(active.map((s) => s.picPenjahit))]);
+        setOptionsStatus('ready');
+      })
+      .catch(() => { if (!cancelled) setOptionsStatus('error'); });
+    return () => { cancelled = true; };
+  }, [optionsAttempt]);
 
-  // Muat opsi cascade (work orders) + daftar PIC aktif (Register Karyawan).
-  useEffect(() => {
-    void (async () => {
-      setComplainOptions(await fetchComplainOptions());
-    })();
-    void (async () => {
-      const { data } = await fetchStaff();
-      const names: string[] = [];
-      for (const s of data ?? []) {
-        if (s.status === 'Aktif' && s.picPenjahit && !names.includes(s.picPenjahit)) {
-          names.push(s.picPenjahit);
-        }
-      }
-      setStaffOptions(names);
-    })();
-  }, []);
+  const retryOptions = () => {
+    setOptionsStatus('loading');
+    setOptionsAttempt((value) => value + 1);
+  };
 
   // ===== Opsi cascade: Product -> Warna -> Kode Produksi Client =====
   // Bentuk opsi (termasuk peruntuhan 4 work order menjadi 2 pilihan) ada di
@@ -560,7 +557,7 @@ export function ComplainPenaltiPage({ access = 'full' }: { access?: AccessLevel 
     const accepted = files.slice(0, room);
     setPendingFiles((prev) => [...prev, ...accepted.map((f) => ({ file: f, previewUrl: URL.createObjectURL(f) }))]);
     if (files.length > accepted.length) {
-      flash(`⚠️ Maksimal ${MAX_PHOTOS} foto — sisa file dilewati.`);
+      notify.info(`Maksimal ${MAX_PHOTOS} foto. Sisanya dilewati.`);
     }
   }
 
@@ -576,7 +573,7 @@ export function ComplainPenaltiPage({ access = 'full' }: { access?: AccessLevel 
     if (access !== 'full') return;
     const { error } = await removeComplainFile(file.id);
     if (error) {
-      flash(`❌ Gagal hapus foto: ${error.message}`);
+      notify.error(error, 'Foto gagal dihapus.');
       return;
     }
     setExistingFiles((prev) => prev.filter((f) => f.id !== file.id));
@@ -617,12 +614,14 @@ export function ComplainPenaltiPage({ access = 'full' }: { access?: AccessLevel 
   );
   const selectedPoin = TINGKAT_OPTIONS.find((t) => t.key === form.tingkat)?.poin ?? 0;
 
+  function reportSaved(failedPhotos: number) {
+    closeModal();
+    if (failedPhotos > 0) notify.error(`Complain tersimpan, tapi ${failedPhotos} foto gagal diupload.`);
+    else notify.success('Complain disimpan.');
+  }
+
   async function handleSave() {
-    if (!canManage) return;
-    if (!isValid) {
-      flash('❌ Lengkapi semua field wajib (*).');
-      return;
-    }
+    if (!canManage || saving || !isValid) return;
     setSaving(true);
     // Status tidak dikirim: create memakai default DB ('NEED PROCEED'),
     // dan update tidak boleh menimpa status yang sudah SOLVED.
@@ -647,34 +646,22 @@ export function ComplainPenaltiPage({ access = 'full' }: { access?: AccessLevel 
       if (editTarget) {
         const { error } = await updateComplain(editTarget.id, fields);
         if (error) {
-          flash(`❌ Error: ${error.message}`);
+          notify.error(error, 'Complain gagal disimpan.');
           return;
         }
-        const failed = await uploadPendingFiles(editTarget.id);
-        closeModal();
-        flash(
-          failed > 0
-            ? `⚠️ Complain terupdate, ${failed} foto gagal diupload.`
-            : `✅ Complain untuk "${form.product}" berhasil diupdate!`,
-        );
+        reportSaved(await uploadPendingFiles(editTarget.id));
         void refresh();
       } else {
         const { data: created, error } = await createComplain(fields);
         if (error || !created) {
-          flash(`❌ Error: ${error?.message ?? 'Gagal menyimpan complain.'}`);
+          notify.error(error, 'Complain gagal disimpan.');
           return;
         }
-        const failed = await uploadPendingFiles(created.id);
-        closeModal();
-        flash(
-          failed > 0
-            ? `⚠️ Complain tersimpan, ${failed} foto gagal diupload.`
-            : `✅ Complain untuk "${form.product}" berhasil ditambahkan!`,
-        );
+        reportSaved(await uploadPendingFiles(created.id));
         void refresh();
       }
     } catch (e) {
-      flash('❌ ' + (e instanceof Error ? e.message : 'Gagal menyimpan.'));
+      notify.error(e, 'Complain gagal disimpan.');
     } finally {
       setSaving(false);
     }
@@ -696,11 +683,9 @@ export function ComplainPenaltiPage({ access = 'full' }: { access?: AccessLevel 
    * mengubah apa pun.
    *
    * Badge diperbarui optimistis di state lokal (pola `handleStatusChange` di
-   * Planning Produksi), BUKAN dengan `refresh()`. `refresh()` menyalakan
-   * `loading`, dan halaman ini mengembalikan layar "Loading..." selama itu —
-   * jadi memanggilnya di sini akan mengedipkan seluruh halaman (termasuk
-   * membuang posisi tab) hanya untuk satu baris. Bila server menolak, nilainya
-   * dikembalikan ke status semula supaya layar tidak berbohong.
+   * Planning Produksi), bukan dengan memuat ulang seluruh daftar untuk satu
+   * baris. Bila server menolak, nilainya dikembalikan ke status semula supaya
+   * layar tidak berbohong.
    */
   const handleStatusChange = useCallback(async (item: ComplainPenaltiRow, status: string) => {
     if (!canManage || status === item.status) return;
@@ -714,11 +699,11 @@ export function ComplainPenaltiPage({ access = 'full' }: { access?: AccessLevel 
     setSavingStatusId(null);
     if (error) {
       setItems((prev) => prev.map((r) => (r.id === item.id ? { ...r, status: previous } : r)));
-      flash(`❌ Error: ${error.message}`);
+      notify.error(error, 'Status gagal diubah.');
       return;
     }
-    flash(`✅ Status "${item.product}" diubah ke ${status}.`);
-  }, [canManage, flash]);
+    notify.success(`${item.product} menjadi ${STATUS_OPTIONS.find((o) => o.value === status)?.label ?? status}.`);
+  }, [canManage, setItems]);
 
   const filtered = useMemo(() => {
     if (!search.trim()) return items;
@@ -790,7 +775,7 @@ export function ComplainPenaltiPage({ access = 'full' }: { access?: AccessLevel 
     {
       key: 'pic', label: 'PIC', width: '140px',
       render: (row: Record<string, unknown>) => (
-        <span className="text-gray-700">{(row.pic as string) || '—'}</span>
+        <span className="text-gray-700">{(row.pic as string) || EMPTY_CELL}</span>
       ),
     },
     {
@@ -916,11 +901,10 @@ export function ComplainPenaltiPage({ access = 'full' }: { access?: AccessLevel 
   // "Select all" is owned by the grid now — it toggles every visible row and
   // replays the difference through `handleToggleRow`.
   const handleToggleRow = (id: number) => setSelectedRows(prev => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  const handleImport = () => { if (!canManage) return; if (selectedRows.size === 0) { alert('Pilih minimal 1!'); return; } alert(`✅ ${selectedRows.size} complain di-import`); setSelectedRows(new Set()); };
   const handleExport = () => {
     const esc = (v: string | number | null | undefined) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const header = ['Tanggal', 'Kode Produksi Konveksi', 'Kode Produksi Client', 'Produk', 'Warna', 'Posisi', 'PIC', 'Poin', 'Potongan/PCS', 'Tingkat', 'Status'];
-    const lines = filtered.map((r) => [r.tanggal, r.productionCode ?? '', r.workCode ?? '', r.product, r.warna ?? '', POSISI_LABEL[r.posisi] ?? r.posisi, r.pic ?? '', r.poin, r.potonganPerPcs, r.tingkat ?? '', r.status].map(esc).join(','));
+    const lines = rows.map((r) => [r.tanggal, r.productionCode ?? '', r.workCode ?? '', r.product, r.warna ?? '', POSISI_LABEL[r.posisi] ?? r.posisi, r.pic ?? '', r.poin, r.potonganPerPcs, r.tingkat ?? '', r.status].map(esc).join(','));
     const csv = '﻿' + [header.map(esc).join(','), ...lines].join('\r\n'); // BOM for Excel UTF-8
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
     const a = document.createElement('a');
@@ -970,7 +954,7 @@ export function ComplainPenaltiPage({ access = 'full' }: { access?: AccessLevel 
     setSelectedRows(new Set());
     setDeleteDialogOpen(false);
     await refresh();
-    flash(`${result.deletedIds.length} complain dihapus permanen.${result.cleanupPending > 0 || result.cleanupError ? ' Pembersihan media masih tertunda; periksa status pembersihan.' : ''}`, 7000);
+    notifyDeleted(result, 'complain');
   };
 
   // ===== Tab Summary =====
@@ -1033,14 +1017,6 @@ export function ComplainPenaltiPage({ access = 'full' }: { access?: AccessLevel 
     },
   ], []);
 
-  if (loading) {
-    return (
-      <main className="flex-1 flex items-center justify-center">
-        <p className="text-slate-400 text-sm">Loading Complain & Penalti...</p>
-      </main>
-    );
-  }
-
   const setField = (k: keyof ComplainForm, v: string) => setForm((f) => ({ ...f, [k]: v }));
 
   return (
@@ -1049,50 +1025,10 @@ export function ComplainPenaltiPage({ access = 'full' }: { access?: AccessLevel 
         <PermanentDeleteDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}
           module="complain_penalti" ids={deleteIds} onDeleted={handleDeleted} />
       )}
-      {/* Header — pola ProductionMonitoring */}
-      <div className="px-6 pt-3 pb-0">
-        <div className="flex items-center justify-between mb-3">
-          <h1 className="text-[17px] font-semibold tracking-tight text-slate-900"><MobilePageTitle>Complain &amp; Penalti</MobilePageTitle></h1>
-          <ActivityLogButton />
-        </div>
-        {message && (
-          <div className="mb-3 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-[12px] text-blue-700">
-            {message}
-          </div>
-        )}
-
-        {/* Tabs — segmented control, pola Target Jahit & Production Monitoring.
-            Dua section yang diminta user: tabel complain (yang sudah ada) dan
-            summary per orang per bulan. */}
-        <div className="flex items-center justify-between gap-2 pt-3 mb-1">
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setTab('complain')}
-              className={cn(
-                'h-8 px-4 text-[12px] font-medium rounded-lg transition-colors',
-                tab === 'complain' ? 'bg-primary text-white shadow-md shadow-slate-300' : 'bg-white text-slate-600 border border-gray-200 hover:bg-slate-50 hover:text-blue-700',
-              )}
-            >
-              Complain
-            </button>
-            <button
-              onClick={() => setTab('summary')}
-              className={cn(
-                'h-8 px-4 text-[12px] font-medium rounded-lg transition-colors',
-                tab === 'summary' ? 'bg-primary text-white shadow-md shadow-slate-300' : 'bg-white text-slate-600 border border-gray-200 hover:bg-slate-50 hover:text-blue-700',
-              )}
-            >
-              Summary
-            </button>
-          </div>
-          <div className="flex items-center gap-2.5">
-            {canManage && (
-              <Button onClick={openCreate} size="sm" className="h-8 shrink-0 px-3.5 bg-primary hover:bg-primary/90">
-                <Plus className="w-3.5 h-3.5 mr-2" /> Add
-              </Button>
-            )}
-          </div>
-        </div>
+      <PageHeader title={<>Complain &amp; Penalti</>} className="px-3 pt-3" />
+      <div className="flex shrink-0 items-center justify-between gap-2 px-3 pt-2">
+        <PillTabs aria-label="Pilih tampilan Complain & Penalti" items={TABS} active={tab} onChange={setTab} />
+        {canManage && <Button onClick={openCreate} size="sm"><Plus />Add</Button>}
       </div>
 
       <div className={cn('flex flex-col flex-1 min-h-0 pt-4 pb-5 overflow-hidden', TABLE_TEMPLATE_EDGE_PAD)}>
@@ -1100,9 +1036,9 @@ export function ComplainPenaltiPage({ access = 'full' }: { access?: AccessLevel 
         {tab === 'complain' && (
           <>
             {/* Toolbar: search + filter/sort/export/import/delete + hitungan complain */}
-            <div className="flex items-center gap-2 mb-3">
-              <div className="relative flex-1 max-w-xs">
-                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
+            <div className="flex flex-wrap items-center gap-2 mb-3">
+              <div className="relative w-full min-w-0 md:flex-1 md:max-w-xs">
+                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
                 <input
                   type="text"
                   placeholder="Cari complain..."
@@ -1115,18 +1051,16 @@ export function ComplainPenaltiPage({ access = 'full' }: { access?: AccessLevel 
               <SortButton fields={COMPLAIN_FIELDS} value={sorts} onChange={setSorts} />
               <ColumnSettingsButton fields={columnFields} hidden={hiddenCols} onToggle={toggleCol} frozen={frozenCols} onToggleFreeze={toggleFreezeCol} onToggleFreezeAll={toggleFreezeAllCols} headerFrozen={headerFrozen} onToggleHeaderFrozen={setHeaderFrozen} />
               <ExportButton onClick={handleExport} />
-              {canManage && <button onClick={handleImport} className={cn('h-8 px-2.5 text-[11px] rounded-lg flex items-center gap-1.5 font-medium transition-colors', selectedRows.size > 0 ? 'bg-primary text-white hover:bg-primary/90' : 'border border-gray-200 text-slate-400')}>📥 Import ({selectedRows.size})</button>}
               {canDelete && selectedRows.size > 0 && (
                 <Button onClick={handleBulkDelete} variant="destructive" size="sm">
-                  <Trash2 className="w-3 h-3" /> Delete ({selectedRows.size})
+                  <Trash2 /> Hapus ({selectedRows.size})
                 </Button>
               )}
-              <span className="text-[11px] text-slate-400 ml-auto">{rows.length} complain</span>
             </div>
 
             {/* Tabel — DataGrid bersama (variant "plain"): checkbox tetap paling
                 kiri, dan fitur tabel lain (hidden kolom, tinggi baris) ikut aktif. */}
-            <div className={TABLE_TEMPLATE_WRAPPER}>
+            {loading ? <TableSkeleton columns={9} /> : loadError ? <LoadError error={loadError} onRetry={retry} /> : <div className={TABLE_TEMPLATE_WRAPPER}>
               <DataTable
                 variant="plain"
                 fillHeight
@@ -1144,13 +1078,9 @@ export function ComplainPenaltiPage({ access = 'full' }: { access?: AccessLevel 
                 pageSize={pagination.pageSize}
                 onPageChange={pagination.setPage}
                 onPageSizeChange={pagination.onPageSizeChange}
-                emptyMessage={
-                  <div className="py-10 text-center text-[13px] text-gray-400">
-                    {filtered.length === 0 ? 'Belum ada complain' : 'Tidak ada hasil yang cocok dengan filter'}
-                  </div>
-                }
+                emptyMessage={items.length === 0 ? 'Belum ada complain' : 'Tidak ada yang cocok'}
               />
-            </div>
+            </div>}
           </>
         )}
 
@@ -1161,9 +1091,9 @@ export function ComplainPenaltiPage({ access = 'full' }: { access?: AccessLevel 
             dan tidak punya arti pada baris yang sudah dijumlahkan. */}
         {tab === 'summary' && (
           <>
-            <div className="flex items-center gap-2 mb-3">
-              <div className="relative flex-1 max-w-xs">
-                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
+            <div className="flex flex-wrap items-center gap-2 mb-3">
+              <div className="relative w-full min-w-0 md:flex-1 md:max-w-xs">
+                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
                 <input
                   type="text"
                   placeholder="Cari complain..."
@@ -1173,10 +1103,9 @@ export function ComplainPenaltiPage({ access = 'full' }: { access?: AccessLevel 
                 />
               </div>
               <ExportButton onClick={handleSummaryExport} />
-              <span className="text-[11px] text-slate-400 ml-auto">{summaryRows.length} baris ringkasan</span>
             </div>
 
-            <div className={TABLE_TEMPLATE_WRAPPER}>
+            {loading ? <TableSkeleton columns={5} /> : loadError ? <LoadError error={loadError} onRetry={retry} /> : <div className={TABLE_TEMPLATE_WRAPPER}>
               <DataTable
                 variant="plain"
                 fillHeight
@@ -1188,32 +1117,32 @@ export function ComplainPenaltiPage({ access = 'full' }: { access?: AccessLevel 
                 pageSize={summaryPagination.pageSize}
                 onPageChange={summaryPagination.setPage}
                 onPageSizeChange={summaryPagination.onPageSizeChange}
-                emptyMessage={
-                  <div className="py-10 text-center text-[13px] text-gray-400">
-                    {items.length === 0 ? 'Belum ada complain' : 'Tidak ada hasil yang cocok dengan pencarian'}
-                  </div>
-                }
+                emptyMessage={items.length === 0 ? 'Belum ada complain' : 'Tidak ada yang cocok'}
               />
-            </div>
+            </div>}
           </>
         )}
       </div>
 
       {/* ===== Modal form complain ===== */}
       {canManage && modalOpen && (
-        <Dialog open={modalOpen} onOpenChange={closeModal}>
-          <DialogContent className="sm:max-w-[560px] max-h-[90vh] overflow-y-auto">
+        <Dialog open={modalOpen} onOpenChange={(open) => { if (!open && !saving) closeModal(); }}>
+          <DialogContent aria-describedby={undefined} className="flex max-h-[90dvh] flex-col p-4 sm:max-w-[560px] sm:p-6">
             <DialogHeader>
               <DialogTitle>{editTarget ? 'Edit Complain' : 'Tambah Complain'}</DialogTitle>
             </DialogHeader>
 
-            <div className="space-y-3.5 py-1">
+            {/* Hanya isian yang bergulir; Simpan dan Batal selalu terlihat. */}
+            <div className="-mx-4 min-h-0 flex-1 space-y-3.5 overflow-y-auto px-4 py-1 sm:-mx-6 sm:px-6">
+              {optionsStatus === 'error' && (
+                <p role="alert" className="text-[12px] text-destructive">
+                  Pilihan produk dan PIC gagal dimuat. <button type="button" className="font-medium underline underline-offset-2" onClick={retryOptions}>Coba lagi</button>
+                </p>
+              )}
               {/* Row 1: Tanggal | Produk (bisa dicari) */}
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid gap-3.5 sm:grid-cols-2 sm:gap-3">
                 <div className="space-y-1.5">
-                  <Label htmlFor="complain-tanggal" className={labelCls}>
-                    Tanggal
-                  </Label>
+                  <Label htmlFor="complain-tanggal">Tanggal</Label>
                   <ComplainDatePicker
                     id="complain-tanggal"
                     value={form.tanggal}
@@ -1221,47 +1150,37 @@ export function ComplainPenaltiPage({ access = 'full' }: { access?: AccessLevel 
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label className={labelCls}>
-                    Produk
-                  </Label>
+                  <Label>Produk</Label>
                   <SearchSelect
                     value={form.product}
-                    placeholder="Pilih produk..."
+                    placeholder="Pilih produk"
                     options={productOptions}
                     onSelect={selectProduct}
-                    searchPlaceholder="Cari produk..."
-                    emptyHint={
-                      complainOptions.length === 0
-                        ? 'Memuat produk dari data produksi...'
-                        : 'Tidak ada produk yang cocok.'
-                    }
+                    searchPlaceholder="Cari produk"
+                    emptyHint={optionsStatus === 'loading' ? 'Memuat produk…' : optionsStatus === 'error' ? 'Gagal dimuat' : 'Tidak ada yang cocok'}
                   />
                 </div>
               </div>
 
               {/* Row 2: Warna | Kode Produksi Client */}
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid gap-3.5 sm:grid-cols-2 sm:gap-3">
                 <div className="space-y-1.5">
-                  <Label htmlFor="complain-warna" className={labelCls}>
-                    Warna
-                  </Label>
+                  <Label htmlFor="complain-warna">Warna</Label>
                   <FormSelect
                     id="complain-warna"
                     value={form.warna}
-                    placeholder={form.product ? '— Pilih Warna —' : 'Pilih produk dulu'}
+                    placeholder={form.product ? 'Pilih warna' : 'Pilih produk dulu'}
                     options={warnaOptions.map((w) => ({ value: w, label: w }))}
                     onSelect={selectWarna}
                     disabled={!form.product}
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label htmlFor="complain-clientcode" className={labelCls}>
-                    Kode Produksi Client
-                  </Label>
+                  <Label htmlFor="complain-clientcode">Kode Produksi Client</Label>
                   <FormSelect
                     id="complain-clientcode"
                     value={form.clientCode}
-                    placeholder={form.warna ? '— Pilih Kode Produksi Client —' : 'Pilih warna dulu'}
+                    placeholder={form.warna ? 'Pilih kode' : 'Pilih warna dulu'}
                     options={clientCodeOptions.map((cc) => ({ value: cc, label: cc }))}
                     onSelect={selectClientCode}
                     disabled={!form.warna}
@@ -1273,35 +1192,31 @@ export function ComplainPenaltiPage({ access = 'full' }: { access?: AccessLevel 
                   Read-only karena pasangannya hanya satu; kotak yang bisa
                   diketik hanya menambah peluang salah isi. */}
               <div className="space-y-1.5">
-                <Label className={labelCls}>Kode Produksi Konveksi</Label>
-                <div className={`flex h-9 items-center rounded-lg border border-slate-200 bg-slate-50 px-3 text-[12px] text-slate-700 ${T_CODE}`}>
-                  {form.productionCode || <span className="text-slate-400">Terisi otomatis</span>}
+                <Label>Kode Produksi Konveksi</Label>
+                <div data-form-value="" className={`flex h-9 items-center rounded-lg border border-slate-300 bg-white px-3 text-[13px] text-slate-900 dark:border-input dark:bg-background dark:text-foreground ${T_CODE}`}>
+                  {form.productionCode || <span className="text-muted-foreground">Terisi otomatis</span>}
                 </div>
               </div>
 
               {/* Row 3: PIC | Posisi */}
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid gap-3.5 sm:grid-cols-2 sm:gap-3">
                 <div className="space-y-1.5">
-                  <Label className={labelCls}>
-                    PIC
-                  </Label>
+                  <Label>PIC</Label>
                   <SearchSelect
                     value={form.pic}
-                    placeholder="Pilih PIC..."
+                    placeholder="Pilih PIC"
                     options={staffOptions}
                     onSelect={(v) => setField('pic', v)}
-                    searchPlaceholder="Cari PIC..."
-                    emptyHint="Belum ada karyawan aktif — daftarkan di menu Contact → tab Karyawan."
+                    searchPlaceholder="Cari PIC"
+                    emptyHint={optionsStatus === 'loading' ? 'Memuat PIC…' : optionsStatus === 'error' ? 'Gagal dimuat' : staffOptions.length === 0 ? 'Belum ada karyawan aktif di Contact' : 'Tidak ada yang cocok'}
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label htmlFor="complain-posisi" className={labelCls}>
-                    Posisi
-                  </Label>
+                  <Label htmlFor="complain-posisi">Posisi</Label>
                   <FormSelect
                     id="complain-posisi"
                     value={form.posisi}
-                    placeholder="Pilih Posisi..."
+                    placeholder="Pilih posisi"
                     options={POSISI_OPTIONS.map((p) => ({ value: p.key, label: p.label }))}
                     onSelect={(v) => setField('posisi', v)}
                   />
@@ -1309,23 +1224,19 @@ export function ComplainPenaltiPage({ access = 'full' }: { access?: AccessLevel 
               </div>
 
               {/* Row 4: Tingkat | Potongan/PCS (saran otomatis) */}
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid gap-3.5 sm:grid-cols-2 sm:gap-3">
                 <div className="space-y-1.5">
-                  <Label htmlFor="complain-tingkat" className={labelCls}>
-                    Tingkat
-                  </Label>
+                  <Label htmlFor="complain-tingkat">Tingkat</Label>
                   <FormSelect
                     id="complain-tingkat"
                     value={form.tingkat}
-                    placeholder="Pilih Tingkat..."
+                    placeholder="Pilih tingkat"
                     options={TINGKAT_OPTIONS.map((t) => ({ value: t.key, label: `${t.label} (${t.poin} poin)` }))}
                     onSelect={(v) => setField('tingkat', v)}
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label htmlFor="complain-potongan" className={labelCls}>
-                    Potongan/PCS
-                  </Label>
+                  <Label htmlFor="complain-potongan">Potongan/PCS</Label>
                   <Input
                     id="complain-potongan"
                     type="number"
@@ -1333,41 +1244,29 @@ export function ComplainPenaltiPage({ access = 'full' }: { access?: AccessLevel 
                     value={form.potonganPerPcs}
                     onChange={(e) => setField('potonganPerPcs', e.target.value)}
                     placeholder="0"
-                    className="h-9 text-[12px]"
+                    className="h-9"
                   />
-                </div>
-              </div>
-
-              {/* Row 5: Poin (otomatis dari tingkat) — status dikelola otomatis, bukan pilihan user */}
-              <div className="space-y-1.5">
-                <Label className={labelCls}>Poin</Label>
-                <div className="flex h-9 items-center rounded-lg border border-slate-200 bg-slate-50 px-3 text-[12px] font-semibold text-slate-700">
-                  {form.tingkat
-                    ? `${selectedPoin} poin — ${TINGKAT_OPTIONS.find((t) => t.key === form.tingkat)?.label ?? form.tingkat}`
-                    : '—'}
                 </div>
               </div>
 
               {/* Detail complain */}
               <div className="space-y-1.5">
-                <Label htmlFor="complain-detail" className={labelCls}>
-                  Detail Complain
-                </Label>
+                <Label htmlFor="complain-detail">Detail complain</Label>
                 <Textarea
                   id="complain-detail"
                   value={form.detailComplain}
                   onChange={(e) => setField('detailComplain', e.target.value)}
-                  placeholder="Deskripsi complain / catatan"
+                  placeholder="Tulis masalahnya"
                   rows={3}
-                  className="resize-none text-[12px]"
+                  className="resize-none"
                 />
               </div>
 
               {/* Bukti foto (maks 3) */}
               <div>
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Bukti Foto (maks 3)</span>
-                  <span className="text-[10px] font-semibold text-slate-400">{totalPhotos}/3 foto</span>
+                <div className="mb-2 flex items-center justify-between">
+                  <span className="text-[13px] font-medium leading-none">Bukti foto</span>
+                  <span className="text-[12px] leading-none tabular-nums text-muted-foreground">{totalPhotos}/{MAX_PHOTOS}</span>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {existingFiles.map((f) => (
@@ -1385,8 +1284,9 @@ export function ComplainPenaltiPage({ access = 'full' }: { access?: AccessLevel 
                         <button
                           type="button"
                           onClick={() => void handleRemoveExisting(f)}
+                          aria-label={`Hapus foto ${f.fileName}`}
                           title="Hapus foto"
-                          className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center hover:bg-rose-700 shadow-sm transition-colors"
+                          className="absolute after:absolute after:-inset-2.5 -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center hover:bg-rose-700 shadow-sm transition-colors"
                         >
                           <X className="w-3 h-3" />
                         </button>
@@ -1407,37 +1307,30 @@ export function ComplainPenaltiPage({ access = 'full' }: { access?: AccessLevel 
                       <button
                         type="button"
                         onClick={() => removePending(p.previewUrl)}
+                        aria-label={`Batalkan foto ${p.file.name}`}
                         title="Batalkan foto"
-                        className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center hover:bg-rose-700 shadow-sm transition-colors"
+                        className="absolute after:absolute after:-inset-2.5 -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center hover:bg-rose-700 shadow-sm transition-colors"
                       >
                         <X className="w-3 h-3" />
                       </button>
                     </div>
                   ))}
                   {totalPhotos < MAX_PHOTOS && (
-                    <label className="w-16 h-16 rounded-lg border-2 border-dashed border-gray-300 flex flex-col items-center justify-center cursor-pointer text-slate-400 hover:border-slate-500 hover:text-blue-500 transition-colors">
+                    <label className="w-16 h-16 rounded-lg border-2 border-dashed border-gray-300 flex flex-col items-center justify-center cursor-pointer text-muted-foreground hover:border-slate-500 hover:text-blue-500 transition-colors">
                       <Plus className="w-4 h-4" />
-                      <span className="text-[9px] font-semibold mt-0.5">Tambah</span>
+                      <span className="text-[11px] font-semibold mt-0.5">Tambah</span>
                       <input type="file" accept="image/*" multiple className="hidden" onChange={handleFilesSelected} />
                     </label>
                   )}
                 </div>
               </div>
 
-              {/* Footer info: input by otomatis */}
-              <div className="border-t border-gray-100 pt-3">
-                <div className="flex items-center justify-between bg-slate-50 border border-gray-200 rounded-lg px-4 py-2.5">
-                  <span className="text-[12px] font-semibold text-slate-600">Input By (otomatis)</span>
-                  <span className="text-[12px] font-bold text-slate-800">{profile.displayName}</span>
-                </div>
-              </div>
+              <p className="text-[12px] text-muted-foreground">Dicatat oleh <span className="text-foreground">{profile.displayName}</span></p>
             </div>
 
             <DialogFooter>
-              <Button onClick={closeModal} variant="outline" disabled={saving}>Cancel</Button>
-              <Button onClick={() => void handleSave()} disabled={!isValid || saving} className="bg-primary hover:bg-primary/90">
-                {saving ? 'Saving…' : editTarget ? 'Update Complain' : 'Simpan Complain'}
-              </Button>
+              <Button size="sm" onClick={closeModal} variant="outline" disabled={saving}>Batal</Button>
+              <Button size="sm" onClick={() => void handleSave()} disabled={!isValid || saving}>{saving ? 'Menyimpan…' : 'Simpan'}</Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>

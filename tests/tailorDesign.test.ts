@@ -91,7 +91,7 @@ test('dates are formatted like the approved prototype and reject impossible days
   assert.equal(todayIso(new Date(2026, 11, 23, 9, 30)), '2026-12-23');
 });
 
-test('photo validation enforces 2-6 distinct JPEGs at 350 KiB decoded each', () => {
+test('photo validation enforces 1-6 distinct JPEGs at 350 KiB decoded each', () => {
   const small = jpegOf(1000);
   const other = jpegOf(2000);
   assert.equal(jpegBytes(small), 1000);
@@ -99,8 +99,9 @@ test('photo validation enforces 2-6 distinct JPEGs at 350 KiB decoded each', () 
   assert.equal(jpegBytes('data:image/jpeg;base64,AAA'), null);
   assert.equal(jpegBytes('data:image/jpeg;base64,!!!!'), null);
   assert.deepEqual(validatePhotoList([small, other]), [small, other]);
-  assert.throws(() => validatePhotoList([small]), /2 sampai 6/);
-  assert.throws(() => validatePhotoList(Array.from({ length: 7 }, (_, index) => jpegOf(1000 + index))), /2 sampai 6/);
+  assert.deepEqual(validatePhotoList([small]), [small], 'satu foto cukup');
+  assert.throws(() => validatePhotoList([]), /1 sampai 6/);
+  assert.throws(() => validatePhotoList(Array.from({ length: 7 }, (_, index) => jpegOf(1000 + index))), /1 sampai 6/);
   assert.throws(() => validatePhotoList([small, small]), /berbeda/);
   assert.throws(() => validatePhotoList([small, 'data:image/png;base64,AAAA']), /JPEG/);
   assert.equal(jpegBytes(jpegOf(MAX_PHOTO_BYTES)), MAX_PHOTO_BYTES);

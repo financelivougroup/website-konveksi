@@ -49,14 +49,14 @@ export function ClientProductionCodePicker({ onOpenChange, onSelect }: ClientPro
     <Dialog open onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-[640px]">
         <DialogHeader>
-          <DialogTitle className="text-[14px]">Ambil kode produksi client</DialogTitle>
+          <DialogTitle>Ambil kode produksi client</DialogTitle>
           <DialogDescription className="sr-only">Pilih PDFF Pancake yang belum masuk produksi.</DialogDescription>
         </DialogHeader>
 
         <div className="space-y-3 py-1">
           <div className="flex items-center gap-2">
             <div className="relative flex-1">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={keyword}
                 onChange={(event) => setKeyword(event.target.value)}
@@ -127,7 +127,7 @@ export function ClientProductionCodePicker({ onOpenChange, onSelect }: ClientPro
                           </span>
                           <Badge
                             variant="outline"
-                            className="shrink-0 border-slate-200 text-[10px] font-normal text-slate-600"
+                            className="shrink-0 border-slate-200 text-[11px] font-normal text-slate-600"
                           >
                             {order.clientCode}
                           </Badge>

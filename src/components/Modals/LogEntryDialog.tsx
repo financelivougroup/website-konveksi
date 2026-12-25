@@ -128,7 +128,7 @@ export function LogEntryDialog({
     <Dialog open={open} onOpenChange={(next) => { if (!saving) onOpenChange(next); }}>
       <DialogContent className="sm:max-w-[440px]">
         <DialogHeader>
-          <DialogTitle className="text-[14px]">Ubah Catatan {title}</DialogTitle>
+          <DialogTitle>Ubah Catatan {title}</DialogTitle>
           <DialogDescription className="text-[12px]">
             Kode produksi tidak ikut berubah — hanya jumlah, tanggal, dan nama
             PIC yang bisa diperbaiki di sini.
@@ -152,7 +152,6 @@ export function LogEntryDialog({
           <Field className="gap-1.5">
             <FieldLabel
               htmlFor="log-entry-pic-trigger"
-              className="text-[11px] font-semibold uppercase tracking-wider text-slate-500"
             >
               {picLabel}
             </FieldLabel>
@@ -160,7 +159,7 @@ export function LogEntryDialog({
               bare
               id="log-entry-pic"
               required
-              triggerClassName="h-9 text-[12px]"
+              triggerClassName="h-9"
               value={form.pic}
               onValueChange={(value) => setForm((f) => ({ ...f, pic: value }))}
               placeholder={`— Pilih ${picLabel} —`}
@@ -171,7 +170,6 @@ export function LogEntryDialog({
           <Field className="gap-1.5" data-invalid={form.qty !== '' && !isQtyValid}>
             <FieldLabel
               htmlFor="log-entry-qty"
-              className="text-[11px] font-semibold uppercase tracking-wider text-slate-500"
             >
               Jumlah (pcs)
             </FieldLabel>
@@ -183,7 +181,7 @@ export function LogEntryDialog({
               placeholder="Contoh: 30"
             />
             {form.qty !== '' && !isQtyValid && (
-              <FieldDescription className="text-[10px] text-destructive">
+              <FieldDescription className="text-[11px] text-destructive">
                 Jumlah harus berupa bilangan bulat positif.
               </FieldDescription>
             )}
@@ -192,7 +190,6 @@ export function LogEntryDialog({
           <Field className="gap-1.5">
             <FieldLabel
               htmlFor="log-entry-tanggal"
-              className="text-[11px] font-semibold uppercase tracking-wider text-slate-500"
             >
               Tanggal Laporan
             </FieldLabel>
@@ -209,8 +206,8 @@ export function LogEntryDialog({
               <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                 Bukti Barang
               </span>
-              <Input value={row.bukti} readOnly className="h-9 bg-slate-50 text-[12px]" />
-              <p className="text-[10px] text-slate-400">
+              <Input value={row.bukti} readOnly className="h-9 bg-slate-50" />
+              <p className="text-[11px] text-muted-foreground">
                 Berkas bukti tidak bisa diganti dari sini.
               </p>
             </div>

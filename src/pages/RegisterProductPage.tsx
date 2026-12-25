@@ -1,8 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { ArrowUpDown, LayoutGrid, List, Plus, Search } from 'lucide-react';
+import { ArrowUpDown, LayoutGrid, Link2, List, Plus, Search } from 'lucide-react';
 import { AppSelect } from '@/components/AppSelect';
+import { LoadError } from '@/components/LoadError';
+import { PillTabs } from '@/components/Production/PillTabs';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useAuth } from '@/contexts/AuthContext';
 import { canManageRegisterProduct } from '@/lib/permissions';
@@ -10,7 +13,9 @@ import { matchesDesign, type Design } from '@/lib/designRegister';
 import { listDesigns } from '@/services/designRegister';
 import { CreateDesign } from '@/components/RegisterProduct/CreateDesign';
 import { DesignCover } from '@/components/RegisterProduct/DesignPhoto';
+import { ProductionNames } from '@/components/RegisterProduct/ProductionNames';
 import { ProductViewer } from '@/components/RegisterProduct/ProductViewer';
+import { useDesignLinks } from '@/hooks/useDesignLinks';
 import type { AccessLevel } from '@/lib/dashboardAccess';
 
 const columns = [
@@ -33,6 +38,9 @@ export function RegisterProductPage({ access = 'full', tabs }: { access?: Access
   const { profile } = useAuth();
   const canWrite = canManageRegisterProduct(profile.role) && access !== 'view' && access !== 'none';
   const [creating, setCreating] = useState(false);
+  const [naming, setNaming] = useState(false);
+  const { links: designLinks, reload: reloadLinks } = useDesignLinks();
+  const unlinked = designLinks.filter((link) => !link.sampleCode).length;
   const [createdId, setCreatedId] = useState<number>();
   const [rows, setRows] = useState<Design[]>();
   const [error, setError] = useState(false);
@@ -69,7 +77,7 @@ export function RegisterProductPage({ access = 'full', tabs }: { access?: Access
         String(a[sort.key] ?? '').localeCompare(String(b[sort.key] ?? ''), 'id', { numeric: true }),
     );
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 px-3 py-4 min-w-0">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
       {creating && canWrite && (
         <CreateDesign
           close={() => setCreating(false)}
@@ -86,39 +94,51 @@ export function RegisterProductPage({ access = 'full', tabs }: { access?: Access
           }}
         />
       )}
-      <div className="grid grid-cols-2 gap-2 border-b pb-4 md:flex md:flex-wrap md:items-center">
+      {naming && (
+        <ProductionNames
+          links={designLinks}
+          register={rows ?? []}
+          canWrite={canWrite}
+          onChanged={reloadLinks}
+          onClose={() => setNaming(false)}
+        />
+      )}
+      <div className="grid grid-cols-2 gap-2 md:flex md:flex-wrap md:items-center">
+        <div className="relative col-span-2 w-full shrink-0 md:w-80">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+          <Input
+            aria-label="Cari desain"
+            placeholder="Cari nama, brand, atau kode"
+            className="h-8 rounded-lg pl-8 text-xs shadow-none"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </div>
         <div className="col-span-2 flex min-w-0 flex-1 flex-wrap items-center gap-2">
-          <div className="relative w-full max-w-[280px] min-w-0 flex-1">
-            <Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
-            <Input
-              aria-label="Cari desain"
-              placeholder="Cari nama, brand, atau kode..."
-              className="rounded-lg pl-9"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          </div>
           {tabs}
-          <Button
-            size="icon"
-            aria-label="Galeri"
-            aria-pressed={!table}
-            variant={table ? 'outline' : 'default'}
-            onClick={() => setTable(false)}
-          >
-            <LayoutGrid />
-          </Button>
-          <Button
-            size="icon"
-            aria-label="Tabel"
-            aria-pressed={table}
-            variant={table ? 'default' : 'outline'}
-            onClick={() => setTable(true)}
-          >
-            <List />
-          </Button>
+          <PillTabs
+            size="sm"
+            aria-label="Tampilan Register Product"
+            items={[
+              { id: 'galeri', label: 'Galeri', icon: LayoutGrid },
+              { id: 'tabel', label: 'Tabel', icon: List },
+            ]}
+            active={table ? 'tabel' : 'galeri'}
+            onChange={(id) => setTable(id === 'tabel')}
+          />
+          {designLinks.length > 0 && (
+            <Button variant="outline" size="sm" onClick={() => setNaming(true)}>
+              <Link2 />
+              Nama Produksi
+              {canWrite && unlinked > 0 && (
+                <span className="rounded-md bg-amber-100 px-1.5 text-[11px] leading-[18px] tabular-nums text-amber-800 dark:bg-amber-500/20 dark:text-amber-300" aria-label={`${unlinked} belum tersambung`}>
+                  {unlinked}
+                </span>
+              )}
+            </Button>
+          )}
           {canWrite && (
-            <Button className="ml-auto rounded-full" onClick={() => setCreating(true)}>
+            <Button size="sm" className="ml-auto" onClick={() => setCreating(true)}>
               <Plus />
               Create
             </Button>
@@ -126,7 +146,7 @@ export function RegisterProductPage({ access = 'full', tabs }: { access?: Access
         </div>
         <AppSelect
           bare
-          triggerClassName="w-full md:w-44"
+          triggerClassName="h-8 w-full text-xs md:w-40"
           placeholder="Semua brand"
           options={options((rows ?? []).map((r) => r.brand))}
           value={brand}
@@ -134,7 +154,7 @@ export function RegisterProductPage({ access = 'full', tabs }: { access?: Access
         />
         <AppSelect
           bare
-          triggerClassName="w-full md:w-44"
+          triggerClassName="h-8 w-full text-xs md:w-40"
           placeholder="Semua PIC"
           options={options((rows ?? []).map((r) => r.pic))}
           value={pic}
@@ -142,23 +162,15 @@ export function RegisterProductPage({ access = 'full', tabs }: { access?: Access
         />
       </div>
       {error ? (
-        <div role="alert">
-          Gagal memuat register.{' '}
-          <Button
-            variant="outline"
-            onClick={() => {
-              setCreatedId(undefined);
-              setRefresh((n) => n + 1);
-            }}
-          >
-            Muat ulang
-          </Button>
-        </div>
+        <LoadError onRetry={() => { setCreatedId(undefined); setError(false); setRefresh((n) => n + 1); }} />
       ) : !rows ? (
-        'Memuat…'
+        <div role="status" className="grid grid-cols-2 gap-3 overflow-hidden md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 xl:gap-4">
+          <span className="sr-only">Memuat desain</span>
+          {Array.from({ length: 10 }, (_, index) => <Skeleton key={index} className="aspect-[4/5] rounded-xl" />)}
+        </div>
       ) : !visible.length ? (
-        <div className="py-8 text-center text-sm text-muted-foreground">
-          {rows.length ? 'Produk tidak ditemukan.' : 'Belum ada desain.'}
+        <div className="py-10 text-center text-[13px] text-muted-foreground">
+          {rows.length ? 'Tidak ada yang cocok' : 'Belum ada desain'}
         </div>
       ) : !table ? (
         <div className="min-h-0 flex-1 overflow-y-auto">
@@ -171,10 +183,10 @@ export function RegisterProductPage({ access = 'full', tabs }: { access?: Access
                 onClick={() => setTarget(row)}
               >
                 <DesignCover row={row} />
-                <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 to-transparent px-3 pb-3 pt-12 text-white">
+                <span className={`absolute inset-x-0 bottom-0 px-3 pb-3 pt-12 ${row.coverId ? 'bg-gradient-to-t from-black/80 to-transparent text-white' : 'text-foreground'}`}>
                   <span className="block truncate text-sm font-semibold md:text-base">{row.product}</span>
                   <span className="block truncate text-xs uppercase tracking-wide">{row.brand}</span>
-                  <span className="block truncate text-[11px] text-white/85">
+                  <span className="block truncate text-[11px] opacity-85">
                     {[row.kodeProduk, row.sampleCode].filter(Boolean).join(' · ')}
                   </span>
                 </span>

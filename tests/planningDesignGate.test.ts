@@ -152,11 +152,15 @@ test('baris bulk yang belum layak dikembalikan untuk memblokir approval', () => 
   assert.deepEqual(blocked.map((row) => row.id), [3, 4]);
 });
 
-test('penolakan backend diteruskan dengan kode guard yang bisa ditelusuri', () => {
-  assert.match(describeDesignError('TAILOR_DESIGN_REQUIRED'), /TAILOR_DESIGN_REQUIRED/);
-  assert.match(describeDesignError('TAILOR_ORDER_INVALID'), /TAILOR_ORDER_INVALID/);
-  assert.match(describeDesignError('TAILOR_REAPPROVAL_REQUIRED'), /TAILOR_REAPPROVAL_REQUIRED/);
-  assert.match(describeDesignError('koneksi putus'), /koneksi putus/);
+test('penolakan backend menjadi kalimat biasa tanpa kode maupun emoji', () => {
+  assert.match(describeDesignError('TAILOR_DESIGN_REQUIRED'), /belum lolos tes/);
+  assert.match(describeDesignError('TAILOR_ORDER_INVALID'), /tidak sesuai desain/);
+  assert.match(describeDesignError('TAILOR_REAPPROVAL_REQUIRED'), /setujui lagi/);
+  for (const code of ['TAILOR_DESIGN_REQUIRED', 'TAILOR_ORDER_INVALID', 'TAILOR_REAPPROVAL_REQUIRED']) {
+    assert.doesNotMatch(describeDesignError(code), /TAILOR_|❌/);
+  }
+  assert.equal(describeDesignError('koneksi putus'), 'koneksi putus');
+  assert.equal(describeDesignError('TypeError: Failed to fetch'), 'Koneksi terputus. Coba lagi.');
 });
 
 test('baris approved yang berganti PO/bulan/penjahit wajib kembali ke draft', () => {
@@ -192,6 +196,21 @@ test('pilihan PO memakai product_note dan disaring desain approved penjahit terp
   assert.match(source, /value=\{form\.productionCode\}/);
   assert.match(source, /value: option\.value,/);
   assert.doesNotMatch(source, /clientCodeChoices|konveksiCodeFor/, 'kode client tidak lagi menjadi kunci pilihan');
+});
+
+test('tab tidak aktif tidak memakan tinggi layar dan panel Register Design tetap ber-padding', () => {
+  const tabs = [...source.matchAll(/<TabsContent value="(planning|design)" className="([^"]+)">/g)];
+  assert.equal(tabs.length, 2);
+  for (const tab of tabs) {
+    assert.ok(
+      tab[2].includes('data-[state=inactive]:hidden'),
+      `TabsContent ${tab[1]} harus menyembunyikan state inactive`,
+    );
+  }
+  assert.match(
+    source,
+    /<TabsContent value="design"[^>]*>\s*<div className=\{cn\('flex flex-col flex-1 min-h-0 overflow-y-auto pt-2 pb-3', TABLE_TEMPLATE_EDGE_PAD\)\}>\s*<TailorDesignPanel/,
+  );
 });
 
 test('approval tunggal, bulk, dan simpan memblokir serta menampilkan penolakan backend', () => {

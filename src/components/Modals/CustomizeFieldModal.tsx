@@ -65,7 +65,7 @@ export function CustomizeFieldModal({ open, onClose, columns, visibleColumns, co
     <Dialog open={open} onOpenChange={onClose}>
       <DialogContent className="sm:max-w-[640px]">
         <DialogHeader>
-          <DialogTitle className="text-base font-semibold text-slate-800">Customize Fields</DialogTitle>
+          <DialogTitle>Customize Fields</DialogTitle>
         </DialogHeader>
 
         <Tabs defaultValue="visibility" className="w-full">
@@ -93,7 +93,7 @@ export function CustomizeFieldModal({ open, onClose, columns, visibleColumns, co
 
           {/* Rename Tab */}
           <TabsContent value="rename">
-            <p className="text-xs text-slate-400 mb-3">Click a column name to rename it. Leave blank to reset to default.</p>
+            <p className="text-xs text-muted-foreground mb-3">Click a column name to rename it. Leave blank to reset to default.</p>
             <div className="space-y-2">
               {columns.map((col) => {
                 const rename = columnRenames.find((r) => r.columnKey === col.key);
@@ -117,7 +117,7 @@ export function CustomizeFieldModal({ open, onClose, columns, visibleColumns, co
                         className="flex-1 text-left text-sm font-medium text-slate-700 hover:text-sky-600 transition-colors"
                       >
                         {currentName}
-                        {rename && <span className="text-slate-400 font-normal ml-1">(was: {col.label})</span>}
+                        {rename && <span className="text-muted-foreground font-normal ml-1">(was: {col.label})</span>}
                       </button>
                     )}
                   </div>
@@ -128,7 +128,7 @@ export function CustomizeFieldModal({ open, onClose, columns, visibleColumns, co
 
           {/* Notes Tab */}
           <TabsContent value="notes">
-            <p className="text-xs text-slate-400 mb-3">Add notes to columns for documentation. Click the note icon in the table header to view.</p>
+            <p className="text-xs text-muted-foreground mb-3">Add notes to columns for documentation. Click the note icon in the table header to view.</p>
             <div className="space-y-2">
               {columns.map((col) => {
                 const note = columnNotes.find((n) => n.columnKey === col.key);
@@ -148,14 +148,14 @@ export function CustomizeFieldModal({ open, onClose, columns, visibleColumns, co
                             onChange={(e) => setNoteValue(e.target.value)}
                             onBlur={() => saveNote(col.key)}
                             onKeyDown={(e) => { if (e.key === 'Enter') saveNote(col.key); if (e.key === 'Escape') setEditingNote(''); }}
-                            placeholder="Enter note..."
+                            placeholder="Tulis catatan"
                             className="flex-1 h-7 px-2 text-sm border border-amber-300 rounded-md outline-none bg-white"
                           />
                         </div>
                       ) : (
                         <button
                           onClick={() => startEditNote(col.key, note?.note || '')}
-                          className="text-xs text-slate-400 hover:text-amber-600 transition-colors"
+                          className="text-xs text-muted-foreground hover:text-amber-600 transition-colors"
                         >
                           {hasNote ? note.note : '+ Add note'}
                         </button>

@@ -339,13 +339,11 @@ test('swatch warna: nama dikenal dipetakan, nama asing stabil', () => {
   assert.equal(warnaSwatch('  ivory  '), '#F5EFE1'); // dibersihkan & case-insensitive
   assert.equal(warnaSwatch('Chocolate'), '#4B2E22');
 
-  const asing = warnaSwatch('Warna Aneh');
-  assert.match(asing, /^hsl\(\d{1,3} 45% 48%\)$/);
-  // Nama yang sama selalu menghasilkan warna yang sama (stabil antar render).
-  assert.equal(warnaSwatch('Warna Aneh'), asing);
-  assert.notEqual(warnaSwatch('Warna Lain'), asing);
-
-  assert.equal(warnaSwatch(''), '#CBD5E1');
+  assert.equal(warnaSwatch('Pearl White'), warnaSwatch('white'));
+  assert.ok(warnaButuhBorder('Pearl White'));
+  assert.equal(warnaSwatch('Midnight Black'), '#111827');
+  assert.equal(warnaSwatch('Warna Aneh'), undefined);
+  assert.equal(warnaSwatch(''), undefined);
 });
 
 test('warna terang butuh border, warna gelap tidak', () => {

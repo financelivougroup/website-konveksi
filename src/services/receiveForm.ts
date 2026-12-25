@@ -33,6 +33,8 @@ export interface ReceiveFormData {
   employees?: ReceiveFormEmployee[];
   /** PIC dan tanggal penerimaan tersimpan (organisasi lama/ringkasan). */
   picId?: string | null;
+  /** Nama karyawan dari `picId`; data lama yang menyimpan nama langsung kembali apa adanya. */
+  picName?: string | null;
   date?: string | null;
   revision: number;
   complete: boolean;
@@ -69,6 +71,7 @@ export interface ReceiptHistoryLine {
   unit: string;
   photoPath: string | null;
   picId: string | null;
+  picName?: string | null;
   date: string | null;
   updatedAt: string | null;
 }

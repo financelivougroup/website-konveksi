@@ -88,7 +88,10 @@ export function CreateOrderDetail({ actor, authorRole, onClose, onStartProductio
     }} />;
   return <>
     <Dialog open onOpenChange={open => { if (!open) requestClose(); }}>
-      <DialogContent showCloseButton={!formBusy} className="flex min-h-0 max-h-[94dvh] w-[98vw] max-w-none flex-col gap-3 overflow-hidden border-0 bg-muted/90 p-3 shadow-none sm:max-w-none">
+      <DialogContent onOpenAutoFocus={event => {
+      const first = (event.target as HTMLElement).querySelector<HTMLElement>('input:not([disabled],[readonly],[type="hidden"],[type="file"]), [role="combobox"]:not([disabled])');
+      if (first) { event.preventDefault(); first.focus({ preventScroll: true }); }
+    }} showCloseButton={!formBusy} className="flex min-h-0 max-h-[94dvh] w-[98vw] max-w-none flex-col gap-3 overflow-hidden border-0 bg-muted/90 p-3 shadow-none sm:max-w-none">
         <DialogTitle className="sr-only">{saved ? `Detail produksi ${saved.productionCode}` : 'Create New Order'}</DialogTitle>
         {complete ? (
           <KanbanCardDetail sample={presentation.sample} group={{ productNote: saved?.productionCode ?? (presentation.productionCode || 'Belum disimpan'), clientProductionCode: presentation.clientProductionCode || null, product: presentation.product || 'Produk baru', brand: presentation.brand, totalQty: saved?.variations.reduce((sum, variation) => sum + variation.quantity, 0) ?? 0, status: 'NEW', workOrders: [], photoUrl: presentation.displayedPhotoUrl }} lifecycleStage="NEW"
@@ -103,9 +106,9 @@ export function CreateOrderDetail({ actor, authorRole, onClose, onStartProductio
              No identity/photo aside before the order exists. */
           <div data-kanban-layout className={discussionOpen ? 'grid w-full flex-1 min-h-0 gap-4 grid-cols-[minmax(0,74fr)_minmax(240px,26fr)]' : 'grid w-full flex-1 min-h-0 grid-cols-1'}>
             <section aria-label="Konten lifecycle" className="production-order-tables flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border bg-background">
-              <div data-order-toolbar className="relative shrink-0 border-b px-24 py-3">
+              <div data-order-toolbar className="flex items-center gap-2 shrink-0 border-b pl-3 pr-12 py-3">
                 <div className="flex h-8 items-center justify-center text-sm font-semibold">Create New Order</div>
-                <div data-order-actions className="absolute right-12 top-3">{discussionButton}</div>
+                <div data-order-actions className="ml-auto shrink-0">{discussionButton}</div>
               </div>
               <div className="flex min-h-0 w-full flex-1 flex-col overflow-hidden">{orderEntry}</div>
             </section>

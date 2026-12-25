@@ -166,7 +166,7 @@ function ToolbarButton({
       {badge !== undefined && (
         <span
           className={cn(
-            'ml-0.5 text-[9px] font-bold text-white px-1.5 py-0 rounded-full min-w-[16px] text-center leading-4',
+            'ml-0.5 text-[11px] font-bold text-white px-1.5 py-0 rounded-full min-w-[16px] text-center leading-4',
             badgeClass
           )}
         >

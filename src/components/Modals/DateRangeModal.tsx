@@ -57,13 +57,13 @@ export function DateRangeModal({ open, onClose, columns, dateField, dateFrom, da
     <Dialog open={open} onOpenChange={onClose}>
       <DialogContent className="sm:max-w-[420px]">
         <DialogHeader>
-          <DialogTitle className="text-base font-semibold text-slate-800">Filter by Date Range</DialogTitle>
+          <DialogTitle>Filter by Date Range</DialogTitle>
         </DialogHeader>
 
         <div className="space-y-4 py-4">
           {/* Date Field Selection */}
           <div>
-            <label className="text-xs font-medium text-slate-500 uppercase tracking-wide mb-1.5 block">
+            <label className="mb-1.5 block text-[13px] font-medium text-foreground">
               Date Field
             </label>
             {dateColumns.length > 0 ? (
@@ -73,7 +73,7 @@ export function DateRangeModal({ open, onClose, columns, dateField, dateFrom, da
                 options={dateColumns.map((c) => ({ value: c.key, label: c.label }))}
               />
             ) : (
-              <div className="w-full h-9 px-3 flex items-center text-sm text-slate-400 bg-slate-50 border border-gray-200 rounded-lg">
+              <div className="w-full h-9 px-3 flex items-center text-sm text-muted-foreground bg-slate-50 border border-gray-200 rounded-lg">
                 No date fields available
               </div>
             )}
@@ -82,7 +82,7 @@ export function DateRangeModal({ open, onClose, columns, dateField, dateFrom, da
           {/* Date Range Inputs */}
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-xs font-medium text-slate-500 uppercase tracking-wide mb-1.5 block">
+              <label className="mb-1.5 block text-[13px] font-medium text-foreground">
                 From
               </label>
               <AppDatePicker
@@ -94,7 +94,7 @@ export function DateRangeModal({ open, onClose, columns, dateField, dateFrom, da
               />
             </div>
             <div>
-              <label className="text-xs font-medium text-slate-500 uppercase tracking-wide mb-1.5 block">
+              <label className="mb-1.5 block text-[13px] font-medium text-foreground">
                 To
               </label>
               <AppDatePicker
@@ -121,7 +121,7 @@ export function DateRangeModal({ open, onClose, columns, dateField, dateFrom, da
           )}
 
           {!hasActiveRange && (
-            <p className="text-xs text-slate-400">Select a date range to filter the data.</p>
+            <p className="text-xs text-muted-foreground">Select a date range to filter the data.</p>
           )}
         </div>
 

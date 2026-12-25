@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { parseISO } from 'date-fns';
 import { AppDatePicker } from '@/components/AppDatePicker';
+import { FileField } from '@/components/Upload/FileField';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -33,7 +34,7 @@ function ProofInput({ id, label, file, change }: { id: string; label: string; fi
   }, [file]);
   return <div className="grid min-w-0 content-start gap-2">
     <Label htmlFor={id}>{label}</Label>
-    <Input type="file" id={id} accept={imageTypes.join(',')} onChange={e => change(e.target.files?.[0] ?? null)} />
+    <FileField id={id} file={file} onChange={change} accept={imageTypes.join(',')} maxMb={3} />
     {validImage(file) ? <img ref={image} className="h-auto max-h-44 max-w-full object-contain" alt={label} /> : file && <p role="alert">Gunakan JPG, PNG atau WebP maksimal 3 MB.</p>}
   </div>;
 }

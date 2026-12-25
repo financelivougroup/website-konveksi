@@ -22,7 +22,7 @@ export function RowHeightModal({ open, onClose, currentHeight, onSelect, onApply
     <Dialog open={open} onOpenChange={onClose}>
       <DialogContent className="sm:max-w-[400px]">
         <DialogHeader>
-          <DialogTitle className="text-base font-semibold text-slate-800">Row Height</DialogTitle>
+          <DialogTitle>Row Height</DialogTitle>
         </DialogHeader>
 
         <div className="grid grid-cols-4 gap-3 py-4">
@@ -31,7 +31,7 @@ export function RowHeightModal({ open, onClose, currentHeight, onSelect, onApply
               key={opt.value}
               onClick={() => onSelect(opt.value)}
               className={cn(
-                'flex flex-col items-center gap-3 p-3 border rounded-lg transition-all',
+                'flex flex-col items-center gap-3 p-3 border rounded-lg transition-colors',
                 currentHeight === opt.value
                   ? 'border-slate-400 bg-slate-50/60 shadow-sm shadow-slate-200'
                   : 'border-gray-200 bg-white hover:border-gray-300'
@@ -50,7 +50,7 @@ export function RowHeightModal({ open, onClose, currentHeight, onSelect, onApply
                 ))}
               </div>
               <div className="text-sm font-medium text-slate-700">{opt.label}</div>
-              <div className="text-xs text-slate-400">{opt.desc}</div>
+              <div className="text-xs text-muted-foreground">{opt.desc}</div>
             </button>
           ))}
         </div>

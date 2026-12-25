@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ChevronRight, Search } from 'lucide-react';
+import { ChevronRight, Search, X } from 'lucide-react';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -42,47 +42,49 @@ const moneyTone = {
   left: 'text-amber-700 dark:text-amber-400',
 } as const;
 
+/** Rentang bulan di bawah angka; tidak ditulis bila belum ada bulannya. */
+function Period({ children }: { children: string }) {
+  if (children === '—') return null;
+  return <small className="mt-1 block text-[11px] font-normal text-muted-foreground">{children}</small>;
+}
+
 function SummaryMetrics({
   values,
   periods,
   compact = false,
-  stackOnMobile = false,
 }: {
   values: Pick<BonusTotals, 'earned' | 'paid' | 'left'>;
   periods: BonusTotals['periods'];
   compact?: boolean;
-  stackOnMobile?: boolean;
 }) {
   const metrics = [
     { key: 'earned' as const, label: 'Bonus Akumulasi' },
     { key: 'paid' as const, label: 'Paid Amount' },
     { key: 'left' as const, label: 'Sisa Bonus' },
   ];
+  // Di HP tiap angka mendapat barisnya sendiri supaya nominalnya tidak terpotong.
   return (
     <Card
       className={cn(
-        'grid overflow-hidden rounded-xl border-slate-200 shadow-none',
-        stackOnMobile
-          ? 'grid-cols-1 divide-y divide-slate-200 sm:grid-cols-3 sm:divide-x sm:divide-y-0'
-          : 'grid-cols-3 divide-x divide-slate-200',
-        compact ? 'mb-0' : 'mb-4',
+        'grid divide-y divide-slate-200 overflow-hidden rounded-xl border-slate-200 shadow-none sm:grid-cols-3 sm:divide-x sm:divide-y-0',
+        !compact && 'mb-4',
       )}
     >
       {metrics.map(({ key, label }) => (
-        <div key={key} className={cn('min-w-0', compact ? 'px-2.5 py-2.5 sm:px-3.5' : 'px-3 py-3 sm:px-4')}>
-          <div className="truncate text-[11px] text-muted-foreground sm:text-xs">{label}</div>
-          <strong
-            className={cn(
-              'mt-1 block truncate font-semibold tracking-tight tabular-nums',
-              compact ? 'text-sm sm:text-base' : 'text-base sm:text-xl',
-              moneyTone[key],
-            )}
-          >
-            {formatCurrency(values[key])}
-          </strong>
-          <small className="mt-0.5 block truncate text-[10px] font-normal text-muted-foreground sm:text-[11px]">
-            {periods[key]}
-          </small>
+        <div key={key} className="flex min-w-0 items-baseline justify-between gap-3 px-3 py-2.5 sm:block sm:px-4 sm:py-3">
+          <div className="text-xs text-muted-foreground">{label}</div>
+          <div className="text-right sm:text-left">
+            <strong
+              className={cn(
+                'block text-base font-semibold tracking-tight tabular-nums sm:mt-1',
+                !compact && 'sm:text-xl',
+                moneyTone[key],
+              )}
+            >
+              {formatCurrency(values[key])}
+            </strong>
+            <Period>{periods[key]}</Period>
+          </div>
         </div>
       ))}
     </Card>
@@ -133,21 +135,21 @@ export function BonusTargetPanel({ entries, payments }: BonusTargetPanelProps) {
   return (
     <section aria-label="Bonus Target" className="min-w-0">
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <div className="relative min-w-[156px] flex-1 sm:max-w-[300px]">
+        <div className="relative w-full min-w-0 md:max-w-xs md:flex-1">
           <Search
             aria-hidden
-            className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400"
+            className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
           />
           <Input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Cari nama penjahit"
             aria-label="Cari nama penjahit"
-            className="h-9 pl-9 text-xs"
+            className="h-8 pl-8 text-xs"
           />
         </div>
         <Select value={status} onValueChange={(value) => setStatus(value as BonusStatus)}>
-          <SelectTrigger className="h-9 w-[132px] text-xs" aria-label="Status">
+          <SelectTrigger className="h-8 w-[132px] text-xs" aria-label="Status">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -163,11 +165,11 @@ export function BonusTargetPanel({ entries, payments }: BonusTargetPanelProps) {
             onValueChange={(value) => setSelectedMonth(value)}
             disabled={!monthOptions.length}
           >
-            <SelectTrigger className="h-9 w-[132px] text-xs" aria-label="Sampai dengan">
+            <SelectTrigger className="h-8 w-[132px] text-xs" aria-label="Sampai dengan">
               <SelectValue placeholder="—" />
             </SelectTrigger>
             <SelectContent>
-              {monthOptions.map(month => (
+              {[...monthOptions].reverse().map(month => (
                 <SelectItem key={month} value={month}>
                   {formatBonusMonth(month)}
                 </SelectItem>
@@ -179,25 +181,19 @@ export function BonusTargetPanel({ entries, payments }: BonusTargetPanelProps) {
 
       <SummaryMetrics values={totals} periods={totals.periods} />
 
-      {ledger.length > 0 && totals.earned === 0 && (
-        <p className="mb-3 rounded-md bg-slate-50 px-3 py-2 text-[11px] text-slate-500">
-          {ledger.length} penjahit di roster tercatat, belum ada bonus pada periode ini.
-        </p>
-      )}
-
       <Card className="overflow-hidden rounded-xl border-slate-200 shadow-none">
         <div className="hidden grid-cols-[1.25fr_1fr_1fr_1fr_.95fr_18px] items-center gap-2.5 bg-slate-50 px-4 py-2.5 text-[11px] font-medium text-slate-500 sm:grid">
           <span>Nama Penjahit</span>
           <span className="text-right">Bonus Akumulasi</span>
           <span className="text-right">Paid Amount</span>
           <span className="text-right">Sisa Bonus</span>
-          <span className="text-center">Terakhir Dibayar</span>
+          <span className="text-right">Terakhir Dibayar</span>
           <span />
         </div>
 
         {visible.length === 0 ? (
           <div className="px-4 py-8 text-center text-xs text-muted-foreground">
-            {ledger.length === 0 ? 'Belum ada roster penjahit.' : 'Tidak ada penjahit yang cocok dengan filter.'}
+            {ledger.length === 0 ? 'Belum ada penjahit' : 'Tidak ada yang cocok'}
           </div>
         ) : (
           <div>
@@ -219,48 +215,39 @@ export function BonusTargetPanel({ entries, payments }: BonusTargetPanelProps) {
                 </span>
 
                 <span className="text-left tabular-nums sm:text-right">
-                  <span className="mb-1 block text-[10px] text-muted-foreground sm:hidden">Bonus Akumulasi</span>
+                  <span className="mb-1 block text-[11px] text-muted-foreground sm:hidden">Bonus Akumulasi</span>
                   {formatCurrency(person.earned)}
-                  <small className="mt-1 block text-[10px] font-normal text-muted-foreground sm:text-[11px]">
-                    {person.periods.earned}
-                  </small>
+                  <Period>{person.periods.earned}</Period>
                 </span>
 
                 <span className={cn('text-left tabular-nums sm:text-right', moneyTone.paid)}>
-                  <span className="mb-1 block text-[10px] text-muted-foreground sm:hidden">Paid Amount</span>
+                  <span className="mb-1 block text-[11px] text-muted-foreground sm:hidden">Paid Amount</span>
                   {formatCurrency(person.paid)}
-                  <small className="mt-1 block text-[10px] font-normal text-muted-foreground sm:text-[11px]">
-                    {person.periods.paid}
-                  </small>
+                  <Period>{person.periods.paid}</Period>
                 </span>
 
                 <span className={cn('text-left tabular-nums sm:text-right', moneyTone.left)}>
-                  <span className="mb-1 block text-[10px] text-muted-foreground sm:hidden">Sisa Bonus</span>
+                  <span className="mb-1 block text-[11px] text-muted-foreground sm:hidden">Sisa Bonus</span>
                   {formatCurrency(person.left)}
-                  <small className="mt-1 block text-[10px] font-normal text-muted-foreground sm:text-[11px]">
-                    {person.periods.left}
-                  </small>
+                  <Period>{person.periods.left}</Period>
                 </span>
 
                 <span className="col-start-3 row-start-1 text-right tabular-nums sm:col-start-auto sm:row-start-auto">
-                  <span className="mb-1 block text-[10px] text-muted-foreground sm:hidden">Terakhir dibayar</span>
-                  {person.latest}
-                  <small className="mt-1 block text-[10px] font-normal text-muted-foreground sm:text-[11px]">
-                    {person.payments.length ? `${person.payments.length} transaksi` : 'Belum dibayar'} ›
-                  </small>
+                  <span className="mb-1 block text-[11px] text-muted-foreground sm:hidden">Terakhir dibayar</span>
+                  {person.payments.length ? person.latest : <span className="text-muted-foreground">Belum dibayar</span>}
+                  {person.payments.length > 0 && (
+                    <small className="mt-1 block text-[11px] font-normal text-muted-foreground">{person.payments.length} transaksi</small>
+                  )}
                 </span>
 
-                <ChevronRight aria-hidden className="hidden size-4 justify-self-end text-slate-400 sm:block" />
+                <ChevronRight aria-hidden className="hidden size-4 justify-self-end text-muted-foreground sm:block" />
               </button>
             ))}
           </div>
         )}
       </Card>
 
-      <div className="flex items-center justify-between px-0.5 py-3 text-xs text-muted-foreground">
-        <span>{visible.length} penjahit</span>
-        <span>‹ 1 / 1 ›</span>
-      </div>
+      <p className="py-3 text-xs tabular-nums text-muted-foreground">{visible.length} penjahit</p>
 
       <Dialog
         open={detail !== null}
@@ -276,7 +263,7 @@ export function BonusTargetPanel({ entries, payments }: BonusTargetPanelProps) {
             <>
               <DialogHeader className="sticky top-0 z-10 flex flex-row items-start justify-between gap-2 space-y-0 border-b bg-background px-4 py-3.5 text-left sm:px-5">
                 <div className="min-w-0">
-                  <DialogTitle className="truncate text-base sm:text-lg">{detail.name}</DialogTitle>
+                  <DialogTitle className="truncate">{detail.name}</DialogTitle>
                   <DialogDescription className="mt-1 text-xs">
                     Bonus Target · s.d. {formatBonusMonth(effectiveMonth)}
                   </DialogDescription>
@@ -286,10 +273,10 @@ export function BonusTargetPanel({ entries, payments }: BonusTargetPanelProps) {
                     type="button"
                     variant="ghost"
                     size="icon"
-                    className="size-8 shrink-0 text-xl font-normal leading-none"
+                    className="size-8 shrink-0 text-muted-foreground"
                     aria-label="Tutup"
                   >
-                    ×
+                    <X />
                   </Button>
                 </DialogClose>
               </DialogHeader>
@@ -299,7 +286,6 @@ export function BonusTargetPanel({ entries, payments }: BonusTargetPanelProps) {
                   values={detail}
                   periods={detail.periods}
                   compact
-                  stackOnMobile
                 />
 
                 {detail.overpaid > 0 && (
@@ -343,7 +329,7 @@ export function BonusTargetPanel({ entries, payments }: BonusTargetPanelProps) {
 
                 <div className="mb-2 mt-5 flex flex-wrap items-center justify-between gap-2">
                   <h2 className="text-sm font-semibold">Riwayat pembayaran</h2>
-                  <span className="rounded-md bg-slate-100 px-2 py-1 text-[10px] text-slate-600">
+                  <span className="rounded-md bg-slate-100 px-2 py-1 text-[11px] text-slate-600">
                     Expense · Manpower / Bonus
                   </span>
                 </div>
@@ -378,7 +364,7 @@ export function BonusTargetPanel({ entries, payments }: BonusTargetPanelProps) {
                         {formatCurrency(payment.amount)}
                       </b>
                       {payment.unallocated > 0 && (
-                        <small className="mt-1 block text-[10px] text-amber-700 dark:text-amber-400">
+                        <small className="mt-1 block text-[11px] text-amber-700 dark:text-amber-400">
                           Kelebihan {formatCurrency(payment.unallocated)}
                         </small>
                       )}
@@ -386,9 +372,6 @@ export function BonusTargetPanel({ entries, payments }: BonusTargetPanelProps) {
                   </div>
                 ))}
 
-                <p className="mt-3 text-[11px] text-muted-foreground">
-                  Simulasi: pembayaran dialokasikan ke bulan bonus tertua yang belum lunas.
-                </p>
               </div>
             </>
           )}

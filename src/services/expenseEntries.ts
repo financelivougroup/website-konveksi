@@ -159,8 +159,8 @@ export async function fetchSalaries(
 function toDbInput(input: ExpenseWriteInput) {
   return {
     entry_date: input.entryDate,
-    // `total` dan `total_payment` TIDAK dikirim: keduanya kolom generated dan
-    // database yang menghitungnya. Mengirimkannya justru ditolak Postgres.
+    // `total` dan `total_payment` TIDAK dikirim: trigger `expense_entry_totals`
+    // yang menghitungnya saat jumlah, harga, ongkir, atau diskonnya berubah.
     quantity: input.quantity,
     unit_price: input.unitPrice,
     shipping_admin: input.shippingAdmin,

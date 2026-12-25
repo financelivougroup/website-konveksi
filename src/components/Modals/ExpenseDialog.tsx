@@ -1,557 +1,195 @@
 import { useState } from 'react';
 import { Loader2 } from 'lucide-react';
-
-import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { AppDatePicker } from '@/components/AppDatePicker';
 import { AppSelect } from '@/components/AppSelect';
-import { PayeeCombobox, type Payee } from '@/components/Expense/PayeeCombobox';
-import { toOptions } from '@/components/selectOptions';
-import { ComplainDatePicker } from '@/components/ComplainDatePicker';
 import { ExpenseCategoryCascade } from '@/components/ExpenseCategoryCascade';
-import { FileUploadField } from '@/components/FileUploadField';
-import {
-  EMPTY_SELECTION,
-  type CategorySelection,
-} from '@/lib/expenseCategorySelection';
-import { entryFromSelection, parseAmount, type ExpenseEntry } from '@/lib/expenseEntries';
-import {
-  computeTotal,
-  computeTotalPayment,
-  parseCount,
-  parseOptionalAmount,
-  validateAmounts,
-} from '@/lib/expenseTotals';
+import { DetailRow, ExpenseSection, FormRow } from '@/components/Expense/ExpenseRows';
+import { PayeeCombobox } from '@/components/Expense/PayeeCombobox';
+import { RupiahInput } from '@/components/RupiahInput';
+import { toOptions } from '@/components/selectOptions';
+import { FileField } from '@/components/Upload/FileField';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
 import { flowOptions } from '@/lib/expenseApproval';
-import { pathOf, type ExpenseCategory } from '@/lib/expenseCategories';
+import type { ExpenseCategory } from '@/lib/expenseCategories';
+import { selectionFromEntry } from '@/lib/expenseCategorySelection';
+import { applyExpenseEdit, categoryTrail, editFormOf, savedPayee, type ExpenseEditForm } from '@/lib/expenseEdit';
+import type { ExpenseEntry } from '@/lib/expenseEntries';
+import { friendlyError } from '@/lib/friendlyError';
 import { formatCurrency } from '@/lib/utils';
 import type { VendorRow } from '@/services/vendors';
 import * as expenseSvc from '@/services/expenseEntries';
 
 interface ExpenseDialogProps {
-  open: boolean;
-  /** Seluruh kategori; dipakai dropdown bertingkat dan penyalinan nama. */
+  entry: ExpenseEntry;
   categories: readonly ExpenseCategory[];
-  /** Vendor aktif; dipakai dropdown dan penyalinan nama vendor. */
   vendors: readonly VendorRow[];
-  /**
-   * Nama karyawan aktif, untuk dropdown PIC.
-   *
-   * Dikirim halaman, bukan diambil sendiri oleh dialog, supaya Register
-   * Karyawan dibaca sekali per halaman dan bukan sekali per pembukaan dialog.
-   */
   staffNames: readonly string[];
-  /**
-   * Karyawan aktif BESERTA id-nya, untuk pilihan pihak yang dibayar.
-   *
-   * Berbeda dari `staffNames` yang hanya berisi nama: memilih karyawan sebagai
-   * penerima gaji perlu id-nya, karena itulah yang tersimpan di `staff_id`.
-   */
   staffs: readonly { id: number; nama: string }[];
-  /** Baris yang diedit. Bila diisi, dialog jadi mode edit. */
-  initial?: ExpenseEntry | null;
-  /**
-   * Mode baca saja — dipakai aksi "View" pada menu baris.
-   *
-   * Memakai dialog yang sama, bukan dialog kedua, supaya cara menampilkan isi
-   * tidak bisa berbeda antara melihat dan mengubah.
-   */
-  readOnly?: boolean;
-  /** Nama penanggung jawab yang dicatat di baris. */
-  actor: string | null;
-  onOpenChange: (open: boolean) => void;
+  onClose: () => void;
   onSaved: (message: string) => void;
 }
 
-function today(): string {
-  return new Date().toISOString().slice(0, 10);
+const PROOF_FILES = 'image/jpeg,image/png,image/webp';
+const FIELD = 'h-9 text-[13px]';
+
+/** Penolakan server yang bisa ditindaklanjuti; sisanya memakai kalimat bersama. */
+function saveError(error: Error | null) {
+  const message = error?.message ?? '';
+  if (message.includes('VALIDATED_EXPENSE_LOCKED')) return 'Catatan hasil approval hanya bisa diubah owner.';
+  if (message.includes('foreign key')) return 'Kategori atau penerimanya sudah tidak ada. Pilih ulang.';
+  return friendlyError(error, 'Catatan gagal disimpan.');
 }
 
-const FLOW_REQUIRING_PROOF = 'REIMBURSEMENT';
-
-/** Terjemahkan pelanggaran database ke kalimat yang bisa ditindaklanjuti. */
-function friendlyError(error: Error): string {
-  const message = error.message;
-  if (message.includes('expense_entries_amount_check')) {
-    return 'Nominal harus lebih besar dari nol.';
-  }
-  if (message.includes('foreign_key') || message.includes('23503')) {
-    // Kategori maupun vendor bisa jadi penyebabnya — keduanya FK di tabel ini.
-    return 'Kategori atau vendor yang dipilih tidak ditemukan. Muat ulang halaman lalu coba lagi.';
-  }
-  if (message.includes('23514')) {
-    return 'Nilai yang dikirim ditolak aturan database. Periksa nominal dan tanggalnya.';
-  }
-  return message;
-}
-
-/**
- * Form catat/ubah biaya.
- *
- * Kategori memakai `ExpenseCategoryCascade` — komponen yang sudah ada dan sudah
- * diuji, sehingga aturan "pilihan mengikuti tingkat di atasnya" tidak ditulis
- * ulang di sini.
- *
- * Nominal memakai `<Input type="number">` biasa, BUKAN `NumberField`: komponen
- * itu punya tombol ± dan default `min=1` yang dirancang untuk qty produksi,
- * bukan nominal Rupiah. Preseden untuk input uang ada di PaymentModal.
- */
-export function ExpenseDialog({
-  open,
-  categories,
-  vendors,
-  staffNames,
-  staffs,
-  initial = null,
-  readOnly = false,
-  actor,
-  onOpenChange,
-  onSaved,
-}: ExpenseDialogProps) {
-  // Baris yang berasal dari approval hanya boleh diubah owner; aturan itu
-  // ditegakkan trigger `guard_validated_expense`, bukan disembunyikan di sini.
-  const isEdit = initial !== null && initial.id > 0 && !readOnly;
-
-  const [selection, setSelection] = useState<CategorySelection>(() =>
-    initial
-      ? {
-        typeId: typeIdOf(categories, initial),
-        mainId: mainIdOf(categories, initial),
-        subId: initial.categoryId,
-        itemId: initial.itemId,
-      }
-      : EMPTY_SELECTION,
-  );
-  const [date, setDate] = useState(() => initial?.entryDate ?? today());
-  const [quantity, setQuantity] = useState(() => (initial ? String(initial.quantity) : ''));
-  const [unitPrice, setUnitPrice] = useState(() => (initial ? String(initial.unitPrice) : ''));
-  const [shippingAdmin, setShippingAdmin] = useState(() =>
-    initial && initial.shippingAdmin ? String(initial.shippingAdmin) : '',
-  );
-  const [discountCashback, setDiscountCashback] = useState(() =>
-    initial && initial.discountCashback ? String(initial.discountCashback) : '',
-  );
-  const [flowTransaction, setFlowTransaction] = useState(() => initial?.flowTransaction ?? '');
-  const [namaBarang, setNamaBarang] = useState(() => initial?.namaBarang ?? '');
-  const [pic, setPic] = useState(() => initial?.pic ?? actor ?? '');
-  // Satu state untuk dua kemungkinan pihak yang dibayar. Saat memuat baris yang
-  // sudah ada, `staffId` yang menang bila terisi — baris gaji tidak punya vendor.
-  const [payee, setPayee] = useState<Payee | null>(() => {
-    if (initial?.staffId != null) return { kind: 'staff', id: initial.staffId };
-    if (initial?.vendorId != null) return { kind: 'vendor', id: initial.vendorId };
-    return null;
-  });
-  const [proofFile, setProofFile] = useState<File | null>(null);
-  const [proofPaymentFile, setProofPaymentFile] = useState<File | null>(null);
+/** Edit satu catatan biaya. Bagian yang tidak disentuh tetap seperti tersimpan. */
+export function ExpenseDialog({ entry, categories, vendors, staffNames, staffs, onClose, onSaved }: ExpenseDialogProps) {
+  const [form, setForm] = useState<ExpenseEditForm>(() => editFormOf(entry));
+  const [invoice, setInvoice] = useState<File | null>(null);
+  const [paymentProof, setPaymentProof] = useState<File | null>(null);
+  const [tried, setTried] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState('');
 
-  // Angka yang sedang diketik, untuk menampilkan Total dan Total Payment
-  // SEKETIKA — sebelum apa pun disimpan. Nilai yang benar-benar tersimpan tetap
-  // dihitung database.
-  const parsedQty = parseCount(quantity);
-  const parsedPrice = parseAmount(unitPrice);
-  const parsedShipping = parseOptionalAmount(shippingAdmin);
-  const parsedDiscount = parseOptionalAmount(discountCashback);
+  const patch = (next: Partial<ExpenseEditForm>) => setForm(current => ({ ...current, ...next }));
+  const { input, errors } = applyExpenseEdit(categories, entry, form);
+  // Pesan merah baru muncul setelah mencoba menyimpan, lalu hilang begitu isiannya benar.
+  const shown = tried ? errors : {};
+  const hasTotal = !errors.quantity && !errors.unitPrice;
+  const trail = categoryTrail(entry);
+  const needsPaymentProof = form.flowTransaction === 'REIMBURSEMENT' || Boolean(entry.proofPaymentPath);
 
-  const amounts = {
-    quantity: parsedQty ?? 0,
-    unitPrice: parsedPrice ?? 0,
-    shippingAdmin: parsedShipping ?? 0,
-    discountCashback: parsedDiscount ?? 0,
-  };
-  const previewTotal = parsedQty !== null && parsedPrice !== null
-    ? computeTotal(parsedQty, parsedPrice)
-    : null;
-  // Peringatan dihitung hanya bila komponennya sudah sah, supaya tidak
-  // menampilkan keluhan saat user baru mengetik sebagian.
-  const amountWarning = parsedQty !== null && parsedPrice !== null
-    && parsedShipping !== null && parsedDiscount !== null
-    ? validateAmounts(amounts)
-    : null;
-
-  const assembled = entryFromSelection(categories, selection, {
-    date,
-    quantity,
-    unitPrice,
-    shippingAdmin,
-    discountCashback,
-    flowTransaction,
-    namaBarang,
-    pic,
-    note: initial?.note ?? '',
-    // Pihak yang dibayar dipecah kembali: vendor ATAU karyawan. Aturan "tepat
-    // satu" ditegakkan `entryFromSelection`, jadi dialog ini tidak perlu
-    // memutuskan sendiri mana yang sah.
-    vendorId: payee?.kind === 'vendor' ? payee.id : null,
-    vendors,
-    staffId: payee?.kind === 'staff' ? payee.id : null,
-    staffs,
-    proofPaymentPath: initial?.proofPaymentPath ?? null,
-    proofPaymentUrl: initial?.proofPaymentUrl ?? null,
-    proofPath: initial?.proofPath ?? null,
-    proofUrl: initial?.proofUrl ?? null,
-    inputBy: initial?.inputBy ?? actor,
-  });
-
-  const isValid = assembled !== null;
-
-  async function handleSave() {
-    if (!isEdit || !assembled || saving) return;
+  async function save() {
+    if (saving) return;
+    setTried(true);
+    setError('');
+    if (Object.keys(errors).length > 0) return;
     setSaving(true);
-    setError(null);
 
-    // Sengaja memakai hasil rakitan dari helper murni, bukan menyusun ulang di
-    // sini — supaya nama kategori yang tersimpan persis sama dengan yang diuji.
-    const { data, error: updateError } = await expenseSvc.update(initial.id, assembled);
-    if (updateError || !data) {
+    // Berkas diunggah lebih dulu supaya catatan dan lampirannya tersimpan dalam
+    // satu penulisan. Kalau gagal, berkas yang terlanjur naik dibersihkan.
+    const next = { ...input };
+    const uploaded: string[] = [];
+    const replaced: string[] = [];
+    const fail = async (message: string) => {
+      await Promise.all(uploaded.map(path => expenseSvc.removeProofObject(path).catch(() => undefined)));
+      setError(message);
       setSaving(false);
-      setError(friendlyError(updateError ?? new Error('Catatan gagal disimpan.')));
+    };
+    for (const [file, pathKey, urlKey] of [
+      [invoice, 'proofPath', 'proofUrl'],
+      [needsPaymentProof ? paymentProof : null, 'proofPaymentPath', 'proofPaymentUrl'],
+    ] as const) {
+      if (!file) continue;
+      const result = await expenseSvc.uploadProof(entry.id, file);
+      if (result.error || !result.path || !result.url) {
+        await fail(friendlyError(result.error, 'Berkas gagal diunggah.'));
+        return;
+      }
+      uploaded.push(result.path);
+      const previous = entry[pathKey];
+      if (previous) replaced.push(previous);
+      next[pathKey] = result.path;
+      next[urlKey] = result.url;
+    }
+
+    const { data, error: updateError } = await expenseSvc.update(entry.id, next);
+    if (updateError || !data) {
+      await fail(saveError(updateError));
       return;
     }
-    let saved = data;
-
-    // Lampiran diunggah SETELAH baris tersimpan, karena path-nya memuat id
-    // catatan. Kalau unggahan gagal, catatannya sudah tersimpan — itu
-    // dilaporkan apa adanya, bukan ditutupi, karena user perlu tahu bahwa
-    // notanya belum terlampir dan bisa dilampirkan lewat Edit.
-    if (proofFile) {
-      const uploaded = await expenseSvc.uploadProof(saved.id, proofFile);
-      if (uploaded.error || !uploaded.path || !uploaded.url) {
-        setSaving(false);
-        setError(
-          `Catatan tersimpan, tetapi nota gagal diunggah: ${uploaded.error?.message ?? 'sebab tidak diketahui'}. `
-          + 'Buka Edit untuk melampirkan ulang.',
-        );
-        onSaved(`Catatan ${formatCurrency(saved.totalPayment)} tersimpan tanpa nota.`);
-        return;
-      }
-
-      const { data: withProof, error: proofError } = await expenseSvc.update(saved.id, {
-        ...assembled,
-        proofPath: uploaded.path,
-        proofUrl: uploaded.url,
-      });
-      if (proofError) {
-        setSaving(false);
-        setError(`Nota terunggah, tetapi catatan gagal diperbarui: ${proofError.message}`);
-        return;
-      }
-      // Foto lama dibersihkan setelah yang baru tersimpan; kegagalannya tidak
-      // menggagalkan penyimpanan (hanya menyisakan berkas yatim).
-      if (isEdit && initial.proofPath) {
-        await expenseSvc.removeProofObject(initial.proofPath);
-      }
-      saved = withProof ?? saved;
-    }
-
-    setSaving(false);
-    onSaved(`Catatan ${formatCurrency(saved.totalPayment)} diperbarui.`);
+    // Berkas lama dibersihkan paling akhir; kegagalannya tidak membatalkan simpan.
+    await Promise.all(replaced.map(path => expenseSvc.removeProofObject(path).catch(() => undefined)));
+    onSaved(`Catatan ${formatCurrency(data.totalPayment)} diperbarui.`);
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[560px] max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle className="text-[14px]">
-            {readOnly ? 'Lihat Catatan Biaya' : 'Edit Catatan Biaya'}
-          </DialogTitle>
-          <DialogDescription className="sr-only">
-            Form catatan biaya.
-          </DialogDescription>
-        </DialogHeader>
+    <Dialog open onOpenChange={open => { if (!open && !saving) onClose(); }}>
+      <DialogContent aria-describedby={undefined} className="flex max-h-[92dvh] min-h-0 flex-col gap-0 overflow-hidden p-0 sm:max-w-[640px]">
+        <DialogHeader className="shrink-0 border-b px-5 py-4 pr-12 text-left"><DialogTitle>Edit catatan biaya</DialogTitle></DialogHeader>
+        <form noValidate className="flex min-h-0 min-w-0 flex-1 flex-col" onSubmit={event => { event.preventDefault(); void save(); }}>
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4">
+            <fieldset disabled={saving} className="m-0 min-w-0 space-y-7 border-0 p-0">
+              <ExpenseSection number="01" title="Tanggal & penerima">
+                <FormRow htmlFor="expense-date" label="Date Invoice" error={shown.date}>
+                  <AppDatePicker id="expense-date" value={form.date} onChange={date => patch({ date })} disabled={saving} />
+                </FormRow>
+                <FormRow htmlFor="expense-payee" label="Vendor / Karyawan">
+                  <PayeeCombobox id="expense-payee" value={form.payee ?? savedPayee(entry)} onChange={payee => patch({ payee })}
+                    vendors={vendors} staffs={staffs} fallbackLabel={entry.vendorName} disabled={saving} />
+                </FormRow>
+                <FormRow htmlFor="expense-pic-trigger" label="PIC" error={shown.pic}>
+                  <AppSelect id="expense-pic" value={form.pic} onValueChange={pic => patch({ pic })} options={toOptions(staffNames)}
+                    placeholder="Pilih PIC" showPlaceholderOption={false} emptyMessage="Belum ada karyawan aktif."
+                    disabled={saving} className="gap-0" triggerClassName={FIELD} />
+                </FormRow>
+              </ExpenseSection>
 
-        <div className="space-y-3.5 py-1">
-          {readOnly && (
-            <p className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-500">
-              Mode lihat — tidak ada yang bisa diubah di sini.
-            </p>
-          )}
+              <ExpenseSection number="02" title="Kategori & rincian barang">
+                <FormRow label="Kategori" error={shown.category}>
+                  <div className="flex min-h-9 min-w-0 items-center gap-2">
+                    <span className="min-w-0 flex-1 break-words text-[13px]">{trail || '—'}</span>
+                    <Button type="button" variant="outline" size="sm"
+                      onClick={() => patch({ category: form.category ? null : selectionFromEntry(categories, entry) })}>
+                      {form.category ? 'Batal ganti' : 'Ganti'}
+                    </Button>
+                  </div>
+                  {form.category && <ExpenseCategoryCascade className="mt-3 grid gap-3" rows={categories} value={form.category}
+                    onChange={category => patch({ category })} disabled={saving} idPrefix="expense" labels={{ type: 'Division' }} />}
+                </FormRow>
+                <FormRow htmlFor="expense-nama-barang" label="Nama Barang" error={shown.namaBarang}>
+                  <Input id="expense-nama-barang" className={FIELD} value={form.namaBarang} aria-invalid={Boolean(shown.namaBarang) || undefined}
+                    onChange={event => patch({ namaBarang: event.target.value })} />
+                </FormRow>
+                <FormRow htmlFor="expense-quantity" label="Jumlah" error={shown.quantity}>
+                  <RupiahInput id="expense-quantity" className={`${FIELD} tabular-nums`} value={form.quantity} aria-invalid={Boolean(shown.quantity) || undefined}
+                    onValueChange={quantity => patch({ quantity })} />
+                </FormRow>
+                <FormRow htmlFor="expense-unit-price" label="Harga/Item" error={shown.unitPrice}>
+                  <RupiahInput id="expense-unit-price" className={`${FIELD} tabular-nums`} value={form.unitPrice} aria-invalid={Boolean(shown.unitPrice) || undefined}
+                    onValueChange={unitPrice => patch({ unitPrice })} />
+                </FormRow>
+                <DetailRow label="Total">{hasTotal && formatCurrency(input.total)}</DetailRow>
+              </ExpenseSection>
 
-          {initial && !initial.categoryId && <p className="text-sm">{initial.categoryPath || [initial.typeName, initial.mainCategoryName, initial.subCategoryName, initial.itemName].filter(Boolean).join(' › ')}</p>}
-          <ExpenseCategoryCascade
-            rows={categories}
-            value={selection}
-            onChange={setSelection}
-            disabled={saving || readOnly}
-            idPrefix="expense"
-          />
-
-          {selection.subId !== null && (
-            <div className="space-y-1.5">
-              <Label className="text-[12px]">Jalur kategori</Label>
-              <p className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 font-sans text-[11px] tabular-nums text-slate-600">
-                {pathOf(categories, selection.itemId ?? selection.subId)}
-              </p>
-            </div>
-          )}
-
-          <div className="space-y-1.5">
-            <Label htmlFor="expense-payee" className="text-[12px]">
-              Vendor / Karyawan
-            </Label>
-            <PayeeCombobox
-              id="expense-payee"
-              value={payee}
-              onChange={setPayee}
-              vendors={vendors}
-              staffs={staffs}
-              disabled={saving || readOnly}
-            />
+              <ExpenseSection number="03" title="Pembayaran & invoice">
+                <FormRow htmlFor="expense-shipping" label="Ongkir + Admin" error={shown.shippingAdmin}>
+                  <RupiahInput id="expense-shipping" className={`${FIELD} tabular-nums`} placeholder="0" value={form.shippingAdmin}
+                    onValueChange={shippingAdmin => patch({ shippingAdmin })} />
+                </FormRow>
+                <FormRow htmlFor="expense-discount" label="Discount/Cashback" error={shown.discountCashback}>
+                  <RupiahInput id="expense-discount" className={`${FIELD} tabular-nums`} placeholder="0" value={form.discountCashback}
+                    aria-invalid={Boolean(shown.discountCashback) || undefined} onValueChange={discountCashback => patch({ discountCashback })} />
+                </FormRow>
+                <FormRow htmlFor="expense-flow-trigger" label="Flow Transaction" error={shown.flowTransaction}>
+                  <AppSelect id="expense-flow" value={form.flowTransaction} onValueChange={flowTransaction => patch({ flowTransaction })}
+                    options={toOptions(flowOptions)} placeholder="Pilih sumber dana" showPlaceholderOption={false}
+                    disabled={saving} className="gap-0" triggerClassName={FIELD} />
+                </FormRow>
+                <FormRow htmlFor="expense-invoice" label="Invoice">
+                  <StoredFile url={entry.proofUrl} hidden={Boolean(invoice)} />
+                  <FileField id="expense-invoice" file={invoice} onChange={setInvoice} accept={PROOF_FILES} maxMb={5} disabled={saving} />
+                </FormRow>
+                {needsPaymentProof && <FormRow htmlFor="expense-payment-proof" label="Proof Payment from PIC">
+                  <StoredFile url={entry.proofPaymentUrl} hidden={Boolean(paymentProof)} />
+                  <FileField id="expense-payment-proof" file={paymentProof} onChange={setPaymentProof} accept={PROOF_FILES} maxMb={5} disabled={saving} />
+                </FormRow>}
+              </ExpenseSection>
+            </fieldset>
           </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="expense-nama-barang" className="text-[12px]">
-              Nama Barang
-            </Label>
-            <Input
-              id="expense-nama-barang"
-              value={namaBarang}
-              onChange={(event) => setNamaBarang(event.target.value)}
-              placeholder="mis. Benang jahit hitam 40/2"
-              className="h-9 text-[13px]"
-              disabled={saving || readOnly}
-            />
-          </div>
-
-          <div className="grid gap-3.5 sm:grid-cols-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="expense-date" className="text-[12px]">
-                Date Invoice
-              </Label>
-              <ComplainDatePicker id="expense-date" value={date} onChange={setDate} />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="expense-quantity" className="text-[12px]">
-                Jumlah
-              </Label>
-              <Input
-                id="expense-quantity"
-                type="number"
-                min={1}
-                inputMode="numeric"
-                value={quantity}
-                onChange={(event) => setQuantity(event.target.value)}
-                placeholder="mis. 5"
-                className="h-9 text-right text-[13px] tabular-nums"
-                disabled={saving || readOnly}
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="expense-unit-price" className="text-[12px]">
-                Harga/Item
-              </Label>
-              <Input
-                id="expense-unit-price"
-                type="number"
-                min={1}
-                inputMode="numeric"
-                value={unitPrice}
-                onChange={(event) => setUnitPrice(event.target.value)}
-                placeholder="mis. 150000"
-                className="h-9 text-right text-[13px] tabular-nums"
-                disabled={saving || readOnly}
-              />
-            </div>
-          </div>
-
-          <div className="grid gap-3.5 sm:grid-cols-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="expense-shipping" className="text-[12px]">Ongkir + Admin</Label>
-              <Input
-                id="expense-shipping"
-                type="number"
-                min={0}
-                inputMode="numeric"
-                value={shippingAdmin}
-                onChange={(event) => setShippingAdmin(event.target.value)}
-                placeholder="0"
-                className="h-9 text-right text-[13px] tabular-nums"
-                disabled={saving || readOnly}
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="expense-discount" className="text-[12px]">Discount/Cashback</Label>
-              <Input
-                id="expense-discount"
-                type="number"
-                min={0}
-                inputMode="numeric"
-                value={discountCashback}
-                onChange={(event) => setDiscountCashback(event.target.value)}
-                placeholder="0"
-                className="h-9 text-right text-[13px] tabular-nums"
-                disabled={saving || readOnly}
-              />
-            </div>
-
-            {/* Total dan Total Payment adalah HASIL HITUNGAN — ditampilkan
-                sebagai teks, bukan input, supaya tidak bisa diketik dan tidak
-                pernah berbeda dari komponennya. */}
-            <div className="space-y-1.5">
-              <Label className="text-[12px]">Total</Label>
-              <p className="flex h-9 items-center justify-end rounded-md border border-slate-200 bg-slate-50 px-3 text-[13px] tabular-nums text-slate-700">
-                {previewTotal === null ? '—' : formatCurrency(previewTotal)}
-              </p>
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <Label className="text-[12px]">Total Payment</Label>
-            <p className="flex h-9 items-center justify-end rounded-md border border-slate-200 bg-slate-50 px-3 text-[13px] font-semibold tabular-nums text-slate-900">
-              {previewTotal === null || parsedShipping === null || parsedDiscount === null
-                ? '—'
-                : formatCurrency(computeTotalPayment(amounts))}
-            </p>
-          </div>
-
-          {(amountWarning || (parsedQty === null && quantity.trim() !== '') || (parsedPrice === null && unitPrice.trim() !== '')) && (
-            <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-800">
-              {amountWarning
-                ?? 'Jumlah dan Harga/Item harus angka bulat: Jumlah lebih dari nol, Harga/Item lebih dari nol (tanpa titik atau koma).'}
-            </p>
-          )}
-
-          <div className="grid gap-3.5 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="expense-flow" className="text-[12px]">
-                Flow Transaction
-              </Label>
-              <AppSelect
-                id="expense-flow"
-                value={flowTransaction}
-                onValueChange={setFlowTransaction}
-                options={toOptions(flowOptions)}
-                placeholder="Pilih sumber dana…"
-                disabled={saving || readOnly}
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="expense-pic" className="text-[12px]">
-                PIC
-              </Label>
-              <AppSelect
-                id="expense-pic"
-                value={pic}
-                onValueChange={setPic}
-                options={toOptions(staffNames)}
-                placeholder="Pilih PIC…"
-                disabled={saving || readOnly}
-                emptyMessage="Belum ada karyawan aktif — daftarkan di menu Contact → tab Karyawan."
-              />
-            </div>
-          </div>
-
-          {/* Proof Payment hanya relevan untuk reimburse: hanya pengajuan
-              reimburse yang memerlukan bukti serah-terima uang dari PIC. */}
-          {flowTransaction === FLOW_REQUIRING_PROOF && (
-            <div className="space-y-1.5">
-              <Label className="text-[12px]">
-                Proof Payment from PIC
-              </Label>
-              {initial?.proofPaymentUrl && !proofPaymentFile && (
-                <div className="mb-2 flex items-center gap-2.5 rounded-lg border bg-white p-2.5">
-                  <img src={initial.proofPaymentUrl} alt="Bukti pembayaran tersimpan" className="h-12 w-12 rounded-md object-cover" />
-                  <span className="text-[11px] text-slate-500">
-                    {readOnly ? 'Bukti pembayaran terlampir.' : 'Bukti tersimpan. Pilih foto baru untuk menggantinya.'}
-                  </span>
-                </div>
-              )}
-              {!readOnly && (
-                <FileUploadField id="expense-proof-payment" onChange={setProofPaymentFile} disabled={saving} />
-              )}
-            </div>
-          )}
-
-          {/* "Foto nota" dinamai **Invoice** (permintaan user): yang diunggah
-              di sini adalah berkas invoice dari vendor, bukan foto nota
-              pembelian. Kolomnya tetap `proof_path` supaya data lama utuh. */}
-          <div className="space-y-1.5">
-            <Label className="text-[12px]">Invoice</Label>
-            {initial?.proofUrl && !proofFile && (
-              <div className="flex items-center gap-2.5 rounded-lg border bg-white p-2.5">
-                <img src={initial.proofUrl} alt="Invoice tersimpan" className="h-12 w-12 rounded-md object-cover" />
-                <span className="text-[11px] text-slate-500">
-                  {readOnly ? 'Invoice terlampir.' : 'Invoice tersimpan. Pilih berkas baru untuk menggantinya.'}
-                </span>
-              </div>
-            )}
-            {!readOnly && (
-              <FileUploadField id="expense-proof" onChange={setProofFile} disabled={saving} />
-            )}
-          </div>
-
-          {error && (
-            <p className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700">
-              {error}
-            </p>
-          )}
-        </div>
-
-        <DialogFooter>
-          {readOnly ? (
-            <Button
-              type="button"
-              className="h-8 text-[12px]"
-              onClick={() => onOpenChange(false)}
-            >
-              Tutup
-            </Button>
-          ) : (
-            <>
-              <Button
-                type="button"
-                variant="outline"
-                className="h-8 text-[12px]"
-                onClick={() => onOpenChange(false)}
-                disabled={saving}
-              >
-                Batal
-              </Button>
-              <Button
-                type="button"
-                className="h-8 text-[12px]"
-                onClick={() => void handleSave()}
-                disabled={!isEdit || !isValid || saving}
-              >
-                {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Simpan
-              </Button>
-            </>
-          )}
-        </DialogFooter>
+          {error && <p role="alert" className="shrink-0 px-5 pb-2 text-[13px] text-destructive">{error}</p>}
+          <DialogFooter className="shrink-0 flex-row flex-wrap items-center gap-2 border-t bg-background px-5 py-3 sm:space-x-0">
+            <span className="mr-auto text-[13px] tabular-nums">Total Payment <strong>{hasTotal ? formatCurrency(input.totalPayment) : '—'}</strong></span>
+            <Button type="button" size="sm" variant="outline" disabled={saving} onClick={onClose}>Batal</Button>
+            <Button type="submit" size="sm" disabled={saving} aria-busy={saving}>{saving && <Loader2 className="animate-spin" />}Simpan</Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );
 }
 
-/**
- * Tingkat Type dan Main dari sebuah baris tersimpan.
- *
- * Yang tersimpan hanya `category_id` (Sub Category) dan `item_id`, jadi kedua
- * tingkat di atasnya ditelusuri dari pohon kategori lewat namanya — bukan
- * disimpan, karena namanya justru yang disalin.
- */
-function typeIdOf(rows: readonly ExpenseCategory[], entry: ExpenseEntry): number | null {
-  const sub = rows.find((row) => row.id === entry.categoryId);
-  const main = sub?.parentId === null || sub?.parentId === undefined
-    ? undefined
-    : rows.find((row) => row.id === sub.parentId);
-  return main?.parentId ?? null;
-}
-
-function mainIdOf(rows: readonly ExpenseCategory[], entry: ExpenseEntry): number | null {
-  const sub = rows.find((row) => row.id === entry.categoryId);
-  return sub?.parentId ?? null;
+function StoredFile({ url, hidden }: { url: string | null; hidden: boolean }) {
+  if (!url || hidden) return null;
+  return <a href={url} target="_blank" rel="noreferrer" className="mb-1 inline-block text-[12px] text-muted-foreground underline underline-offset-2 hover:text-foreground">Lihat berkas tersimpan</a>;
 }

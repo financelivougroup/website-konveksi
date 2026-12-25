@@ -76,6 +76,7 @@ function loadGallery(): GalleryModule {
         if (name === '@/components/ui/button') return { Button: 'Button' };
         if (name === '@/components/ui/input') return { Input: 'Input' };
         if (name === '@/components/ui/scroll-area') return { ScrollArea: 'ScrollArea' };
+        if (name === '@/components/ui/skeleton') return { Skeleton: 'Skeleton' };
         if (name === '@/hooks/useProductPhotoUrl') {
           return {
             useProductPhotoUrl: (path: string | null) =>
@@ -262,4 +263,11 @@ test('klik kartu memanggil onSelect dan disabled mematikan interaksi', () => {
   assert.equal(input?.props.disabled, true);
   const pageButton = nodes(disabledTree).find(node => node.props['aria-label'] === 'Halaman 2');
   assert.equal(pageButton?.props.disabled, true);
+});
+
+test('selama memuat tampil kerangka kartu, bukan "0 produk" atau tulisan kosong', () => {
+  const { OrderProductGallery, ORDER_PRODUCT_PAGE_SIZE } = loadGallery();
+  const tree = OrderProductGallery({ items: [], selectedId: null, onSelect() {}, loading: true });
+  assert.equal(nodes(tree).filter(node => node.type === 'Skeleton').length, ORDER_PRODUCT_PAGE_SIZE);
+  assert.doesNotMatch(textOf(tree), /0 produk|Tidak ada produk/);
 });

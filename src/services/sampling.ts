@@ -251,6 +251,18 @@ export async function list(input: SamplingListInput): Promise<SamplingResult<Sam
     return { data: page, error: null };
   } catch (error) { return failure(error); }
 }
+/** Semua request sampling yang boleh dibaca, halaman demi halaman. */
+export async function listAll(): Promise<SamplingResult<SamplingPage['items']>> {
+  const items: SamplingPage['items'] = [];
+  let afterRequestId: string | null = null;
+  do {
+    const page: SamplingResult<SamplingPage> = await list({ clientId: null, stage: null, afterRequestId, limit: 100 });
+    if (page.error) return page;
+    items.push(...page.data.items);
+    afterRequestId = page.data.nextRequestId;
+  } while (afterRequestId);
+  return { data: items, error: null };
+}
 /** Own receipt lookup for ambiguous responses. Null does NOT prove an in-flight operation failed.
  * Caller retains original input/key/attempt UUID; no automatic retries, new keys, or stale rebasing.
  */

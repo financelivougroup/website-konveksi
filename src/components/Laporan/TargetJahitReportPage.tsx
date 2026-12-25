@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { RefreshCw } from 'lucide-react';
+import { PageHeader } from '@/components/Layout/PageHeader';
+import { LoadError } from '@/components/LoadError';
 import { Button } from '@/components/ui/button';
-import { ActivityLogButton } from '@/components/Control/ActivityLogButton';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/contexts/AuthContext';
 import { buildPersonAccumTotals, enrichTargetRows, sewingRateTotal, type EnrichedTargetRow } from '@/lib/targetCompute';
@@ -21,6 +23,7 @@ import * as workOrderSvc from '@/services/workOrders';
 import * as registerPenjahitSvc from '@/services/registerPenjahit';
 import { buildPriceMap } from '@/services/staffDebt';
 import { fetchSewingRatesByProductionOrder } from '@/services/productionOrderPrices';
+import { friendlyError } from '@/lib/friendlyError';
 import type { SewingRecord, WorkOrder } from '@/types/pipeline';
 
 export function TargetJahitReportPage() {
@@ -159,14 +162,35 @@ export function TargetJahitReportPage() {
     void load();
   }, [load]);
 
+  const hasTailors = rows.some(row => row.posisi?.trim().toLowerCase() === 'penjahit');
   return (
-    <main className="flex-1 min-w-0 min-h-0 overflow-auto px-3 md:px-6 pb-6">
-      {error && <p role="alert" className="mb-2 text-sm">{error}</p>}
-      {loading ? <Skeleton className="h-64 rounded-xl" /> : rows.some(row => row.posisi?.trim().toLowerCase() === 'penjahit') ? (
-        <TargetDashboard canSeeCost={canSeeCost} sources={sources} rows={rows} refresh={load} recap={canSeeCost ? recap : undefined} />
-      ) : <div className="flex items-center gap-3 py-4 text-sm">
-        {!error && 'Belum ada target jahit.'}<Button variant="outline" onClick={load}>Muat ulang</Button><ActivityLogButton className="ml-auto" />
-      </div>}
+    <main className="min-h-0 min-w-0 flex-1 space-y-3 overflow-auto px-3 pb-6 pt-3">
+      <PageHeader title="Laporan Target Jahit">
+        <Button variant="outline" size="icon" className="size-8" aria-label="Muat ulang laporan" title="Muat ulang" disabled={loading} onClick={() => void load()}>
+          <RefreshCw className={loading && hasTailors ? 'animate-spin' : undefined} />
+        </Button>
+      </PageHeader>
+      {error && hasTailors && <p role="alert" className="text-[13px] text-destructive">{friendlyError(error)}</p>}
+      {/* Laporan lama tetap tampil selama dimuat ulang, jadi penjahit dan periode yang dipilih tidak hilang. */}
+      {hasTailors ? (
+        <TargetDashboard canSeeCost={canSeeCost} sources={sources} rows={rows} recap={canSeeCost ? recap : undefined} />
+      ) : loading ? <ReportSkeleton />
+        : error ? <LoadError error={error} onRetry={() => void load()} />
+          : <p className="py-10 text-center text-[13px] text-muted-foreground">Belum ada target jahit</p>}
     </main>
+  );
+}
+
+/** Seukuran susunan kartu laporannya. */
+function ReportSkeleton() {
+  return (
+    <div aria-busy="true" aria-label="Memuat laporan" className="space-y-3">
+      <Skeleton className="h-8 w-full max-w-xl rounded-lg" />
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {[0, 1, 2, 3].map(card => <Skeleton key={card} className="h-[188px] rounded-[22px]" />)}
+      </div>
+      <Skeleton className="h-20 rounded-[22px]" />
+      <Skeleton className="h-96 rounded-[22px]" />
+    </div>
   );
 }

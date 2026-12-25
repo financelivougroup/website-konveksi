@@ -35,12 +35,12 @@ export function FilterModal({ open, onClose, columns, filters, onUpdate, onApply
     <Dialog open={open} onOpenChange={onClose}>
       <DialogContent className="sm:max-w-[600px]">
         <DialogHeader>
-          <DialogTitle className="text-base font-semibold text-slate-800">Filter</DialogTitle>
+          <DialogTitle>Filter</DialogTitle>
         </DialogHeader>
 
         <div className="space-y-2 py-4">
           {filters.length === 0 ? (
-            <p className="text-sm text-slate-400">No filters applied. Click "Add Filter" to start.</p>
+            <p className="text-sm text-muted-foreground">No filters applied. Click "Add Filter" to start.</p>
           ) : (
             filters.map((f, i) => (
               <div key={i} className="flex items-center gap-2 p-2.5 bg-slate-50 rounded-lg border border-slate-100">
@@ -69,7 +69,7 @@ export function FilterModal({ open, onClose, columns, filters, onUpdate, onApply
                   placeholder="Value..."
                   className="flex-1 min-w-0 h-8 px-2.5 text-sm border border-gray-200 rounded-lg outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-200"
                 />
-                <button onClick={() => removeFilter(i)} className="w-7 h-7 rounded-md flex items-center justify-center text-slate-400 hover:text-rose-500 hover:bg-rose-50 transition-colors flex-shrink-0">
+                <button onClick={() => removeFilter(i)} className="w-7 h-7 rounded-md flex items-center justify-center text-muted-foreground hover:text-rose-500 hover:bg-rose-50 transition-colors flex-shrink-0">
                   <X className="w-3.5 h-3.5" />
                 </button>
               </div>

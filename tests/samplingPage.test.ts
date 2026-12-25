@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as samplingDomain from '../src/lib/sampling.ts';
+import * as designLinks from '../src/lib/designLinks.ts';
 import * as samplingDesign from '../src/lib/samplingDesign.ts';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
@@ -9,12 +10,17 @@ import * as jsx from 'react/jsx-runtime';
 import { z } from 'zod';
 import { formatCardDate, formatDate } from '../src/lib/dateFormat.ts';
 import * as samplingFormErrors from '../src/lib/samplingFormErrors.ts';
+import { loadStepTrail } from './stepTrailHarness.ts';
+
+const StepTrail = loadStepTrail();
 
 interface Element { type: unknown; props: Record<string, unknown> }
 function nodes(node: unknown): Element[] {
   if (Array.isArray(node)) return node.flatMap(nodes);
   if (!node || typeof node !== 'object' || !('props' in node)) return [];
   const element = node as Element;
+  // Penanda langkahnya komponen bersama; dijabarkan supaya tombolnya ikut diperiksa.
+  if (element.type === StepTrail) return [element, ...nodes(StepTrail(element.props))];
   return [element, ...nodes(element.props.children)];
 }
 function text(node: unknown): string {
@@ -33,7 +39,7 @@ function boardCard(tree: unknown, code = 'SMP-91') {
 }
 const request = { id: '11111111-1111-4111-8111-111111111111', sampleCode: 'SMP-91', clientId: '12', product: 'TEST shirt', revision: 0, stage: 'REQUEST', activeAttemptId: null, attempts: [] };
 const tick = () => new Promise(resolve => setImmediate(resolve));
-function harness(role = 'owner', overrides: Record<string, unknown> = {}, clientId = 12) {
+function harness(role = 'owner', overrides: Record<string, unknown> = {}, clientId = 12, designLinkRows: designLinks.DesignLink[] = []) {
   const setRole = (next: string) => { role = next; };
   const states: unknown[] = [];
   const effects: (() => void)[] = [];
@@ -73,6 +79,8 @@ function harness(role = 'owner', overrides: Record<string, unknown> = {}, client
       if (name === '@/lib/sampling') return samplingDomain;
       if (name === '@/lib/samplingFormErrors') return samplingFormErrors;
       if (name === '@/lib/samplingDesign') return samplingDesign;
+      if (name === '@/lib/designLinks') return designLinks;
+      if (name === '@/hooks/useDesignLinks') return { useDesignLinks: () => ({ links: designLinkRows, reload: async () => {} }) };
       if (name === '@/lib/permissions') return { canManageRegisterProduct: (value: string | null | undefined) => value === 'owner' || value === 'inventory' };
       if (name === '@/contexts/AuthContext') return { useAuth: () => ({ profile: { role } }) };
       if (name === '@/services/samplingBilling') return {
@@ -80,6 +88,7 @@ function harness(role = 'owner', overrides: Record<string, unknown> = {}, client
         issue: overrides.invoiceIssue ?? (async (input: unknown) => { calls.push({ method: 'invoiceIssue', input }); return { data: null, error: new Error('invoice response lost') }; }),
       };
       if (name === '@/services/sampling') return service;
+      if (name === '@/components/StepTrail') return { StepTrail };
       if (name === '@/services/designRegister') return {
         listDesigns: overrides.listDesigns ?? (async () => []),
         createDesign: overrides.createDesign ?? (async (requestId: string, product: string, code: string, photos: unknown[]) => { calls.push({ method: 'createDesign', input: { requestId, product, code, photos } }); return 1; }),
@@ -121,8 +130,7 @@ test('Register Product embeds as a tab with the supplied access level', async ()
   const search = nodes(tree).find(node => node.props.role === 'search'); assert.ok(search);
   const row = nodes(tree).find(node => Array.isArray(node.props.children) && node.props.children.includes(search) && node.props.children.includes(tabs));
   assert.ok(row, 'Tabs dirender sebaris dengan form search Sampling');
-  assert.match(String(search!.props.className), /max-w-\[280px\]/);
-  assert.doesNotMatch(String(search!.props.className), /max-w-sm/);
+  assert.match(String(search!.props.className), /\bw-full\b.*\bmd:w-80\b/);
   (tabs!.props.onValueChange as (value: string) => void)('register');
   const page = nodes(h.render()).find(node => node.type === 'RegisterProductPage'); assert.ok(page);
   assert.equal(page!.props.access, 'full');
@@ -229,8 +237,28 @@ test('board follows all cursors atomically, deduplicates by revision and reports
   assert.equal(nodes(h.render()).filter(node => node.props['aria-label'] === 'Buka SMP-91').length, 1);
   assert.doesNotMatch(text(h.render()), /Stale|Muat lebih banyak/);
   fail = true; submitSearch(h); await tick();
-  assert.match(text(h.render()), /Continuation unavailable/);
-  assert.equal(nodes(h.render()).some(node => node.props['aria-label'] === 'Buka SMP-93'), false);
+  const failed = nodes(h.render()).find(node => node.type === 'LoadError')!;
+  assert.match(String(failed.props.error), /Continuation unavailable/);
+  assert.equal(nodes(h.render()).some(node => node.props['aria-label'] === 'Board Sampling'), false, 'kolom kosong akan terbaca sebagai tidak ada request');
+  fail = false; (failed.props.onRetry as () => void)(); await tick();
+  assert.equal(nodes(h.render()).some(node => node.type === 'LoadError'), false);
+  assert.equal(nodes(h.render()).filter(node => node.props['aria-label'] === 'Buka SMP-93').length, 1);
+});
+
+test('searching a production name also finds its linked sample and shows both names', async () => {
+  const linked = { ...request, sampleCode: 'SMPL_TEST-01_AT-21', product: 'Pleats Pants' };
+  const neighbour = { ...request, id: '99999999-9999-4999-8999-999999999999', sampleCode: 'SMPL_TEST-011_AT-1', product: 'Other Pants' };
+  const link = { clientId: '12', client: 'TEST client', productId: 'TST-PNT-02', product: 'Gena Pants', orders: 2, sampleCode: 'SMPL_TEST-01', sampleProduct: 'Pleats Pants' };
+  const inputs: Record<string, unknown>[] = [];
+  const h = harness('staff', { list: async (input: Record<string, unknown>) => {
+    inputs.push(input);
+    return { data: { items: input.search === 'SMPL_TEST-01' ? [linked, neighbour] : [], nextRequestId: null }, error: null };
+  } }, 12, [link]);
+  h.render(); await tick();
+  typeSearch(h, 'gena'); submitSearch(h); await tick(); await tick();
+  assert.deepEqual(inputs.slice(-2).map(input => input.search), ['gena', 'SMPL_TEST-01']);
+  const covers = nodes(h.render()).filter(node => node.type === 'OrderCardCover');
+  assert.deepEqual(covers.map(node => [node.props.product, node.props.otherName]), [['Pleats Pants', 'Produksi: Gena Pants']]);
 });
 
 test('continuation is serialized and recovery-locked; search and delete replace accumulated results', async () => {
@@ -452,7 +480,7 @@ test('empty Sampling board keeps all four lanes and honest loaded-page counts', 
   h.render(); await tick();
   const lanes = nodes(h.render()).filter(node => node.props['data-sampling-stage']);
   assert.deepEqual(lanes.map(node => node.props['data-sampling-stage']), ['REQUEST', 'PROGRESS', 'WAITING_CONFIRMATION', 'COMPLETED']);
-  for (const lane of lanes) assert.ok(text(lane).includes('Belum ada request yang dimuat di kolom ini.'));
+  for (const lane of lanes) assert.ok(text(lane).includes('Belum ada kartu'));
   assert.ok(text(h.render()).includes('0 request dimuat'));
   assert.equal(nodes(h.render()).filter(node => node.type === 'Table').length, 0);
 });
@@ -600,7 +628,7 @@ function chooseClient(h: ReturnType<typeof harness>, id: string) {
   (select.props.onValueChange as (value: string) => void)(id);
 }
 
-test('three bordered create panels separate editable product, history and compact Request with pinned actions', async () => {
+test('new request omits empty history and pins actions', async () => {
   const h = harness('finance'); h.render(); await tick(); h.click('Create New Sampling');
   const dialog = createDialog(h);
   assert.equal(dialog.props.open, true);
@@ -608,14 +636,14 @@ test('three bordered create panels separate editable product, history and compac
   assert.match(String(content.props.className), /88dvh.*84vw/);
   assert.equal(content.props.showCloseButton, false);
   const layout = nodes(dialog).find(node => 'data-sampling-create-layout' in node.props)!;
-  assert.match(String(layout.props.className), /gap-3.*25fr.*32fr.*43fr/);
+  assert.match(String(layout.props.className), /gap-3.*1fr.*2fr/);
   const panels = layout.props.children as Element[];
   assert.equal(panels.length, 3);
-  for (const panel of panels) assert.match(String(panel.props.className), /border bg-background/);
+  for (const panel of panels.filter(Boolean)) assert.match(String(panel.props.className), /border bg-background/);
   assert.ok(nodes(panels[0]).some(node => node.props.id === 'sampling-product'));
   assert.ok(!nodes(dialog).some(node => node.props.type === 'file'));
   assert.ok(nodes(panels[0]).some(node => node.type === 'SamplingDesignImage'));
-  assert.ok(text(panels[1]).includes('Review attempt sebelumnya'));
+  assert.ok(!panels[1]);
   assert.equal(createEditor(h).props.compactCreate, true);
   assert.equal(nodes(dialog).some(node => node.type === 'nav' || node.type === 'SamplingAttemptPanel'), false);
   assert.equal(nodes(h.render()).some(node => node.type === 'PillTabs' || node.props.role === 'tabpanel'), false);
@@ -764,15 +792,14 @@ test('Sampling stepper opens only previous/current content without mutating auth
   for (const [currentIndex, stage] of stages.entries()) {
     const h = harness('owner', { get: async () => ({ data: { ...request, stage }, error: null }) });
     h.render(); await tick(); h.click('Buka SMP-91'); await tick();
-    const nav = nodes(detailDialog(h)).find(node => node.props['aria-label'] === 'Tahap Sampling'); assert.ok(nav);
-    assert.match(String(nav.props.className), /flex w-full items-center/);
-    const steps = nodes(nav).filter(node => node.props['data-sampling-step']);
-    assert.deepEqual(steps.map(node => node.props['data-sampling-step']), stages);
-    assert.deepEqual(steps.map(node => node.props['data-step-state']), stages.map((_, index) => index < currentIndex ? 'passed' : index === currentIndex ? 'current' : 'future'));
-    assert.equal(steps.filter(node => node.props['aria-current'] === 'step').length, 1);
-    assert.equal(steps[currentIndex].props['aria-current'], 'step');
+    const nav = nodes(detailDialog(h)).find(node => node.type === 'nav' && node.props['aria-label'] === 'Tahap Sampling'); assert.ok(nav);
+    assert.match(String(nav.props.className), /\bflex w-full\b/);
+    const steps = nodes(nav).filter(node => node.props['data-step']);
+    assert.deepEqual(steps.map(node => node.props['data-step']), stages);
+    assert.deepEqual(steps.map(node => node.props['data-step-state']), stages.map((_, index) => index < currentIndex ? 'done' : index === currentIndex ? 'open' : 'locked'));
     const buttons = nodes(nav).filter(node => node.type === 'Button');
     assert.equal(buttons.length, 4);
+    assert.deepEqual(buttons.map(node => node.props['aria-current']), stages.map((_, index) => index === currentIndex ? 'step' : undefined));
     for (const [index, button] of buttons.entries()) {
       assert.equal(button.props.disabled, index > currentIndex);
       (button.props.onClick as () => void)(); // Direct invocation cannot bypass future lock.
@@ -1132,7 +1159,7 @@ test('detail left panel keeps the full-height photo under a transparent 2x2 iden
   for (const cell of cells) assert.match(String(cell.props.className), /min-w-0/);
   const labels = nodes(identity).filter(node => node.type === 'span' && typeof node.props.children === 'string' && identityLabels.includes(node.props.children));
   assert.deepEqual(labels.map(text), ['Product', 'Size', 'Attempt', 'Code']);
-  for (const label of labels) assert.match(String(label.props.className), /^(?:block )?text-\[10px\] uppercase tracking-wide text-white\/70$/);
+  for (const label of labels) assert.match(String(label.props.className), /^(?:block )?text-\[11px\] uppercase tracking-wide text-white\/70$/);
 
   assert.deepEqual(cellValues(identity), ['TEST shirt', 'XL', '2', 'SMP-91']);
   const values = nodes(identity).filter(node => node.type === 'span' && String(node.props.className ?? '').includes('font-semibold'));
@@ -1295,9 +1322,12 @@ test('typed DD/MM/YYYY reaches the service as YYYY-MM-DD', async () => {
   assert.equal((inputs[0].requestDetails as { materials: { unit: string }[] }).materials[0].unit, 'YARD');
   assert.ok(text(h.render()).includes('stop after capture'));
 });
+type DesignGroup = { code: string; product: string; registerId: string | null; attempts: { id: string; sampleCode: string }[] };
+function designPicker(h: ReturnType<typeof harness>) {
+  return nodes(createDialog(h)).find(node => node.type === 'SamplingDesignPicker')!;
+}
 function selectDesign(h: ReturnType<typeof harness>, id: string) {
-  const select = nodes(createDialog(h)).find(node => node.type === 'Select' && nodes(node).some(child => child.props['aria-label'] === 'Desain sebelumnya'))!;
-  (select.props.onValueChange as (value: string) => void)(id);
+  (designPicker(h).props.onSelect as (value: string) => void)(id);
 }
 
 const photo = { path: `${request.id}/design/33333333-3333-4333-8333-333333333333.jpg`, fileName: 'design.jpg', contentType: 'image/jpeg', sizeBytes: 3 };
@@ -1393,11 +1423,13 @@ test('manual designs are selectable before approval without request history or p
     list: async () => ({ data: { items: [], nextRequestId: null } }),
   });
   h.render(); await tick(); h.click('Create New Sampling'); chooseClient(h, '12'); await tick();
-  const picker = h.find('Select', 'Desain baru')!;
+  const picker = designPicker(h);
   assert.equal(picker.props.disabled, false);
-  assert.doesNotMatch(text(picker), /Foreign|Approved|null/);
-  const option = h.find('SelectItem', 'SMPL_TEST-09')!;
-  selectDesign(h, String(option.props.value)); await tick();
+  const groups = picker.props.groups as DesignGroup[];
+  assert.deepEqual(groups.map(({ code, product, registerId, attempts }) => ({ code, product, registerId, attempts: attempts.length })), [
+    { code: 'SMPL_TEST-09', product: 'Blus', registerId: '-9', attempts: 0 },
+  ]);
+  selectDesign(h, groups[0].registerId!); await tick();
   assert.equal(nodes(createDialog(h)).find(node => node.props.id === 'sampling-product')!.props.value, 'Blus');
   assert.ok(!nodes(createDialog(h)).some(node => node.props.type === 'file'));
   (createEditor(h).props.onChange as (value: unknown) => void)(richDetails);

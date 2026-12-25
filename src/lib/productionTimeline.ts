@@ -139,7 +139,8 @@ export function buildStageRows({
   };
 
   for (const r of cutting) {
-    push('cutting', r.id, r.workOrderId, toDateOnly(r.inputAt), r.totalCutting, toText(r.inputBy), '');
+    // Tanggal dan orang yang memotong, bukan yang mengetik: `inputBy` bisa berisi ID akun.
+    push('cutting', r.id, r.workOrderId, toDateOnly(r.executionDate) || toDateOnly(r.inputAt), r.totalCutting, toText(r.executionPic), '');
   }
   for (const r of sewing) {
     push('sewing', r.id, r.workOrderId, toDateOnly(r.tanggalLaporan), r.qtySelesai, toText(r.picPenjahit), toText(r.imageName));
@@ -194,24 +195,8 @@ export function buildDayPoints(rows: StageRow[]): DayPoint[] {
   return [...byDate.values()].sort((a, b) => (a.tanggal < b.tanggal ? -1 : 1));
 }
 
-/**
- * Saring baris ke satu tahap (atau semua), **urut menaik** untuk tabel riwayat:
- * tanggal terbaru berada paling bawah (permintaan user), sama seperti urutan
- * kronologis laporan.
- *
- * Diurutkan ulang di sini — bukan hanya mengandalkan urutan masukan dari
- * `buildStageRows` (yang tetap menurun untuk kebutuhan lain) — supaya hasilnya
- * benar apa pun asal barisnya. Tanggal kosong ditempatkan paling atas karena
- * tidak punya posisi kronologis; seri dipecah urutan lini lalu id.
- */
+/** Saring baris ke satu tahap (atau semua). Terbaru paling atas, baris tanpa tanggal paling bawah. */
 export function filterStageRows(rows: StageRow[], stage: StageKey | 'all'): StageRow[] {
   const filtered = stage === 'all' ? rows : rows.filter((row) => row.stage === stage);
-  return [...filtered].sort(compareAsc);
-}
-
-function compareAsc(a: StageRow, b: StageRow): number {
-  if (!a.tanggal !== !b.tanggal) return a.tanggal ? 1 : -1;
-  if (a.tanggal !== b.tanggal) return a.tanggal < b.tanggal ? -1 : 1;
-  if (a.stage !== b.stage) return STAGE_INDEX[a.stage] - STAGE_INDEX[b.stage];
-  return a.id < b.id ? -1 : 1;
+  return [...filtered].sort(compareDesc);
 }

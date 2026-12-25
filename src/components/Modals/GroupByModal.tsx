@@ -35,12 +35,12 @@ export function GroupByModal({ open, onClose, columns, groups, onUpdate, onApply
     <Dialog open={open} onOpenChange={onClose}>
       <DialogContent className="sm:max-w-[600px]">
         <DialogHeader>
-          <DialogTitle className="text-base font-semibold text-slate-800">Group By</DialogTitle>
+          <DialogTitle>Group By</DialogTitle>
         </DialogHeader>
 
         <div className="space-y-2 py-4">
           {groups.length === 0 ? (
-            <p className="text-sm text-slate-400">No groups applied. Click "Add Group" to start.</p>
+            <p className="text-sm text-muted-foreground">No groups applied. Click "Add Group" to start.</p>
           ) : (
             groups.map((g, i) => (
               <div key={i} className="flex items-center gap-2 p-2.5 bg-slate-50 rounded-lg border border-slate-100">
@@ -51,7 +51,7 @@ export function GroupByModal({ open, onClose, columns, groups, onUpdate, onApply
                   triggerClassName="flex-1"
                   options={columns.map((c) => ({ value: c.key, label: c.label }))}
                 />
-                <button onClick={() => removeGroup(i)} className="w-7 h-7 rounded-md flex items-center justify-center text-slate-400 hover:text-rose-500 hover:bg-rose-50 transition-colors flex-shrink-0">
+                <button onClick={() => removeGroup(i)} className="w-7 h-7 rounded-md flex items-center justify-center text-muted-foreground hover:text-rose-500 hover:bg-rose-50 transition-colors flex-shrink-0">
                   <X className="w-3.5 h-3.5" />
                 </button>
               </div>

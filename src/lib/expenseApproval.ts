@@ -9,6 +9,10 @@ export const stageNames = {
   REVISION: 'Perlu Revisi', REVIEW: 'Review Approval', PAYMENT: 'Awaiting Payment', RECEIVE: 'Receive Confirmation',
   FINANCE: 'Finance Validate', POSTED: 'Posted', REJECTED: 'Rejected',
 };
+/** Warna status, sama di papan, tabel, dan detail. */
+export const stageTones: Record<ApprovalStage, string> = {
+  REVISION: 'rose', REVIEW: 'amber', PAYMENT: 'violet', RECEIVE: 'blue', FINANCE: 'slate', POSTED: 'emerald', REJECTED: 'red',
+};
 export const flowOptions = ['LIVOU TRANSFER', 'REIMBURSEMENT', 'SALDO SHOPEE', 'SALDO LALAMOVE', 'DEPOSIT CASH'];
 
 // SALDO SHOPEE sudah dibayai saldo, jadi tahap PAYMENT dilewati.

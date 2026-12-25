@@ -141,7 +141,7 @@ export function ExpenseCategoryCascade({
           value={value.typeId === null ? '' : String(value.typeId)}
           onValueChange={handleType}
           options={typeOptions}
-          placeholder="Pilih Type…"
+          placeholder={`Pilih ${labelFor('type')}…`}
           disabled={disabled}
           required
         />
@@ -154,9 +154,9 @@ export function ExpenseCategoryCascade({
           value={value.mainId === null ? '' : String(value.mainId)}
           onValueChange={handleMain}
           options={mainOptions}
-          placeholder={mainDisabled ? 'Pilih Type dulu' : 'Pilih Main Category…'}
+          placeholder={mainDisabled ? `Pilih ${labelFor('type')} dulu` : 'Pilih Main Category…'}
           disabled={mainDisabled}
-          emptyMessage="Type ini belum punya Main Category."
+          emptyMessage={`${labelFor('type')} ini belum punya Main Category.`}
           required
         />
       )}

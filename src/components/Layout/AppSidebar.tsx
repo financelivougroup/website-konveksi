@@ -19,6 +19,8 @@ interface AppSidebarProps {
   qrOperatorEnabled?: boolean;
   qrUnresolved?: boolean;
   subtitle?: string;
+  /** Nama peran di menu akun. */
+  roleTitle?: string;
 }
 
 /**
@@ -44,6 +46,7 @@ export function AppSidebar({
   qrOperatorEnabled = false,
   qrUnresolved = false,
   subtitle,
+  roleTitle,
 }: AppSidebarProps) {
   const { state, isMobile, setOpenMobile } = useSidebar();
 
@@ -91,7 +94,7 @@ export function AppSidebar({
             {canOpen?.('approval-center') && !samplingUnresolved && !qrUnresolved && activeView !== 'approval-center' && (
               <CostingNotice onOpen={() => { onSwitchView('approval-center'); setOpenMobile(false); }} />
             )}
-            <NavUser samplingUnresolved={samplingUnresolved} qrUnresolved={qrUnresolved} compact />
+            <NavUser samplingUnresolved={samplingUnresolved} qrUnresolved={qrUnresolved} compact roleTitle={roleTitle} />
           </>}
         />
         {/* Mobile Sheet: tanpa hover, daftar modul aktif ditampilkan langsung

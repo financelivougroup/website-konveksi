@@ -93,8 +93,8 @@ export function ClientCombobox({ value, onChange, disabled, id }: ClientCombobox
             aria-expanded={open}
             disabled={disabled}
             className={cn(
-              'h-9 w-full justify-between text-[13px] font-normal',
-              !value && 'text-slate-400',
+              'h-8 w-full justify-between text-[13px] font-normal',
+              !value && 'text-muted-foreground',
               // Locked client must still read like a normal, filled field.
               disabled && 'disabled:bg-background disabled:text-foreground disabled:opacity-100',
             )}
@@ -149,7 +149,7 @@ export function ClientCombobox({ value, onChange, disabled, id }: ClientCombobox
                         )}
                       />
                       <span className="text-[13px]">{client.namaClient}</span>
-                      <span className="ml-auto text-[11px] text-slate-400">
+                      <span className="ml-auto text-[11px] text-muted-foreground">
                         {client.kodeClient}
                       </span>
                     </CommandItem>

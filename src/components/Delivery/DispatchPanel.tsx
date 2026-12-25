@@ -2,6 +2,8 @@ import { useRef, useState } from 'react';
 import { parseISO } from 'date-fns';
 import { AppDatePicker } from '@/components/AppDatePicker';
 import { AppSelect } from '@/components/AppSelect';
+import { RupiahInput } from '@/components/RupiahInput';
+import { FileField } from '@/components/Upload/FileField';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -115,10 +117,9 @@ export function DispatchPanel({ shipment, write, saved }: {
         <div className="grid gap-2"><Label htmlFor="dispatch-invoice-reference">Referensi Invoice</Label>
           <Input id="dispatch-invoice-reference" maxLength={150} value={reference} disabled={busy} onChange={e => setReference(e.target.value)} /></div>
         <div className="grid gap-2"><Label htmlFor="dispatch-invoice-amount">Nominal (Rp)</Label>
-          <Input id="dispatch-invoice-amount" type="number" inputMode="numeric" min={1} step={1} value={amount} disabled={busy} onChange={e => setAmount(e.target.value)} /></div>
+          <RupiahInput id="dispatch-invoice-amount" value={amount} disabled={busy} onValueChange={setAmount} /></div>
         <div className="grid gap-2"><Label htmlFor="dispatch-invoice-file">File Invoice</Label>
-          <Input id="dispatch-invoice-file" type="file" accept={invoiceTypes.join(',')} disabled={busy}
-            onChange={e => setInvoice(e.target.files?.[0] ?? null)} /></div>
+          <FileField id="dispatch-invoice-file" file={invoice} onChange={setInvoice} accept={invoiceTypes.join(',')} maxMb={3} disabled={busy} /></div>
       </div>
       {invoiceError && <p role="alert" className="text-xs text-destructive">{invoiceError}</p>}
     </>}

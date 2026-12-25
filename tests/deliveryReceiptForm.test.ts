@@ -146,6 +146,12 @@ function input(tree: VNode, id: string) {
   return node;
 }
 
+function proof(tree: VNode, id: string) {
+  const node = nodes(tree).find(item => item.type === 'FileField' && item.props.id === id);
+  if (!node) throw new Error(`Missing FileField ${id}`);
+  return node;
+}
+
 function saveButton(tree: VNode) {
   const node = nodes(tree).find(item => item.type === 'Button' && /Simpan Penerimaan Sebagian|Menyimpan/.test(text(item.props.children)));
   if (!node) throw new Error('Missing save button');
@@ -231,20 +237,20 @@ test('receipt form accepts optional photo and signature and blocks invalid files
   tree = app.renderForm();
   assert.equal(saveButton(tree).props.disabled, false, 'proofs are optional');
 
-  input(tree, 'receipt-photo').props.onChange({ target: { files: [new File(['x'], 'x.txt', { type: 'text/plain' })] } });
+  proof(tree, 'receipt-photo').props.onChange(new File(['x'], 'x.txt', { type: 'text/plain' }));
   tree = app.renderForm();
   assert.equal(saveButton(tree).props.disabled, true);
   assert.match(text(tree), /Gunakan JPG, PNG atau WebP maksimal 3 MB/);
 
   const photo = new File(['photo'], 'foto.png', { type: 'image/png' });
-  input(tree, 'receipt-photo').props.onChange({ target: { files: [photo] } });
+  proof(tree, 'receipt-photo').props.onChange(photo);
   tree = app.renderForm();
   assert.equal(saveButton(tree).props.disabled, false);
-  input(tree, 'receipt-signature').props.onChange({ target: { files: [new File(['x'], 'x.pdf', { type: 'application/pdf' })] } });
+  proof(tree, 'receipt-signature').props.onChange(new File(['x'], 'x.pdf', { type: 'application/pdf' }));
   tree = app.renderForm();
   assert.equal(saveButton(tree).props.disabled, true);
   const signature = new File(['sign'], 'ttd.webp', { type: 'image/webp' });
-  input(tree, 'receipt-signature').props.onChange({ target: { files: [signature] } });
+  proof(tree, 'receipt-signature').props.onChange(signature);
   tree = app.renderForm();
   assert.equal(saveButton(tree).props.disabled, false);
   saveButton(tree).props.onClick();

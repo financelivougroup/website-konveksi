@@ -210,14 +210,14 @@ test('option A groups the form in three sections with Harga per Item and Subtota
   const goods = sections.find((node) => node.props.title === 'Kategori & rincian barang')!;
   const payment = sections.find((node) => node.props.title === 'Pembayaran & invoice')!;
 
-  assert.deepEqual(fieldLabels(application), ['Date', 'Type', 'Jenis', 'PIC', 'Penerima']);
+  assert.deepEqual(fieldLabels(application), ['Tanggal', 'Type', 'Jenis barang', 'PIC', 'Penerima']);
   assert.deepEqual(fieldLabels(goods), [
     'Main Category', 'Sub Category', 'Item', 'Nama Barang', 'Quantity',
     'Satuan', 'Konversi', 'Qty Hasil Konversi',
   ]);
   assert.deepEqual(fieldLabels(payment), [
     'Harga per Item (IDR)', 'Subtotal', 'Ongkir + Admin', 'Discount/Cashback',
-    'Payment Type', 'Flow Transaction', 'Attachment Invoice',
+    'Payment Type', 'Flow Transaction', 'Invoice',
   ]);
   assert.match(text(payment), /Ongkir|Discount|Grand Total|Rp/);
 
@@ -254,7 +254,7 @@ test('new request submits inferred category IDs, vendor master ID, and staff ID 
   const payee = nodes(tree).find((node) => node.props.id === 'request-payee')!;
   (payee.props.onChange as (value: unknown) => void)({ kind: 'vendor', id: 10, nama: 'Toko Kain Makmur' });
   const price = nodes(tree).find((node) => node.props.id === 'request-price')!;
-  (price.props.onChange as (e: unknown) => void)({ target: { value: '10000' } });
+  (price.props.onValueChange as (digits: string) => void)('10000');
   tree = h.render(props);
   const form = nodes(tree).find((node) => node.type === 'form')!;
   await (form.props.onSubmit as (e: unknown) => Promise<void>)({ preventDefault() {}, nativeEvent: { submitter: null } });
@@ -283,7 +283,7 @@ test('new request submits inferred category IDs, vendor master ID, and staff ID 
   const staffPayee = nodes(staffTree).find((node) => node.props.id === 'request-payee')!;
   (staffPayee.props.onChange as (value: unknown) => void)({ kind: 'staff', id: 2, nama: 'Suwati' });
   const staffPrice = nodes(staffTree).find((node) => node.props.id === 'request-price')!;
-  (staffPrice.props.onChange as (e: unknown) => void)({ target: { value: '10000' } });
+  (staffPrice.props.onValueChange as (digits: string) => void)('10000');
   const staffMaterial = nodes(staffTree).find((node) => node.props.id === 'request-material-type')!;
   (staffMaterial.props.onValueChange as (value: string) => void)('NON_MATERIAL');
   staffTree = second.render(props);
@@ -370,7 +370,7 @@ test('Procurement wajib memilih Jenis Material/Non-Material; Expense tidak menam
     const payee = nodes(tree).find((node) => node.props.id === 'request-payee')!;
     (payee.props.onChange as (value: unknown) => void)({ kind: 'vendor', id: 10, nama: 'Toko Kain Makmur' });
     const price = nodes(tree).find((node) => node.props.id === 'request-price')!;
-    (price.props.onChange as (e: unknown) => void)({ target: { value: '10000' } });
+    (price.props.onValueChange as (digits: string) => void)('10000');
     return h.render(props);
   };
   const h = dialogHarness();
@@ -382,7 +382,7 @@ test('Procurement wajib memilih Jenis Material/Non-Material; Expense tidak menam
     { preventDefault() {}, nativeEvent: { submitter: null } });
   assert.equal(h.calls.length, 0, 'Procurement tanpa Jenis ditolak');
   tree = h.render(props);
-  assert.match(text(tree), /Pilih Jenis/);
+  assert.match(text(tree), /Pilih jenis barang/);
   const select = nodes(tree).find((node) => node.props.id === 'request-material-type')!;
   (select.props.onValueChange as (value: string) => void)('NON_MATERIAL');
   tree = h.render(props);
@@ -418,7 +418,7 @@ test('Procurement menampilkan Satuan, Konversi, Qty Hasil Konversi; Expense tida
   }
   assert.ok(nodes(tree).some((node) => node.type === 'datalist' && node.props.id === 'request-units'));
   const qty = nodes(tree).find((node) => node.props.id === 'request-qty')!;
-  (qty.props.onChange as (e: unknown) => void)({ target: { value: '360' } });
+  (qty.props.onValueChange as (digits: string) => void)('360');
   const factor = nodes(tree).find((node) => node.props.id === 'request-conversion-factor')!;
   (factor.props.onChange as (e: unknown) => void)({ target: { value: '2' } });
   const convUnit = nodes(tree).find((node) => node.props.id === 'request-conversion-unit')!;
@@ -452,9 +452,9 @@ test('payload Procurement memuat unit, factor, unit tujuan, dan converted_qty', 
   const material = nodes(tree).find((node) => node.props.id === 'request-material-type')!;
   (material.props.onValueChange as (value: string) => void)('MATERIAL');
   const price = nodes(tree).find((node) => node.props.id === 'request-price')!;
-  (price.props.onChange as (e: unknown) => void)({ target: { value: '2000' } });
+  (price.props.onValueChange as (digits: string) => void)('2000');
   const qty = nodes(tree).find((node) => node.props.id === 'request-qty')!;
-  (qty.props.onChange as (e: unknown) => void)({ target: { value: '360' } });
+  (qty.props.onValueChange as (digits: string) => void)('360');
   const unit = nodes(tree).find((node) => node.props.id === 'request-unit')!;
   (unit.props.onChange as (e: unknown) => void)({ target: { value: 'pcs' } });
   const factor = nodes(tree).find((node) => node.props.id === 'request-conversion-factor')!;
@@ -491,7 +491,7 @@ test('faktor konversi <= 0 ditolak; form lama tanpa konversi tetap bisa submit',
   const material = nodes(tree).find((node) => node.props.id === 'request-material-type')!;
   (material.props.onValueChange as (value: string) => void)('MATERIAL');
   const price = nodes(tree).find((node) => node.props.id === 'request-price')!;
-  (price.props.onChange as (e: unknown) => void)({ target: { value: '2000' } });
+  (price.props.onValueChange as (digits: string) => void)('2000');
   const factor = nodes(tree).find((node) => node.props.id === 'request-conversion-factor')!;
   (factor.props.onChange as (e: unknown) => void)({ target: { value: '0' } });
   tree = h.render(props);
@@ -514,7 +514,7 @@ test('faktor konversi <= 0 ditolak; form lama tanpa konversi tetap bisa submit',
   const material2 = nodes(legacy).find((node) => node.props.id === 'request-material-type')!;
   (material2.props.onValueChange as (value: string) => void)('MATERIAL');
   const price2 = nodes(legacy).find((node) => node.props.id === 'request-price')!;
-  (price2.props.onChange as (e: unknown) => void)({ target: { value: '2000' } });
+  (price2.props.onValueChange as (digits: string) => void)('2000');
   legacy = h2.render(props);
   assert.equal(text(nodes(legacy).find((node) => node.props.id === 'request-converted-qty')), '1');
   await (nodes(legacy).find((node) => node.type === 'form')!.props.onSubmit as (e: unknown) => Promise<void>)(

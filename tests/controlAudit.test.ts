@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import ts from 'typescript';
 import * as jsxRuntime from 'react/jsx-runtime';
+import { formatMonthYearFromYm } from '../src/lib/monthYear.ts';
 
 interface Element { type: unknown; props: Record<string, unknown> }
 interface AuditRowFixture {
@@ -167,11 +168,15 @@ function createHarness(options: {
   };
 
   const passthrough = (name: string) => ({ [name]: name });
+  const notices: string[] = [];
   const imports: Record<string, unknown> = {
     react,
     'react/jsx-runtime': jsxRuntime,
     'lucide-react': new Proxy({}, { get: (_, key) => String(key) }),
     '@/services/control': service,
+    '@/lib/monthYear': { formatMonthYearFromYm },
+    '@/lib/notify': { notify: { success: (message: string) => { notices.push(message); } } },
+    '@/components/MonthField': passthrough('MonthField'),
     '@/lib/pagination': { LOG_PAGE_SIZES: [10, 25, 50, 100] },
     '@/components/AppDatePicker': passthrough('AppDatePicker'),
     '@/components/AppSelect': passthrough('AppSelect'),
@@ -224,7 +229,7 @@ function createHarness(options: {
     return tree;
   };
 
-  return { render, auditCalls, periodCalls, changeCalls };
+  return { render, auditCalls, periodCalls, changeCalls, notices };
 }
 
 test('activity log loads newest page one and sends date, user, action, search and pagination to the server', async () => {
@@ -384,7 +389,7 @@ test('owner closes and reopens a month only after reason and explicit confirmati
   await tick();
   tree = h.render();
 
-  assert.deepEqual(tableRows(tree).map(row => row.split(' | ')[0]), ['2026-11', '2026-10']);
+  assert.deepEqual(tableRows(tree).map(row => row.split(' | ')[0]), ['November 2026', 'Oktober 2026']);
   assert.match(tableRows(tree)[1], /Tertutup/);
   assert.match(tableRows(tree)[1], /Audit tutup buku/);
 
@@ -393,9 +398,9 @@ test('owner closes and reopens a month only after reason and explicit confirmati
   assert.match(text(tree), /Pilih bulan periode/);
   assert.equal(h.changeCalls.length, 0);
 
-  typeInto(byId(tree, 'Input', 'control-lock-month'), '2026-11');
+  (byId(tree, 'MonthField', 'control-lock-month').props.onChange as (value: string) => void)('2026-11');
   tree = h.render();
-  assert.match(text(tree), /Periode 2026-11 sedang terbuka\./);
+  assert.match(text(tree), /November 2026 sedang terbuka\./);
   assert.match(button(tree, 'Tutup Periode') ? text(button(tree, 'Tutup Periode')) : '', /Tutup Periode/);
 
   click(button(tree, 'Tutup Periode'));
@@ -409,7 +414,7 @@ test('owner closes and reopens a month only after reason and explicit confirmati
   click(button(tree, 'Tutup Periode'));
   tree = h.render();
   assert.equal(h.changeCalls.length, 0, 'confirmation is required before writing');
-  assert.match(text(tree), /Tutup periode 2026-11\?/);
+  assert.match(text(tree), /Tutup periode November 2026\?/);
   const confirm = byType(tree, 'AlertDialogAction')[0];
   assert.ok(confirm);
   click(confirm);
@@ -420,7 +425,7 @@ test('owner closes and reopens a month only after reason and explicit confirmati
   await tick();
   tree = h.render();
 
-  assert.match(text(tree), /Periode 2026-11 ditutup\./);
+  assert.deepEqual(h.notices, ['Periode November 2026 ditutup.']);
   assert.equal(byId(tree, 'Input', 'control-lock-reason').props.value, '');
   assert.equal(byType(tree, 'AlertDialogAction').length, 0);
   assert.match(tableRows(tree)[0], /Tertutup/);
@@ -431,7 +436,7 @@ test('owner closes and reopens a month only after reason and explicit confirmati
   tree = h.render();
   click(button(tree, 'Buka Periode'));
   tree = h.render();
-  assert.match(text(tree), /Buka kembali periode 2026-11\?/);
+  assert.match(text(tree), /Buka kembali periode November 2026\?/);
   click(byType(tree, 'AlertDialogAction')[0]);
   await tick();
   tree = h.render();
@@ -440,7 +445,7 @@ test('owner closes and reopens a month only after reason and explicit confirmati
   await tick();
   tree = h.render();
   assert.match(tableRows(tree)[0], /Terbuka/);
-  assert.match(text(tree), /Periode 2026-11 dibuka kembali\./);
+  assert.equal(h.notices.at(-1), 'Periode November 2026 dibuka kembali.');
 });
 
 test('failed reads are visible and can be retried; failed period change reports the error', async () => {
@@ -471,7 +476,7 @@ test('failed reads are visible and can be retried; failed period change reports 
   tree = changeFail.render();
   await tick();
   tree = changeFail.render();
-  typeInto(byId(tree, 'Input', 'control-lock-month'), '2026-11');
+  (byId(tree, 'MonthField', 'control-lock-month').props.onChange as (value: string) => void)('2026-11');
   typeInto(byId(tree, 'Input', 'control-lock-reason'), 'Tutup');
   tree = changeFail.render();
   click(button(tree, 'Tutup Periode'));

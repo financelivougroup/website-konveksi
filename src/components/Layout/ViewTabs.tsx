@@ -18,10 +18,10 @@ export function ViewTabs({ views, activeIndex, onSwitch, onRemove, onAdd }: View
           key={i}
           onClick={() => onSwitch(i)}
           className={cn(
-            'flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium cursor-pointer border-b-[1.5px] transition-all duration-150 whitespace-nowrap rounded-t-md group relative',
+            'flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium cursor-pointer border-b-[1.5px] transition-[color,background-color,border-color,opacity] duration-150 whitespace-nowrap rounded-t-md group relative',
             i === activeIndex
               ? 'text-sky-600 border-b-slate-500 bg-slate-50/40'
-              : 'text-slate-400 border-b-transparent hover:text-slate-600 hover:bg-slate-50/50'
+              : 'text-muted-foreground border-b-transparent hover:text-slate-600 hover:bg-slate-50/50'
           )}
         >
           <LayoutList className="w-3 h-3" />
@@ -32,7 +32,7 @@ export function ViewTabs({ views, activeIndex, onSwitch, onRemove, onAdd }: View
                 e.stopPropagation();
                 onRemove(i);
               }}
-              className="w-4 h-4 rounded flex items-center justify-center text-slate-300 hover:text-slate-600 hover:bg-slate-100 opacity-0 group-hover:opacity-100 transition-all ml-0.5"
+              className="w-4 h-4 rounded flex items-center justify-center text-slate-300 hover:text-slate-600 hover:bg-slate-100 opacity-0 group-hover:opacity-100 transition-[color,background-color,border-color,opacity] ml-0.5"
             >
               <X className="w-3 h-3" />
             </button>
@@ -41,7 +41,7 @@ export function ViewTabs({ views, activeIndex, onSwitch, onRemove, onAdd }: View
       ))}
       <button
         onClick={onAdd}
-        className="flex items-center gap-1 px-2.5 py-1.5 text-[11px] text-slate-400 hover:text-sky-500 hover:bg-slate-50/50 rounded-md transition-all whitespace-nowrap ml-1"
+        className="flex items-center gap-1 px-2.5 py-1.5 text-[11px] text-muted-foreground hover:text-sky-500 hover:bg-slate-50/50 rounded-md transition-[color,background-color,border-color,opacity] whitespace-nowrap ml-1"
       >
         <Plus className="w-3.5 h-3.5" />
         Add View

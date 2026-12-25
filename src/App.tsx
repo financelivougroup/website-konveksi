@@ -1,3 +1,5 @@
+import { ListSkeleton } from '@/components/ListSkeleton';
+import { PageFallback } from '@/components/PageFallback';
 import { PageActivity } from '@/components/Control/PageActivity';
 import { PageActivityContext } from '@/contexts/PageActivityContext';
 import { activityScope } from '@/lib/pageActivity';
@@ -29,6 +31,7 @@ import { ExpensePage } from '@/pages/ExpensePage';
 import { ContactPage } from '@/pages/ContactPage';
 import { LaporanTargetJahitPage } from '@/pages/LaporanTargetJahitPage';
 import StockMonitoringPage from '@/pages/StockMonitoringPage';
+import { RekomendasiJahitPage } from '@/pages/RekomendasiJahitPage';
 import ReceiveBarangPage from '@/pages/ReceiveBarangPage';
 import ProfitLossPage from '@/pages/ProfitLossPage';
 import { SamplingPage } from '@/pages/SamplingPage';
@@ -42,7 +45,7 @@ import { Toolbar } from '@/components/Layout/Toolbar';
 import { SearchBar } from '@/components/Layout/SearchBar';
 import { DataTable } from '@/components/Table/DataTable';
 import { DetailPanel } from '@/components/Panel/DetailPanel';
-import { ToastContainer } from '@/components/Layout/ToastContainer';
+import { Toaster } from '@/components/ui/sonner';
 import { CustomizeFieldModal } from '@/components/Modals/CustomizeFieldModal';
 import { FilterModal } from '@/components/Modals/FilterModal';
 import { GroupByModal } from '@/components/Modals/GroupByModal';
@@ -51,7 +54,7 @@ import { RowHeightModal } from '@/components/Modals/RowHeightModal';
 import { ConditionalColorModal } from '@/components/Modals/ConditionalColorModal';
 import { DateRangeModal } from '@/components/Modals/DateRangeModal';
 import { AddViewModal } from '@/components/Modals/AddViewModal';
-import { useToast } from '@/hooks/useToast';
+import { notify } from '@/lib/notify';
 import { useAuth } from '@/contexts/AuthContext';
 import { canPermanentlyDelete } from '@/lib/permissions';
 import { PermanentDeleteDialog, PermanentDeleteCleanupDialog } from '@/components/Modals/PermanentDeleteDialog';
@@ -71,6 +74,9 @@ const QR_OPERATOR_PATH = '/qr-operator';
 const QrOperator = import.meta.env.DEV || isQrOperatorAvailable() ? lazy(() => import('@/pages/QrOperatorPage')) : null;
 const QrPrototype = import.meta.env.DEV ? lazy(() => import('@/pages/QrPrototype')) : null;
 type ModalType = 'customize' | 'filter' | 'dateRange' | 'group' | 'sort' | 'rowHeight' | 'condColor' | 'addView' | null;
+
+/** Pesan dari App memakai notifikasi yang sama dengan halaman lain. */
+const showToast = (message: string, type: 'success' | 'error' | 'info' = 'success') => notify[type](message);
 
 function makeDefaultSettings(moduleId: ModuleId): ViewTabSettings {
   const config = viewConfig[moduleId];
@@ -103,7 +109,7 @@ export default function App() {
   if (!qrUnresolved && pathname.startsWith('/terima/') && pathname !== '/terima/') {
     return <PublicReceiveForm key={pathname} token={pathname.split('/')[2]} />;
   }
-  return <AuthGate><AccessGate qrUnresolved={qrUnresolved} setQrUnresolved={setQrUnresolved} /></AuthGate>;
+  return <><AuthGate><AccessGate qrUnresolved={qrUnresolved} setQrUnresolved={setQrUnresolved} /></AuthGate><Toaster /></>;
 }
 
 function AccessGate(props: { qrUnresolved: boolean; setQrUnresolved: (value:boolean) => void }) {
@@ -203,7 +209,6 @@ function AuthenticatedApp({ access, qrUnresolved, setQrUnresolved }: {
   const [panelOpen, setPanelOpen] = useState(false);
   const [panelRow, setPanelRow] = useState<Record<string, unknown> | null>(null);
   const [isAddingNew, setIsAddingNew] = useState(false);
-  const { toasts, showToast, removeToast } = useToast();
 
   const [dateField, setDateField] = useState('');
   const [dateFrom, setDateFrom] = useState('');
@@ -460,7 +465,7 @@ function AuthenticatedApp({ access, qrUnresolved, setQrUnresolved }: {
       return;
     }
     if (view === 'dashboard' || view === 'reports' || view === 'settings') {
-      showToast(`${view} coming soon!`, 'info');
+      showToast('Halaman ini belum tersedia.', 'info');
       return;
     }
     if (view === 'laporan-target-jahit') {
@@ -496,7 +501,7 @@ function AuthenticatedApp({ access, qrUnresolved, setQrUnresolved }: {
     setDateField('');
     setPanelOpen(false);
     if (view === 'production-data') setActiveSubModule('register-jahit');
-  }, [canOpen, accessPage, warehouse, location.pathname, showToast, navigate, diLaporan, diSampling, samplingUnresolved, qrEnabled, qrActive, qrContact, qrOperatorRoute, qrUnresolved]);
+  }, [canOpen, accessPage, warehouse, location.pathname, navigate, diLaporan, diSampling, samplingUnresolved, qrEnabled, qrActive, qrContact, qrOperatorRoute, qrUnresolved]);
 
   /**
    * Niat lompat dari nomor PO di Register Harga.
@@ -620,13 +625,13 @@ function AuthenticatedApp({ access, qrUnresolved, setQrUnresolved }: {
 
   const handleAddNew = useCallback(() => {
     if (!config.editable) {
-      showToast('This table is read-only (Sync from Supabase)', 'error');
+      showToast('Tabel ini hanya bisa dibaca.', 'error');
       return;
     }
     setPanelRow({});
     setIsAddingNew(true);
     setPanelOpen(true);
-  }, [config.editable, showToast]);
+  }, [config.editable]);
 
   const handleSaveData = useCallback(async (formData: Record<string, unknown>) => {
     let error: Error | null = null;
@@ -682,27 +687,27 @@ function AuthenticatedApp({ access, qrUnresolved, setQrUnresolved }: {
       }
     }
     if (error) {
-      showToast(`Error: ${error.message}`, 'error');
+      notify.error(error, 'Data gagal disimpan.');
     } else {
-      showToast(isAddingNew ? 'Data berhasil ditambahkan!' : 'Data berhasil diupdate!', 'success');
+      showToast(isAddingNew ? 'Data ditambahkan.' : 'Data disimpan.', 'success');
       setPanelOpen(false);
       refetchTableData();
     }
-  }, [effectiveModule, isAddingNew, panelRow, showToast, refetchTableData]);
+  }, [effectiveModule, isAddingNew, panelRow, refetchTableData]);
 
   const handleRefresh = useCallback(() => {
     refetchTableData();
-    showToast('Data refreshed from Supabase!', 'success');
-  }, [refetchTableData, showToast]);
+    showToast('Data dimuat ulang.', 'success');
+  }, [refetchTableData]);
 
   const handleExport = useCallback(() => {
     showToast('Exporting to CSV...', 'success');
     setTimeout(() => showToast('CSV exported successfully!', 'success'), 1000);
-  }, [showToast]);
+  }, []);
 
   const handleImport = useCallback(() => {
     showToast('Import feature coming soon!', 'info');
-  }, [showToast]);
+  }, []);
 
   const handleCreateView = useCallback((name: string) => {
     updateModuleViews(currentView, (prev) => {
@@ -718,7 +723,7 @@ function AuthenticatedApp({ access, qrUnresolved, setQrUnresolved }: {
     });
     setCurrentViewTab(mv.views.length);
     showToast(`View "${name}" created!`, 'success');
-  }, [currentView, updateModuleViews, mv.views.length, showToast]);
+  }, [currentView, updateModuleViews, mv.views.length]);
 
   if (warehouse && !denied) return <ReceiveBarangPage key={receiveLimit} readOnly={receiveLimit === 'view'} />;
 
@@ -738,6 +743,7 @@ function AuthenticatedApp({ access, qrUnresolved, setQrUnresolved }: {
               qrUnresolved={qrUnresolved}
               qrPrototypeLabel={qrEnabled && canOpen('qr-operator') ? 'Stasiun QR (Demo)' : undefined}
               subtitle={qrContact ? 'Contact' : undefined}
+              roleTitle={access.title}
             />
             <SidebarInset data-workspace="" className="min-h-0 overflow-hidden">
               {/* Bilah atas 64px berisi breadcrumb "Dashboard > …" DIHAPUS
@@ -772,11 +778,11 @@ function AuthenticatedApp({ access, qrUnresolved, setQrUnresolved }: {
                   }} />
                   : accessPage ? <DashboardAccessPage />
                   : (qrUnresolved || (qrOperatorRoute && !samplingUnresolved)) && QrOperator ? (
-                  <Suspense fallback={<p className="px-6 py-4 text-sm text-muted-foreground" role="status">Memuat stasiun QR…</p>}>
+                  <Suspense fallback={<PageFallback title="Stasiun QR" />}>
                     <QrOperator onUnresolvedChange={setQrUnresolved} />
                   </Suspense>
                 ) : (diSampling || samplingUnresolved) ? <SamplingPage canOpenRegister={allowed(access, 'master-product')} registerAccess={moduleLimit(access, 'master-product')} onUnresolvedChange={setSamplingUnresolved} readOnly={access.rules.sampling === 'view'} /> : qrActive && QrPrototype ? (
-                  <Suspense fallback={<p className="px-6 py-4 text-sm text-muted-foreground" role="status">Memuat prototipe QR…</p>}>
+                  <Suspense fallback={<ListSkeleton className="p-3" />}>
                     <QrPrototype />
                   </Suspense>
                 ) : <>
@@ -801,6 +807,7 @@ function AuthenticatedApp({ access, qrUnresolved, setQrUnresolved }: {
                   <InvoicingPage poJump={poJump} onClearPoJump={clearPoJump} access={moduleLimit(access, 'invoicing')} />
                 )}
                 {currentView === 'planning-produksi' && <PlanningProduksiPage access={moduleLimit(access, 'planning-produksi')} />}
+                {currentView === 'rekomendasi-jahit' && <RekomendasiJahitPage access={moduleLimit(access, 'rekomendasi-jahit')} />}
                 {currentView === 'complain-penalti' && <ComplainPenaltiPage access={moduleLimit(access, 'complain-penalti')} />}
                 {currentView === 'target-jahit' && <TargetJahitPage access={moduleLimit(access, 'target-jahit')} />}
                 {currentView === 'register-harga' && <RegisterHargaPage onOpenPo={openPoIn} access={moduleLimit(access, 'register-harga')} />}
@@ -817,7 +824,7 @@ function AuthenticatedApp({ access, qrUnresolved, setQrUnresolved }: {
                 {currentView === 'profit-loss' && <ProfitLossPage />}
 
                 {/* DataTable pages with toolbar - only for views not listed above */}
-                {!['sewing-entry', 'finishing-entry', 'production-monitoring', 'invoicing', 'order-entry', 'planning-produksi', 'complain-penalti', 'target-jahit', 'register-penjahit', 'register-client', 'register-harga', 'delivery', 'material-inventory', 'register-material', 'master-product', 'pancake', 'kategori-biaya', 'expense', 'vendor', 'contact', 'laporan-target-jahit', 'stock-monitoring', 'receive-barang', 'profit-loss'].includes(currentView) && (
+                {!['sewing-entry', 'finishing-entry', 'production-monitoring', 'invoicing', 'order-entry', 'planning-produksi', 'rekomendasi-jahit', 'complain-penalti', 'target-jahit', 'register-penjahit', 'register-client', 'register-harga', 'delivery', 'material-inventory', 'register-material', 'master-product', 'pancake', 'kategori-biaya', 'expense', 'vendor', 'contact', 'laporan-target-jahit', 'stock-monitoring', 'receive-barang', 'profit-loss'].includes(currentView) && (
                   <>
                     <TopBar onRefresh={handleRefresh} onAddNew={handleAddNew} />
                     <ViewTabs
@@ -1097,7 +1104,6 @@ function AuthenticatedApp({ access, qrUnresolved, setQrUnresolved }: {
         onCreate={handleCreateView}
       />
 
-      <ToastContainer toasts={toasts} onRemove={removeToast} />
     </>
   );
 }

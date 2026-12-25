@@ -3,6 +3,7 @@ import { Loader2, Lock, RefreshCw, ScrollText } from 'lucide-react';
 import { changePeriod, readAudit, readPeriods, type AuditRow, type PeriodRow } from '@/services/control';
 import { AppDatePicker } from '@/components/AppDatePicker';
 import { AppSelect } from '@/components/AppSelect';
+import { MonthField } from '@/components/MonthField';
 import { PillTabs, type PillTabItem } from '@/components/Production/PillTabs';
 import { DataTable } from '@/components/Table/DataTable';
 import { PageFooter } from '@/components/Table/PageFooter';
@@ -18,6 +19,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { formatMonthYearFromYm } from '@/lib/monthYear';
+import { notify } from '@/lib/notify';
 import { LOG_PAGE_SIZES } from '@/lib/pagination';
 
 // Panel kontrol: Log Aktivitas (audit server, terbaru dulu) dan Kunci
@@ -90,7 +93,6 @@ export function AuditPanel({ owner }: { owner: boolean }) {
   const [month, setMonth] = useState('');
   const [reason, setReason] = useState('');
   const [lockError, setLockError] = useState('');
-  const [notice, setNotice] = useState('');
   const [confirm, setConfirm] = useState<{ month: string; closed: boolean } | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -146,10 +148,9 @@ export function AuditPanel({ owner }: { owner: boolean }) {
   const reloadAudit = () => setReloadKey(value => value + 1);
 
   const askPeriodChange = () => {
-    setNotice('');
     const targetMonth = month.trim();
     if (!/^\d{4}-\d{2}$/.test(targetMonth)) {
-      setLockError('Pilih bulan periode (YYYY-MM).');
+      setLockError('Pilih bulan periode.');
       return;
     }
     if (!reason.trim()) {
@@ -170,7 +171,7 @@ export function AuditPanel({ owner }: { owner: boolean }) {
         setSaving(false);
         setConfirm(null);
         setReason('');
-        setNotice(closed ? `Periode ${targetMonth} ditutup.` : `Periode ${targetMonth} dibuka kembali.`);
+        notify.success(closed ? `Periode ${formatMonthYearFromYm(targetMonth)} ditutup.` : `Periode ${formatMonthYearFromYm(targetMonth)} dibuka kembali.`);
         setPeriodReloadKey(value => value + 1);
       })
       .catch((cause: unknown) => {
@@ -219,7 +220,7 @@ export function AuditPanel({ owner }: { owner: boolean }) {
   ];
   const periodRows = periods.map(period => ({
     id: period.month,
-    col0: period.month,
+    col0: formatMonthYearFromYm(period.month),
     col1: (
       <span className={period.closed ? 'font-medium text-slate-900' : 'text-slate-500'}>
         {period.closed ? 'Tertutup' : 'Terbuka'}
@@ -317,7 +318,7 @@ export function AuditPanel({ owner }: { owner: boolean }) {
               <div className="mt-2 overflow-x-auto rounded-md border border-border">
                 <table className="w-full border-collapse text-[11px]">
                   <thead>
-                    <tr className="bg-[#F2F4F7] text-left text-[10px] font-medium uppercase tracking-wide text-[#101828]">
+                    <tr className="bg-[#F2F4F7] text-left text-[11px] font-medium uppercase tracking-wide text-[#101828]">
                       <th className="px-2 py-1.5">Bidang</th>
                       <th className="px-2 py-1.5">Sebelum</th>
                       <th className="px-2 py-1.5">Sesudah</th>
@@ -356,7 +357,7 @@ export function AuditPanel({ owner }: { owner: boolean }) {
               headerRowClassName={GRID_HEADER}
               columns={auditColumns}
               data={auditRows}
-              emptyMessage={<div className="py-10 text-center text-[13px] text-gray-400">{initialLoading ? 'Memuat…' : 'Tidak ada data'}</div>}
+              emptyMessage={<div className="py-10 text-center text-[13px] text-muted-foreground">{initialLoading ? 'Memuat…' : 'Tidak ada data'}</div>}
             />
           </div>
           <PageFooter
@@ -374,17 +375,11 @@ export function AuditPanel({ owner }: { owner: boolean }) {
         <>
           <div className="flex shrink-0 flex-wrap items-end gap-2 rounded-lg border border-border bg-card p-2">
             <div className="w-[142px]">
-              <label htmlFor="control-lock-month" className="mb-1 block text-[11px] font-medium text-slate-600">Bulan</label>
-              <Input
-                id="control-lock-month"
-                type="month"
-                value={month}
-                onChange={event => { setMonth(event.target.value); setLockError(''); setNotice(''); }}
-                className="h-8 text-[12px]"
-              />
+              <label htmlFor="control-lock-month" className="mb-1 block text-[13px] font-medium text-foreground">Bulan</label>
+              <MonthField id="control-lock-month" value={month} onChange={value => { setMonth(value); setLockError(''); }} className="h-8 text-[12px]" />
             </div>
             <div className="min-w-[220px] flex-1">
-              <label htmlFor="control-lock-reason" className="mb-1 block text-[11px] font-medium text-slate-600">Alasan</label>
+              <label htmlFor="control-lock-reason" className="mb-1 block text-[13px] font-medium text-foreground">Alasan</label>
               <Input
                 id="control-lock-reason"
                 value={reason}
@@ -398,7 +393,7 @@ export function AuditPanel({ owner }: { owner: boolean }) {
             </Button>
             {currentPeriod && (
               <p className="w-full text-[11px] text-slate-500">
-                Periode {currentPeriod.month} sedang {currentPeriod.closed ? 'tertutup' : 'terbuka'}.
+                {formatMonthYearFromYm(currentPeriod.month)} sedang {currentPeriod.closed ? 'tertutup' : 'terbuka'}.
               </p>
             )}
           </div>
@@ -406,11 +401,6 @@ export function AuditPanel({ owner }: { owner: boolean }) {
           {(lockError || periodsError) && (
             <div role="alert" className="shrink-0 rounded-md border border-destructive/30 bg-destructive/5 px-2 py-1.5 text-[11px] text-destructive">
               {lockError || periodsError}
-            </div>
-          )}
-          {notice && (
-            <div role="status" className="shrink-0 rounded-md border border-border bg-card px-2 py-1.5 text-[11px] text-slate-600">
-              {notice}
             </div>
           )}
 
@@ -425,7 +415,7 @@ export function AuditPanel({ owner }: { owner: boolean }) {
               headerRowClassName={GRID_HEADER}
               columns={periodColumns}
               data={periodRows}
-              emptyMessage={<div className="py-10 text-center text-[13px] text-gray-400">{periodsLoading ? 'Memuat…' : 'Belum ada periode'}</div>}
+              emptyMessage={<div className="py-10 text-center text-[13px] text-muted-foreground">{periodsLoading ? 'Memuat…' : 'Belum ada periode'}</div>}
             />
           </div>
           <PageFooter
@@ -444,7 +434,7 @@ export function AuditPanel({ owner }: { owner: boolean }) {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {confirm?.closed ? `Tutup periode ${confirm?.month}?` : `Buka kembali periode ${confirm?.month}?`}
+              {confirm?.closed ? `Tutup periode ${formatMonthYearFromYm(confirm.month)}?` : `Buka kembali periode ${formatMonthYearFromYm(confirm?.month ?? '')}?`}
             </AlertDialogTitle>
             <AlertDialogDescription>
               {confirm?.closed

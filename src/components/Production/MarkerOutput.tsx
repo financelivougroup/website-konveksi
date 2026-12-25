@@ -260,7 +260,7 @@ export function MarkerOutput({
                 return <TableRow key={row.variationId}>
                   <TableCell className="text-[13px]">
                     {row.color}
-                    {shared && <Badge variant="outline" className="ml-1 h-4 px-1 align-middle text-[9px] font-normal">Bersama</Badge>}
+                    {shared && <Badge variant="outline" className="ml-1 h-4 px-1 align-middle text-[11px] font-normal">Bersama</Badge>}
                   </TableCell>
                   <TableCell className="text-[13px]">{row.size}</TableCell>
                   <TableCell className="text-right tabular-nums text-[12px]">{row.pcs}</TableCell>
@@ -268,7 +268,7 @@ export function MarkerOutput({
                   <TableCell className="text-right tabular-nums text-[12px]">{decimal(row.yardsPerPiece)}</TableCell>
                   <TableCell className="text-right tabular-nums text-[12px]">{decimal(row.metres)}</TableCell>
                   <TableCell className="text-right tabular-nums text-[12px]">{decimal(row.yards)}</TableCell>
-                  <TableCell className="text-[12px] text-slate-400">—</TableCell>
+                  <TableCell className="text-[12px] text-muted-foreground">—</TableCell>
                 </TableRow>;
               })}
             </TableBody>
@@ -297,7 +297,7 @@ export function MarkerOutput({
               <div className="flex flex-wrap items-center gap-2">
                 <p className="text-[13px] font-semibold leading-5 text-slate-800">{marker.color}</p>
                 {marker.workCode && <span className="text-[11px] text-slate-500">{marker.workCode}</span>}
-                {!marker.isOwner && <Badge variant="outline" className="h-5 px-1.5 text-[10px] font-normal">
+                {!marker.isOwner && <Badge variant="outline" className="h-5 px-1.5 text-[11px] font-normal">
                   Ikut marker {ownerLabel(marker, markerRows)}
                 </Badge>}
               </div>
@@ -314,7 +314,7 @@ export function MarkerOutput({
                 </div>
                 <div className="grid gap-2 sm:grid-cols-2">
                   <div className="space-y-1">
-                    <Label className="text-[11px]">Sisa kain (m)</Label>
+                    <Label>Sisa kain (m)</Label>
                     <Input type="number" min={0} step={0.01} inputMode="decimal"
                       aria-label={`Sisa kain ${marker.color} (meter)`}
                       className="h-8 text-right text-[12px] tabular-nums"
@@ -322,7 +322,7 @@ export function MarkerOutput({
                       onChange={event => update(marker.markerId, { quantityM: event.target.value })} />
                   </div>
                   <div className="space-y-1">
-                    <Label className="text-[11px]">Status</Label>
+                    <Label>Status</Label>
                     <Select value={entry.status || undefined} disabled={rowDisabled}
                       onValueChange={value => update(marker.markerId, { status: value as RemnantDraft['status'] })}>
                       <SelectTrigger aria-label={`Status sisa kain ${marker.color}`} className="h-8 text-[12px]">
@@ -335,7 +335,7 @@ export function MarkerOutput({
                     </Select>
                   </div>
                   <div className="space-y-1">
-                    <Label className="text-[11px]">PIC</Label>
+                    <Label>PIC</Label>
                     <Select value={entry.picId || undefined} disabled={rowDisabled}
                       onValueChange={value => update(marker.markerId, { picId: value })}>
                       <SelectTrigger aria-label={`PIC sisa kain ${marker.color}`} className="h-8 text-[12px]">
@@ -350,13 +350,13 @@ export function MarkerOutput({
                     </Select>
                   </div>
                   <div className="space-y-1">
-                    <Label className="text-[11px]">Tanggal</Label>
+                    <Label>Tanggal</Label>
                     <AppDatePicker id={`remnant-date-${marker.markerId}`} aria-label={`Tanggal sisa kain ${marker.color}`}
                       className="h-8 text-[12px] [&>input]:h-8 [&>input]:text-[12px] [&>button]:h-8"
                       disabled={rowDisabled} value={entry.date} onChange={day => update(marker.markerId, { date: day })} />
                   </div>
                   <div className="space-y-1 sm:col-span-2">
-                    <Label className="text-[11px]">Notes</Label>
+                    <Label>Notes</Label>
                     <Input aria-label={`Notes sisa kain ${marker.color}`} disabled={rowDisabled} value={entry.notes}
                       onChange={event => update(marker.markerId, { notes: event.target.value })} />
                   </div>

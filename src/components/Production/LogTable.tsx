@@ -73,50 +73,50 @@ export function LogTable({
   // placeholder "—" dirender sendiri lewat `render`.
   const columns = useMemo(() => [
     {
-      key: 'tanggal', label: 'Tanggal', width: '110px',
+      key: 'tanggal', label: 'Tanggal', width: '96px',
       render: (row: Record<string, unknown>) => (
         <span className="whitespace-nowrap">
-          {row.tanggal ? formatDate(String(row.tanggal)) : <span className="text-neutral-300">{EM_DASH}</span>}
+          {row.tanggal ? formatDate(String(row.tanggal)) : <span className="text-muted-foreground">{EM_DASH}</span>}
         </span>
       ),
     },
     {
-      key: 'produk', label: 'Produk', width: '220px',
+      key: 'produk', label: 'Produk', width: '140px',
       render: (row: Record<string, unknown>) => (
         <span className="block max-w-full truncate" title={String(row.produk ?? '')}>
-          {row.produk ? String(row.produk) : <span className="text-neutral-300">{EM_DASH}</span>}
+          {row.produk ? String(row.produk) : <span className="text-muted-foreground">{EM_DASH}</span>}
         </span>
       ),
     },
     {
-      key: 'warna', label: 'Warna', width: '130px',
+      key: 'warna', label: 'Warna', width: '132px',
       render: (row: Record<string, unknown>) => {
         const warna = String(row.warna ?? '');
-        if (!warna) return <span className="text-neutral-300">{EM_DASH}</span>;
+        if (!warna) return <span className="text-muted-foreground">{EM_DASH}</span>;
         return (
           <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-            <span
+            {warnaSwatch(warna) && <span
               className={cn(
                 'inline-block w-3 h-3 rounded-full shrink-0',
                 warnaButuhBorder(warna) && 'ring-1 ring-neutral-300',
               )}
               style={{ backgroundColor: warnaSwatch(warna) }}
-            />
+            />}
             <span>{warna}</span>
           </span>
         );
       },
     },
     {
-      key: 'size', label: 'Size', width: '80px',
+      key: 'size', label: 'Size', width: '64px',
       render: (row: Record<string, unknown>) => (
         <span className="whitespace-nowrap">
-          {row.size ? String(row.size) : <span className="text-neutral-300">{EM_DASH}</span>}
+          {row.size ? String(row.size) : <span className="text-muted-foreground">{EM_DASH}</span>}
         </span>
       ),
     },
     {
-      key: 'qty', label: 'Qty', width: '80px', align: 'right' as const,
+      key: 'qty', label: 'Qty', width: '64px', align: 'right' as const,
       render: (row: Record<string, unknown>) => (
         <span className="tabular-nums">
           {(Number(row.qty) || 0).toLocaleString('id-ID')}
@@ -124,17 +124,17 @@ export function LogTable({
       ),
     },
     {
-      key: 'pic', label: picLabel, width: '130px',
+      key: 'pic', label: picLabel, width: '132px',
       render: (row: Record<string, unknown>) => (
         <span className="whitespace-nowrap">
-          {row.pic ? String(row.pic) : <span className="text-neutral-300">{EM_DASH}</span>}
+          {row.pic ? String(row.pic) : <span className="text-muted-foreground">{EM_DASH}</span>}
         </span>
       ),
     },
     {
-      key: 'bukti', label: 'Bukti Barang', width: '110px', align: 'center' as const,
+      key: 'bukti', label: 'Bukti Barang', width: '104px', align: 'center' as const,
       render: (row: Record<string, unknown>) => {
-        if (!row.bukti) return <span className="text-neutral-300">{EM_DASH}</span>;
+        if (!row.bukti) return <span className="text-muted-foreground">{EM_DASH}</span>;
         const bukti = String(row.bukti);
         return (
           <span title={bukti}>
@@ -163,7 +163,7 @@ export function LogTable({
               ? (row) => rowActions(row as unknown as LaporanRow)
               : undefined
           }
-          emptyMessage={<div className="py-10 text-center text-[13px] text-gray-400">{emptyText}</div>}
+          emptyMessage={<div className="py-10 text-center text-[13px] text-muted-foreground">{emptyText}</div>}
           footer={
             <tr className="border-t border-[#F0F0F0] bg-[#FAFAFA]">
               <td className={cn(T_TD, 'text-[12px] font-medium text-neutral-950')}>Total Qty</td>
@@ -185,7 +185,7 @@ export function LogTable({
         pageSizes={LOG_PAGE_SIZES}
         onPageChange={onPageChange}
         onPageSizeChange={onPageSizeChange}
-        className="rounded-b-lg px-3 py-2"
+        className="px-3 py-2"
       />
     </div>
   );

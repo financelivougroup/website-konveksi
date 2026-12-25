@@ -82,9 +82,13 @@ test('refresh re-fetches the derived register', async () => {
   h.click('Muat ulang material'); await tick();
   assert.equal(h.calls.filter(c => c.method === 'listRegister').length, 2);
 });
-test('load errors stay visible', async () => {
+test('a failed load replaces the table with a retry, never an empty list', async () => {
   const h = harness('owner', true); h.render(); await tick();
-  assert.ok(text(h.render()).includes('Gagal memuat material: rpc down'));
+  const failed = nodes(h.render()).find(n => n.type === 'LoadError');
+  assert.equal(failed?.props.error, 'rpc down');
+  assert.equal(text(h.render()).includes('Tidak ada material.'), false);
+  (failed!.props.onRetry as () => void)(); await tick();
+  assert.equal(h.calls.filter(c => c.method === 'listRegister').length, 2);
 });
 test('roles outside register-material and access none see the access error', async () => {
   for (const h of [harness('client'), harness('owner', false, 'none')]) {

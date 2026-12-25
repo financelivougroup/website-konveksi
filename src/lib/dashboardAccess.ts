@@ -3,7 +3,12 @@ import type { AppRole } from '../types/pipeline.ts';
 export type AccessLevel = 'full' | 'edit' | 'view' | 'none';
 export type Rules = Record<string, AccessLevel>;
 const rank = { none: 0, view: 1, edit: 2, full: 3 } as const;
-export type Access = { role: AppRole; rules: Rules };
+export type Access = {
+  role: AppRole;
+  rules: Rules;
+  /** Nama peran yang ditugaskan, misalnya Leader di atas basis Supervisor. */
+  title?: string;
+};
 
 export function effectiveRules(system: Rules, custom: Rules): Rules {
   const result = { ...system };

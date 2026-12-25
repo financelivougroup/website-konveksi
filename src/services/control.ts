@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { supabase } from '@/lib/supabase';
 
 const text = z.string();
-const audit = z.object({ id:text, at:text, actor:text, role:text, action:text, entity:text, ref:text,
+const audit = z.object({ id:text, at:text, actor:text, role:text, action:text, entity:text, ref:text, label:text.nullish(),
   before:z.record(text,z.unknown()), after:z.record(text,z.unknown()) });
 const monthRow = z.object({ month:text,closed:z.boolean(),reason:text,actor:text,at:text });
 const approval = z.object({id:text,kind:text,ref:text,stage:text,at:text,actor:text,reason:text,proposal:text,canDecide:z.boolean()});

@@ -93,7 +93,7 @@ function pick(row: Row, ...keys: string[]): unknown {
 
 /** Angka tampil apa adanya (tanpa pemisah ribuan); null → "—". */
 export function formatStockInNumber(value: number | null): string {
-  return value === null ? '—' : String(value);
+  return value === null ? '—' : value.toLocaleString('id-ID');
 }
 
 /**

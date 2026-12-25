@@ -29,7 +29,7 @@ export function AddViewModal({ open, onClose, onCreate }: AddViewModalProps) {
     }}>
       <DialogContent className="sm:max-w-[420px]">
         <DialogHeader>
-          <DialogTitle className="text-base font-semibold text-slate-800">Add New View</DialogTitle>
+          <DialogTitle>Add New View</DialogTitle>
           <DialogDescription className="text-sm text-slate-500">
             Create a new custom view to save your preferred filters and column settings.
           </DialogDescription>
@@ -37,7 +37,7 @@ export function AddViewModal({ open, onClose, onCreate }: AddViewModalProps) {
 
         <div className="space-y-4 py-4">
           <div>
-            <label className="text-xs font-medium text-slate-500 uppercase tracking-wide mb-1.5 block">
+            <label className="mb-1.5 block text-[13px] font-medium text-foreground">
               View Name
             </label>
             <Input
@@ -51,15 +51,15 @@ export function AddViewModal({ open, onClose, onCreate }: AddViewModalProps) {
           </div>
 
           <div className="p-4 bg-slate-50 rounded-lg border border-slate-100">
-            <label className="text-xs font-medium text-slate-500 uppercase tracking-wide mb-2 block">
+            <label className="mb-2 block text-[13px] font-medium text-foreground">
               Duplicate From
             </label>
             <div className="grid grid-cols-2 gap-2">
-              <button className="flex items-center gap-2 px-3 py-2 border border-gray-200 rounded-lg hover:border-slate-400 hover:bg-slate-50/50 transition-all text-left">
-                <LayoutList className="w-4 h-4 text-slate-400" />
+              <button className="flex items-center gap-2 px-3 py-2 border border-gray-200 rounded-lg hover:border-slate-400 hover:bg-slate-50/50 transition-colors text-left">
+                <LayoutList className="w-4 h-4 text-muted-foreground" />
                 <span className="text-sm text-slate-600">Empty View</span>
               </button>
-              <button className="flex items-center gap-2 px-3 py-2 border border-slate-200 bg-slate-50/40 rounded-lg transition-all text-left">
+              <button className="flex items-center gap-2 px-3 py-2 border border-slate-200 bg-slate-50/40 rounded-lg transition-colors text-left">
                 <Copy className="w-4 h-4 text-sky-500" />
                 <span className="text-sm text-sky-600 font-medium">All Data</span>
               </button>

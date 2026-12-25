@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback, type ReactNode } from 'react';
+import { useState, useMemo, useCallback, type ReactNode } from 'react';
 import { Plus, Search, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
@@ -9,6 +9,10 @@ import type { PermanentDeleteResult } from '@/types/permanentDeletion';
 import { AddClientDialog } from '@/components/Modals/AddClientDialog';
 import { softBadgeClass, TABLE_TEMPLATE_WRAPPER } from '@/lib/tableStyles';
 import { DataTable } from '@/components/Table/DataTable';
+import { TableSkeleton } from '@/components/Table/TableSkeleton';
+import { LoadError } from '@/components/LoadError';
+import { useLoadedList } from '@/hooks/useLoadedList';
+import { notify, notifyDeleted } from '@/lib/notify';
 import { useClientPagination } from '@/hooks/useClientPagination';
 import { FilterButton, SortButton, ExportButton } from '@/components/Table/TableTools';
 import { ColumnSettingsButton } from '@/components/Table/ColumnSettings';
@@ -29,7 +33,7 @@ const STATUS_BADGE: Record<string, string> = {
   'Non-Aktif': 'slate',
 };
 
-const EMPTY_CELL = <span className="text-gray-300">—</span>;
+const EMPTY_CELL = <span className="text-muted-foreground">—</span>;
 
 /**
  * Tab Client di halaman Contact.
@@ -42,8 +46,7 @@ export function ClientTab({ tabs, access = 'full' }: { tabs?: ReactNode; access?
   const { profile } = useAuth();
   const canManage = access !== 'view' && access !== 'none';
   const canDelete = canPermanentlyDelete(profile.role) && access === 'full';
-  const [items, setItems] = useState<RegisterClientRow[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { items, loading, error: loadError, retry, refresh } = useLoadedList<RegisterClientRow>(fetchAllClient);
   const [search, setSearch] = useState('');
   const [selectedRows, setSelectedRows] = useState<Set<number>>(new Set());
   const [filters, setFilters] = useState<FilterRule[]>([]);
@@ -51,28 +54,8 @@ export function ClientTab({ tabs, access = 'full' }: { tabs?: ReactNode; access?
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<RegisterClientRow | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deleteIds, setDeleteIds] = useState<readonly string[]>([]);
-
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    const { data } = await fetchAllClient();
-    setItems(data ?? []);
-    setLoading(false);
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    void fetchAllClient().then(({ data }) => {
-      if (cancelled) return;
-      setItems(data ?? []);
-      setLoading(false);
-    });
-
-    return () => { cancelled = true; };
-  }, []);
 
   const openCreate = useCallback(() => {
     if (!canManage) return;
@@ -96,9 +79,8 @@ export function ClientTab({ tabs, access = 'full' }: { tabs?: ReactNode; access?
   const handleSaved = useCallback((client: RegisterClientRow) => {
     setModalOpen(false);
     setEditTarget(null);
-    setMessage(`✅ Client "${client.namaClient}" berhasil disimpan!`);
-    setTimeout(() => setMessage(null), 3500);
-    refresh();
+    notify.success(`${client.namaClient} disimpan.`);
+    void refresh();
   }, [refresh]);
 
   const filtered = useMemo(() => {
@@ -122,7 +104,10 @@ export function ClientTab({ tabs, access = 'full' }: { tabs?: ReactNode; access?
   // Bentuk kolom untuk DataGrid (variant "plain"). Sel yang butuh badge atau
   // pemotongan teks memakai `render` supaya tabel bersama tidak perlu tahu.
   const clientColumns = useMemo(() => [
-    { key: 'namaClient', label: 'Nama Client', width: '200px' },
+    {
+      key: 'namaClient', label: 'Nama Client', width: '200px',
+      render: (row: Record<string, unknown>) => <span className="block truncate" title={row.namaClient as string}>{row.namaClient as string}</span>,
+    },
     { key: 'kodeClient', label: 'Kode Client', width: '140px' },
     {
       key: 'noHp', label: 'No HP', width: '150px',
@@ -164,7 +149,7 @@ export function ClientTab({ tabs, access = 'full' }: { tabs?: ReactNode; access?
   const handleExport = () => {
     const esc = (v: string | number | null | undefined) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const header = ['Nama Client', 'Kode Client', 'No HP', 'Alamat', 'Status'];
-    const lines = filtered.map((r) => [r.namaClient, r.kodeClient, r.noHp, r.alamat, r.status].map(esc).join(','));
+    const lines = rows.map((r) => [r.namaClient, r.kodeClient, r.noHp, r.alamat, r.status].map(esc).join(','));
     const csv = '﻿' + [header.map(esc).join(','), ...lines].join('\r\n'); // BOM for Excel UTF-8
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
     const a = document.createElement('a');
@@ -188,41 +173,20 @@ export function ClientTab({ tabs, access = 'full' }: { tabs?: ReactNode; access?
     setSelectedRows(new Set());
     setDeleteDialogOpen(false);
     await refresh();
-    setMessage(`${result.deletedIds.length} client dihapus permanen.${result.cleanupPending > 0 || result.cleanupError ? ' Pembersihan media masih tertunda; periksa status pembersihan.' : ''}`);
+    notifyDeleted(result, 'client');
   };
-
-  if (loading) {
-    return (
-      <>
-        <div className="px-6 pt-3">{tabs}</div>
-        <div className="flex-1 flex items-center justify-center">
-          <p className="text-slate-400 text-sm">Loading Client...</p>
-        </div>
-      </>
-    );
-  }
-
 
   return (
     <>
-      <div className="px-6 pt-3 pb-0">
-        <div className="flex items-center justify-between gap-2 mb-4">
-          {tabs}
-          <div className="ml-auto flex items-center gap-2.5">
-            {canManage && (
-              <button onClick={openCreate} className="h-8 px-3.5 text-[12px] font-medium bg-primary text-white rounded-lg hover:bg-primary/90 hover:shadow-md hover:shadow-slate-300 transition-all flex items-center gap-2">
-                <Plus className="w-3.5 h-3.5" /> Add
-              </button>
-            )}
-          </div>
-        </div>
-        {message && <div className="mb-3 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-[12px] text-blue-700">{message}</div>}
+      <div className="flex shrink-0 items-center justify-between gap-2 px-3 pt-2">
+        {tabs}
+        {canManage && <Button size="sm" onClick={openCreate}><Plus />Add</Button>}
       </div>
 
       <div className="flex flex-col flex-1 min-h-0 px-3 pt-2 pb-5 overflow-hidden">
-        <div className="flex items-center gap-2 mb-3">
-          <div className="relative flex-1 max-w-xs">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
+        <div className="flex flex-wrap items-center gap-2 mb-3">
+          <div className="relative w-full min-w-0 md:flex-1 md:max-w-xs">
+            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
             <input type="text" placeholder="Cari client..." value={search} onChange={e => setSearch(e.target.value)} className="w-full h-8 pl-8 pr-3 text-[12px] border border-gray-200 rounded-lg outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-200" />
           </div>
           <FilterButton fields={CLIENT_FIELDS} value={filters} onChange={setFilters} />
@@ -231,17 +195,16 @@ export function ClientTab({ tabs, access = 'full' }: { tabs?: ReactNode; access?
           <ExportButton onClick={handleExport} />
           {canDelete && selectedRows.size > 0 && (
             <Button onClick={prepareBulkDelete} variant="destructive" size="sm">
-              <Trash2 className="w-3 h-3" /> Delete ({selectedRows.size})
+              <Trash2 /> Hapus ({selectedRows.size})
             </Button>
           )}
-          <span className="text-[11px] text-slate-400 ml-auto">{rows.length} client</span>
         </div>
 
-        <div className={TABLE_TEMPLATE_WRAPPER}>
+        {loading ? <TableSkeleton columns={6} /> : loadError ? <LoadError error={loadError} onRetry={retry} /> : <div className={TABLE_TEMPLATE_WRAPPER}>
           <DataTable
             variant="plain"
             fillTemplate
-                fillHeight
+            fillHeight
             columns={clientColumns}
             data={pagination.pageRows as unknown as Record<string, unknown>[]}
             selectedRows={selectedRows}
@@ -255,13 +218,9 @@ export function ClientTab({ tabs, access = 'full' }: { tabs?: ReactNode; access?
             pageSize={pagination.pageSize}
             onPageChange={pagination.setPage}
             onPageSizeChange={pagination.onPageSizeChange}
-            emptyMessage={
-              <div className="py-10 text-center text-[13px] text-gray-400">
-                {filtered.length === 0 ? 'Belum ada client terdaftar' : 'Tidak ada hasil yang cocok dengan filter'}
-              </div>
-            }
+            emptyMessage={items.length === 0 ? 'Belum ada client' : 'Tidak ada yang cocok'}
           />
-        </div>
+        </div>}
       </div>
 
       {canDelete && (

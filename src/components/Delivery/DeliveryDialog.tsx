@@ -3,6 +3,7 @@ import { parseISO } from 'date-fns';
 import { Printer } from 'lucide-react';
 import { AppDatePicker } from '@/components/AppDatePicker';
 import { AppSelect } from '@/components/AppSelect';
+import { FileField } from '@/components/Upload/FileField';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -124,8 +125,7 @@ export function DeliveryDialog({ task, available, write, dismiss, saved }: Props
           <Label htmlFor="delivery-reason">Alasan selisih{order.needsReason ? ' *' : ' (opsional)'}</Label>
           <Input id="delivery-reason" maxLength={1000} value={reason} required={order.needsReason} onChange={e => setReason(e.target.value)} />
         </>}
-        {shown && <ShipmentDetail shipment={shown} />}
-        {shown && <ReceiptHistory shipment={shown} />}
+        {/* Isian di atas dokumen: di bawah kertas A4 tidak ada yang tahu isian itu ada. */}
         {partial && <ReceiptForm shipment={partial} saved={saved} />}
         {shipment && !shipment.partialView && <DispatchPanel shipment={shipment} write={write} saved={saved} />}
         {(task.type === 'create' || receiving) && <div className="grid items-end gap-3 sm:grid-cols-2">
@@ -136,7 +136,7 @@ export function DeliveryDialog({ task, available, write, dismiss, saved }: Props
           <div className="grid gap-2"><Label htmlFor="delivery-date">Tanggal {shipment ? 'Terima' : 'SJ'}</Label>
             <AppDatePicker id="delivery-date" value={date} onChange={setDate} required disabled={busy} maxDate={parseISO(today)} minDate={earliest ? parseISO(earliest) : undefined} /></div>
           {shipment && <div className="grid gap-2"><Label htmlFor="delivery-person">Nama Penerima</Label>
-            <Input id="delivery-person" maxLength={160} value={person} required onChange={e => setPerson(e.target.value)} /></div>}
+            <Input id="delivery-person" autoFocus maxLength={160} value={person} required onChange={e => setPerson(e.target.value)} /></div>}
           {!shipment && <div className="grid gap-2 sm:col-span-2">
             <AppSelect id="delivery-booked-by" label="Dipesan oleh" placeholder="Pilih pemesan pengiriman" value={bookedBy} required disabled={busy}
               options={[
@@ -149,6 +149,8 @@ export function DeliveryDialog({ task, available, write, dismiss, saved }: Props
           <Proof id="photo" label="Foto penerimaan" file={photo} change={setPhoto} />
           <Proof id="signature" label="Tanda tangan penerima" file={signature} change={setSignature} />
         </div>}
+        {shown && <ReceiptHistory shipment={shown} />}
+        {shown && <ShipmentDetail shipment={shown} />}
         {task.type === 'create' && client && <>
           <Input type="search" placeholder="Cari kode, produk, warna, size…" aria-label="Cari variasi" value={query} onChange={e => setQuery(e.target.value)} />
           <DataTable variant="plain" fillTemplate
@@ -202,7 +204,7 @@ function Proof({ id, label, file, change }: { id: string; label: string; file: F
   }, [file]);
   return <div className="grid min-w-0 content-start gap-2">
     <Label htmlFor={id}>{label}</Label>
-    <Input type="file" id={id} accept={imageTypes.join(',')} required onChange={e => change(e.target.files?.[0] ?? null)} />
+    <FileField id={id} file={file} onChange={change} accept={imageTypes.join(',')} maxMb={3} required />
     {validImage(file) ? <img ref={image} className="h-auto max-h-44 max-w-full object-contain" alt={label} /> : file && <p role="alert">Gunakan JPG, PNG atau WebP maksimal 3 MB.</p>}
   </div>;
 }

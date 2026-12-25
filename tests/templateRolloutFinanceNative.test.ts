@@ -70,11 +70,11 @@ test('Invoicing: fillTemplate pada satu-satunya DataTable, wrapper tanpa T_FILL,
   assert.equal((invoicing.match(/TABLE_TEMPLATE_WRAPPER/g) ?? []).length, 2, 'import + pemakaian wrapper');
   assert.match(
     invoicing,
-    /cn\('flex flex-col flex-1 min-h-0 pt-4 pb-5 overflow-hidden', TABLE_TEMPLATE_EDGE_PAD\)/,
+    /cn\('flex flex-col flex-1 min-h-0 pt-3 pb-5 overflow-hidden', TABLE_TEMPLATE_EDGE_PAD\)/,
     'wrapper konten px-6 -> px-3 (TABLE_TEMPLATE_EDGE_PAD)',
   );
   assert.doesNotMatch(invoicing, /px-6 pt-4/, 'tidak ada lagi px-6 pada wrapper konten');
-  assert.match(invoicing, /<div className="px-6 pt-3 pb-0">/, 'header halaman tetap px-6 (seperti saudara yang sudah dirollout)');
+  assert.match(invoicing, /<PageHeader title="Invoicing" className="px-3 pt-3">/, 'judul segaris dengan tabel');
   // Selection & pagination tidak berubah.
   assert.match(invoicingTag, /selectedRows=\{selectedRows\}/, 'selection terkontrol dipertahankan');
   assert.match(invoicingTag, /onToggleRow=\{handleSelectRow\}/, 'toggle handler dipertahankan');
@@ -90,11 +90,11 @@ test('Expense: fillTemplate pada ledger saja; urutan terbaru-di-atas & lompat ha
   assert.equal((expense.match(/TABLE_TEMPLATE_WRAPPER/g) ?? []).length, 2, 'import + pemakaian wrapper');
   assert.match(
     expense,
-    /cn\('flex flex-col flex-1 min-h-0 pt-4 pb-5 overflow-hidden', TABLE_TEMPLATE_EDGE_PAD\)/,
-    'wrapper konten px-6 -> px-3 (TABLE_TEMPLATE_EDGE_PAD)',
+    /cn\('flex min-h-0 flex-1 flex-col overflow-hidden [^']*', TABLE_TEMPLATE_EDGE_PAD\)/,
+    'wrapper konten px-3 (TABLE_TEMPLATE_EDGE_PAD)',
   );
-  assert.doesNotMatch(expense, /px-6 pt-4/, 'tidak ada lagi px-6 pada wrapper konten');
-  assert.match(expense, /<div className="px-6 pt-3 pb-0">/, 'header halaman tetap px-6');
+  assert.doesNotMatch(expense, /px-6/, 'tidak ada lagi px-6 di halaman');
+  assert.match(expense, /<PageHeader title="Expense" className="px-3 pt-3">/, 'judul segaris dengan tabel');
   // Perilaku bisnis yang disengaja TIDAK disentuh oleh styling ini: entri baru
   // di save -> halaman 1 (tabel terbaru-di-atas), bukan LAST_PAGE lama.
   assert.match(expense, /onPosted=\{\(\) => \{ setPage\(1\);/, 'entri baru tetap melompat ke halaman pertama (terbaru-di-atas)');
@@ -162,8 +162,7 @@ for (const [name, src] of NATIVE_PAGES) {
     // Wrapper tabel: outline luar hilang.
     assert.match(src, /overflow-auto rounded-lg border-0/, 'wrapper tabel rounded-lg border-0 (outline hilang)');
     assert.doesNotMatch(src, /overflow-auto rounded-md border/, 'wrapper lama rounded-md border hilang');
-    // Padding horizontal halaman: p-4 -> px-3 (12px), vertikal tetap 16px.
-    assert.match(src, /flex min-h-0 flex-1 flex-col gap-4 px-3 py-4/, 'padding halaman px-3 py-4 (tepi konten ke tabel 12px)');
+    assert.match(src, /flex min-h-0 min-w-0 flex-1 flex-col gap-3/, 'jarak antarbagian 12px');
     // Tidak ada pagination baru dalam tugas styling ini.
     assert.doesNotMatch(src, /PageFooter/, 'tidak menambah pagination di halaman native ini');
   });
@@ -204,17 +203,16 @@ test('Pancake: kedua tabel native template FINAL manual, PageFooter server pagin
   // warna/weight template dari scoped [&_td] di TableBody (terakhir di cn).
   assert.match(pancake, /const TABLE_TD = 'px-3 py-2 align-middle text-\[12px\] whitespace-nowrap'/, 'TABLE_TD px-3 py-2 12px nowrap dipertahankan persis');
   assert.equal((pancake.match(/<TableBody className="[^"]*\[&_td\]:font-normal \[&_td\]:text-neutral-950/g) ?? []).length, 2, 'body kedua tabel font-normal neutral-950 via TableBody');
-  assert.doesNotMatch(pancake, /tabular-nums/, 'angka Pancake tetap TANPA tabular-nums (pin pancakeVariants melarang; lihat deviations)');
+  assert.match(pancake, /const TABLE_NUM = `\$\{TABLE_TD\} text-right tabular-nums`/, 'kolom jumlah rata kanan');
   // Wrapper: border terlihat dihapus, rounded-t-md + border-b-0 hilang.
   assert.equal((pancake.match(/overflow-auto rounded-lg border-0 \[&>div\]:overflow-visible/g) ?? []).length, 2, 'kedua wrapper rounded-lg border-0 dan benar-benar overflow-auto');
   assert.doesNotMatch(pancake, /overflow-auto rounded-lg border-0 overflow-hidden/, 'overflow-hidden tidak boleh menimpa overflow-auto (mematiikan scroll vertikal)');
   assert.doesNotMatch(pancake, /rounded-t-md border border-b-0/, 'wrapper lama rounded-t-md border-b-0 hilang');
   assert.doesNotMatch(pancake, /border-b-0/, 'tidak ada lagi border-b-0');
   // Padding konten halaman ke tabel 12px; kartu ringkasan di atas tetap utuh.
-  assert.match(pancake, /flex h-full min-h-0 flex-1 flex-col gap-3 overflow-hidden px-3 py-4 pb-0/, 'padding halaman px-3 (12px)');
+  assert.match(pancake, /flex h-full min-h-0 flex-1 flex-col gap-3 overflow-hidden px-3 pt-3/, 'padding halaman px-3 (12px)');
   // MonoId tetap mono penuh + title.
   assert.match(pancake, /function MonoId/, 'MonoId dipertahankan');
-  assert.doesNotMatch(pancake, /text-right/, 'tidak ada rata kanan baru (kolom rata kiri dipertahankan)');
   // Penekanan warna per-kolom VARIANT_HEAD_CLASS/STOCK_IN_HEAD_CLASS dipertahankan.
   assert.match(pancake, /'\w[^']*': 'w-\[1%\] whitespace-nowrap'/, 'penekanan lebar per-kolom tetap ada');
   assert.equal((pancake.match(/TABLE_TH\} \$\{(STOCK_IN_HEAD_CLASS|VARIANT_HEAD_CLASS)\[/g) ?? []).length, 2, 'kedua header tetap memakai kelas per-kolom');

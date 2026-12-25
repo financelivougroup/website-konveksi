@@ -57,7 +57,7 @@ export const T_CHECKBOX =
 
 // Baris kedua di dalam satu sel (mis. work code di bawah nama produk).
 // Sengaja satu token bersama: sebelumnya tiap tabel menulis sendiri
-// text-[11px] text-gray-400, jadi ukurannya berbeda-beda antar tab.
+// text-[11px] text-muted-foreground, jadi ukurannya berbeda-beda antar tab.
 export const T_SUB_LABEL = 'text-[11px] text-muted-foreground';
 
 /**
@@ -160,9 +160,9 @@ export const PO_LIST_COLUMN_WIDTHS = {
 
 // ===== Toolbar buttons (Filter/Sort/Kolom/Export dll.) =====
 // Efek hover sama dengan tab bar Production Monitoring: lift + shadow biru.
-export const T_TOOLBAR_BTN = 'h-8 px-2.5 text-[11px] rounded-lg flex items-center gap-1.5 transition-all duration-200 ease-out';
-export const T_TOOLBAR_BTN_IDLE = 'border border-border text-muted-foreground hover:bg-primary/10 hover:text-primary hover:border-primary/30 hover:-translate-y-px hover:shadow-md hover:shadow-primary/15';
-export const T_TOOLBAR_BTN_ACTIVE = 'bg-primary text-primary-foreground font-medium border border-primary hover:bg-primary/90 hover:-translate-y-px hover:shadow-md hover:shadow-primary/30';
+export const T_TOOLBAR_BTN = "relative inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-[12px] font-medium outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:after:absolute pointer-coarse:after:-inset-1 pointer-coarse:after:content-['']";
+export const T_TOOLBAR_BTN_IDLE = 'border border-border bg-background text-foreground hover:bg-accent aria-expanded:bg-accent';
+export const T_TOOLBAR_BTN_ACTIVE = 'border border-primary bg-primary text-primary-foreground hover:bg-primary/90';
 
 // ===== Badge/label status (soft) =====
 //

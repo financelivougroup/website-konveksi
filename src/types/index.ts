@@ -82,11 +82,6 @@ export interface ModuleViews {
   tabSettings: Record<number, ViewTabSettings>;
 }
 
-export interface ToastMessage {
-  id: number;
-  message: string;
-  type: 'success' | 'error' | 'info';
-}
 
 export type ModuleId =
   | 'selesai-jahit'
@@ -118,6 +113,7 @@ export type ModuleId =
   | 'invoicing'
   | 'laporan-target-jahit'
   | 'stock-monitoring'
+  | 'rekomendasi-jahit'
   // Halaman input gudang: material client yang datang pada tahap Receive.
   | 'receive-barang'
   | 'profit-loss';

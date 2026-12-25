@@ -251,6 +251,14 @@ export function dashboard(
   };
 }
 export type DashboardData = ReturnType<typeof dashboard>;
+
+export type TailorStatus = 'done' | 'busy' | 'idle' | 'none';
+/** Tanpa target tidak pernah dianggap tercapai maupun belum mulai. */
+export function tailorStatus({ target, actual }: { target: number; actual: number }): TailorStatus {
+  if (!target) return 'none';
+  if (actual >= target) return 'done';
+  return actual > 0 ? 'busy' : 'idle';
+}
 export function reportCsv(data: DashboardData) {
   const cell = (v: string | number) =>
     typeof v === 'number'

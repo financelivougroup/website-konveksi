@@ -1,14 +1,11 @@
-import type { ComponentType } from 'react';
+import type { ComponentType, KeyboardEvent } from 'react';
 import { cn } from '@/lib/utils';
 
-// Tab pill ringkas — pola yang dipakai halaman Target Jahit
-// (`TargetJahitPage.tsx:418-476`), bukan gaya lebar penuh `flex-1 h-9` di
-// dalam baki berbingkai yang dipakai Production Monitoring sebelumnya.
-//
-// Kontrolnya sengaja TIDAK memakai shadcn `Tabs`/`TabsList`: komponen itu
-// membawa `h-9` + `text-sm` sendiri, yaitu justru tampilan "besar" yang
-// diminta diganti, dan menimpanya berarti melawan bawaannya.
-
+/**
+ * Tab dan penukar tampilan bersama. Gayanya sama dengan `ui/tabs` (baki abu-abu,
+ * pilihan aktif putih) supaya tidak tertukar dengan tombol utama yang hitam.
+ * Kalau tidak muat, barisnya digeser, bukan patah ke baris kedua.
+ */
 export interface PillTabItem<T extends string> {
   id: T;
   label: string;
@@ -21,7 +18,7 @@ interface Props<T extends string> {
   onChange: (id: T) => void;
   /** Kelas tambahan pada kontainer — mis. `ml-auto` saat tab dipasangkan toggle. */
   className?: string;
-  /** `sm` = pill lebih kecil (h-7, teks 11px) untuk toolbar mobile. */
+  /** `sm` = jarak dalam lebih rapat untuk penukar tampilan di toolbar. */
   size?: 'sm';
   'aria-label'?: string;
 }
@@ -34,11 +31,26 @@ export function PillTabs<T extends string>({
   size,
   'aria-label': ariaLabel,
 }: Props<T>) {
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    const index = items.findIndex((item) => item.id === active);
+    const next = event.key === 'ArrowRight' ? index + 1
+      : event.key === 'ArrowLeft' ? index - 1
+        : event.key === 'Home' ? 0
+          : event.key === 'End' ? items.length - 1
+            : null;
+    if (next === null) return;
+    event.preventDefault();
+    const target = (next + items.length) % items.length;
+    onChange(items[target].id);
+    event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[target]?.focus();
+  }
+
   return (
     <div
       role="tablist"
       aria-label={ariaLabel}
-      className={cn('flex items-center flex-wrap', size === 'sm' ? 'gap-1.5' : 'gap-2', className)}
+      onKeyDown={onKeyDown}
+      className={cn('inline-flex h-8 w-fit max-w-full shrink-0 items-center gap-0.5 overflow-x-auto rounded-lg bg-muted p-0.5 [scrollbar-width:none] pointer-coarse:h-10 [&::-webkit-scrollbar]:hidden', className)}
     >
       {items.map((item) => {
         const isActive = item.id === active;
@@ -49,16 +61,15 @@ export function PillTabs<T extends string>({
             type="button"
             role="tab"
             aria-selected={isActive}
+            tabIndex={isActive ? 0 : -1}
             onClick={() => onChange(item.id)}
             className={cn(
-              'font-medium rounded-lg transition-colors inline-flex items-center',
-              size === 'sm' ? 'h-7 px-2.5 text-[11px] gap-1' : 'h-8 px-4 text-[12px] gap-1.5',
-              isActive
-                ? 'bg-primary text-white shadow-md shadow-slate-300'
-                : 'bg-card text-muted-foreground border border-border hover:bg-primary/10 hover:text-primary',
+              'inline-flex h-full shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md text-[12px] font-medium outline-none transition-[color,background-color,box-shadow,scale] duration-150 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+              size === 'sm' ? 'px-2.5' : 'px-3',
+              isActive ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
             )}
           >
-            {Icon && <Icon className={cn('shrink-0', size === 'sm' ? 'w-3 h-3' : 'w-3.5 h-3.5')} />}
+            {Icon && <Icon className="size-3.5 shrink-0" />}
             {item.label}
           </button>
         );
