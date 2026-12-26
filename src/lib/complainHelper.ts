@@ -1,8 +1,8 @@
+import { registerHargaCodes } from './registerHargaCodes.ts';
 import { supabase } from '@/lib/supabase';
 import {
   buildClientVariants,
   buildComplainOptions,
-  type ClientVariant,
   type ComplainOptionRow,
   type ComplainProductionOption,
 } from './complainCascade.ts';
@@ -51,7 +51,7 @@ export const POTONGAN_POSISI_KEY: Record<string, string> = {
 export async function fetchProductionCodeRows(includeCompleted = true): Promise<ComplainOptionRow[]> {
   let query = supabase
     .from('work_orders')
-    .select('product, warna, size, client_production_code, product_note, source_order_id');
+    .select('product, warna, size, client_production_code, product_note, source_order_id, created_at');
   // Planning only offers unfinished variations. Complain retains completed
   // production, since complaints may arrive after completion/invoicing.
   if (!includeCompleted) query = query.not('prod_status', 'in', '(FINISHED,INVOICED)');
@@ -67,24 +67,21 @@ export async function fetchProductionCodeOptions(): Promise<ComplainProductionOp
   return buildComplainOptions(await fetchProductionCodeRows());
 }
 
-/**
- * **Kedua** bentuk turunan sekaligus, dari satu query.
- *
- * Dipakai Planning Produksi, yang butuh keduanya untuk halaman yang sama:
- * `options` mengisi dropdown Kode Produksi Client (lewat `clientCodeChoices`),
- * `variants` mengisi dropdown Warna/Size. Memanggil dua loader terpisah akan
- * menembak `work_orders` dua kali dan membuka peluang keduanya melihat snapshot
- * berbeda di tengah pemuatan.
- */
-export async function fetchProductionCodeData(): Promise<{
-  options: ComplainProductionOption[];
-  variants: ClientVariant[];
-}> {
-  const rows = await fetchProductionCodeRows(false);
-  return {
-    options: buildComplainOptions(rows),
-    variants: buildClientVariants(rows),
-  };
+/** Planning keeps each active PO even when multiple batches share a client code. */
+export async function fetchProductionCodeData() {
+  const rows: (ComplainOptionRow & { created_at?: string })[] = await fetchProductionCodeRows(false);
+  const normalized = rows.map(row => {
+    const codes = registerHargaCodes(row.product_note ?? null, row.client_production_code ?? null);
+    return { ...row, product_note: codes.productionCode, client_production_code: codes.clientProductionCode };
+  });
+  const options = normalized.flatMap(row => {
+    const productionCode = row.product_note?.trim();
+    const clientCode = row.client_production_code?.trim();
+    const product = row.product?.trim();
+    if (!productionCode || !clientCode || !product || /^PDFF_/i.test(productionCode)) return [];
+    return [{ productionCode, clientCode, product, sourceOrderId: row.source_order_id ?? null, createdAt: row.created_at }];
+  });
+  return { options, variants: buildClientVariants(normalized) };
 }
 
 /** Nama yang dipakai halaman Complain & Penalti untuk query yang sama. */

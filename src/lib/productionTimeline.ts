@@ -200,3 +200,18 @@ export function filterStageRows(rows: StageRow[], stage: StageKey | 'all'): Stag
   const filtered = stage === 'all' ? rows : rows.filter((row) => row.stage === stage);
   return [...filtered].sort(compareDesc);
 }
+export const PROGRESS_STAGES = ['sewing', 'finishing'] as const;
+export type ProgressStage = typeof PROGRESS_STAGES[number];
+
+/** Pergerakan Harian dan Riwayat Laporan saja; Cutting tetap di Daftar Variasi. */
+export function progressReport(sources: Omit<StageSources, 'cutting'>, stage: ProgressStage | 'all') {
+  const reports = buildStageRows({ ...sources, cutting: [] });
+  const rows = stage === 'all' ? reports : reports.filter((row) => row.stage === stage);
+  return {
+    rows,
+    hasRows: reports.length > 0,
+    activeStages: stage === 'all' ? PROGRESS_STAGES : [stage],
+    days: buildDayPoints(rows).map(({ tanggal, label, sewing, finishing }) => ({ tanggal, label, sewing, finishing })),
+    totalQty: rows.reduce((sum, row) => sum + row.qty, 0),
+  };
+}

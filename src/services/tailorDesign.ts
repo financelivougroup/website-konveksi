@@ -37,6 +37,7 @@ const nullableText = z
   .transform((value) => value ?? null);
 
 const tailorDesignBundleSchema = z.object({
+  orderDesignKeys: z.record(z.string(), z.array(z.string().min(1))).optional(),
   canReview: z.boolean(),
   tailors: z.array(z.object({ id: z.number().int(), name: z.string() })),
   designs: z.array(

@@ -37,6 +37,7 @@ export function resolveProductionLifecycleStage(
   selection: { stage: ProductionLifecycleStage; current: ProductionLifecycleStage } | null,
 ): ProductionLifecycleStage {
   if (!selection || (selection.current === 'DELIVERY' && current === 'COMPLETED')) return current;
+  if (selection.current === 'RECEIVE' && selection.stage === 'RECEIVE' && current === 'PREPARE') return current;
   if (EDIT_ANY_STAGE) return selection.stage;
   return selection.current === current && canViewProductionLifecycleStep(current, selection.stage) ? selection.stage : current;
 }

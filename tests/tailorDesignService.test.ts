@@ -112,6 +112,13 @@ test('list parses the full bundle, optional versions and orders', async () => {
   assert.equal(result.records[0].status, 'pending');
 });
 
+test('order-specific qualification keys survive parsing without changing history', async () => {
+  const orderDesignKeys = { 'PO/1': ['d1', 'legacy:one'], 'order-id': ['d1'] };
+  const result = await harness([ok(bundle({ orderDesignKeys }))]).service.listTailorDesigns();
+  assert.deepEqual(plain(result), bundle({ orderDesignKeys }));
+  await assert.rejects(harness([ok(bundle({ orderDesignKeys: { bad: 'd1' } }))]).service.listTailorDesigns(), /tidak valid/);
+});
+
 test('list rejects malformed data and maps server errors', async () => {
   await assert.rejects(harness([ok({ canReview: true })]).service.listTailorDesigns(), /tidak valid/);
   await assert.rejects(

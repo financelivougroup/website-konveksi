@@ -1,7 +1,9 @@
+import { totalPages } from '../src/lib/pagination.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   buildDayPoints,
+  progressReport,
   buildStageRows,
   filterStageRows,
   STAGES,
@@ -275,4 +277,39 @@ test('filter tahap tanpa baris menghasilkan array kosong', () => {
 
 test('STAGES berisi tiga tahap dalam urutan lini produksi', () => {
   assert.deepEqual(STAGES, ['cutting', 'sewing', 'finishing']);
+});
+
+test('Progress: enam catatan Cutting saja tidak menghasilkan laporan atau tanggal', () => {
+  const cuts = [50, 60, 70, 80, 40, 51].map((totalCutting, i) => cutting({ id: `c${i}`, totalCutting }));
+  assert.equal(cuts.reduce((sum, row) => sum + row.totalCutting, 0), 351);
+  const report = progressReport(sources({ cutting: cuts }), 'all');
+  assert.deepEqual(report.rows, []);
+  assert.deepEqual(report.days, []);
+  assert.equal(report.totalQty, 0);
+  assert.equal(report.hasRows, false);
+});
+
+test('Progress: All, filter, tanggal dan pagination hanya memakai Sewing dan Finishing', () => {
+  const input = sources({
+    cutting: [cutting(), cutting({ id: 'c2', executionDate: '2026-09-03' })],
+    sewing: Array.from({ length: 9 }, (_, i) => sewing({ id: `s${i}`, qtySelesai: 2 })),
+    finishing: [finishing()],
+  });
+  const all = progressReport(input, 'all');
+  assert.deepEqual(all.activeStages, ['sewing', 'finishing']);
+  assert.deepEqual(all.days, [
+    { tanggal: '2026-09-03', label: '03/09', sewing: 18, finishing: 0 },
+    { tanggal: '2026-09-05', label: '05/09', sewing: 0, finishing: 20 },
+  ]);
+  assert.equal(all.rows.length, 10);
+  assert.equal(all.rows[0].stage, 'finishing');
+  assert.equal(totalPages(all.rows.length), 1);
+  assert.equal(all.totalQty, 38);
+  for (const stage of ['sewing', 'finishing'] as const) {
+    const report = progressReport(input, stage);
+    assert.deepEqual(report.activeStages, [stage]);
+    assert.deepEqual(report.rows, all.rows.filter((row) => row.stage === stage));
+    assert.deepEqual(report.days, all.days.filter((day) => day[stage] > 0));
+    assert.equal(report.totalQty, stage === 'sewing' ? 18 : 20);
+  }
 });

@@ -8,8 +8,7 @@
 //
 // Kunci PO selalu `product_note` (PO internal), bukan Kode Produksi Client:
 // satu kode client bisa menaungi beberapa PO (mis. Lily Dress B01/B02/B03),
-// jadi memakai kode client sebagai key akan menggabungkannya. Snapshot nama
-// penjahit/produk di record dipakai untuk mencocokkan, bukan nama terkini.
+// jadi memakai kode client sebagai key akan menggabungkannya. Nama produk mengikuti PO, bukan nama pada tes lama.
 //
 // Tipe di sini sengaja struktural agar tidak menarik modul React/komponen.
 // ---------------------------------------------------------------------------
@@ -24,8 +23,11 @@ export interface TailorDesignGateRow {
 
 export interface TailorDesignGateBundle {
   tailors: readonly { id: number; name: string }[];
-  designs: readonly { key: string; orders: readonly string[] }[];
+  orderDesignKeys?: Record<string, readonly string[]>;
+  designs: readonly { key: string; product: string; brand?: string; version?: number; orders: readonly string[] }[];
   records: readonly {
+    tailorId: number;
+    version?: number;
     tailor: string;
     designKey: string;
     product: string;
@@ -58,81 +60,85 @@ export function isLegacyProductNote(value: string | null | undefined): boolean {
   return /^PDFF_/i.test((value ?? '').trim());
 }
 
-/**
- * PO yang boleh dipakai seorang penjahit: hanya dari desain berstatus
- * `approved` milik penjahit aktif itu. `clientCodeFor` dipakai untuk mengenali
- * pasangan PO internal + PDFF lama dari order yang sama; PO internal selalu
- * dipilih sebagai kunci, PDFF hanya dipakai bila tidak ada PO internal.
- */
+/** Alias berasal dari SQL untuk satu PO saja, bukan relasi transitif antar desain. */
+function approvedKeys(bundle: TailorDesignGateBundle, tailor: string, seed?: string) {
+  const name = normalizeDesignName(tailor);
+  const active = bundle.tailors.filter(item => normalizeDesignName(item.name) === name);
+  if (!name || active.length !== 1) return new Map<string, number | undefined>();
+  return new Map(bundle.records.filter(record =>
+    record.status === 'approved' && record.tailorId === active[0].id &&
+    (!seed || record.designKey === seed),
+  ).map(record => [record.designKey, record.version] as const));
+}
+
+function qualification(
+  bundle: TailorDesignGateBundle,
+  approved: Map<string, number | undefined>,
+  design: TailorDesignGateBundle['designs'][number],
+  code: string,
+  id?: string | null,
+) {
+  const map = bundle.orderDesignKeys;
+  const keys = (id && map?.[id]) || map?.[code] || [design.key];
+  if (keys[0] !== design.key) return undefined;
+  return keys.find(candidate => approved.has(candidate) && approved.get(candidate) === design.version);
+}
+
+export interface PlanningOrder {
+  productionCode: string;
+  sourceOrderId: string | null;
+  clientCode: string;
+  product: string;
+  createdAt?: string | null;
+}
+
+/** Saat tanggal impor sama, urutkan periode dan nomor urut PO secara numerik. */
+function poRank(code: string) {
+  const period = code.split('/')[2] ?? '';
+  const sequence = Number(/\/G(\d+)$/i.exec(code)?.[1] ?? 0);
+  return { period, sequence };
+}
+
 export function eligiblePoOptions(
   bundle: TailorDesignGateBundle | null | undefined,
   tailor: string,
-  clientCodeFor: (productNote: string) => string = () => '',
+  orders?: readonly PlanningOrder[] | ((productNote: string) => string),
+  seed?: string,
 ): EligiblePoOption[] {
-  if (!bundle || !normalizeDesignName(tailor)) return [];
-  if (!bundle.tailors.some((item) => normalizeDesignName(item.name) === normalizeDesignName(tailor))) {
-    return [];
+  if (!bundle) return [];
+  const approved = approvedKeys(bundle, tailor, seed);
+  if (!approved.size) return [];
+  const active = new Map<string, PlanningOrder>();
+  if (orders && typeof orders !== 'function') {
+    for (const row of orders) active.set(normalizeDesignCode(row.productionCode), row);
   }
-  const designs = new Map(bundle.designs.map((design) => [design.key, design]));
-  const seen = new Set<string>();
-  const options: EligiblePoOption[] = [];
-
-  for (const record of bundle.records) {
-    if (record.status !== 'approved') continue;
-    if (normalizeDesignName(record.tailor) !== normalizeDesignName(tailor)) continue;
-    const design = designs.get(record.designKey);
-    if (!design) continue;
-
-    const orders = design.orders.map((order) => order.trim()).filter(Boolean);
-    const canonical = orders.filter((order) => !isLegacyProductNote(order));
-    const legacy = orders.filter((order) => isLegacyProductNote(order));
-    const canonicalClients = new Set(
-      canonical.map((order) => clientCodeFor(order)).filter(Boolean),
-    );
-    const canonicalCodes = new Set(canonical.map((order) => normalizeDesignCode(order)));
-
-    const candidates = canonical.map((order) => order);
-    for (const order of legacy) {
-      const clientCode = clientCodeFor(order);
-      // Snapshot terbalik mencantumkan PO internal DAN PDFF untuk order yang
-      // sama. PO internal sudah mewakili order itu, jadi PDFF kembarnya dibuang:
-      // kode client PDFF bisa berupa PO internal itu sendiri (kolom tertukar).
-      if (
-        canonical.length > 0 &&
-        (!clientCode ||
-          canonicalClients.has(clientCode) ||
-          canonicalCodes.has(normalizeDesignCode(clientCode)))
-      ) {
-        continue;
-      }
-      candidates.push(order);
-    }
-
-    for (const order of candidates) {
-      const key = normalizeDesignCode(order);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      options.push({
-        value: order,
-        productNote: order,
-        product: (record.product ?? '').trim(),
-        brand: (record.brand ?? '').trim(),
-        designKey: record.designKey,
-        tailor: record.tailor,
-        clientCode: clientCodeFor(order),
+  const options = new Map<string, EligiblePoOption>();
+  for (const design of bundle.designs) {
+    const codes = design.orders.map(code => code.trim()).filter(Boolean);
+    const internal = codes.filter(code => !isLegacyProductNote(code));
+    for (const code of internal.length ? internal : codes) {
+      const normalized = normalizeDesignCode(code);
+      const row = active.get(normalized);
+      if (orders && typeof orders !== 'function' && !row) continue;
+      const designKey = qualification(bundle, approved, design, code, row?.sourceOrderId);
+      if (!designKey || options.has(normalized)) continue;
+      options.set(normalized, {
+        value: code, productNote: code, product: row?.product || design.product,
+        brand: design.brand ?? '', designKey, tailor,
+        clientCode: row?.clientCode ?? (typeof orders === 'function' ? orders(code) : ''),
       });
     }
   }
-
-  return options;
+  return [...options.values()].sort((a, b) => {
+    const date = (code: string) => active.get(normalizeDesignCode(code))?.createdAt ?? '';
+    const left = poRank(a.value);
+    const right = poRank(b.value);
+    return date(b.value).localeCompare(date(a.value)) || right.period.localeCompare(left.period) ||
+      right.sequence - left.sequence || b.value.localeCompare(a.value, 'id', { numeric: true });
+  });
 }
 
-/**
- * Kelayakan satu baris planning: penjahit aktif punya record `approved` untuk
- * desain yang memuat PO tersebut, dan nama produk harus sama persis dengan
- * snapshot desain. Semua kegagalan (termasuk bundle belum termuat) berarti
- * belum layak.
- */
+/** ACC tetap memeriksa nama produk PO, bukan nama pada snapshot tes. */
 export function isTailorEligible(
   bundle: TailorDesignGateBundle | null | undefined,
   tailor: string,
@@ -142,20 +148,10 @@ export function isTailorEligible(
   const code = normalizeDesignCode(productNote);
   const wantedProduct = normalizeDesignName(product);
   if (!code || !wantedProduct || !bundle) return false;
-  // Backend hanya menerima penjahit Aktif berposisi Penjahit dengan nama unik;
-  // daftar `tailors` di bundle adalah sumber yang sama.
-  if (!bundle.tailors.some((item) => normalizeDesignName(item.name) === normalizeDesignName(tailor))) {
-    return false;
-  }
-  const designs = new Map(bundle.designs.map((design) => [design.key, design]));
-
-  return bundle.records.some((record) => {
-    if (record.status !== 'approved') return false;
-    if (normalizeDesignName(record.tailor) !== normalizeDesignName(tailor)) return false;
-    if (normalizeDesignName(record.product) !== wantedProduct) return false;
-    const design = designs.get(record.designKey);
-    return (design?.orders ?? []).some((order) => normalizeDesignCode(order) === code);
-  });
+  const approved = approvedKeys(bundle, tailor);
+  return bundle.designs.some(design => normalizeDesignName(design.product) === wantedProduct &&
+    design.orders.some(order => normalizeDesignCode(order) === code &&
+      qualification(bundle, approved, design, order.trim())));
 }
 
 /** Baris terpilih yang belum layak di-approve; dipakai untuk blokir bulk. */

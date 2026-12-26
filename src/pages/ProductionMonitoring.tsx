@@ -98,6 +98,7 @@ import { DeliveryPage } from '@/pages/DeliveryPage';
 import type { AccessLevel } from '@/lib/dashboardAccess';
 import { LifecycleStepper } from '@/components/Production/LifecycleStepper';
 import { CostingPanel } from '@/components/Production/CostingPanel';
+import { watchReceipts } from '@/services/receiveForm';
 import { ReceiveSummary } from '@/components/Production/ReceivePanel';
 import { productionLifecycleSteps, resolveProductionLifecycleStage, type ProductionLifecycleStage } from '@/lib/productionLifecycle';
 import {
@@ -723,6 +724,32 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenRece
   const currentLifecycleStage = selectedGroup ? productionBoardStageForGroup(selectedGroup, preparations, lifecycleStages) : 'REQUEST';
   const lifecycleStage = resolveProductionLifecycleStage(currentLifecycleStage,
     viewingStage?.group === selectedGroupSnapshot ? viewingStage : null);
+  // Read only the lifecycle projection, never reload forms or submit a stage.
+  const reconcileReceipts = useCallback(async () => {
+    const request = lifecycleRequest.current;
+    const { data } = await productionOrderSvc.fetchLifecycleStages();
+    if (!data || request !== lifecycleRequest.current) return;
+    setLifecycleStages(previous => {
+      const moved = Object.keys(previous).filter(id => previous[id] === 'RECEIVE' && data[id] === 'PREPARE');
+      if (!moved.length) return previous;
+      const next = { ...previous };
+      for (const id of moved) next[id] = data[id];
+      return next;
+    });
+  }, []);
+  useEffect(() => {
+    // An open card owns its own watcher. Never poll behind an editor or history.
+    if (activeTab !== 'all' || allView !== 'board' || selectedGroupSnapshot || orderDialog
+      || lifecycleBusy || stageBusy || !Object.values(lifecycleStages).includes('RECEIVE')) return;
+    let pending = false;
+    return watchReceipts(id => lifecycleStages[id] === 'RECEIVE', async () => {
+      if (pending) return;
+      pending = true;
+      try { await reconcileReceipts(); }
+      catch { /* Keep the last confirmed map and retry on the next tick. */ }
+      finally { pending = false; }
+    }, 30000);
+  }, [activeTab, allView, selectedGroupSnapshot, orderDialog, lifecycleBusy, stageBusy, lifecycleStages, reconcileReceipts]);
   const discussionOpen = selectedGroup !== null && discussionOpenFor === selectedGroup.productNote;
   const toggleDiscussion = () => {
     if (!selectedGroup) return;
@@ -2011,7 +2038,8 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenRece
                   const orderId = selectedGroup.sourceOrderId ?? selectedGroup.workOrders[0]?.sourceOrderId;
                   if (!orderId) return <p className="text-sm">Penerimaan material tidak didukung: tautan order sumber legacy tidak tersedia.</p>;
                   // Pencatatan milik tim gudang di halaman Receive Barang; step ini baca-saja.
-                  return <ReceiveSummary key={orderId} orderId={orderId} clientName={selectedGroup.brand} onOpen={onOpenReceiveBarang} />;
+                  return <ReceiveSummary key={orderId} orderId={orderId} clientName={selectedGroup.brand} onOpen={onOpenReceiveBarang}
+                    onReconcile={currentLifecycleStage === 'RECEIVE' && !lifecycleBusy && !stageBusy ? reconcileReceipts : undefined} />;
                 })()}
                 preparationContent={(() => {
                   const orderId = selectedGroup.sourceOrderId ?? selectedGroup.workOrders[0]?.sourceOrderId;
@@ -2026,7 +2054,6 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenRece
                     onSubmitCutting={!readOnly && currentLifecycleStage === 'PREPARE' ? () => { void advanceSelectedStage('CUTTING'); } : undefined}
                     onRemnantsSaved={() => setPreparationNonce(previous => previous + 1)} />;
                 })()}
-                cuttingRecords={cuttingRecords}
                 sewingRecords={sewingRecords}
                 finishingRecords={finishingRecords}
                 showDiscussion={discussionOpen}

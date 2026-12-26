@@ -24,41 +24,22 @@ import { softBadgeClass, T_TD, BOM_TABLE_EMBEDDED, PO_LIST_COLUMN_WIDTHS as PO_W
 import type { KanbanGroup } from '@/lib/kanban';
 import type { ProductionLifecycleStage } from '@/lib/productionLifecycle';
 import type {
-  CuttingRecord,
   FinishingRecord,
   ProductionStatus,
   SewingRecord,
 } from '@/types/pipeline';
 import {
-  buildDayPoints,
-  buildStageRows,
-  filterStageRows,
+  progressReport,
   STAGE_META,
-  STAGES,
-  type StageKey,
+  type ProgressStage,
 } from '@/lib/productionTimeline';
 
-// Identity stays visible across lifecycle stages. All stage-specific content
-// lives in the dominant center panel; discussion is explicitly opt-in.
-//
-// Komponen ini SENGAJA hanya menerima data yang sudah dimuat halaman. Tidak ada
-// fetch di sini: ketiga array catatan (cutting/sewing/finishing) sudah
-// ada di state Production Monitoring, jadi menambah fetch berarti memuat ulang
-// data yang sama dan berisiko menampilkan versi yang berbeda dari tabel di
-// belakangnya.
-//
+type StageFilter = ProgressStage | 'all';
 
-
-type StageFilter = StageKey | 'all';
-
-/** Warna grafik per tahap. Dipilih agar tetap terbedakan pada sumbu yang sama;
- *  cutting sengaja netral (abu) karena ia satu kali jalan, bukan laju harian
- *  seperti tiga tahap lainnya. */
 const CHART_CONFIG = {
-  cutting: { label: 'Cutting', theme: { light: '#64748B', dark: '#94A3B8' } },
   sewing: { label: 'Sewing', theme: { light: '#2a78d6', dark: '#3987e5' } },
   finishing: { label: 'Finishing', theme: { light: '#10B981', dark: '#34D399' } },
-} satisfies ChartConfig;
+} satisfies Record<ProgressStage, ChartConfig[string]>;
 
 const STAGE_TABS: PillTabItem<StageFilter>[] = [
   { id: 'all', label: 'All' },
@@ -87,7 +68,6 @@ interface Props {
   discussionContent?: ReactNode;
   lifecycleNavigation?: ReactNode;
   lifecycleActions?: ReactNode;
-  cuttingRecords: CuttingRecord[];
   sewingRecords: SewingRecord[];
   finishingRecords: FinishingRecord[];
   /** Panel diskusi bisa ditutup/dibuka; `false` = kembali ke dua panel. */
@@ -109,7 +89,6 @@ export function KanbanCardDetail({
   discussionContent,
   lifecycleNavigation,
   lifecycleActions,
-  cuttingRecords,
   sewingRecords,
   finishingRecords,
   showDiscussion = false,
@@ -131,28 +110,11 @@ export function KanbanCardDetail({
   const selectPage = (next: number) => setSelection({ cardKey: group.productNote, stage, page: next, pageSize });
   const selectPageSize = (next: number) => setSelection({ cardKey: group.productNote, stage, page: 1, pageSize: next });
 
-  // Semua baris untuk kode produksi ini, digabung dari ketiga sumber.
-  const rows = useMemo(
-    () =>
-      buildStageRows({
-        workOrders: group.workOrders,
-        cutting: cuttingRecords,
-        sewing: sewingRecords,
-        finishing: finishingRecords,
-      }),
-    [group.workOrders, cuttingRecords, sewingRecords, finishingRecords],
+  const { rows: filtered, days, activeStages, totalQty, hasRows } = useMemo(
+    () => progressReport({ workOrders: group.workOrders, sewing: sewingRecords, finishing: finishingRecords }, stage),
+    [group.workOrders, sewingRecords, finishingRecords, stage],
   );
-
-  const days = useMemo(() => buildDayPoints(rows), [rows]);
-  const filtered = useMemo(() => filterStageRows(rows, stage), [rows, stage]);
-
   const pageRows = paginate(filtered, page, pageSize);
-  const totalQty = filtered.reduce((sum, r) => sum + r.qty, 0);
-
-  // Seri grafik: ketiganya saat "All", hanya satu saat satu tahap dipilih.
-  const activeStages = stage === 'all' ? STAGES : [stage];
-
-  const hasRows = rows.length > 0;
   const scopeLabel = stage === 'all' ? 'semua tahap' : STAGE_META[stage].label.toLowerCase();
 
 
@@ -223,7 +185,7 @@ export function KanbanCardDetail({
       {
         key: 'stage', label: 'Tahap', width: '100px',
         render: (row: Record<string, unknown>) => {
-          const key = row.stage as StageKey;
+          const key = row.stage as ProgressStage;
           return <span className={softBadgeClass(STAGE_META[key].tone)}>{STAGE_META[key].label}</span>;
         },
       },
@@ -389,7 +351,7 @@ export function KanbanCardDetail({
                             </span>
                             <span className="text-muted-foreground">
                               {' '}
-                              pcs · {STAGE_META[name as StageKey]?.label ?? String(name)}
+                              pcs · {CHART_CONFIG[name as ProgressStage].label}
                             </span>
                           </>
                         )}
@@ -402,7 +364,7 @@ export function KanbanCardDetail({
                   {activeStages.length > 1 && <ChartLegend content={<ChartLegendContent />} />}
                   {/* Area chart (permintaan user): garis tetap tegas 2px dengan
                       isian gradasi yang memudar ke permukaan kartu. `fillOpacity`
-                      rendah karena empat area bisa bertumpuk pada mode "All". */}
+                      rendah karena dua area bisa bertumpuk pada mode "All". */}
                   {activeStages.map((key) => (
                     <Area
                       key={key}

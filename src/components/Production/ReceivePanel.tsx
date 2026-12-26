@@ -17,7 +17,7 @@ import type { ProductionMaterialReceipt } from '@/services/productionOrders';
 import { draftRows, receiptLines, type DraftRow } from '@/lib/materialReceiptDraft';
 import { notify } from '@/lib/notify';
 import { ReceiveProof } from './ReceiveProof';
-import { fetchReceiveProgress, formatReceiveDate, type ReceiveFormData } from '@/services/receiveForm';
+import { fetchReceiveProgress, watchReceipts, formatReceiveDate, type ReceiveFormData } from '@/services/receiveForm';
 
 interface Props {
   orderId: string;
@@ -258,7 +258,12 @@ function RowThumb({ path, alt }: { path: string; alt: string }) {
  * menampilkan bukti yang sudah tersimpan supaya stepper tidak menduplikasi
  * form penerimaan.
  */
-export function ReceiveSummary({ orderId, clientName, onOpen }: { orderId: string; clientName?: string | null; onOpen?: (orderId: string) => void }) {
+export function ReceiveSummary({ orderId, clientName, onOpen, onReconcile }: {
+  orderId: string;
+  clientName?: string | null;
+  onOpen?: (orderId: string) => void;
+  onReconcile?: () => Promise<void>;
+}) {
   const [state, setState] = useState<{
     orderId: string | null;
     data: ReceiveFormData | null;
@@ -267,13 +272,31 @@ export function ReceiveSummary({ orderId, clientName, onOpen }: { orderId: strin
 
   useEffect(() => {
     let active = true;
-    void fetchReceiveProgress(orderId).then(data => {
-      if (active) setState({ orderId, data, error: null });
-    }).catch(failure => {
-      if (active) setState({ orderId, data: null, error: failure instanceof Error ? failure.message : 'Material client tidak dapat dimuat.' });
-    });
-    return () => { active = false; };
-  }, [orderId]);
+    let pending = false;
+    let queued = false;
+    const refresh = async () => {
+      if (!active) return;
+      if (pending) { queued = true; return; }
+      pending = true;
+      try {
+        const data = await fetchReceiveProgress(orderId);
+        if (!active) return;
+        setState({ orderId, data, error: null });
+        // A saved line can still be short. Only the lifecycle map moves the card.
+        if (data.complete || data.order.stage === 'PREPARE') await onReconcile?.();
+      } catch (failure) {
+        if (active) setState(previous => previous.orderId === orderId && previous.data ? previous : {
+          orderId, data: null, error: failure instanceof Error ? failure.message : 'Material client tidak dapat dimuat.',
+        });
+      } finally {
+        pending = false;
+        if (active && queued && !document.hidden) { queued = false; void refresh(); }
+      }
+    };
+    const stop = onReconcile ? watchReceipts(id => id === orderId, refresh, 10000) : undefined;
+    void refresh();
+    return () => { active = false; stop?.(); };
+  }, [orderId, onReconcile]);
 
   if (state.orderId !== orderId) {
     return <ListSkeleton rows={4} />;
