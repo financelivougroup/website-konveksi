@@ -18,6 +18,24 @@ import { resolveProductionLifecycleStage } from '../src/lib/productionLifecycle.
 import type { KanbanGroup } from '../src/lib/kanban.ts';
 
 const group = (status = 'NEW', totals = {}): KanbanGroup => ({ status, workOrders: Object.keys(totals).length ? [totals] : [] } as KanbanGroup);
+test('receipt refresh only applies server-confirmed Receive → Prepare, leaving edits and stale reads alone', async () => {
+  const page = readFileSync(new URL('../src/pages/ProductionMonitoring.tsx', import.meta.url), 'utf8');
+  const callback = page.slice(page.indexOf('const reconcileReceipts ='), page.indexOf('}, []);', page.indexOf('const reconcileReceipts =')) + 7);
+  let stages = { a: 'RECEIVE', b: 'RECEIVE', c: 'COSTING' };
+  const lifecycleRequest = { current: 1 };
+  const refresh = vm.runInNewContext(`${callback} reconcileReceipts`, {
+    useCallback: (fn: unknown) => fn, lifecycleRequest,
+    productionOrderSvc: { fetchLifecycleStages: async () => ({ data: { a: 'PREPARE', b: 'RECEIVE', c: 'PREPARE' } }) },
+    setLifecycleStages: (update: (previous: typeof stages) => typeof stages) => { stages = update(stages); },
+  });
+  const stale = refresh();
+  lifecycleRequest.current++;
+  await stale;
+  assert.equal(stages.a, 'RECEIVE');
+  await refresh();
+  assert.deepEqual({ ...stages }, { a: 'PREPARE', b: 'RECEIVE', c: 'COSTING' });
+});
+
 /** A group that already has Work Orders: production has started. */
 const started = (status = 'NEW', totals = {}): KanbanGroup => ({
   ...group(status, totals),
@@ -385,5 +403,5 @@ test('header has no advance controls; Request auto-advances to Costing and Costi
   assert.doesNotMatch(page, /randomUUID/);
   assert.match(page, /fetchLifecycleStages\(\)/);
   assert.match(page, /await reloadLifecycleStages\(\)/);
-  assert.match(page, /<ReceiveSummary key=\{orderId\} orderId=\{orderId\} clientName=\{selectedGroup\.brand\} onOpen=\{onOpenReceiveBarang\} \/>/);
+  assert.match(page, /<ReceiveSummary key=\{orderId\} orderId=\{orderId\} clientName=\{selectedGroup\.brand\} onOpen=\{onOpenReceiveBarang\}\s+onReconcile=\{currentLifecycleStage === 'RECEIVE' && !lifecycleBusy && !stageBusy \? reconcileReceipts : undefined\}/);
 });

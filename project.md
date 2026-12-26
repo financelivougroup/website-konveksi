@@ -165,6 +165,12 @@ Dependency/script versions follow `package.json` and `package-lock.json`; exact 
 
 ## Latest Progress
 
+- **2026-12-26 — Planning Jahit.** Tes approved pada desain impor dan desain Sampling berlaku timbal balik untuk client, Product ID dan versi yang sama. Dropdown, ACC, Sewing dan QR memakai kunci per PO; histori tetap asli. Migrasi `20261226081932_tailor_design_order_keys.sql`.
+
+- **2026-12-26 — Progress.** Pergerakan Harian dan Riwayat Laporan hanya menampilkan Sewing dan Finishing, termasuk filter, tanggal, total dan pagination. Data Cutting tetap tersedia di step tersendiri dan Daftar Variasi.
+
+- **2026-12-26 — Sinkronisasi Receive → Prepare.** Dialog aktif dan Kanban mengikuti perpindahan yang dikonfirmasi server setelah simpan Receive Barang. Notifikasi lintas tab, fokus, dan pemeriksaan berkala (dialog 10 detik, papan 30 detik) hanya membaca data. Penerimaan parsial dan tampilan riwayat tidak memicu perpindahan.
+
 - **2026-12-26 — Kebutuhan material per warna.** Request dan Prepare menyimpan `variationColor` per material. Warna terbaca dari nama/kode atau dipilih manual; baris tersimpan tanpa warna tetap berlaku untuk semua. Receive dan Register Material memakai cakupan tersebut. Migrasi `20261226072444_production_material_variation_color.sql` diperlukan sebelum penggunaan. Contoh M/L/XL 1,40/1,52/1,70: Black 66 per ukuran = 304,92; Smoked Espresso 51 = 235,62.
 
 - **2026-12-26 — Kanban dan Sumber material.** Kartu produksi tidak menampilkan nama sample. Baris bawaan dan tersimpan bisa diganti di editor produksi tanpa mengubah Sampling. Harga lama tidak ikut saat mengganti material.

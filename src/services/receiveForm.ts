@@ -117,6 +117,39 @@ export async function fetchReceiveProgress(orderId: string) {
   return data as ReceiveFormData;
 }
 
+const RECEIVE_CHANGED = 'konveksi:receive-changed';
+
+function announceReceipt(orderId: string) {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent(RECEIVE_CHANGED, { detail: orderId }));
+  try {
+    const channel = new BroadcastChannel(RECEIVE_CHANGED);
+    try { channel.postMessage(orderId); } finally { channel.close(); }
+  } catch { /* Optional cross-tab hint; never fail an already confirmed save. */ }
+}
+
+/** Notifications invalidate reads only. Other devices are covered by visible-page polling. */
+export function watchReceipts(matches: (id: string) => boolean, refresh: () => void, interval: number) {
+  const check = () => { if (!document.hidden) refresh(); };
+  const changed = (event: Event) => { if (matches((event as CustomEvent<string>).detail)) check(); };
+  let channel: BroadcastChannel | undefined;
+  try {
+    channel = new BroadcastChannel(RECEIVE_CHANGED);
+    channel.onmessage = ({ data }) => { if (typeof data === 'string' && matches(data)) check(); };
+  } catch { /* Browser storage restrictions: keep focus and timer fallback. */ }
+  window.addEventListener(RECEIVE_CHANGED, changed);
+  window.addEventListener('focus', check);
+  document.addEventListener('visibilitychange', check);
+  const timer = window.setInterval(check, interval);
+  return () => {
+    window.clearInterval(timer);
+    window.removeEventListener(RECEIVE_CHANGED, changed);
+    window.removeEventListener('focus', check);
+    document.removeEventListener('visibilitychange', check);
+    channel?.close();
+  };
+}
+
 export async function saveReceiveForm(token: string | undefined, input: ReceiveFormSaveInput): Promise<ReceiveFormSaveResult> {
   const { data, error } = await supabase.rpc('receive_form_public_save', { p_token: token ?? null, p_input: input });
   if (error?.message === 'MATERIAL_NOT_RECEIVED') throw new Error('Material client belum lengkap.');
@@ -134,6 +167,7 @@ export async function saveReceiveForm(token: string | undefined, input: ReceiveF
   if (result.complete && result.stage !== 'PREPARE') {
     throw new Error('Penerimaan lengkap belum dipindahkan ke Prepare.');
   }
+  announceReceipt(input.orderId);
   return { ...result, orderId: input.orderId, revision: String(revision), final: result.final, complete: result.complete, stage: result.stage };
 }
 

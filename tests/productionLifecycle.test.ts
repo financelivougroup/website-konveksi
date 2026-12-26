@@ -114,6 +114,12 @@ test('selection uses the current snapshot and discards stale or future navigatio
   assert.equal(resolveProductionLifecycleStage('REQUEST', { current: 'REQUEST', stage: 'CUTTING' }), 'CUTTING');
 });
 
+test('Receive aktif mengikuti Prepare, pilihan riwayat dan edit tidak ikut berpindah', () => {
+  assert.equal(resolveProductionLifecycleStage('PREPARE', { current: 'RECEIVE', stage: 'RECEIVE' }), 'PREPARE');
+  assert.equal(resolveProductionLifecycleStage('PREPARE', { current: 'PREPARE', stage: 'RECEIVE' }), 'RECEIVE');
+  assert.equal(resolveProductionLifecycleStage('PREPARE', { current: 'RECEIVE', stage: 'COSTING' }), 'COSTING');
+});
+
 test('stepper memakai satu baris penuh dengan label di samping bulatan', () => {
   const all = renderStepper({ lifecycleCurrent: 'CUTTING', lifecycleSelected: 'CUTTING' });
   const nav = all.find(element => element.type === 'nav');

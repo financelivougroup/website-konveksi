@@ -11,10 +11,10 @@ function compile(path: string) {
 }
 const source = compile('../src/services/receiveForm.ts');
 
-function harness(results: unknown[]) {
+function harness(results: unknown[], browser = {}) {
   const calls: [string, Record<string, unknown>][] = [];
   const exports = {} as typeof import('../src/services/receiveForm.ts');
-  vm.runInNewContext(source, { exports, URL, Blob, Uint8Array, atob, btoa, require(name: string) {
+  vm.runInNewContext(source, { ...browser, exports, URL, Blob, Uint8Array, atob, btoa, require(name: string) {
     if (name === '@/lib/utils') return { randomUuid: () => '11111111-1111-4111-8111-111111111111' };
     if (name === '@/services/localProductionMedia') return {
       localProductionMediaEnabled: () => false,
@@ -119,4 +119,85 @@ test('nama penerima tampil, bukan ID karyawan yang disimpan form gudang', () => 
   assert.match(page, /\{line\.picName \|\| line\.picId \|\| '—'\}/);
   assert.match(panel, /\{progress\.picName \|\| progress\.picId\}/);
   for (const name of ['receive_warehouse_history()', 'receive_progress_get(text)']) assert.ok(sql.includes(name), name);
+});
+
+test('only a verified warehouse save notifies this window and another tab, with order ID only', async () => {
+  const window = new EventTarget();
+  const local: string[] = [];
+  const remote: string[] = [];
+  window.addEventListener('konveksi:receive-changed', event => local.push((event as CustomEvent).detail));
+  class BroadcastChannel {
+    constructor(name: string) { assert.equal(name, 'konveksi:receive-changed'); }
+    postMessage(id: string) { remote.push(id); }
+    close() {}
+  }
+  const receipt = { orderId: input.orderId, revision: '3', final: true, complete: true, stage: 'PREPARE' };
+  const service = harness([{ ...receipt, stage: 'RECEIVE' }, receipt], { window, CustomEvent, BroadcastChannel });
+  await assert.rejects(service.saveReceiveForm(undefined, input));
+  await service.saveReceiveForm(undefined, input);
+  assert.deepEqual(local, [input.orderId]);
+  assert.deepEqual(remote, [input.orderId]);
+});
+
+function mountSummary(active = true) {
+  const window = new EventTarget();
+  const document = Object.assign(new EventTarget(), { hidden: false });
+  const timers = new Set<() => void>();
+  const progress = { order: { id: input.orderId, stage: 'RECEIVE' }, complete: false,
+    materials: [{ received: 310, target: 310 }, { received: 249, target: 250 }] };
+  let reads = 0;
+  let stage = 'RECEIVE';
+  let cleanup: () => void = () => {};
+  const exports = {} as typeof import('../src/components/Production/ReceivePanel.tsx');
+  vm.runInNewContext(compile('../src/components/Production/ReceivePanel.tsx'), {
+    exports, window, document, require(name: string) {
+      if (name === 'react') return {
+        useState: (initial: unknown) => [initial, () => {}],
+        useEffect: (effect: () => () => void) => { cleanup = effect(); },
+      };
+      if (name === 'react/jsx-runtime') return { jsx: () => null };
+      if (name === '@/services/receiveForm') return {
+        fetchReceiveProgress: async () => { reads++; return progress; },
+        watchReceipts: harness([], { window, document }).watchReceipts,
+      };
+      if (name === '@/services/productionOrders') return {};
+      return {};
+    },
+  });
+  Object.assign(window, { setInterval: (fn: () => void) => { timers.add(fn); return fn; }, clearInterval: (fn: () => void) => timers.delete(fn) });
+  exports.ReceiveSummary({ orderId: input.orderId, onReconcile: active ? async () => { stage = 'PREPARE'; } : undefined });
+  return { progress, document, window, timers, cleanup, reads: () => reads, stage: () => stage };
+}
+const settle = () => new Promise(resolve => setImmediate(resolve));
+
+test('open Receive reconciles saved 310/310 and 250/250 without a submit or a second mount', async () => {
+  const view = mountSummary();
+  await settle();
+  assert.equal(view.stage(), 'RECEIVE'); // both rows saved but still short
+  view.progress.materials[1].received = 250;
+  view.progress.complete = true;
+  view.progress.order.stage = 'PREPARE';
+  view.timers.forEach(tick => tick());
+  await settle();
+  assert.equal(view.stage(), 'PREPARE');
+  view.cleanup();
+  assert.equal(view.timers.size, 0);
+});
+
+test('history reads once; hidden, unrelated and unmounted summaries do not refresh', async () => {
+  for (const active of [false, true]) {
+    const view = mountSummary(active);
+    await settle();
+    view.document.hidden = true;
+    view.timers.forEach(tick => tick());
+    view.document.hidden = false;
+    const notify = (detail: string) => view.window.dispatchEvent(new CustomEvent('konveksi:receive-changed', { detail }));
+    notify('different');
+    assert.equal(view.reads(), 1);
+    notify(input.orderId);
+    await settle();
+    view.cleanup();
+    view.window.dispatchEvent(new Event('focus'));
+    assert.equal(view.reads(), active ? 2 : 1);
+  }
 });

@@ -95,7 +95,7 @@ export function CreateOrderDetail({ actor, authorRole, onClose, onStartProductio
         <DialogTitle className="sr-only">{saved ? `Detail produksi ${saved.productionCode}` : 'Create New Order'}</DialogTitle>
         {complete ? (
           <KanbanCardDetail sample={presentation.sample} group={{ productNote: saved?.productionCode ?? (presentation.productionCode || 'Belum disimpan'), clientProductionCode: presentation.clientProductionCode || null, product: presentation.product || 'Produk baru', brand: presentation.brand, totalQty: saved?.variations.reduce((sum, variation) => sum + variation.quantity, 0) ?? 0, status: 'NEW', workOrders: [], photoUrl: presentation.displayedPhotoUrl }} lifecycleStage="NEW"
-            cuttingRecords={[]} sewingRecords={[]} finishingRecords={[]}
+            sewingRecords={[]} finishingRecords={[]}
             lifecycleNavigation={complete ? <LifecycleStepper lifecycleCurrent="REQUEST" lifecycleSelected="REQUEST" onLifecycleSelect={() => {}} /> : <div className="flex h-8 items-center justify-center text-sm font-semibold">Create New Order</div>}
             lifecycleActions={discussionButton}
             showDiscussion={discussionOpen} discussionContent={discussion}

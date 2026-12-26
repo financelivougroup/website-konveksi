@@ -87,5 +87,5 @@ test('Kode Produksi Client dan Konveksi ditumpuk full width di dialog', () => {
   const codePair = page.slice(codeStart, page.indexOf('grid grid-cols-2 gap-3', codeStart));
   assert.match(page, /<div className="space-y-3">\s*<div>\s*\{\/\* `-trigger` mengikuti id yang dipasang AppSelect/, 'pasangan kode memakai stack vertikal, bukan grid dua kolom');
   assert.doesNotMatch(codePair, /grid-cols-2/, 'tidak ada grid dua kolom untuk pasangan kode');
-  assert.match(codePair, /Kode Produksi Client[\s\S]*Kode Produksi Konveksi[\s\S]*Terisi otomatis/, 'kedua field berurutan dalam satu stack');
+  assert.match(codePair, /Kode Produksi Konveksi[\s\S]*Kode Produksi Client[\s\S]*Terisi otomatis/, 'kedua field berurutan dalam satu stack');
 });

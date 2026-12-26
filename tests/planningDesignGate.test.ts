@@ -22,7 +22,7 @@ const record = (
   status: 'pending' | 'approved' | 'rejected',
 ) => ({
   id,
-  tailorId: 1,
+  tailorId: tailor === 'Rina' ? 2 : 1,
   tailor,
   designKey,
   product,
@@ -95,7 +95,7 @@ test('PO Lily Dress B01/B02/B03 tetap terpisah walau kode client-nya sama', () =
     .filter((option) => option.designKey === 'sample:LILY:v1');
   assert.deepEqual(
     options.map((option) => option.value),
-    ['PO/02-LVU/2612/P001/B01', 'PO/02-LVU/2612/P001/B02', 'PO/02-LVU/2612/P001/B03'],
+    ['PO/02-LVU/2612/P001/B03', 'PO/02-LVU/2612/P001/B02', 'PO/02-LVU/2612/P001/B01'],
   );
   assert.equal(new Set(options.map((option) => option.value)).size, 3);
   assert.ok(options.every((option) => option.clientCode === sameClient()));
@@ -139,6 +139,55 @@ test('kelayakan cocok pada penjahit, PO, dan nama produk yang persis', () => {
   assert.equal(isTailorEligible(bundle, 'Asni', 'PO/02-CSC/2612/P002/B01', 'Sora Skirt'), false);
   assert.equal(isTailorEligible(bundle, 'Dewi', 'PO/02-LVU/2612/P001/B01', 'Lily Dress'), false);
   assert.equal(isTailorEligible(null, 'Asni', 'PO/02-LVU/2612/P001/B01', 'Lily Dress'), false);
+});
+
+test('legacy dan sample setara hanya sesuai kunci per PO, termasuk prefill, ACC dan bulk', () => {
+  const legacy = 'legacy:["Livou", "LVU-PNT-02", "Gena Pants"]';
+  const sample = 'sample:gena:v1';
+  const latest = 'PO/01-LVU/2612/P003/B10/G0023';
+  const older = 'PO/01-LVU/2612/P003/B09/G0020';
+  const foreign = 'PO/02-CSC/2612/P003/B10/G0023';
+  const client = 'PDFF_LVU-PNT-02_B-10_PRDN';
+  const data = {
+    ...bundle,
+    designs: [
+      { key: legacy, version: 1, product: 'Gena Pants', orders: [older] },
+      { key: sample, version: 1, product: 'Gena Baru', orders: [latest, foreign] },
+      { key: 'sample:gena:v2', product: 'Gena Pants', orders: ['V2'] },
+    ],
+    records: [{ ...record('1', 'Asni', legacy, 'Gena Pants', 'approved'), version: 1 }],
+    orderDesignKeys: { [latest]: [sample, legacy], [foreign]: [sample], [older]: [legacy, sample] },
+  };
+  const options = eligiblePoOptions(data, 'Asni', () => client);
+  const active = { sourceOrderId: 'id10', productionCode: latest, product: 'Gena Baru', clientCode: client };
+  assert.deepEqual(eligiblePoOptions(data, 'Asni', []), []);
+  assert.deepEqual(eligiblePoOptions(data, 'Asni', [active], legacy), [options[0]]);
+  const activeOlder = { ...active, sourceOrderId: 'id9', productionCode: older, product: 'Gena Pants' };
+  assert.deepEqual(eligiblePoOptions(data, 'Asni', [
+    { ...activeOlder, createdAt: '2026-12-08' }, { ...active, createdAt: '2026-12-10' },
+  ]).map(o => o.value), [latest, older]);
+  const idOnly = { ...data, orderDesignKeys: { id10: [sample, legacy] } };
+  assert.deepEqual(eligiblePoOptions(idOnly, 'Asni', [active], legacy), [options[0]]);
+  const wrongVersion = { ...data, records: [{ ...data.records[0], version: 2 }] };
+  assert.deepEqual(eligiblePoOptions(wrongVersion, 'Asni', [active]), []);
+  assert.equal(isTailorEligible(wrongVersion, 'Asni', latest, 'Gena Baru'), false);
+  assert.deepEqual(options.map(o => o.value), [latest, older]);
+  assert.equal(options[0].product, 'Gena Baru');
+  assert.equal(options[0].clientCode, client);
+  assert.equal(isTailorEligible(data, 'Asni', latest, 'Gena Baru'), true);
+  assert.equal(isTailorEligible(data, 'Asni', latest, 'Gena Pants'), false);
+  assert.equal(isTailorEligible(data, 'Asni', foreign, 'Gena Baru'), false);
+  assert.equal(isTailorEligible(data, 'Asni', 'V2', 'Gena Pants'), false);
+  assert.equal(isTailorEligible({ ...data, orderDesignKeys: undefined }, 'Asni', latest, 'Gena Baru'), false);
+  assert.equal(isTailorEligible({ ...data, tailors: [{ id: 4, name: 'Asni' }] }, 'Asni', latest, 'Gena Baru'), false);
+  assert.equal(isTailorEligible({ ...data, tailors: [...data.tailors, { id: 4, name: 'Asni' }] }, 'Asni', latest, 'Gena Baru'), false);
+  const rows = [latest, foreign].map(productNote => ({ productNote, product: 'Gena Baru', namaPenjahit: 'Asni' }));
+  assert.deepEqual(unqualifiedApprovalRows(data, rows), [rows[1]]);
+  const samplePass = { ...record('2', 'Asni', sample, 'Gena Baru', 'approved'), version: 1 };
+  assert.equal(isTailorEligible({ ...data, records: [samplePass] }, 'Asni', older, 'Gena Pants'), true);
+  const both = { ...data, records: [samplePass, ...data.records] };
+  assert.deepEqual(eligiblePoOptions(both, 'Asni', () => client, legacy).map(o => o.value), [latest, older]);
+  assert.equal(eligiblePoOptions(both, 'Asni').filter(o => o.value === latest).length, 1);
 });
 
 test('baris bulk yang belum layak dikembalikan untuk memblokir approval', () => {
@@ -191,7 +240,7 @@ test('halaman memakai tab shadcn dan panel Register Design tanpa UI simulasi sca
 });
 
 test('pilihan PO memakai product_note dan disaring desain approved penjahit terpilih', () => {
-  assert.match(source, /eligiblePoOptions\(designBundle, form\.namaPenjahit, clientCodeForPo\)/);
+  assert.match(source, /eligiblePoOptions\(designBundle, form\.namaPenjahit, codeOptions, planSeed\?\.designKey\)/);
   assert.match(source, /options=\{poChoiceOptions\}/);
   assert.match(source, /value=\{form\.productionCode\}/);
   assert.match(source, /value: option\.value,/);

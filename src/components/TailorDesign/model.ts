@@ -33,6 +33,7 @@ export interface TailorDesignRecord {
 }
 
 export interface TailorDesignBundle {
+  orderDesignKeys?: Record<string, string[]>;
   canReview: boolean;
   tailors: TailorDesignTailor[];
   designs: TailorDesignDesign[];
