@@ -99,7 +99,11 @@ export function RegisterProductPage({ access = 'full', tabs }: { access?: Access
           links={designLinks}
           register={rows ?? []}
           canWrite={canWrite}
-          onChanged={reloadLinks}
+          onChanged={async () => {
+            await reloadLinks();
+            // Sambungan ke desain brand pasangan menambah atau menghapus baris di brand ini.
+            setRefresh((n) => n + 1);
+          }}
           onClose={() => setNaming(false)}
         />
       )}

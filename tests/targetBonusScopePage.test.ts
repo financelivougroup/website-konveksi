@@ -19,7 +19,7 @@ describe('Target Jahit — cakupan Bonus Target & isolasi staf', () => {
   });
 
   test('halaman memuat scope dulu, me-remount per akun, dan menolak inventory/override', () => {
-    assert.match(page, /<TargetJahitPageContent key=\{profile\.id\} profile=\{profile\} access=\{access\} \/>/);
+    assert.match(page, /<TargetJahitPageContent key=\{profile\.id\} profile=\{profile\} access=\{access\} planningAccess=\{planningAccess\} \/>/);
     assert.match(page, /const inventoryDenied = profile\.role === 'inventory';/);
     assert.match(page, /if \(inventoryDenied \|\| access === 'none'\)/);
     assert.match(page, /if \(!canViewTargets \|\| !scope\) return;/);

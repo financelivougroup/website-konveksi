@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { deliveryView, shipmentLines, rights, validImage, trackingView, shipmentReceipt } from '../src/components/Delivery/model.ts';
+import { button, click, createHarness, elements, text } from './renderHarness.ts';
 
 const line = {
   woId: 'a', orderId: '1', code: 'PO-1', client: 'A', product: 'Dress', color: 'Blue', size: 'S',
@@ -167,10 +168,60 @@ test('Delivery page exposes compact Surat Jalan / Tracking PO tabs and partial r
   assert.match(page, /Tracking PO/);
   assert.match(page, /receivePartial/);
   assert.match(page, /permissions\.write/);
-  assert.match(page, /<PageHeader title="Outbound · Delivery">/);
   assert.match(page, /<LoadError error=\{error\} onRetry=/, 'gagal memuat menawarkan coba lagi');
   assert.match(tracking, /trackingView/);
   assert.match(tracking, /Cari PO/);
+});
+
+/** Halaman aslinya; hanya data, akun, dan komponen tampilan yang ditiru. */
+async function renderPage(props: Record<string, unknown>, role = 'owner', read: () => Promise<unknown> = async () => data) {
+  const harness = createHarness({
+    real: ['@/components/Delivery/model'],
+    stubs: {
+      '@/contexts/AuthContext': { useAuth: () => ({ profile: { id: 'u', role } }) },
+      '@/services/delivery': { readDelivery: read },
+      '@/lib/notify': {},
+    },
+  });
+  return { harness, tree: await harness.mount(harness.load('@/pages/DeliveryPage').DeliveryPage, { access: 'full', ...props }) };
+}
+
+test('halaman Outbound hanya judul dan tab: tanpa Buat Surat Jalan, tanpa tombol muat ulang', async () => {
+  const { tree } = await renderPage({});
+  const header = elements(tree).find(node => node.type === 'PageHeader');
+  assert.equal(header?.props.title, 'Outbound · Delivery');
+  assert.equal(header?.props.children, undefined, 'kepala halaman tidak membawa tombol');
+  assert.deepEqual(elements(tree).filter(node => node.type === 'TabsTrigger').map(text), ['Surat Jalan', 'Tracking PO']);
+  assert.deepEqual(elements(tree).filter(node => node.type === 'Button').map(text), []);
+});
+
+test('Buat Surat Jalan hanya ada di tab Outbound milik satu order, untuk yang boleh mengirim', async () => {
+  const { harness, tree } = await renderPage({ orderId: '1' });
+  assert.equal(elements(tree).some(node => node.type === 'PageHeader'), false, 'judulnya sudah ada di order');
+  assert.equal(button(tree, 'Buat Surat Jalan')?.props.disabled, false);
+  assert.equal(elements(tree).some(node => /muat ulang/i.test(String(node.props['aria-label']))), false);
+  click(button(tree, 'Buat Surat Jalan'));
+  const dialog = elements(await harness.settle()).find(node => node.type === 'DeliveryDialog');
+  assert.deepEqual(dialog?.props.task, { type: 'create' });
+  assert.deepEqual((dialog?.props.available as { woId: string }[]).map(item => item.woId), ['a'], 'hanya barang order ini');
+
+  const habis = await renderPage({ orderId: '1' }, 'owner', async () => ({ ...data, lines: [{ ...line, available: 0 }] }));
+  assert.equal(button(habis.tree, 'Buat Surat Jalan')?.props.disabled, true, 'mati kalau belum ada barang siap kirim');
+  for (const [role, access] of [['finance', 'full'], ['inventory', 'view']]) {
+    const { tree } = await renderPage({ orderId: '1', access }, role);
+    assert.equal(button(tree, 'Buat Surat Jalan'), undefined, `${role} ${access}`);
+  }
+});
+
+test('gagal memuat ditawari coba lagi, lalu datanya tampil', async () => {
+  let gagal = true;
+  const { harness, tree } = await renderPage({}, 'owner', async () => { if (gagal) throw new Error('putus'); return data; });
+  const error = elements(tree).find(node => node.type === 'LoadError');
+  assert.equal(error?.props.error, 'putus');
+  gagal = false;
+  (error!.props.onRetry as () => void)();
+  const grid = elements(await harness.settle()).find(node => node.type === 'ProductionListGrid');
+  assert.deepEqual((grid?.props.rows as { number: string }[]).map(row => row.number), [shipment.number]);
 });
 
 test('tab Delivery yang tidak aktif tidak memakan tinggi layar', () => {

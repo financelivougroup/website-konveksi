@@ -16,6 +16,7 @@ const testableSource = `${source}\nexport { ORDER_PRODUCT_PAGE_SIZE, orderProduc
 type GalleryItem = {
   id: string;
   name: string;
+  sampleName?: string;
   brand: string;
   code: string;
   photo: string | null;
@@ -210,6 +211,16 @@ test('pencarian menyaring nama, brand, dan kode; hitungan mengikuti hasil', () =
   assert.ok(nodes(tree).some(node => textOf(node) === '9 produk'));
   assert.equal(nodes(tree).find(node => node.type === 'Input')?.props.placeholder, 'Cari produk, client, atau kode...');
   assert.equal(nodes(tree).find(node => node.type === 'Input')?.props['aria-label'], 'Cari produk');
+});
+
+test('kartu menampilkan nama produksi, tetapi pencarian juga menemukannya lewat nama Sampling', () => {
+  const gena = { ...items[2], id: 'gena', name: 'Gena Pants', sampleName: 'Pleats Pants' };
+  for (const query of ['gena', 'PLEATS', ' pleats pants ']) {
+    assert.deepEqual(gallery.filterOrderProducts([...items, gena], query).map((item: { id: string }) => item.id), ['gena'], query);
+  }
+  const { tree } = render({ items: [gena], selectedId: 'gena' });
+  assert.ok(nodes(tree).some(node => textOf(node) === 'Gena Pants'));
+  assert.doesNotMatch(textOf(tree), /Pleats/);
 });
 
 test('paginasi numerik 4 per halaman, clamp, dan tombol panah', () => {

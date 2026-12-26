@@ -1,7 +1,9 @@
 import { z } from 'zod';
 
 import type { SamplingRequest } from '../types/sampling';
-import { designCode } from './samplingDesign.ts';
+import { requiresPdff } from './clientProductionCodes.ts';
+import type { Design } from './designRegister';
+import { designCode, groupDesigns, type SamplingDesignGroup } from './samplingDesign.ts';
 
 /** Satu produk produksi (Gena Pants, LVU-PNT-02) dan desain sample asalnya (Pleats Pants, SMPL_LVU-01). */
 const designLinkSchema = z.object({
@@ -47,15 +49,43 @@ export function linkedDesignCodes(links: readonly DesignLink[], search: string):
 }
 
 /**
+ * Kode desain yang sudah tersambung ke produk Livou atau Cassca. Kedua brand itu boleh
+ * memakai sample yang sama, jadi desainnya bisa milik brand pasangan. Client lain: null.
+ */
+export function sharedDesignCode(links: readonly DesignLink[], client?: string | null, productId?: string | null): string | null {
+  const link = findDesignLink(links, client, productId);
+  return link && requiresPdff(link.client) ? link.sampleCode : null;
+}
+
+/** Pilihan desain per client: milik sendiri dulu. Untuk Livou dan Cassca disusul desain brand pasangannya. */
+export function designChoices(links: readonly DesignLink[], requests: SamplingRequest[], register: Design[]): Map<string, SamplingDesignGroup[]> {
+  const sharing = new Set([
+    ...links.flatMap(link => requiresPdff(link.client) ? [link.clientId] : []),
+    ...register.flatMap(row => requiresPdff(row.brand) ? [String(row.clientId)] : []),
+  ]);
+  return new Map(Array.from(new Set(links.map(link => link.clientId)), clientId => {
+    const owners = sharing.has(clientId) ? new Set([clientId, ...sharing]) : [clientId];
+    const byCode = new Map<string, SamplingDesignGroup>();
+    for (const owner of owners) for (const design of groupDesigns(requests, register, owner)) {
+      if (!byCode.has(design.code)) byCode.set(design.code, design);
+    }
+    return [clientId, [...byCode.values()]];
+  }));
+}
+
+/**
  * Alasan sample tidak boleh dipakai untuk produk ini; null berarti boleh.
- * Aturannya sama dengan `design_product_link_ensure` di database.
+ * Aturannya sama dengan server: sample brand pasangan hanya boleh bila Product ID-nya
+ * sudah tersambung ke desain itu, karena order tidak pernah membuat sambungan lintas brand.
  */
 export function sampleMismatch(
   links: readonly DesignLink[],
   order: { clientId: string | null; productId?: string | null; product: string },
   sample: Pick<SamplingRequest, 'clientId' | 'sampleCode' | 'product'>,
 ): string | null {
-  if (!order.clientId || sample.clientId !== order.clientId) return 'Sample ini milik client lain.';
+  if (sample.clientId !== order.clientId) {
+    return sharedDesignCode(links, order.clientId, order.productId) === designCode(sample.sampleCode) ? null : 'Sample ini milik client lain.';
+  }
   const link = findDesignLink(links, order.clientId, order.productId);
   if (link?.sampleCode) {
     return designCode(sample.sampleCode) === link.sampleCode ? null
@@ -79,14 +109,14 @@ export function isSameDesign(
 
 /**
  * Sample yang dipilihkan saat PDFF dipilih. Desain yang sudah tersambung memakai
- * attempt terbarunya; yang belum hanya dipilihkan bila namanya cocok satu-satunya.
+ * attempt terbarunya; yang belum hanya dipilihkan bila namanya cocok satu-satunya di client itu sendiri.
  */
-export function sampleForPdff<T extends { clientId: string; name: string; sampleCode: string; attempt: number | null }>(
+export function sampleForPdff<T extends { clientId: string; sampleClientId: string; sampleName: string; sampleCode: string; attempt: number | null }>(
   links: readonly DesignLink[], order: { clientId: string; productId?: string | null; product: string }, products: readonly T[],
 ): T | null {
   const own = products.filter(item => item.clientId === order.clientId);
   const code = findDesignLink(links, order.clientId, order.productId)?.sampleCode;
   if (code) return own.filter(item => item.sampleCode === code).sort((a, b) => (b.attempt ?? 0) - (a.attempt ?? 0))[0] ?? null;
-  const named = own.filter(item => clean(item.name) === clean(order.product));
+  const named = own.filter(item => item.sampleClientId === order.clientId && clean(item.sampleName) === clean(order.product));
   return named.length === 1 ? named[0] : null;
 }

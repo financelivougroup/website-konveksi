@@ -1,5 +1,11 @@
 import { z } from 'zod';
 
+/** Sebagian nama Pancake ditulis "Gena Pants | LVU-PNT-02". Hanya akhiran Product ID barisnya sendiri yang dibuang. */
+function withoutProductId(product: string, productId: string): string {
+  const suffix = ` | ${productId}`;
+  return product.endsWith(suffix) ? product.slice(0, -suffix.length).trim() : product;
+}
+
 const text = z.string().trim().min(1);
 const pdffRow = z.object({
   code: text.toUpperCase().regex(/^PDFF_(LVU|CSC)-/),
@@ -11,7 +17,7 @@ const pdffRow = z.object({
   quantity: z.number(),
   orderNumber: text,
   date: z.union([z.iso.date(), z.literal('')]),
-});
+}).transform(row => ({ ...row, product: withoutProductId(row.product, row.productId) }));
 
 export type PdffOrder = z.infer<typeof pdffRow>;
 

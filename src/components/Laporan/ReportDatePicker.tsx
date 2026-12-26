@@ -5,9 +5,10 @@ import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { cn } from '@/lib/utils';
 
-export function ReportDatePicker({ value, label, options, weekly, onChange }: {
-  value: string; label: string; options: { value: string }[]; weekly: boolean; onChange: (value: string) => void;
+export function ReportDatePicker({ value, label, options, weekly, onChange, className }: {
+  value: string; label: string; options: { value: string }[]; weekly: boolean; onChange: (value: string) => void; className?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [year, setYear] = useState(Number(value.slice(0, 4)));
@@ -23,7 +24,7 @@ export function ReportDatePicker({ value, label, options, weekly, onChange }: {
   const last = options[0]?.value ?? value;
   return <Popover open={open} onOpenChange={next => { setYear(active.getFullYear()); setOpen(next); }}>
     <PopoverTrigger asChild>
-      <Button type="button" variant="outline" size="sm" className="gap-2 px-3 text-[12px] font-medium shadow-none" disabled={!options.length}>
+      <Button type="button" variant="outline" size="sm" className={cn('gap-2 px-3 text-[12px] font-medium shadow-none', className)} disabled={!options.length}>
         <CalendarDays className="size-4" />{label || 'Pilih tanggal'}
       </Button>
     </PopoverTrigger>

@@ -21,6 +21,7 @@ import { fetchAll as fetchAllTarget, type TargetJahitRow } from '@/services/targ
 import { buildPriceMap } from '@/services/staffDebt';
 import { applySettlementMonths, fetchStaffSettlements, type StaffSettlement } from '@/services/staffSettlement';
 import { BonusTargetPanel } from '@/components/TargetJahit/BonusTargetPanel';
+import { GenerateTargetDialog } from '@/components/TargetJahit/GenerateTargetDialog';
 import type { BonusEntry, BonusPayment } from '@/components/TargetJahit/bonusTarget';
 import { fetchTargetBonusScope, type TargetBonusScope } from '@/services/targetBonusScope';
 import * as daftarLiburSvc from '@/services/daftarLibur';
@@ -174,14 +175,20 @@ function renderCell(col: ColDef, row: Record<string, unknown>) {
   return v == null || v === '' ? <span className="text-muted-foreground">—</span> : typeof v === 'number' ? formatNumber(v) : String(v);
 }
 
-export function TargetJahitPage({ access = 'full' }: { access?: AccessLevel } = {}) {
+const canWrite = (level: AccessLevel) => level === 'edit' || level === 'full';
+
+export function TargetJahitPage({ access = 'full', planningAccess = 'none' }: {
+  access?: AccessLevel;
+  /** Akses modul Planning Produksi: Generate Target mengambil isinya dari sana. */
+  planningAccess?: AccessLevel;
+} = {}) {
   const { profile } = useAuth();
   // Kunci per akun: pergantian pengguna me-remount seluruh state halaman,
   // jadi cakupan Bonus Target / baris target lama tidak pernah terbawa.
-  return <TargetJahitPageContent key={profile.id} profile={profile} access={access} />;
+  return <TargetJahitPageContent key={profile.id} profile={profile} access={access} planningAccess={planningAccess} />;
 }
 
-function TargetJahitPageContent({ profile, access }: { profile: Profile; access: AccessLevel }) {
+function TargetJahitPageContent({ profile, access, planningAccess }: { profile: Profile; access: AccessLevel; planningAccess: AccessLevel }) {
   // Owner & finance melihat seluruh staf; akun lain hanya barisnya sendiri.
   // Aturan yang sama ditegakkan `staff_settlement_read` di database — UI ini
   // cerminnya, bukan penggantinya.
@@ -192,6 +199,8 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
   // hak gaji.
   const canSeeDebt = canSeeAllStaff;
   const canDelete = canPermanentlyDelete(profile.role) && access === 'full';
+  // Sama dengan syarat server di `planning_target_list` dan `kpi_generate_targets`.
+  const canGenerate = canSeeAllStaff && canWrite(access) && canWrite(planningAccess);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deleteIds, setDeleteIds] = useState<readonly string[]>([]);
   const [deleteModule, setDeleteModule] = useState<'target_jahit' | 'target_jahit_detail'>('target_jahit');
@@ -540,7 +549,7 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
     const TARGET_COLUMN_WIDTHS: Record<string, string> = {
     bulanTahun: '116px', nama: '156px', posisi: '96px', sisaHari: '86px',
     targetDaily: '116px', targetMonthly: '126px', realisasiMonthly: '146px',
-    sisaTargetMonthly: '146px', progressMonthly: '136px', statusFinal: '156px',
+    sisaTargetMonthly: '152px', progressMonthly: '136px', statusFinal: '156px',
     targetCostPosisi: '146px', realisasiCostPosisi: '156px', selisihCostPosisi: '146px',
     extraProduction: '146px', benefitAmount: '136px',
   };
@@ -587,12 +596,12 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
         },
       },
       { key: 'productLabel', label: 'Product', width: '160px' },
-      { key: 'totalQtyOrder', label: 'Total Qty Order', width: '110px', align: 'right' as const },
+      { key: 'totalQtyOrder', label: 'Total Qty Order', width: '120px', align: 'right' as const },
       { key: 'totalQtyJahit', label: 'Qty Jahit', width: '90px', align: 'right' as const },
       {
         key: 'totalBelumJahit',
         label: 'Total Belum Jahit',
-        width: '120px',
+        width: '130px',
         align: 'right' as const,
         render: (row: Record<string, unknown>) => (
           <span className="font-semibold text-rose-700 tabular-nums">{formatNumber(row.totalBelumJahit)}</span>
@@ -601,7 +610,7 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
       {
         key: 'rate',
         label: 'Tarif Jahit + Obras',
-        width: '130px',
+        width: '140px',
         align: 'right' as const,
         render: (row: Record<string, unknown>) => (
           <span className="tabular-nums text-gray-700">{formatRate(row.rate as SummaryRate)}</span>
@@ -651,7 +660,7 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
       {
         key: 'totalBelumJahit',
         label: 'Total Belum Jahit',
-        width: '120px',
+        width: '130px',
         align: 'right' as const,
         render: (row: Record<string, unknown>) => (
           <span className="font-semibold text-rose-700 tabular-nums">{formatNumber(row.totalBelumJahit)}</span>
@@ -660,7 +669,7 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
       {
         key: 'rate',
         label: 'Tarif Jahit + Obras',
-        width: '130px',
+        width: '140px',
         align: 'right' as const,
         render: (row: Record<string, unknown>) => (
           <span className="tabular-nums text-gray-700">{formatRateValue(row.rate as number | null)}</span>
@@ -686,7 +695,7 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
       {
         key: 'totalBelumJahit',
         label: 'Total Belum Jahit',
-        width: '120px',
+        width: '130px',
         align: 'right' as const,
         render: (row: Record<string, unknown>) => (
           <span className="font-semibold text-rose-700 tabular-nums">{formatNumber(row.totalBelumJahit)}</span>
@@ -695,7 +704,7 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
       {
         key: 'rate',
         label: 'Tarif Jahit + Obras',
-        width: '130px',
+        width: '140px',
         align: 'right' as const,
         render: (row: Record<string, unknown>) => (
           <span className="tabular-nums text-gray-700">{formatRate(row.rate as SummaryRate)}</span>
@@ -776,7 +785,9 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
           module={deleteModule} ids={deleteIds} onDeleted={handleDeleted} />
       )}
       <div className="px-3 pt-3">
-        <PageHeader title="Target Jahit" className="mb-3" />
+        <PageHeader title="Target Jahit" className="mb-3">
+          {tab === 'target' && canGenerate && <GenerateTargetDialog onGenerated={() => void refresh()} />}
+        </PageHeader>
         <PillTabs<TabKey> aria-label="Target Jahit" active={tab} onChange={setTab} items={[
           { id: 'target', label: 'Target' },
           ...(teamScope ? [{ id: 'belum-jahit' as const, label: 'Belum Jahit' }] : []),
@@ -813,7 +824,6 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
                   <Trash2 className="w-3 h-3" /> Delete ({selectedRows.size})
                 </Button>
               )}
-              <span className="text-[11px] text-muted-foreground ml-auto">{normalized.length} target jahit</span>
             </div>
 
             <div className={TABLE_TEMPLATE_WRAPPER}>
@@ -860,7 +870,6 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
                   className="w-full h-8 pl-8 pr-3 text-[12px] border border-gray-200 rounded-lg outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-200"
                 />
               </div>
-              <span className="text-[11px] text-muted-foreground ml-auto">{visibleBacklogGroups.length} product note belum jahit</span>
             </div>
 
             {rateError && (
@@ -1088,7 +1097,7 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
                           {
                             key: 'hargaJahitObras',
                             label: 'Harga Jahit+Obras',
-                            width: '130px',
+                            width: '140px',
                             align: 'right' as const,
                             render: (row: Record<string, unknown>) => (
                               <span className="tabular-nums text-gray-700">
@@ -1111,7 +1120,7 @@ function TargetJahitPageContent({ profile, access }: { profile: Profile; access:
                           {
                             key: 'extraProduction',
                             label: 'Extra Production',
-                            width: '120px',
+                            width: '130px',
                             align: 'right' as const,
                             render: (row: Record<string, unknown>) => {
                               const extra = Number(row.extraProduction) || 0;

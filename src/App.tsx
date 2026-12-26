@@ -809,7 +809,7 @@ function AuthenticatedApp({ access, qrUnresolved, setQrUnresolved }: {
                 {currentView === 'planning-produksi' && <PlanningProduksiPage access={moduleLimit(access, 'planning-produksi')} />}
                 {currentView === 'rekomendasi-jahit' && <RekomendasiJahitPage access={moduleLimit(access, 'rekomendasi-jahit')} />}
                 {currentView === 'complain-penalti' && <ComplainPenaltiPage access={moduleLimit(access, 'complain-penalti')} />}
-                {currentView === 'target-jahit' && <TargetJahitPage access={moduleLimit(access, 'target-jahit')} />}
+                {currentView === 'target-jahit' && <TargetJahitPage access={moduleLimit(access, 'target-jahit')} planningAccess={moduleLimit(access, 'planning-produksi')} />}
                 {currentView === 'register-harga' && <RegisterHargaPage onOpenPo={openPoIn} access={moduleLimit(access, 'register-harga')} />}
                 {currentView === 'delivery' && <DeliveryPage access={moduleLimit(access, 'delivery')} />}
                 {currentView === 'material-inventory' && <MaterialInventoryPage initialCount={approvalJump?.kind === 'STOCK' ? approvalJump.id : undefined} access={moduleLimit(access, 'material-inventory')} />}

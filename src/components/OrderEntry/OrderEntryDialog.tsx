@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
   AlertCircle,
@@ -19,12 +19,13 @@ import { ListSkeleton } from '@/components/ListSkeleton';
 import { ClientCombobox } from '@/components/OrderEntry/ClientCombobox';
 import { OrderProductGallery } from '@/components/OrderEntry/OrderProductGallery';
 import { productIdFromClientCode, requiresPdff, type PdffOrder } from '@/lib/clientProductionCodes';
-import { isSameDesign, sampleForPdff, sampleMismatch, type DesignLink } from '@/lib/designLinks';
+import { isSameDesign, sampleForPdff, sampleMismatch, sharedDesignCode, type DesignLink } from '@/lib/designLinks';
+import { designCode } from '@/lib/samplingDesign';
 import * as registerClientSvc from '@/services/registerClient';
 import * as clientProductsSvc from '@/services/clientProducts';
 import * as materialCatalogSvc from '@/services/materialCatalog';
 import { ClientProductionCodePicker } from '@/components/OrderEntry/ClientProductionCodePicker';
-import { orderEntryProducts, type OrderEntryProduct } from '@/lib/orderEntryProducts';
+import { orderEntryProducts, orderProductId, withPdffName, type OrderEntryProduct } from '@/lib/orderEntryProducts';
 import { isSamplingMediaPath, isSamplingRequestMediaPath } from '@/lib/r2';
 import { resolveSamplingMediaUrl } from '@/services/samplingMedia';
 import { samplingRequestMediaUrl } from '@/services/samplingRequestMedia';
@@ -91,7 +92,8 @@ const variationSchema = z.object({
 });
 
 const orderSchema = z.object({
-  productionCode: z.string().trim().min(1, 'Kode produksi wajib diisi'),
+  // Boleh kosong: nomor order baru diterbitkan server saat disimpan, di form hanya pratinjau.
+  productionCode: z.string().trim(),
   clientProductionCode: z.string(),
   productId: z.string().trim(),
   product: z.string().trim().min(1, 'Product wajib diisi'),
@@ -393,6 +395,7 @@ export function OrderEntryDialog({
   embedded = false,
 }: OrderEntryDialogProps) {
   const [detail, setDetail] = useState<OrderEntryDetail | null>(null);
+  /** Client ORDER. Pemilik sample ada di `sampleSelection.clientId`; Livou dan Cassca boleh berbagi sample. */
   const [clientId, setClientId] = useState<string | null>(null);
   const [samples, setSamples] = useState<SamplingRequest[]>([]);
   const [sampleSelection, setSampleSelection] = useState<SamplingProductionSelection | undefined>();
@@ -489,12 +492,14 @@ export function OrderEntryDialog({
   const isNewOrder = effectiveMode === 'create' && !detail;
 
   const sampleBacked = Boolean(sampleSelection || detail?.preparation?.snapshot);
+  const selectedProductId = clientId && sampleSelection ? orderProductId(clientId, sampleSelection.requestId) : undefined;
+  const selectedSample = samples.find(sample => sample.id === sampleSelection?.requestId);
   const posIdentity = Boolean(pdff || (detail && requiresPdff(detail.brand)));
   const identityLocked = posIdentity || detail?.status === 'DRAFT';
   const canChooseSample = isNewOrder || (detail?.status === 'DRAFT' && sourcingStage === 'REQUEST' && !detail.preparation?.snapshot);
   const product = form.watch('product');
   const productSamples = samples.filter(sample => sampleMismatch(designLinks, { clientId, productId: watchedProductId, product }, sample) === null);
-  const matchingSamples = productSamples.filter(sample => clientId && eligibleSample(sample, clientId));
+  const matchingSamples = productSamples.filter(sample => sampleBlocker(sample) === null);
   const missingSample = isNewOrder && !sampleSelection && !saveUnverified;
 
   /**
@@ -525,11 +530,7 @@ export function OrderEntryDialog({
     return null;
   }
 
-  function eligibleSample(sample: SamplingRequest, identity: string): boolean {
-    return sample.clientId === identity && sampleBlocker(sample) === null;
-  }
-
-  async function loadSamplePage(identity: string, afterRequestId: string | null, generation: number) {
+  async function loadSamplePage(identity: string, afterRequestId: string | null, generation: number, links = designLinks) {
     setSampleLoading(true);
     setSampleError(null);
     try {
@@ -538,6 +539,14 @@ export function OrderEntryDialog({
       if (result.error) { setSampleError(result.error.message); return; }
       // Keep incomplete attempts for diagnostics only, never as selectable options.
       const page = result.data.items.filter(sample => sample.clientId === identity);
+      // Sample milik brand pasangan tidak ada di daftar client ini, jadi dicari lewat kode desain yang tersambung.
+      const shared = afterRequestId ? null : sharedDesignCode(links, identity, form.getValues('productId'));
+      if (shared && !page.some(sample => designCode(sample.sampleCode) === shared)) {
+        const partner = await samplingSvc.list({ clientId: null, stage: null, afterRequestId: null, limit: 100, search: shared });
+        if (generation !== sampleLoadGeneration.current) return;
+        if (partner.error) { setSampleError(partner.error.message); return; }
+        page.push(...partner.data.items.filter(sample => designCode(sample.sampleCode) === shared));
+      }
       setSamples(current => afterRequestId ? [...current, ...page.filter(sample => !current.some(item => item.id === sample.id))] : page);
       setSampleCursor(result.data.nextRequestId);
     } catch (failure) {
@@ -547,8 +556,8 @@ export function OrderEntryDialog({
     }
   }
 
-  const loadSavedSamples = useEffectEvent((identity: string, generation: number) => {
-    void loadSamplePage(identity, null, generation);
+  const loadSavedSamples = useEffectEvent((identity: string, generation: number, links: DesignLink[]) => {
+    void loadSamplePage(identity, null, generation, links);
   });
 
   /**
@@ -577,7 +586,7 @@ export function OrderEntryDialog({
         })(),
         registerClientSvc.fetchAll(),
         clientProductsSvc.listForOrderEntry(),
-        // Tanpa daftar ini server tetap memeriksa; form hanya tidak bisa memilihkan otomatis.
+        // Tanpa daftar ini server tetap memeriksa; form hanya tidak bisa memilihkan otomatis dan memakai nama Sampling.
         designLinkSvc.list().catch((): DesignLink[] => []),
       ]);
       if (generation !== galleryLoadGeneration.current) return;
@@ -591,6 +600,7 @@ export function OrderEntryDialog({
         requests,
         clients: clientsResult.data,
         masterProducts,
+        links,
       }));
       // Simpan request asli agar verifikasi saat simpan memakai data yang sama.
       setSamples(requests);
@@ -623,11 +633,10 @@ export function OrderEntryDialog({
     // V2 boleh memilih sample dari galeri lebih dulu; pilihan itu dipertahankan
     // walau namanya beda. Saat berganti PDFF, sample milik produk sebelumnya
     // hanya ikut bila memang desain yang sama, supaya tidak salah tersambung.
-    const keepSample = Boolean(sampleSelection && samples.some(sample =>
-      sample.id === sampleSelection.requestId
-      && (pdff ? isSameDesign(designLinks, order, sample) : sampleMismatch(designLinks, order, sample) === null)));
+    const kept = samples.find(sample => sample.id === sampleSelection?.requestId
+      && (pdff ? isSameDesign(designLinks, order, sample) : sampleMismatch(designLinks, order, sample) === null));
+    const match = kept ? null : sampleForPdff(designLinks, order, galleryProducts);
     setGalleryClientFilter(order.clientId);
-    const match = sampleForPdff(designLinks, order, galleryProducts);
     setPdff(order);
     setError(null);
     const options = { shouldValidate: true, shouldDirty: true };
@@ -635,16 +644,15 @@ export function OrderEntryDialog({
     form.setValue('brand', order.brand, options);
     form.setValue('productId', productIdFromClientCode(order.code), options);
     form.setValue('product', order.product, options);
-    if (keepSample || match) {
-      setClientId(order.clientId);
-      if (!keepSample && match) {
-        setSampleSelection({ clientId: match.clientId, requestId: match.requestId, attemptId: match.attemptId, bomRevision: match.bomRevision });
-      }
-      setSampleError(null);
-    } else {
-      changeClientIdentity(order.clientId);
+    setClientId(order.clientId);
+    // Daftar sample galeri tidak dibuang: kartu yang dipilih sesudah ini diperiksa lagi dari sana saat simpan.
+    if (!kept) {
+      setSampleSelection(match
+        ? { clientId: match.sampleClientId, requestId: match.requestId, attemptId: match.attemptId, bomRevision: match.bomRevision }
+        : undefined);
     }
-    void refreshProductionCode(order.brand);
+    setSampleError(null);
+    void refreshProductionCode(order.brand, (kept ?? match)?.sampleCode ?? null);
   }
 
   function changeClient(brand: string, identity: string | null) {
@@ -661,21 +669,22 @@ export function OrderEntryDialog({
     if (pdff || sampleSelection) form.setValue('product', '');
     form.setValue('brand', brand, { shouldValidate: true, shouldDirty: true });
     changeClientIdentity(identity);
-    void refreshProductionCode(brand);
+    void refreshProductionCode(brand, null);
   }
 
   function chooseSample(requestId: string) {
     const sample = samples.find(item => item.id === requestId);
     if (requestId === sampleSelection?.requestId) return;
-    if (!sample || !clientId || !eligibleSample(sample, clientId)) return;
+    if (!sample || !clientId || sampleBlocker(sample)) return;
     const expected = pdff?.product ?? form.getValues('product').trim();
     if (sampleMismatch(designLinks, { clientId, productId: pdff?.productId ?? form.getValues('productId'), product: expected }, sample)) return;
     const attempt = sample.attempts.find(item => item.id === sample.activeAttemptId)!;
     const bom = attempt.bomRevisions.at(-1)!;
-    setSampleSelection({ clientId, requestId, attemptId: attempt.id, bomRevision: bom.revision });
+    setSampleSelection({ clientId: sample.clientId, requestId, attemptId: attempt.id, bomRevision: bom.revision });
     if (!expected) form.setValue('product', sample.product, { shouldValidate: true, shouldDirty: true });
     // A reopened Request fills valid BOM rates while keeping user overrides.
     if (!isNewOrder) setSourcingRows(rows => mergeSourcingRowsWithBom(rows, bom.lines));
+    void refreshProductionCode(form.getValues('brand'), sample.sampleCode);
   }
 
   /** Kosongkan pilihan produk V2 beserta identitas yang diturunkan darinya. */
@@ -702,57 +711,60 @@ export function OrderEntryDialog({
   function applyGalleryProduct(id: string) {
     if (readOnly || saving) return;
     const product = galleryProducts.find(item => item.id === id);
-    if (!product || sampleSelection?.requestId === product.id) return;
+    if (!product || product.id === selectedProductId) return;
     const samePdff = pdff?.clientId === product.clientId ? pdff : null;
-    const mismatch = samePdff && sampleMismatch(designLinks, samePdff, { clientId: product.clientId, sampleCode: product.sampleCode, product: product.name });
+    const mismatch = samePdff && sampleMismatch(designLinks, samePdff, { clientId: product.sampleClientId, sampleCode: product.sampleCode, product: product.sampleName });
     if (mismatch) { setError(mismatch); return; }
     setError(null);
     setGalleryClientFilter(product.clientId);
     setClientId(product.clientId);
     setSampleSelection({
-      clientId: product.clientId,
+      clientId: product.sampleClientId,
       requestId: product.requestId,
       attemptId: product.attemptId,
       bomRevision: product.bomRevision,
     });
     setSampleError(null);
     // Identitas order tetap dari PDFF; galeri hanya menentukan sample asalnya.
-    if (samePdff) return;
-    setPdff(null);
-    const options = { shouldValidate: true, shouldDirty: true };
-    form.setValue('clientProductionCode', '', options);
-    form.setValue('brand', product.brand, options);
-    form.setValue('productId', '', options);
-    form.setValue('product', product.name, options);
-    void refreshProductionCode(product.brand);
+    if (!samePdff) {
+      setPdff(null);
+      const options = { shouldValidate: true, shouldDirty: true };
+      form.setValue('clientProductionCode', '', options);
+      form.setValue('brand', product.brand, options);
+      form.setValue('productId', '', options);
+      form.setValue('product', product.sampleName, options);
+    }
+    void refreshProductionCode(product.brand, product.sampleCode);
   }
 
   function changeGalleryClientFilter(value: string) {
     const next = value === 'all' ? null : value;
     setGalleryClientFilter(next);
     if (sampleSelection) {
-      const selected = galleryProducts.find(product => product.id === sampleSelection.requestId);
+      const selected = galleryProducts.find(product => product.id === selectedProductId);
       if (!selected || (next && selected.clientId !== next)) clearGallerySelection();
     }
   }
 
   /**
-   * Susun kode produksi dari client yang dipilih.
+   * Susun kode produksi dari client dan sample yang dipilih.
    *
-   * Dipanggil dari handler perubahan client, bukan dari efek: memanggil RPC di
-   * dalam efek memicu render cascading dan dilarang aturan
-   * `react-hooks/set-state-in-effect`. Nomor di sini hanya pratinjau — kode
-   * yang berlaku ditentukan server saat menyimpan.
+   * Dipanggil dari handler perubahan client atau sample, bukan dari efek:
+   * memanggil RPC di dalam efek memicu render cascading dan dilarang aturan
+   * `react-hooks/set-state-in-effect`. Kode sample diteruskan pemanggil karena
+   * `sampleSelection` yang baru dipasang belum terbaca di handler yang sama.
+   * Nomor di sini hanya pratinjau — kode yang berlaku ditentukan server saat
+   * menyimpan.
    */
-  async function refreshProductionCode(brand: string) {
+  async function refreshProductionCode(brand: string, sampleCode: string | null) {
     if (!isNewOrder) return;
     const generation = ++previewGeneration.current;
     setComposingCode(true);
     form.setValue('productionCode', '');
-    const preview = await productionOrderSvc.previewProductionCode(brand, form.getValues('productId')).catch(() => null);
+    const preview = await productionOrderSvc.previewProductionCode(brand, form.getValues('productId'), sampleCode).catch(() => null);
     if (generation !== previewGeneration.current) return;
     setComposingCode(false);
-    form.setValue('productionCode', preview ?? '', { shouldValidate: true });
+    form.setValue('productionCode', preview ?? '');
   }
 
   const resetPhotoState = useCallback(() => {
@@ -913,9 +925,14 @@ export function OrderEntryDialog({
                   setSampleLoading(false);
                   return;
                 }
-                setClientId(String(client.id));
-                void designLinkSvc.list().then(links => { if (!cancelled) setDesignLinks(links); }, () => {});
-                loadSavedSamples(String(client.id), generation);
+                const identity = String(client.id);
+                setClientId(identity);
+                // Sambungan dibaca dulu: sample order Livou atau Cassca bisa milik brand pasangannya.
+                void designLinkSvc.list().catch((): DesignLink[] => []).then(links => {
+                  if (cancelled || generation !== sampleGenerationRef.current) return;
+                  setDesignLinks(links);
+                  loadSavedSamples(identity, generation, links);
+                });
               });
             }
           })
@@ -937,16 +954,16 @@ export function OrderEntryDialog({
 
   /** Foto produk hanya dari sample/penyimpanan sebelumnya, tidak diunggah di sini. */
   const displayedPhotoUrl = productPhotoUrl(existingPhotoPath);
-  const selectedSample = samples.find(sample => sample.id === sampleSelection?.requestId);
   const presentationSampleCode = detail?.preparation?.snapshot?.sampleCode ?? selectedSample?.sampleCode;
   const presentationClientId = sampleSelection?.clientId;
   const presentationProduct = form.watch('product');
   const presentationCode = form.watch('productionCode');
   const presentationClientCode = form.watch('clientProductionCode');
-  const selectedGalleryProduct = galleryProducts.find(product => product.id === sampleSelection?.requestId) ?? null;
+  const namedProducts = useMemo(() => withPdffName(galleryProducts, selectedProductId, pdff), [galleryProducts, selectedProductId, pdff]);
+  const selectedGalleryProduct = namedProducts.find(product => product.id === selectedProductId) ?? null;
   const filteredGalleryProducts = galleryClientFilter
-    ? galleryProducts.filter(product => product.clientId === galleryClientFilter)
-    : galleryProducts;
+    ? namedProducts.filter(product => product.clientId === galleryClientFilter)
+    : namedProducts;
   useEffect(() => {
     onPresentationChange?.({ product: presentationProduct, brand: watchedBrand, productionCode: presentationCode, clientProductionCode: presentationClientCode, displayedPhotoUrl,
       sample: presentationClientId && presentationSampleCode ? { clientId: presentationClientId, sampleCode: presentationSampleCode } : undefined });
@@ -1110,10 +1127,9 @@ export function OrderEntryDialog({
       const chosen = samples.find(sample => sample.id === sampleSelection.requestId);
       const active = chosen?.attempts.find(attempt => attempt.id === sampleSelection.attemptId);
       const bom = active?.bomRevisions.at(-1);
-      if (!chosen || !clientId || chosen.clientId !== clientId
-        || sampleSelection.clientId !== clientId
+      if (!chosen || !clientId || sampleSelection.clientId !== chosen.clientId
         || sampleMismatch(designLinks, { clientId, productId: values.productId, product: values.product }, chosen) !== null
-        || !eligibleSample(chosen, clientId)
+        || sampleBlocker(chosen) !== null
         || active?.id !== chosen.activeAttemptId
         || !bom || bom.revision !== sampleSelection.bomRevision) {
         setError('Pilih sample Completed yang sesuai dengan client dan produk.');
@@ -1145,7 +1161,8 @@ export function OrderEntryDialog({
       sampleSelection: sampleSelection ? { ...sampleSelection } : undefined,
       ...(sampleSelection ? { actionKey: productionOrderSvc.newSampleOrderActionKey() } : {}),
       id: detail?.id ?? (effectiveMode === 'edit' ? orderId ?? undefined : undefined),
-      productionCode: values.productionCode.trim(),
+      // Server mengganti teks ini dengan nomor resmi order baru, tetapi menolak teks kosong.
+      productionCode: values.productionCode.trim() || '-',
       clientProductionCode: values.clientProductionCode,
       productId: creating ? (productIdFromClientCode(values.clientProductionCode) || null) : values.productId.trim(),
       product: values.product.trim(),
@@ -1305,7 +1322,7 @@ export function OrderEntryDialog({
                           </Field>
                           <Field label="Produk">
                             <Select
-                              value={sampleSelection?.requestId ?? ''}
+                              value={selectedProductId ?? ''}
                               onValueChange={applyGalleryProduct}
                               disabled={readOnly || saving || galleryLoading || filteredGalleryProducts.length === 0}
                             >
@@ -1371,9 +1388,9 @@ export function OrderEntryDialog({
                           </div>
                         )}
 
-                        {(form.formState.errors.productionCode?.message || form.formState.errors.productId?.message) && (
+                        {form.formState.errors.productId?.message && (
                           <p role="alert" className="text-[12px] text-red-600">
-                            {form.formState.errors.productionCode?.message || form.formState.errors.productId?.message}
+                            {form.formState.errors.productId.message}
                           </p>
                         )}
 
@@ -1395,7 +1412,7 @@ export function OrderEntryDialog({
                                       const next = productIdFromClientCode(event.target.value);
                                       if (next !== form.getValues('productId')) {
                                         form.setValue('productId', next, { shouldValidate: true });
-                                        if (watchedBrand) void refreshProductionCode(watchedBrand);
+                                        if (watchedBrand) void refreshProductionCode(watchedBrand, selectedSample?.sampleCode ?? null);
                                       }
                                     }}
                                     placeholder="Masukkan kode dari client"
@@ -1508,7 +1525,7 @@ export function OrderEntryDialog({
                                   className="h-8 text-[13px] font-normal"
                                   onBlur={() => {
                                     field.onBlur();
-                                    if (!identityLocked && watchedBrand) void refreshProductionCode(watchedBrand);
+                                    if (!identityLocked && watchedBrand) void refreshProductionCode(watchedBrand, selectedSample?.sampleCode ?? null);
                                   }}
                                 />
                               </FormControl>
@@ -1980,8 +1997,8 @@ export function OrderEntryDialog({
                   className="order-1 flex min-h-0 min-w-0 flex-col overflow-hidden border-b border-gray-200 bg-white md:order-2 md:border-b-0 md:border-l"
                 >
                   <OrderProductGallery
-                    items={galleryProducts}
-                    selectedId={sampleSelection?.requestId ?? null}
+                    items={namedProducts}
+                    selectedId={selectedProductId ?? null}
                     onSelect={applyGalleryProduct}
                     disabled={readOnly || saving || galleryLoading}
                     loading={galleryLoading}

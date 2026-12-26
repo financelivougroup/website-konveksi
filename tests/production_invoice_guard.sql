@@ -7,6 +7,8 @@ BEGIN
  SELECT id INTO STRICT u FROM public.profiles WHERE role='owner' LIMIT 1;
  PERFORM set_config('request.jwt.claim.sub',u::text,true);
  PERFORM set_config('request.jwt.claims',json_build_object('sub',u,'role','authenticated')::text,true);
+ -- Produk uji tidak ada di Register Product; penghitung P lama membuat kodenya tetap bisa terbit.
+ INSERT INTO public.production_code_counters(scope,brand,product_key,next_value) SELECT 'P',nama_client,p,2 FROM public.register_client WHERE kode_client IS NOT NULL;
  INSERT INTO public.production_orders(id,brand,product_id,client_production_code)
  SELECT p,nama_client,p,p FROM public.register_client WHERE kode_client IS NOT NULL LIMIT 1;
  INSERT INTO public.production_order_prices(production_order_id) VALUES(p) RETURNING id INTO price;

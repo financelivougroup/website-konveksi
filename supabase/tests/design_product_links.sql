@@ -8,7 +8,8 @@ begin
   perform set_config('request.jwt.claim.sub', own::text, true);
   perform set_config('request.jwt.claims', json_build_object('sub', own, 'role', 'authenticated')::text, true);
 
-  -- 1. Nama yang sama tersambung sendiri, yang beda belum.
+  -- 1. Nama yang sama tersambung sendiri, yang beda belum. Di dev Gena sudah disambungkan orang, jadi dilepas dulu.
+  delete from public.design_product_links where client_id = 1 and product_id = 'LVU-PNT-02';
   set local role authenticated;
   links := public.design_product_links();
   reset role;
@@ -18,15 +19,15 @@ begin
   if baris->>'product' is distinct from 'Gena Pants' or baris->>'sampleCode' is not null then raise exception 'GENA %', baris; end if;
   if (select count(*) - count(distinct (j->>'clientId') || '|' || (j->>'productId')) from jsonb_array_elements(links) j) <> 0 then raise exception 'BARIS GANDA'; end if;
 
-  -- 2. Pasangkan, ganti, lepas; desain client lain ditolak.
+  -- 2. Pasangkan, ganti, lepas; desain client di luar pasangan Livou dan Cassca ditolak.
   set local role authenticated;
   d := public.design_product_link_set('{"clientId":"1","productId":" lvu-pnt-02 ","sampleCode":"AD_LVU-01_AT-4"}');
   if d <> '{"clientId":"1","productId":"LVU-PNT-02","sampleCode":"SMPL_LVU-01"}'::jsonb then raise exception 'SET %', d; end if;
   select j into baris from jsonb_array_elements(public.design_product_links()) j where j->>'productId' = 'LVU-PNT-02';
   if baris->>'sampleProduct' is distinct from 'Pleats Pants' or (baris->>'orders')::int < 1 then raise exception 'NAMA SAMPLE %', baris; end if;
-  begin perform public.design_product_link_set('{"clientId":"1","productId":"LVU-PNT-02","sampleCode":"SMPL_CSC-01"}'); pesan := 'LOLOS';
+  begin perform public.design_product_link_set('{"clientId":"1","productId":"LVU-PNT-02","sampleCode":"SMPL_JCR-01"}'); pesan := 'LOLOS';
   exception when sqlstate '22023' then pesan := sqlerrm; end;
-  if pesan not like 'Desain SMPL_CSC-01 tidak ditemukan%' then raise exception 'CLIENT LAIN %', pesan; end if;
+  if pesan not like 'Desain SMPL_JCR-01 tidak ditemukan%' then raise exception 'CLIENT LAIN %', pesan; end if;
   perform public.design_product_link_set('{"clientId":"1","productId":"LVU-PNT-02","sampleCode":null}');
   select j into baris from jsonb_array_elements(public.design_product_links()) j where j->>'productId' = 'LVU-PNT-02';
   if baris->>'sampleCode' is not null then raise exception 'LEPAS %', baris; end if;

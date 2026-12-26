@@ -17,9 +17,12 @@ import { supabase } from '@/lib/supabase'
  *
  * `kode_produk` (P001, P002, ...) dialokasikan server mengikuti TANGGAL
  * APPROVE design sampling — approve paling awal = P001 — bukan urutan create.
- * Backdate saat migrasi ikut urutan selama belum ada label/QR terbit. Bila
- * sudah ada label terbit, server tidak menggeser kode: produk baru mendapat
- * nomor berikutnya dan `kode_tertunda = true` beserta alasannya.
+ * Backdate saat migrasi ikut urutan selama nomornya belum terbit di label/QR
+ * atau di kode produksi. Bila sudah, server tidak menggeser kode: produk baru
+ * mendapat nomor berikutnya dan `kode_tertunda = true` beserta alasannya.
+ *
+ * Satu sample boleh dipakai Livou dan Cassca. Masing-masing punya barisnya
+ * sendiri, jadi `sampling_attempt_id` bisa sama di dua `client_id`.
  *
  * Baris server (snake_case) dipetakan ke bentuk UI:
  * `{ id, client_id, kode_produk, nama_produk, kategori, pic, foto_url,
@@ -55,7 +58,7 @@ export const clientProductSchema = z.strictObject({
   tanggal_approve: dateOnly.nullable(),
   /** Status produk dari server (mis. Aktif/Nonaktif); null bila belum ada. */
   status: z.string().trim().min(1).max(60).nullable().optional(),
-  /** Flag server: kode tidak bisa digeser karena label/QR client sudah terbit. */
+  /** Flag server: kode tidak bisa digeser karena nomornya sudah terbit di label/QR atau kode produksi. */
   kode_tertunda: z.boolean().optional(),
   /** Alasan flag dari server; null/absent bila kode final. */
   kode_tertunda_alasan: z.string().trim().min(1).max(500).nullable().optional(),

@@ -94,13 +94,22 @@ function SavedEvidence({ media }: { media: SamplingProgressMediaRef }) {
   </span>;
 }
 
-/** New authoritative revision resets transient fields; no request data is persisted locally. */
-export function SamplingAttemptPanel(props: SamplingAttemptPanelProps) {
-  if (props.viewStage === 'REQUEST') return null;
-  return <SamplingAttemptEditor key={`${props.request.id}:${props.request.revision}`} {...props} />;
+/** Isian BOM yang belum disimpan, dibawa ke revisi berikutnya karena yang tersimpan hanya foto pola. */
+interface KeptBomDraft {
+  key: string;
+  rows: readonly SamplingBomDraftLine[];
+  clientReportedDate: string;
 }
 
-function SamplingAttemptEditor({ request, viewStage = request.stage, role, readOnly = false, pending, error, onStartAttempt, onUploadPendingChange, onSaveProgress, onSaveWaitingBundle, onSaveWaitingDetails, onDecision, onSaveBom, onConfirmBom }: SamplingAttemptPanelProps) {
+/** New authoritative revision resets transient fields; no request data is persisted locally. */
+export function SamplingAttemptPanel(props: SamplingAttemptPanelProps) {
+  const [kept, setKept] = useState<KeptBomDraft | null>(null);
+  if (props.viewStage === 'REQUEST') return null;
+  const key = `${props.request.id}:${props.request.revision}`;
+  return <SamplingAttemptEditor key={key} {...props} kept={kept?.key === key ? kept : null} onKeep={setKept} />;
+}
+
+function SamplingAttemptEditor({ request, viewStage = request.stage, role, readOnly = false, pending, error, onStartAttempt, onUploadPendingChange, onSaveProgress, onSaveWaitingBundle, onSaveWaitingDetails, onDecision, onSaveBom, onConfirmBom, kept, onKeep }: SamplingAttemptPanelProps & { kept: KeptBomDraft | null; onKeep: (draft: KeptBomDraft | null) => void }) {
   const stages: SamplingStage[] = ['REQUEST', 'PROGRESS', 'WAITING_CONFIRMATION', 'COMPLETED'];
   const stage = stages.indexOf(viewStage) <= stages.indexOf(request.stage) ? viewStage : request.stage;
   const currentView = stage === request.stage;
@@ -150,10 +159,10 @@ function SamplingAttemptEditor({ request, viewStage = request.stage, role, readO
   // Names-only Sampling lines are free-text identities; CLIENT is the existing
   // source convention for free text, not an asserted supplier. The editable
   // quantity text is UI state only and never changes the persisted contract.
-  const [rows, setRows] = useState<readonly SamplingBomDraftLine[]>(() => draftRows(bom?.lines));
-  const bomEdits = useRef(false);
+  const [rows, setRows] = useState<readonly SamplingBomDraftLine[]>(() => kept?.rows ?? draftRows(bom?.lines));
+  const bomEdits = useRef(!!kept && bomChanged(kept.rows));
   const [decision, setDecision] = useState<SamplingDecision['value']>('APPROVED');
-  const [clientReportedDate, setClientReportedDate] = useState('');
+  const [clientReportedDate, setClientReportedDate] = useState(kept?.clientReportedDate ?? '');
   const [localError, setLocalError] = useState('');
   const [working, setWorking] = useState(false);
   const inFlight = useRef(false);
@@ -184,6 +193,7 @@ function SamplingAttemptEditor({ request, viewStage = request.stage, role, readO
   function editRows(next: readonly SamplingBomDraftLine[]) {
     // Also guard handlers captured before React commits the next render.
     markEdited();
+    onKeep(null);
     bomEdits.current = bomChanged(next);
     setRows(next.length ? next : [blankLine()]);
   }
@@ -245,16 +255,21 @@ function SamplingAttemptEditor({ request, viewStage = request.stage, role, readO
   }
 
   function uploadPattern(file: File) {
-    if (!canDecide || !active || busy || inFlight.current) return;
+    if (!canEditBom || !active || busy || inFlight.current) return;
     markEdited();
     const src = proof?.file === file ? proof.src : URL.createObjectURL(file);
     setProof({ file, src, path: null });
     void run(async () => {
+      let path: string;
       onUploadPendingChange?.(true);
       try {
-        const path = await uploadProofPola(request.id, active.id, file);
+        path = await uploadProofPola(request.id, active.id, file);
         setProof({ file, src, path });
       } finally { onUploadPendingChange?.(false); }
+      if (!approved) return;
+      // Sesudah disetujui tidak ada lagi tombol simpan untuk foto ini, jadi langsung disimpan.
+      onKeep({ key: `${request.id}:${request.revision + 1}`, rows, clientReportedDate });
+      await onSaveWaitingDetails?.(path, active.polaMaster ?? null);
     });
   }
 
@@ -346,18 +361,18 @@ function SamplingAttemptEditor({ request, viewStage = request.stage, role, readO
         <h3 className="text-sm font-semibold">Detail Waiting Confirmation</h3>
 
         <SamplingMediaField settingsRow id={`${fieldId}-pola-file`} cameraId={`${fieldId}-pola-camera`}
-          label="Proof Pola" photosOnly disabled={!canDecide || busy}
+          label="Proof Pola" photosOnly disabled={!canEditBom || busy}
           onChange={event => {
             const file = event.target.files?.[0];
             if (file) uploadPattern(file);
           }}
           preview={proofSrc ? {
             src: proofSrc, alt: 'Proof Pola', removeLabel: 'Batalkan foto pola',
-            onRemove: proof && canDecide && !busy ? () => { markEdited(); setProof(null); setLocalError(''); } : undefined,
+            onRemove: proof && canEditBom && !busy ? () => { markEdited(); setProof(null); setLocalError(''); } : undefined,
           } : null}
         />
         {!proof && savedProof && !savedPreview && <p role="status">{savedPreview === undefined ? 'Memuat bukti…' : 'Pratinjau bukti tidak tersedia.'}</p>}
-        {proof && proofPending && !busy && canDecide && <Button type="button" variant="outline" onClick={() => uploadPattern(proof.file)}>Coba lagi</Button>}
+        {proof && proofPending && !busy && canEditBom && <Button type="button" variant="outline" onClick={() => uploadPattern(proof.file)}>Coba lagi</Button>}
         <div className="sampling-row"><Label htmlFor={`${fieldId}-pola-master`}>Pola Master</Label>{canDecide ? <Textarea id={`${fieldId}-pola-master`} value={polaMaster} disabled={busy} onChange={event => { markEdited(); setPolaMaster(event.target.value); }} /> : <Input id={`${fieldId}-pola-master`} readOnly value={active.polaMaster || '—'} />}</div>
         <div className="sampling-row">
           <Label htmlFor={`${fieldId}-decision`}>Keputusan client</Label>

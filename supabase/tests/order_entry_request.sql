@@ -59,7 +59,7 @@ begin
         'brand',item.brand_name,'productId',item.product_custom_id,'product',item.product_name,
         'variations',item.variations,'components','[]'::jsonb)));
       raise exception 'Wrong sample accepted';
-    exception when others then if sqlerrm<>'SAMPLE_IDENTITY_MISMATCH' then raise; end if; end;
+    exception when others then if sqlerrm not like 'Produk % sudah tersambung ke desain SMPL_LVU-01, bukan SMPL_CSC-28' then raise; end if; end;
     reset role;
     if exists(select from public.production_orders where id=oid and sampling_bom_snapshot is not null)
       or exists(select from public.production_order_prices where production_order_id=oid)

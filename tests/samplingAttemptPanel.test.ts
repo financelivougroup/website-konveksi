@@ -107,13 +107,17 @@ function harness(request: SamplingRequest, overrides: Record<string, unknown> = 
     return requireStub(name);
   } });
   const props = { request, role: 'owner', pending: false, onStartAttempt() {}, onDecision() {}, onSaveBom() {}, onConfirmBom() {}, ...overrides };
+  let mounted: string | null | undefined;
   return () => {
     cursor = 0;
     const wrapper = exports.SamplingAttemptPanel(props);
-    return wrapper ? (wrapper.type as (props: unknown) => Element)(wrapper.props) : null as unknown as Element;
+    if (!wrapper) return null as unknown as Element;
+    // A new key remounts the editor: everything after the wrapper's own hooks starts over.
+    if (wrapper.key !== mounted) { states.length = cursor; mounted = wrapper.key; }
+    return (wrapper.type as (props: unknown) => Element)(wrapper.props);
   };
 }
-interface Element { type: unknown; props: Record<string, unknown> }
+interface Element { type: unknown; props: Record<string, unknown>; key?: string | null }
 function elements(node: unknown): Element[] {
   if (Array.isArray(node)) return node.flatMap(elements);
   if (!node || typeof node !== 'object' || !('props' in node)) return [];
@@ -882,6 +886,52 @@ test('Proof Pola previews locally, retries failed upload and submits its path wi
   click(button(render(), 'Submit'));
   await flush();
   assert.deepEqual(structuredClone(calls), [{ proofPola: 'private/pattern.png', polaMaster: 'Master 4', lines: null, materialSource: null, decision: 'APPROVED', note: '' }]);
+});
+
+test('Proof Pola stays open after approval, saves itself and keeps the unsaved BOM entry', async () => {
+  const file = { name: 'pattern.png', type: 'image/png' };
+  const live = { ...approved, attempts: approved.attempts.map(attempt => ({ ...attempt, polaMaster: 'Master A' })) };
+  const saves: unknown[][] = [];
+  let uploads = 0;
+  const render = harness(live, {
+    uploadProofPola: async () => { if (++uploads === 1) throw new Error('Offline'); return 'private/pattern.png'; },
+    resolveProofPola: async (path: string) => path === 'private/pattern.png' ? 'https://signed.test/pattern.png' : null,
+    onSaveWaitingDetails: async (...args: unknown[]) => {
+      saves.push(args);
+      Object.assign(live, { revision: live.revision + 1, attempts: live.attempts.map(attempt => ({ ...attempt, proofPola: 'private/pattern.png' })) });
+    },
+  });
+  choose(categoryControl(render()), 'KANCING');
+  change(render(), 'Nama baris 1', 'Pearl');
+  changeWork(render(), '-date', { value: '25/12/2026' });
+
+  changeWork(render(), '-pola-file', { files: [file] });
+  await flush();
+  assert.match(text(render()), /Offline/);
+  assert.deepEqual(saves, []);
+  click(button(render(), 'Coba lagi'));
+  await flush();
+  assert.deepEqual(saves, [['private/pattern.png', 'Master A']]);
+
+  // The saved revision remounts the editor: the stored photo replaces the local one, the BOM entry survives.
+  render(); await flush();
+  assert.ok(elements(render()).some(node => node.type === 'img' && node.props.src === 'https://signed.test/pattern.png'));
+  assert.equal(field(render(), 'Nama baris 1').props.value, 'Pearl');
+  assert.equal(button(render(), 'Simpan revisi BOM').props.disabled, false);
+  assert.ok(elements(render()).some(node => String(node.props.id).endsWith('-date') && node.props.value === '25/12/2026'));
+
+  // Any other revision starts from the stored BOM again.
+  Object.assign(live, { revision: live.revision + 1 });
+  assert.equal(field(render(), 'Nama baris 1').props.value, '');
+});
+
+test('Proof Pola closes again once the BOM is confirmed', () => {
+  const done = confirmSamplingBom(saved, { expectedRevision: saved.revision, attemptId: 'attempt', bomRevision: 1, role: 'owner', audit });
+  for (const [request, open] of [[approved, true], [done, false]] as const) {
+    const inputs = elements(harness(request, { viewStage: request.stage })()).filter(node => node.props.type === 'file' && String(node.props.id).includes('-pola-'));
+    assert.ok(inputs.length > 0);
+    assert.ok(inputs.every(node => Boolean(node.props.disabled) !== open));
+  }
 });
 
 test('read-only Waiting resolves saved proof without printing a private path or enabling uploads', async () => {

@@ -11,6 +11,8 @@ DECLARE
 BEGIN
   IF current_database() <> 'konveksi_local' THEN RAISE EXCEPTION 'LOCAL_ONLY'; END IF;
   PERFORM set_config('request.jwt.claims',json_build_object('sub',actor,'role','authenticated')::text,true);
+  -- Produk uji tidak ada di Register Product; penghitung P lama membuat kodenya tetap bisa terbit.
+  INSERT INTO public.production_code_counters(scope,brand,product_key,next_value) VALUES('P','Jojocara','TEST',2);
   INSERT INTO public.production_orders(id,brand,product_id,production_date,lifecycle_stage) VALUES(oid,'Jojocara','TEST',current_date,'PREPARE');
   INSERT INTO public.production_order_variations(id,production_order_id,color,size,planned_quantity) VALUES(gen_random_uuid(),oid,'Black','M',10);
   BEGIN

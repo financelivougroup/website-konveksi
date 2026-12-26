@@ -33,13 +33,12 @@ function Difference({ value, rupiah = false }: { value: number | null; rupiah?: 
   </span>;
 }
 
-function MonthLabel({ month, start }: { month: string; start?: string }) {
+/** Satu baris: "Okt 2026", atau "Okt 8–31" kalau mulai bekerja di tengah bulan itu. */
+function monthLabel(month: string, start?: string) {
   const [label, year] = formatMonthYearFromYm(month).split(' ');
-  if (!year) return <>{month}</>;
+  if (!year) return month;
   const day = start?.slice(0, 7) === month ? Number(start.slice(8)) : 0;
-  return <>{label.slice(0, 3)}<span className="block text-xs font-normal text-muted-foreground">
-    {day > 1 ? `${day}–${new Date(Number(year), Number(month.slice(5)), 0).getDate()}` : year}
-  </span></>;
+  return `${label.slice(0, 3)} ${day > 1 ? `${day}–${new Date(Number(year), Number(month.slice(5)), 0).getDate()}` : year}`;
 }
 
 export function StaffDebtCard({
@@ -94,9 +93,7 @@ export function StaffDebtCard({
         <TableHeader>
           <TableRow>
             <TableHead className={left}><span className="sr-only">Rincian</span></TableHead>
-            {months.map(m => <TableHead key={m.month} scope="col" className="h-12 min-w-20 text-center font-semibold sm:min-w-24">
-              <MonthLabel month={m.month} start={start} />
-            </TableHead>)}
+            {months.map(m => <TableHead key={m.month} scope="col" className="min-w-20 text-center font-semibold sm:min-w-24">{monthLabel(m.month, start)}</TableHead>)}
             <TableHead scope="col" className={cn(right, 'rounded-t-lg')}>Akumulasi</TableHead>
           </TableRow>
         </TableHeader>

@@ -63,6 +63,13 @@ test('manual design keeps its original code without a product number', () => {
   assert.equal(matchesDesign(draft, 'P001', '', ''), false);
 });
 
+test('a borrowed row names its owner brand; own rows and older responses go without it', () => {
+  assert.equal(productSchema.parse({ ...row, sharedFrom: 'Cassca' }).sharedFrom, 'Cassca');
+  assert.equal(productSchema.parse({ ...row, sharedFrom: null }).sharedFrom, null);
+  assert.equal('sharedFrom' in productSchema.parse(row), false);
+  assert.throws(() => productSchema.parse({ ...row, sharedFrom: 2 }));
+});
+
 test('validates sample codes and optional mixed attachments per file', () => {
   for (const code of ['AD_LVU-09', ' smpl_lvu-09 ', 'SMPL_CSC-120']) assert.ok(model.validCode(code));
   for (const code of ['', 'AD_LVU-00', 'SMPL_LVU-09_AT-1', 'LVU-09']) assert.ok(!model.validCode(code));

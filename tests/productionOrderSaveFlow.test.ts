@@ -26,7 +26,7 @@ function dialogHarness() {
   const sample = { id: 'sample', sampleCode: 'SMP-1', product: 'Shirt', clientId: '42', stage: 'COMPLETED', activeAttemptId: 'attempt', attempts: [{ id: 'attempt', stage: 'COMPLETED', decision: { value: 'APPROVED' }, bomRevisions: [{ revision: 1, confirmation: { recordedBy: 'owner' }, lines: [{ materialId: 'cotton', quantity: null, unit: 'm' }] }] }] };
   const context = vm.createContext({
     Error, designLinks: [], sampleMismatch, pdff: null, productIdFromClientCode, requiresPdff: (brand: string) => /^(Cassca|Livou)$/.test(brand), readOnly: false, pendingStart: null, detail: null, effectiveMode: 'create', orderId: null, actor: 'Inventory',
-    clientId: '42', samples: [sample], eligibleSample: () => true,
+    clientId: '42', samples: [sample], sampleBlocker: () => null,
     sampleOrderVariationIssue, productionSizes: () => ['M'],
     materialSourcingPayload: (rows: Array<{ providedBy?: string; qtyPerPiece?: string }>) => {
       if (!rows.length) return { rows: [], error: 'Tambahkan minimal satu material Request.' };
@@ -305,6 +305,39 @@ test('Create New Order re-checks sample identity at submit', async () => {
   // Nama boleh beda selama ada Product ID yang belum tersambung ke desain lain.
   await h.context.submit(h.values);
   assert.equal(h.calls.saves.length, 1);
+});
+
+test('a partner-brand sample is saved under the order brand with its real owner, only while the link exists', async () => {
+  const h = dialogHarness();
+  const lume = { code: 'PDFF_LVU-PNT-05_B-01_PRDN', brand: 'Livou', product: 'Lume Satin Pants' };
+  const values = { ...h.values, brand: 'Livou', clientProductionCode: lume.code, productId: 'LVU-PNT-05', product: 'Lume Satin Pants' };
+  Object.assign(h.context.samples[0], { clientId: '2', sampleCode: 'SMPL_CSC-04_AT-14', product: 'Satin Pants' });
+  h.context.clientId = '1';
+  h.context.pdff = lume;
+  h.context.sampleSelection = { clientId: '2', requestId: 'sample', attemptId: 'attempt', bomRevision: 1 };
+  await h.context.submit(values);
+  assert.equal(h.calls.saves.length, 0);
+  h.context.designLinks = [{ clientId: '1', client: 'Livou', productId: 'LVU-PNT-05', product: 'Lume Satin Pants', orders: 1, sampleCode: 'SMPL_CSC-04', sampleProduct: 'Satin Pants' }];
+  // Pemilik sample harus client di Sampling, bukan client order.
+  h.context.sampleSelection.clientId = '1';
+  await h.context.submit(values);
+  assert.equal(h.calls.saves.length, 0);
+  assert.match(h.calls.errors.at(-1)!, /sample Completed/);
+  h.context.sampleSelection.clientId = '2';
+  await h.context.submit(values);
+  const [payload] = JSON.parse(JSON.stringify(h.calls.saves));
+  assert.deepEqual([payload.brand, payload.product, payload.productId], ['Livou', 'Lume Satin Pants', 'LVU-PNT-05']);
+  assert.deepEqual(payload.sampleSelection, { clientId: '2', requestId: 'sample', attemptId: 'attempt', bomRevision: 1 });
+});
+
+test('a code that is still unknown never blocks a valid new order; the server issues the number', async () => {
+  const source = readFileSync('src/components/OrderEntry/OrderEntryDialog.tsx', 'utf8');
+  const schema = vm.runInNewContext(source.slice(source.indexOf('const variationSchema'), source.indexOf('type OrderFormValues')) + '\norderSchema',
+    { z, requiresPdff, hasDuplicateVariations }) as z.ZodType;
+  const h = dialogHarness();
+  assert.equal(schema.safeParse({ ...h.values, productionCode: '' }).success, true);
+  await h.context.submit({ ...h.values, productionCode: '' });
+  assert.equal((h.calls.saves[0] as { productionCode: string }).productionCode, '-');
 });
 
 test('new orders require manual sample selection and reject invalid plans; legacy edits retain their behavior', async () => {

@@ -11,6 +11,8 @@ begin
   select id into strict actor from public.profiles where role='owner' order by id limit 1;
   perform set_config('request.jwt.claim.sub',actor::text,true);
   perform set_config('request.jwt.claims',json_build_object('sub',actor,'role','authenticated')::text,true);
+  -- Produk uji tidak ada di Register Product; penghitung P lama membuat kodenya tetap bisa terbit.
+  insert into public.production_code_counters(scope,brand,product_key,next_value) values('P','Jojocara','QA-SIZE',2);
   insert into public.production_orders(id,product_id,brand,lifecycle_stage) values(oid,'QA-SIZE','Jojocara','REQUEST');
   insert into public.production_order_variations(id,production_order_id,color,size,planned_quantity)
     select gen_random_uuid(),oid,c,s,n from (values ('A','S',3),('A','M',5),('B','M',2),('A','L',4)) v(c,s,n);

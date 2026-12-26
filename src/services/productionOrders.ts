@@ -1266,21 +1266,28 @@ export async function saveOrderPrice(
 }
 
 /**
- * Ambil pratinjau kode produksi untuk client tertentu.
+ * Ambil pratinjau kode produksi untuk satu order.
+ *
+ * `brand` adalah client ORDER. `sampleCode` adalah sample yang dipilih, juga
+ * bila milik brand pasangan: nomor P dan B mengikuti produk di Register
+ * Product, dan produk itu dikenali dari desain sample-nya.
  *
  * Nomor di sini **tidak dipesan** — hanya untuk ditampilkan di form sebelum
  * disimpan. Kode yang berlaku adalah yang dikembalikan `save()`, karena
- * `next_production_code()` yang mengunci nomor saat penyimpanan. Karena itu
+ * `production_code_allocate()` yang mengunci nomor saat penyimpanan. Karena itu
  * nilai ini tidak pernah dipakai sebagai kunci, dan tidak masalah bila
  * bergeser satu angka saat ada user lain yang menyimpan bersamaan.
  *
- * Kembalian `null` berarti client belum terdaftar di Register Client atau RPC
- * gagal — pemanggil menampilkan placeholder, bukan error.
+ * Kembalian `null` berarti kodenya belum pasti: client belum terdaftar, RPC
+ * gagal, atau server masih menulis … untuk produk yang belum dikenali.
+ * Pemanggil menampilkan placeholder, bukan error.
  */
-export async function previewProductionCode(brand: string, productId?: string | null): Promise<string | null> {
-  const { data, error } = await supabase.rpc('production_code_preview', { p_brand: brand, p_product_id: productId ?? null });
+export async function previewProductionCode(brand: string, productId?: string | null, sampleCode?: string | null): Promise<string | null> {
+  const { data, error } = await supabase.rpc('production_code_preview', {
+    p_brand: brand, p_product_id: productId ?? null, p_sample_code: sampleCode ?? null,
+  });
   if (error) return null;
-  return typeof data === 'string' ? data : null;
+  return typeof data === 'string' && !data.includes('…') ? data : null;
 }
 
 /** Satu baris laporan order yang tidak bisa dibatalkan oleh pembatalan massal. */
