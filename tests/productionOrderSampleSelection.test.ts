@@ -10,7 +10,9 @@ import { designCode } from '../src/lib/samplingDesign.ts';
 
 /** `extra`: fungsi dialog tambahan yang dijalankan apa adanya, bukan tiruannya. */
 function harness(extra: string[] = []) {
-  const source = readFileSync(new URL('../src/components/OrderEntry/OrderEntryDialog.tsx', import.meta.url), 'utf8');
+  const source = readFileSync(new URL('../src/components/OrderEntry/OrderEntryDialog.tsx', import.meta.url), 'utf8')
+  + readFileSync(new URL('../src/lib/materialSourcingDraft.ts', import.meta.url), 'utf8').replace(/^export /gm, '')
+  + readFileSync(new URL('../src/components/OrderEntry/MaterialSourcingEditor.tsx', import.meta.url), 'utf8');
   const ast = ts.createSourceFile('dialog.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const methods: string[] = [];
   const names = ['defaultMaterialProvidedBy', 'newSourcingRow', 'positiveRate', 'sourcingRowsFromBom', 'mergeSourcingRowsWithBom', 'sampleBlocker', 'loadSamplePage', 'chooseSample', 'changeClientIdentity', 'choosePdff', 'applyGalleryProduct', ...extra];

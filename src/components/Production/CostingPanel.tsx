@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { fetchRestockPrices } from '@/services/costingRestock';
+import { useEffect, useRef, useState } from 'react';
 import { ListSkeleton } from '@/components/ListSkeleton';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -45,9 +46,10 @@ function materialBasicTotal(materials: service.MaterialSourcingRow[]): number {
  */
 export function CostingPanel({ orderId, onSaved, onSubmitted, onApprove, stage = 'COSTING', readOnly = false }: { readOnly?: boolean; orderId: string; onSaved?: () => void; onSubmitted?: () => void; onApprove?: () => Promise<void> | void; stage?: string }) {
   const { profile } = useAuth();
-  const canWrite = !readOnly && PRODUCTION_LIFECYCLE_WRITE_ROLES.includes(profile.role);
+  const canWrite = stage === 'COSTING' && !readOnly && PRODUCTION_LIFECYCLE_WRITE_ROLES.includes(profile.role);
   const canApprove = !readOnly && canApproveProductionCosting(stage, profile.role);
   const [loaded, setLoaded] = useState<{ orderId: string | null; error: string | null }>({ orderId: null, error: null });
+  const lookup = useRef<AbortController | null>(null);
   const [rows, setRows] = useState<ComponentRow[]>(EMPTY_ROWS);
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -60,6 +62,8 @@ export function CostingPanel({ orderId, onSaved, onSubmitted, onApprove, stage =
 
   useEffect(() => {
     let active = true;
+    const request = new AbortController();
+    lookup.current = request;
     void service.fetchById(orderId).then((result) => {
       if (!active) return;
       if (result.error || !result.data) {
@@ -77,9 +81,16 @@ export function CostingPanel({ orderId, onSaved, onSubmitted, onApprove, stage =
       setSavedAt(null);
       setSaveError(null);
       setLoaded({ orderId, error: null });
+      if (!canWrite || !initial.some(row => row.key !== 'material_basic' && row.value == null)) return;
+      void fetchRestockPrices(result.data, request.signal).then(values => {
+        if (!active || request.signal.aborted || !values) return;
+        // Editing replaces a row even when the user clears it again. Keep the saved baseline intact.
+        setRows(current => current.map((row, i) => row === initial[i] && row.value == null && values.has(row.key)
+          ? { ...row, value: values.get(row.key) ?? null } : row));
+      }).catch(() => { /* History is optional; the current order stays editable. */ });
     });
-    return () => { active = false; };
-  }, [orderId]);
+    return () => { active = false; request.abort(); };
+  }, [orderId, canWrite]);
 
   useEffect(() => {
     let active = true;
@@ -99,6 +110,7 @@ export function CostingPanel({ orderId, onSaved, onSubmitted, onApprove, stage =
     ? { ...row, value: materialBasic } : row);
 
   async function persistCosting(): Promise<boolean> {
+    lookup.current?.abort();
     setSaveError(null);
     const result = await service.saveOrderPrice(orderId, pricedRows.map(row => ({ key: row.key, value: row.value })));
     if (result.error) {
@@ -252,7 +264,7 @@ export function CostingPanel({ orderId, onSaved, onSubmitted, onApprove, stage =
     {savedAt && !saveError && <p role="status" className="text-[11px] text-muted-foreground">Costing tersimpan.</p>}
 
     {canWrite && <div className="flex items-center justify-end gap-2">
-      <Button type="button" variant="ghost" size="sm" className="h-8 text-xs" disabled={busy || !changed} onClick={() => {setRows(baseline);setSaveError(null);setSavedAt(null);}}>Atur ulang</Button>
+      <Button type="button" variant="ghost" size="sm" className="h-8 text-xs" disabled={busy || !changed} onClick={() => {lookup.current?.abort();setRows(baseline);setSaveError(null);setSavedAt(null);}}>Atur ulang</Button>
       {canApprove && <Button type="button" variant="secondary" size="sm" className="h-8 text-[12px]" disabled={busy} onClick={() => void approveCosting()}>
         ACC Costing
       </Button>}

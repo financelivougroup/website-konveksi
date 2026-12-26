@@ -105,7 +105,7 @@ export function PreparationPanel({ value, role, people, onSubmitCutting, submitt
   const [photoBusy, setPhotoBusy] = useState<orders.MarkerGelarPhotoKey | null>(null);
   const [error, setError] = useState('');
   const [remnantsPending, setRemnantsPending] = useState(true);
-  const [accessoryBusy, setAccessoryBusy] = useState(false);
+  const [accessoryBusy, setAccessoryBusy] = useState(true);
   const [dirty, setDirty] = useState(false);
   const [savedNote, setSavedNote] = useState(false);
   const [summaryVersion, setSummaryVersion] = useState(0);
@@ -149,7 +149,7 @@ export function PreparationPanel({ value, role, people, onSubmitCutting, submitt
     : loadError ? 'Gelar kain gagal dimuat. Muat ulang halaman.'
       : busy ? 'Menyimpan gelar…'
         : photoBusy ? 'Menyimpan foto…'
-          : accessoryBusy ? 'Menyimpan BOM aksesori…'
+          : accessoryBusy ? 'BOM Prepare belum siap atau belum disimpan.'
             : !planComplete ? 'Lengkapi Qty Planning setiap variasi.'
               : !savedGelar ? 'Simpan gelar kain terlebih dahulu.'
                 : dirty ? 'Simpan perubahan gelar kain terlebih dahulu.'
@@ -164,9 +164,6 @@ export function PreparationPanel({ value, role, people, onSubmitCutting, submitt
     setSavedNote(false);
   }
 
-  const totalPcs = value.plans.every(plan => plan.plannedQuantity != null)
-    ? value.plans.reduce((total, plan) => total + (plan.plannedQuantity ?? 0), 0)
-    : null;
   // Angka output hanya dari gelar yang SUDAH tersimpan, bukan dari draft.
   const savedTotals = gelarTotals((savedGelar?.rows ?? []).map(row => ({
     panjangPerGelar: row.panjangPerGelar,
@@ -303,7 +300,7 @@ export function PreparationPanel({ value, role, people, onSubmitCutting, submitt
 
     <MaterialClientSummaryCard orderId={orderId} refreshKey={summaryVersion} />
 
-    <AccessoryBomCard orderId={orderId} lines={value.snapshot?.lines ?? []} totalPcs={totalPcs} locked={locked} onBusyChange={setAccessoryBusy} plans={value.plans} />
+    <AccessoryBomCard orderId={orderId} locked={locked} onBusyChange={setAccessoryBusy} plans={value.plans} />
 
     {onSubmitCutting && !readOnly && ['owner', 'inventory'].includes(role) && <div className="flex flex-wrap items-center justify-end gap-3">
       {!canSubmit && !submitting && <span role="status" className="text-xs text-muted-foreground">

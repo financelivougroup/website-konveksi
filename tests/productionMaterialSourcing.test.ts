@@ -6,7 +6,9 @@ import ts from 'typescript';
 import { z } from 'zod';
 
 const source = readFileSync(new URL('../src/services/productionOrders.ts', import.meta.url), 'utf8');
-const dialogSource = readFileSync(new URL('../src/components/OrderEntry/OrderEntryDialog.tsx', import.meta.url), 'utf8');
+const dialogSource = readFileSync(new URL('../src/components/OrderEntry/OrderEntryDialog.tsx', import.meta.url), 'utf8')
+  + readFileSync(new URL('../src/lib/materialSourcingDraft.ts', import.meta.url), 'utf8').replace(/^export /gm, '')
+  + readFileSync(new URL('../src/components/OrderEntry/MaterialSourcingEditor.tsx', import.meta.url), 'utf8');
 
 const sourcing = {
   orderId: 'PO-1',
@@ -228,7 +230,7 @@ test('saved sourcing rows keep their provider, price and per-piece quantity', ()
 });
 
 test('the Request table exposes provide-by without prices or receipt', () => {
-  assert.match(dialogSource, /\{!isNewOrder && \(\s*<Section\s+title="Sumber material"/);
+  assert.match(dialogSource, /\{!isNewOrder && \(\s*<MaterialSourcingEditor\s+title="Sumber material"/);
   assert.match(dialogSource, />Penyedia</);
   assert.doesNotMatch(dialogSource, />Harga</);
   assert.doesNotMatch(dialogSource, />Qty diterima</);
