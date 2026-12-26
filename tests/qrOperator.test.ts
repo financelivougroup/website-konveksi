@@ -208,22 +208,20 @@ const stationSrc = readFileSync(
 test('station: pair failure reopens the tailor camera (same step, epoch/locked guards intact)', () => {
   // accept() still stops the camera first, but the pair catch now reopens
   // it for the same expected step instead of only setting the issue.
-  assert.match(stationSrc, /catch \(error\) \{[\s\S]*rejectedTailorToken\.current = token;[\s\S]*void startScan\(expected, true\);/);
+  assert.match(stationSrc, /catch \(error\) \{[\s\S]*rejectedToken\.current = token;[\s\S]*void startScan\(expected, true\);/);
   assert.match(stationSrc, /async function accept\(token: string, expected: 'product' \| 'tailor'\) \{/);
   assert.match(stationSrc, /if \(routedStep\.current !== expected \|\| locked\.current\) return;/);
   // The reopen only fires when the operation epoch is still current.
   assert.match(stationSrc, /catch \(error\) \{\s*\n\s*if \(operation\.current === epoch\) \{/);
   // startScan keeps its guards and stops the previous stream first (no
-  // double streams); the automatic reopen keeps the failure message via
-  // the currentIssue mirror instead of clearing it.
-  assert.match(stationSrc, /async function startScan\(expected: 'product' \| 'tailor', resumeAfterPairFailure = false\) \{/);
+  // double streams); only manual reopen clears the failure message.
+  assert.match(stationSrc, /async function startScan\(expected: 'product' \| 'tailor', resumeAfterFailure = false\) \{/);
   assert.match(stationSrc, /if \(locked\.current \|\| routedStep\.current !== expected\) return;/);
-  assert.match(stationSrc, /setIssue\(resumeAfterPairFailure \? currentIssue\.current : ''\);/);
   // The reopened loop ignores the just-rejected token while it is alone in
   // view, so it cannot instantly re-pair the same sticker; a manual reopen
   // clears the held token.
   assert.match(stationSrc, /if \(rejected && tokens\.length === 1 && tokens\[0\] === rejected\)/);
-  assert.match(stationSrc, /if \(!resumeAfterPairFailure\) rejectedTailorToken\.current = undefined;/);
+  assert.match(stationSrc, /if \(!resumeAfterFailure\) \{ rejectedToken\.current = undefined; reportIssue\(''\);/);
 });
 
 test('station: manual Bluetooth/paste QR panel removed; camera scan path intact', () => {
@@ -333,12 +331,10 @@ test('station: in-scan guidance gone, section shrink-0, empty frame tap starts s
 });
 
 test('station: successful paths unchanged (product success waits closed on tailor, pair success goes ready)', () => {
-  // Product success: straight to tailor, no camera auto-open added there.
-  assert.match(stationSrc, /if \(expected === 'product'\) \{ setProduct\(token\); go\('tailor'\); return; \}/);
-  // Pair success: unchanged route to ready.
-  assert.match(stationSrc, /if \(operation\.current === epoch\) \{ setPair\(result\); go\('ready'\); \}/);
-  // The auto-reopen lives only in the pair catch (product path never pairs).
-  assert.equal((stationSrc.match(/startScan\(expected, true\)/g) ?? []).length, 1);
+  const accept = stationSrc.slice(stationSrc.indexOf('async function accept('), stationSrc.indexOf('async function startScan('));
+  assert.match(accept, /if \(scanOnly\)/);
+  assert.match(accept, /await service\.checkProduct\(station, token\);[\s\S]*operation\.current !== epoch[\s\S]*status === 'ready'[\s\S]*setProduct\(token\); go\('tailor'\)/);
+  assert.match(accept, /if \(operation\.current === epoch\) \{ setPair\(result\); go\('ready'\); \}/);
 });
 
 // Browser-rehearsal pin (scripts/check-qr-operator-browser.mjs): the blocked
@@ -502,4 +498,27 @@ test('finalizes only after attestation and reconciles a lost response without re
   assert.deepEqual(await draft.finalize(), finalized);
   assert.deepEqual(calls.slice(0, 3), ['qr_operator_pair', 'qr_operator_reserve_video', 'upload']);
   assert.deepEqual(calls.slice(3), Array(Object.keys(wrong).length + 2).fill('qr_operator_finalize'));
+});
+
+test('product check uses only station and piece, requires a session and rejects unknown responses', async () => {
+  const calls: unknown[] = [];
+  let data: unknown;
+  let signedIn = true;
+  const service = createQrOperatorService({
+    enabled: true, actorId, workerOrigin: 'https://worker.example',
+    session: async () => signedIn ? { actorId, token: 'fixture-session' } : null,
+    rpc: async (name, args, token) => { calls.push([name, args, token]); return { data, error: null }; },
+    upload: async () => { throw new Error('unexpected upload'); },
+  });
+  for (data of [{ status: 'ready' }, { status: 'unavailable' }, { status: 'sewing_required' },
+    { status: 'already_recorded', picName: null, recordedAt: null },
+    { status: 'already_recorded', picName: 'TEST PIC', recordedAt: '2026-12-08T19:01:02.123456+00:00' }]) {
+    assert.deepEqual(await service.checkProduct('finishing', productToken), data);
+    assert.deepEqual(calls.pop(), ['qr_operator_product_check', { p_station: 'finishing', p_product_token: productToken }, 'fixture-session']);
+  }
+  data = { status: 'unexpected' };
+  await assert.rejects(service.checkProduct('sewing', productToken), /QR_INVALID_RESPONSE/);
+  signedIn = false;
+  await assert.rejects(service.checkProduct('sewing', productToken), /QR_SESSION_REQUIRED/);
+  assert.equal(calls.length, 1);
 });

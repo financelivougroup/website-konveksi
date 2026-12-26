@@ -12,6 +12,11 @@ const pairInput = z.strictObject({ station, productToken: uuid, tailorToken: uui
 // Optional + nullable so pair/finalize responses from a not-yet-migrated DB
 // (and joins that come back empty) still parse instead of failing strict.
 const displayText = z.string().nullable().optional();
+const productCheck = z.strictObject({
+  status: z.enum(['ready', 'already_recorded', 'sewing_required', 'unavailable']),
+  picName: displayText, recordedAt: z.iso.datetime({ offset: true }).nullish(),
+});
+export type QrProductCheck = z.infer<typeof productCheck>;
 const pairTarget = z.strictObject({ stage: station, orderId: nonblank, workOrderId: nonblank,
   variationId: uuid, serial: nonblank, tailorId: positiveId, tailorCode: nonblank, finishingPicId: picId,
   productName: displayText, productColor: displayText, productSize: displayText, tailorName: displayText });
@@ -31,7 +36,7 @@ export type QrVideoAttestation = z.infer<typeof attestation>;
 export type QrOperatorPic = { id: number; name: string };
 type PicStage = Exclude<QrOperatorStation, 'sewing'>;
 type Reservation = z.infer<typeof reservationSchema>;
-type RpcName = 'qr_operator_pair' | 'qr_operator_reserve_video' | 'qr_operator_finalize';
+type RpcName = 'qr_operator_product_check' | 'qr_operator_pair' | 'qr_operator_reserve_video' | 'qr_operator_finalize';
 
 type Dependencies = {
   enabled: boolean;
@@ -180,6 +185,12 @@ export function createQrOperatorService(deps: Dependencies) {
   }
   return {
     readScan: (payload: string, expected: QrLabelKind) => readOperatorScan(payload, expected, deps.customerOrigin),
+    async checkProduct(stage: QrOperatorStation, productToken: string) {
+      if (!station.safeParse(stage).success || !uuid.safeParse(productToken).success) throw new Error('QR_PRODUCT_INPUT');
+      return parseResponse(productCheck, await rpc('qr_operator_product_check', {
+        p_station: stage, p_product_token: productToken,
+      }));
+    },
     pair, prepare, async requireSession() { await sessionToken(); },
     async stagePics(station: PicStage) {
       const token = await sessionToken();

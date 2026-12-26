@@ -235,6 +235,9 @@ BEGIN
   THEN RAISE EXCEPTION 'Duplicate count, identity, legacy mapping or status mismatch'; END IF;
   RAISE NOTICE 'QR_FINALIZE_PASS direct legacy bypass matrix; append-only events; revocation protects projections; exact quantities, attribution and unchanged statuses';
 END $$;
+\if :{?history}
+\ir qr-history-video.rehearsal.sql
+\endif
 ROLLBACK;
 DO $$ BEGIN
   IF public.qr_operator_activation_ready() IS DISTINCT FROM false

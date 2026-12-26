@@ -165,6 +165,8 @@ Dependency/script versions follow `package.json` and `package-lock.json`; exact 
 
 ## Latest Progress
 
+- QR: hanya Selesai Jahit → Finishing. Cek per pcs sebelum scan penjahit; pertahankan PIC dan kamera setelah penolakan. Pada instalasi dengan bukti historis gunakan migrasi 20261226230000 (bukan 20261223024256) lalu 20261226231000. Riwayat Laporan: pemutaran privat butuh 20261226220000 dan deploy Worker GET /qr-evidence/video/ secara terpisah.
+
 - 2026-12-26 — QR `20261226170000_qr_owner_batch_activation.sql`: batch baru yang diterbitkan Owner saat Cutting diproses untuk aktivasi setelah Submit Cutting ke Progress, atau langsung jika diterbitkan saat Progress. Reprint tidak mengubah status aktivasi. Enrollment resmi mengunci input manual.
 
 - 2026-12-26 — Dialog label Cutting menampilkan hasil pemeriksaan batch otomatis. Bila ditolak, pratinjau dihapus dan cetak dinonaktifkan tanpa mengunci Submit Cutting. Fixture Chromium dengan RPC simulasi: menunggu Progress, aktivasi tertahan, muat ulang siap, dan perubahan saat cetak ulang. Bukan uji printer atau deployment.

@@ -72,7 +72,7 @@ async function readInput(request: Request): Promise<Record<string, unknown> | nu
   finally { reader.releaseLock(); }
 }
 
-function media(raw: unknown): Media | null {
+export function media(raw: unknown): Media | null {
   if (!plain(raw) || raw.state !== 'attested' || !uuid(raw.actorId) || !uuid(raw.reservationId)
     || (raw.contentType !== 'video/mp4' && raw.contentType !== 'video/webm')
     || raw.objectKey !== `qr-evidence-video/v1/${raw.reservationId}.${TYPES[raw.contentType]}`
@@ -131,13 +131,17 @@ async function video(cfg: Config, origin: string | null, input: Record<string, u
   if (Object.keys(input).length !== 2 || !uuid(input.productToken) || (input.stage !== 'sewing' && input.stage !== 'finishing')) return invalid(origin);
   const expected = media(await rpc(cfg, 'qr_customer_video_private', { p_product_token: input.productToken, p_stage: input.stage }));
   if (!expected) return unavailable(origin);
-  const object = await cfg.bucket.get(expected.objectKey, { onlyIf: { etagMatches: expected.etag } });
+  return streamVerifiedVideo(cfg.bucket, expected, origin);
+}
+
+export async function streamVerifiedVideo(bucket: R2Bucket, expected: Media, origin: string | null) {
+  const object = await bucket.get(expected.objectKey, { onlyIf: { etagMatches: expected.etag } });
   if (!object || !('body' in object)) return unavailable(origin);
   if (!matches(object, expected)) {
     void object.body.cancel().catch(() => undefined);
     return unavailable(origin);
   }
-  // Full bounded POST, not a reusable URL or an unauthenticated Range request.
+  // Full bounded response, not a reusable URL or an unauthenticated Range request.
   // The client uses fetch().blob() then a local object URL, revoking it on close.
   // FixedLengthStream lets Workers enforce and emit the attested Content-Length.
   const stream = new FixedLengthStream(expected.sizeBytes);

@@ -5,7 +5,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { openOperatorCamera, operatorRecorder, QR_MAX_RECORD_MS, qrFrameReader, releaseOperatorCamera } from '@/lib/qrOperatorMedia';
 import { cn } from '@/lib/utils';
-import type { QrOperatorPic, QrOperatorFinalizeReceipt, QrOperatorDraft, QrOperatorService,
+import type { QrProductCheck, QrOperatorPic, QrOperatorFinalizeReceipt, QrOperatorDraft, QrOperatorService,
   QrOperatorStation as Station, QrVerifiedPair } from '@/services/qrOperator';
 import type { QrCustomerPublishResult } from '@/services/qrCustomerPublish';
 import { productLabelBottomText, tailorLabelDisplayName } from '@/services/qrLabels';
@@ -26,6 +26,16 @@ function pcsHeading(serial: string): string {
   if (!match?.[1]) return 'Pcs tersimpan';
   const n = Number.parseInt(match[1], 10);
   return Number.isFinite(n) && n > 0 ? `Pcs #${n} tersimpan` : 'Pcs tersimpan';
+}
+
+function productIssue(result: QrProductCheck, station: Station) {
+  if (result.status === 'sewing_required') return 'Selesai Jahit belum tercatat untuk pcs ini. Rekam Selesai Jahit sebelum Finishing.';
+  if (result.status !== 'already_recorded') return 'QR produk tidak valid atau tidak tersedia untuk tahap ini. Scan produk lain.';
+  const pic = result.picName?.trim();
+  const date = result.recordedAt && new Date(result.recordedAt).toLocaleDateString('id-ID', {
+    day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta',
+  });
+  return `${stages[station]} sudah tercatat untuk pcs ini${pic ? ` oleh ${pic}` : ''}${date ? ` pada ${date}` : ''}. Scan produk berikutnya.`;
 }
 
 const issueText: Record<string, string> = {
@@ -90,20 +100,14 @@ export function QrOperatorStation({ service, scanOnly = false, canPublish = fals
   const draft = useRef<QrOperatorDraft | undefined>(undefined);
   const previewUrl = useRef<string | undefined>(undefined);
   const submitted = useRef(false);
-  // Tailor token rejected by the pair RPC most recently. The auto-reopened
-  // scan loop ignores this token frame-by-frame while it is still in view so
-  // it cannot instantly re-pair the same rejected sticker; a manual reopen
-  // (startScan) clears it, and the loop only ignores it while no other token
-  // is read.
-  const rejectedTailorToken = useRef<string | undefined>(undefined);
-  // Latest issue text, readable synchronously from the auto-reopen path so
-  // the pair-failure message survives the startScan reopen (startScan
-  // otherwise clears the issue on entry).
-  const currentIssue = useRef('');
+  // An automatic retry must not resubmit a sticker still in the frame.
+  const rejectedToken = useRef<string | undefined>(undefined);
+  const scanAlert = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { if (issue) scanAlert.current?.scrollIntoView({ block: 'nearest' }); }, [issue]);
   const routedStep = useRef<Step>('forms');
 
   function go(next: Step) { routedStep.current = next; setStep(next); }
-  function reportIssue(message: string) { currentIssue.current = message; setIssue(message); }
+  function reportIssue(message: string) { setIssue(message); }
   function endMedia() {
     mediaEpoch.current++;
     clearTimeout(scanLoop.current);
@@ -165,44 +169,42 @@ export function QrOperatorStation({ service, scanOnly = false, canPublish = fals
     if (routedStep.current !== expected || locked.current) return;
     stopScan();
     reportIssue('');
-    if (expected === 'product') { setProduct(token); go('tailor'); return; }
-    if (!product) return;
-    if (scanOnly) { setProduct(undefined); go('local-check'); return; }
+    if (scanOnly) {
+      if (expected === 'product') { setProduct(token); go('tailor'); }
+      else if (product) { setProduct(undefined); go('local-check'); }
+      return;
+    }
     locked.current = true; setBusy(true);
     const epoch = operation.current;
     try {
-      const result = await service.pair({ station, productToken: product, tailorToken: token, finishingPicId: station === 'sewing' ? null : picId });
-      if (operation.current === epoch) { setPair(result); go('ready'); }
+      if (expected === 'product') {
+        const result = await service.checkProduct(station, token);
+        if (operation.current !== epoch) return;
+        if (result.status === 'ready') { setProduct(token); go('tailor'); return; }
+        reportIssue(productIssue(result, station));
+      } else {
+        if (!product) return;
+        const result = await service.pair({ station, productToken: product, tailorToken: token, finishingPicId: station === 'sewing' ? null : picId });
+        if (operation.current === epoch) { setPair(result); go('ready'); }
+        return;
+      }
     } catch (error) {
       if (operation.current === epoch) {
-        // Pairing failed: keep the step on tailor and reopen the tailor
-        // camera right away so the operator can immediately retry, instead
-        // of leaving the camera closed with only a bottom-of-card alert.
-        // The rejected token is held aside so the reopened loop does not
-        // instantly re-submit the sticker still in view; the unlock for the
-        // reopen is done before startScan so its locked guard passes.
-        rejectedTailorToken.current = token;
-        locked.current = false; setBusy(false);
-        // Station-specific denial reason: a missing predecessor (record
-        // Selesai Jahit first for Finishing) or PIC == penjahit must be named
-        // here, where the operator is looking; sewing keeps the old text.
-        reportIssue(stationErrorText(error, 'Pasangan QR belum dapat diperiksa. Coba scan kembali.', station));
-        void startScan(expected, true);
+        if (expected === 'product') reportIssue(errorText(error, 'QR produk belum dapat diperiksa. Coba scan kembali.'));
+        else reportIssue(stationErrorText(error, 'Pasangan QR belum dapat diperiksa. Coba scan kembali.', station));
       }
     } finally {
       if (operation.current === epoch) { locked.current = false; setBusy(false); }
     }
+    if (operation.current !== epoch || routedStep.current !== expected) return;
+    rejectedToken.current = token;
+    void startScan(expected, true);
   }
 
-  async function startScan(expected: 'product' | 'tailor', resumeAfterPairFailure = false) {
+  async function startScan(expected: 'product' | 'tailor', resumeAfterFailure = false) {
     if (locked.current || routedStep.current !== expected) return;
     stopScan();
-    // A manual reopen (e.g. the Buka kamera scan button) always retries
-    // from scratch. The automatic reopen after a failed pair keeps the
-    // failure message visible next to the camera, and the tick loop below
-    // ignores the rejected token while it stays in view.
-    if (!resumeAfterPairFailure) rejectedTailorToken.current = undefined;
-    setIssue(resumeAfterPairFailure ? currentIssue.current : '');
+    if (!resumeAfterFailure) { rejectedToken.current = undefined; reportIssue(''); }
     setScanning(true);
     const epoch = mediaEpoch.current;
     try {
@@ -222,19 +224,14 @@ export function QrOperatorStation({ service, scanOnly = false, canPublish = fals
             const scans = await read(video.current);
             if (epoch !== mediaEpoch.current) return;
             const tokens = [...new Set(scans.map(raw => service.readScan(raw, expected)).filter(token => token !== null))];
-            // After a failed pair the reopened loop must not instantly
-            // re-submit the rejected sticker still in view: ignore that one
-            // token (only) while it is the only thing being read, so the
-            // operator sees the failure and can present another sticker.
-            // A manual reopen clears the held token (see startScan).
-            const rejected = expected === 'tailor' ? rejectedTailorToken.current : undefined;
+            const rejected = rejectedToken.current;
             if (rejected && tokens.length === 1 && tokens[0] === rejected) {
               scanLoop.current = setTimeout(() => void tick(), 175);
               return;
             }
             if (tokens.length === 1) { void accept(tokens[0], expected); return; }
             if (tokens.length > 1) reportIssue('Arahkan kamera ke satu QR saja.');
-            else if (scans.length) reportIssue(expected === 'product' ? 'Arahkan kamera ke QR produk.' : 'Arahkan kamera ke QR penjahit.');
+            else if (scans.length) reportIssue(expected === 'product' ? 'QR produk tidak valid. Scan QR produk lain.' : 'Arahkan kamera ke QR penjahit.');
           }
           scanLoop.current = setTimeout(() => void tick(), 175);
         } catch (error) { unavailable(error); }
@@ -444,7 +441,7 @@ export function QrOperatorStation({ service, scanOnly = false, canPublish = fals
         <SelectContent className="border-slate-300 bg-white text-slate-950">{pics.map(person => <SelectItem value={String(person.id)} key={person.id}>{person.name}</SelectItem>)}</SelectContent>
       </Select><Button variant="ghost" className={cn(white, primary)} disabled={picId === null} onClick={() => go('product')}>Lanjut ke scan produk</Button></div>}
       {isScan && <>
-        {issue && <p role="alert" className="rounded-lg border border-red-600 bg-white p-2.5 text-sm text-red-800">{issue}</p>}
+        {issue && <p role="alert" ref={scanAlert} className="rounded-lg border border-red-600 bg-white p-2.5 text-sm text-red-800">{issue}</p>}
         <div className={cn(frame, 'grid place-items-center', !scanning && 'cursor-pointer')} onClick={() => { if (!scanning && !busy) void startScan(step); }}>
           <video ref={video} autoPlay muted playsInline aria-label="Pratinjau kamera scan" className={cn('size-full object-contain', !scanning && 'hidden')} />
           {!scanning && <ScanLine aria-hidden="true" className="size-16 text-slate-600" />}
