@@ -9,6 +9,12 @@ const source = readFileSync(new URL('../src/pages/ProductionMonitoring.tsx', imp
 const column = source.slice(source.indexOf('// ===== KanbanColumn'), source.indexOf('// ===== Filter & Sort'));
 const script = ts.transpileModule(column, { compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ES2022 } }).outputText;
 
+test('production Kanban cover shows the product without a sample subtitle', () => {
+  const card = source.slice(source.indexOf('function BoardCardContent('), source.indexOf('function KanbanCard('));
+  assert.match(card, /<OrderCardCover product=\{group.product\}/);
+  assert.doesNotMatch(card, /otherName=|Sample:/);
+});
+
 function mountLane() {
   let page = 1;
   const render = runInNewContext(`${script}; KanbanColumn`, {

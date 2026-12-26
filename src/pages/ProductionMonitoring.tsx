@@ -180,7 +180,7 @@ const BOARD_DOTS: Record<ProductionLifecycleStage, string> = {
   PREPARE: 'bg-amber-500', CUTTING: 'bg-violet-500', PROGRESS: 'bg-blue-500', DELIVERY: 'bg-cyan-500', COMPLETED: 'bg-emerald-500',
 };
 
-function BoardCardContent({ group, draft, sample, sampleName, plans }: {
+function BoardCardContent({ group, draft, sample, plans }: {
   group: KanbanGroup; sample?: ProductionDesign; sampleName?: string | null; draft?: OrderEntryOverview;
   plans?: preparationSvc.ProductionPreparation['plans'];
 }) {
@@ -191,7 +191,7 @@ function BoardCardContent({ group, draft, sample, sampleName, plans }: {
   const historyValue = (value: number | null) => value === null ? '—' : value === 0 ? 'Pertama' : `Ke-${value}`;
   const CARD_TEXT = 'text-[12px] leading-[18px] text-foreground';
   return <>
-    <OrderCardCover product={group.product} otherName={sampleName && `Sample: ${sampleName}`} sizes={sizes} brand={group.brand}>
+    <OrderCardCover product={group.product} sizes={sizes} brand={group.brand}>
       <ProductionDesignImage sample={sample} alt={group.product} className="absolute inset-0 size-full object-cover">
         {group.photoUrl && <img key={group.photoUrl} src={group.photoUrl} alt={group.product} loading="lazy" className="absolute inset-0 size-full object-cover" onError={event => { event.currentTarget.hidden = true; }} />}
       </ProductionDesignImage>
