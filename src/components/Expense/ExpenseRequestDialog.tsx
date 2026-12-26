@@ -329,7 +329,7 @@ export function ExpenseRequestDialog({categories, vendors, staffNames, staffs, a
         <DialogFooter className="shrink-0 flex-row flex-wrap items-center gap-2 border-t bg-background px-5 py-3 sm:space-x-0">
           <span className="mr-auto text-[13px] tabular-nums">Grand Total <strong>{formatCurrency(total)}</strong></span>
           <Button type="button" size="sm" variant="outline" disabled={saving} onClick={onClose}>Batal</Button>
-          <Button type="submit" size="sm" variant={finance ? 'outline' : 'default'} disabled={saving || !!warning}>{saving ? 'Mengirim…' : finance ? 'Simpan' : request ? 'Ajukan ulang' : 'Ajukan'}</Button>
+          <Button type="submit" size="sm" variant={finance ? 'outline' : 'default'} disabled={saving || !!warning}>{saving ? 'Mengirim…' : finance || request?.stage === 'REVIEW' ? 'Simpan' : request ? 'Ajukan ulang' : 'Ajukan'}</Button>
           {finance && <Button type="submit" size="sm" value="post" disabled={saving || !!warning}>Simpan & validasi</Button>}
         </DialogFooter>
       </form>

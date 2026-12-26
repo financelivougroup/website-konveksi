@@ -304,7 +304,7 @@ function TargetJahitPageContent({ profile, access, planningAccess }: { profile: 
       includeMoney ? registerPenjahitSvc.fetchAll() : Promise.resolve({ data: [], error: null }),
       includeMoney ? fetchStaffSettlements() : Promise.resolve({ data: [], error: null }),
     ]);
-    setTargetError(t.error?.message ?? null);
+    setTargetError(t.error?.message ?? (sal.error ? 'Gaji untuk Target Jahit gagal dimuat.' : null));
     const rawTargets = t.data ?? [];
     // Staf non-tim hanya boleh membawa barisnya sendiri ke state halaman.
     // Tim (owner/finance/leader/supervisor) menerima seluruh baris dari RLS.
@@ -314,16 +314,8 @@ function TargetJahitPageContent({ profile, access, planningAccess }: { profile: 
     setLibur((l.data ?? []).map((r) => r.tanggal));
     setSewing(s.data ?? []);
     setDetails((d.data ?? []).filter((row) => allowedTargetIds.has(row.targetJahitId)));
-    // Gaji yang boleh dibaca pengguna ini (RLS yang menyaring) — dipakai sebagai
-    // nilai `Target Cost / Posisi`. Kegagalannya tidak boleh menjatuhkan tab.
-    // Tim leader/supervisor tidak mendapat hak gaji tambahan: hanya owner/finance.
-    //
-    // Resolusi nama kanonik berbasis `staff_id`: `vendor_name` expense kini
-    // berisi nama penerima dari Excel ("Arif Budiman", "Selvi Oktapiani")
-    // yang tidak selalu sama dengan register/target ("Arief Budiman",
-    // "Selvi Oktapiani"). Peta register `id → pic_penjahit` membuat gaji yang SUDAH
-    // diinput ketemu lagi; alias dikenal tetap jadi jaring pengaman bila
-    // register gagal dimuat.
+    // RPC gaji target mencakup pengajuan aktif tanpa menambah kas keluar.
+    // Nama penerima bisa berbeda ejaan; cocokkan staf lewat ID register.
     const canonicalByStaffId = new Map<number, string>(
       (reg.data ?? []).filter((r) => r.picPenjahit?.trim()).map((r) => [Number(r.id), r.picPenjahit] as const),
     );

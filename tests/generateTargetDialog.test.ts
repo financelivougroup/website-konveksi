@@ -16,7 +16,7 @@ type Answer = { data: unknown; error: { message: string } | null };
 const jawab = (data: unknown): Answer => ({ data, error: null });
 const tolak = (message: string): Answer => ({ data: null, error: { message } });
 
-function setup(role = 'owner') {
+function setup(role = 'owner', overrides: Record<string, unknown> = {}) {
   const server: { daftar: () => Answer; generate: () => Answer | Promise<Answer> } = {
     daftar: () => jawab([siap, bulanLain, tanpaGaji]),
     generate: () => jawab({ ...nol, created: 1 }),
@@ -45,6 +45,7 @@ function setup(role = 'owner') {
       '@/services/expenseEntries': { fetchSalaries: kosong },
       '@/services/sewingRecords': { fetchAll: kosong, fetchByPicPenjahit: kosong },
       ...Object.fromEntries(['daftarLibur', 'workOrders', 'targetJahitDetail', 'registerPenjahit'].map(name => [`@/services/${name}`, { fetchAll: kosong }])),
+      ...overrides,
     },
   });
   const { TargetJahitPage } = harness.load('@/pages/TargetJahitPage');
@@ -119,6 +120,73 @@ test('bulan target dan tanda gaji belum diinput mengikuti barisnya masing-masing
   assert.deepEqual(baris.map(row => row.qty), ['40', '1.250', '60']);
   assert.deepEqual([baris[2].productNote, baris[2].warna, baris[2].size], ['—', '—', '—']);
 });
+
+test('gaji NEW sudah menjadi target; saat diposting, biaya target tetap satu dan kas baru berubah', async () => {
+  const salary = { staff_id: 72, vendor_name: 'Alias Uji', entry_date: '2026-12-01', total_payment: 2_500_000 };
+  const ledger = [{ id: 1, entry_date: '2026-11-01', total_payment: 100_000 }];
+  const requests: string[] = [];
+  let generated = false;
+  const supabase = {
+    from(table: string) {
+      if (table === 'production_order_prices') return { select: () => jawab([]) };
+      assert.equal(table, 'expense_entries');
+      const query = { order: () => query, ...jawab(ledger) };
+      return { select: () => query };
+    },
+    rpc(name: string, args?: unknown) {
+      requests.push(name);
+      // Kontrak RPC: proyeksi yang sama sebelum dan sesudah posting, bukan dua sumber tambahan.
+      if (name === 'target_salary_rows') return jawab([salary]);
+      if (name === 'planning_target_list') return jawab(generated ? [] : [siap]);
+      assert.equal(name, 'kpi_generate_targets');
+      assert.deepEqual(args, { p_ids: [siap.id] });
+      generated = true;
+      return jawab({ ...nol, created: 1, processedFound: 1 });
+    },
+  };
+  const expense = expenseService(supabase);
+  const mountTarget = () => setup('owner', {
+    '@/lib/supabase': { supabase },
+    '@/services/expenseEntries': expense,
+    '@/services/registerPenjahit': { fetchAll: () => jawab([{ id: 72, picPenjahit: siap.namaPenjahit }]) },
+    '@/services/targetJahit': { fetchAll: () => jawab(generated ? [{
+      id: 31, nama: siap.namaPenjahit, posisi: 'Penjahit', bulan_tahun: 'Desember 2026', target_monthly: siap.qty,
+    }] : []) },
+  });
+  const { harness, page } = mountTarget();
+  const paid = async () => (await expense.fetchAll()).data!.reduce((sum, row) => sum + row.totalPayment, 0);
+  assert.equal(await paid(), 100_000);
+  terbuka(await page(), true);
+  centang(await harness.settle(), siap.id);
+  click(kirim(await harness.settle()));
+  const target = (tree: unknown) => {
+    const { data, columns } = satu(tree, 'DataTable')!.props as {
+      data: Record<string, number>[]; columns: { key: string; render: (row: unknown) => unknown }[];
+    };
+    assert.equal(data.length, 1);
+    assert.equal(data[0].targetCostPosisi, salary.total_payment);
+    assert.ok(data[0].targetDaily > 0);
+    assert.match(text(columns.find(c => c.key === 'targetCostPosisi')!.render(data[0])), /2[.,]500[.,]000/);
+  };
+  target(await harness.settle());
+  assert.equal(await paid(), 100_000);
+  assert.deepEqual(requests, ['target_salary_rows', 'planning_target_list', 'kpi_generate_targets', 'target_salary_rows']);
+  ledger.push({ ...salary, id: 2 });
+  assert.equal(await paid(), 2_600_000);
+  target(await mountTarget().page());
+});
+
+test('RPC gaji gagal tidak dianggap sebagai gaji belum diinput dan tidak membaca ledger sebagai cadangan', async () => {
+  const expense = expenseService({ rpc: () => tolak('gagal') });
+  const { page } = setup('finance', { '@/services/expenseEntries': expense });
+  assert.equal(satu(await page(), 'LoadError')?.props.error, 'Gaji untuk Target Jahit gagal dimuat.');
+});
+
+function expenseService(supabase: unknown) {
+  return createHarness({ stubs: {
+    '@/lib/supabase': { supabase }, '@/services/r2Storage': { attachmentUrlFor: () => null },
+  } }).load('@/services/expenseEntries') as typeof import('../src/services/expenseEntries.ts');
+}
 
 test('sesudah berhasil: hanya yang dicentang yang dikirim, dialog menutup, dan target dimuat ulang', async () => {
   const { layar, log } = await buka(server => { server.generate = () => jawab({ ...nol, created: 1, merged: 1, processedFound: 2 }); });

@@ -26,6 +26,8 @@ BEGIN
  PERFORM set_config('request.jwt.claim.sub',reviewer::text,true);
  PERFORM set_config('request.jwt.claims',json_build_object('sub',reviewer,'role','authenticated')::text,true);
  PERFORM public.expense_approval_return(req,0,'Perbaiki qty');
+ PERFORM set_config('request.jwt.claim.sub',outsider::text,true);
+ PERFORM set_config('request.jwt.claims',json_build_object('sub',outsider,'role','authenticated')::text,true);
  BEGIN
   PERFORM public.expense_approval_revise(req,1,'REVISION',payload,'Expense','Cash',NULL,NULL,false); RAISE EXCEPTION 'other submitter';
  EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'FORBIDDEN' THEN RAISE; END IF; END;
@@ -40,7 +42,11 @@ BEGIN
  PERFORM public.expense_approval_step_v2(3,req,'PAYMENT',NULL,f);
  PERFORM set_config('request.jwt.claim.sub',receiver::text,true);
  PERFORM set_config('request.jwt.claims',json_build_object('sub',receiver,'role','authenticated')::text,true);
- PERFORM public.expense_approval_step_v2(4,req,'RECEIVE',NULL,NULL);
+ -- RECEIVE now posts immediately. Model an existing FINANCE record separately.
+ RESET ROLE;
+ UPDATE public.expense_approvals SET stage='FINANCE',receive_proof=f,receive_date=current_date,
+   history=history||jsonb_build_array(jsonb_build_object('from','RECEIVE','to','FINANCE','actor',receiver,'at',now())) WHERE id=req;
+ SET LOCAL ROLE authenticated;
  PERFORM set_config('request.jwt.claim.sub',requester::text,true);
  PERFORM set_config('request.jwt.claims',json_build_object('sub',requester,'role','authenticated')::text,true);
  BEGIN
@@ -48,15 +54,20 @@ BEGIN
  EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'FORBIDDEN' THEN RAISE; END IF; END;
  PERFORM set_config('request.jwt.claim.sub',verifier::text,true);
  PERFORM set_config('request.jwt.claims',json_build_object('sub',verifier,'role','authenticated')::text,true);
- PERFORM public.expense_approval_revise(req,5,'FINANCE',payload,'Expense','Cash',NULL,NULL,false);
+ BEGIN
+  PERFORM public.expense_approval_revise(req,5,'FINANCE',payload,'Procurement','Transfer',NULL,NULL,true);
+  RAISE EXCEPTION 'paid amount changed';
+ EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'Nominal dan metode pembayaran yang sudah diproses tidak dapat diubah.' THEN RAISE; END IF; END;
+ payload:=payload||'{"quantity":3}'::jsonb;
+ PERFORM public.expense_approval_revise(req,5,'FINANCE',payload,'Procurement','Transfer',NULL,NULL,false);
  IF EXISTS(SELECT FROM public.expense_entries WHERE approval_id=req) THEN RAISE EXCEPTION 'early posting'; END IF;
- PERFORM public.expense_approval_revise(req,6,'FINANCE',payload||'{"quantity":4,"unit_price":100,"pic":"QA Finance","invoice_number":"INV-TEST"}'::jsonb,'Expense','Cash',f||'{"name":"invoice2.png"}'::jsonb,f||'{"name":"payment2.png"}'::jsonb,true);
- IF NOT (public.expense_approval_list() @> jsonb_build_array(jsonb_build_object('id',req,'stage','POSTED','revision',8,'invoiceName','invoice2.png','paymentName','payment2.png'))) THEN RAISE EXCEPTION 'missing posted'; END IF;
+ PERFORM public.expense_approval_revise(req,6,'FINANCE',payload||'{"pic":"QA Finance","invoice_number":"INV-TEST"}'::jsonb,'Procurement','Transfer',f||'{"name":"invoice2.png"}'::jsonb,NULL,true);
+ IF NOT (public.expense_approval_list() @> jsonb_build_array(jsonb_build_object('id',req,'stage','POSTED','revision',8,'invoiceName','invoice2.png','paymentName','proof.png'))) THEN RAISE EXCEPTION 'missing posted'; END IF;
  BEGIN
   PERFORM public.expense_approval_revise(req,6,'FINANCE',payload,'Expense','Cash',NULL,NULL,true); RAISE EXCEPTION 'duplicate post';
  EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'STALE_STAGE' THEN RAISE; END IF; END;
  RESET ROLE;
- IF NOT EXISTS(SELECT FROM public.expense_entries e JOIN public.expense_approvals a ON a.id=e.approval_id WHERE a.id=req AND e.total_payment=425 AND e.invoice_number='INV-TEST' AND e.pic='QA Finance' AND a.creator=requester AND a.history->6->'changed' ? 'quantity' AND a.history->6->'before'->>'quantity'='2' AND a.history->6->'after'->>'quantity'='4') THEN RAISE EXCEPTION 'wrong ledger or audit'; END IF;
+ IF NOT EXISTS(SELECT FROM public.expense_entries e JOIN public.expense_approvals a ON a.id=e.approval_id WHERE a.id=req AND e.total_payment=925 AND e.invoice_number='INV-TEST' AND e.pic='QA Finance' AND a.creator=requester AND a.history->6->'changed' ? 'pic' AND a.history->6->'before'->>'quantity'='3' AND a.history->6->'after'->>'quantity'='3') THEN RAISE EXCEPTION 'wrong ledger or audit'; END IF;
 END $test$;
 SELECT 'PASS' AS result;
 ROLLBACK;

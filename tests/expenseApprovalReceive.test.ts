@@ -232,6 +232,23 @@ test('finance tidak dapat mengisi penerimaan (read-only); tanggal tersimpan tamp
   assert.equal(hasReceiveSection(legacy), false, 'tanpa data tersimpan section 04 tidak muncul');
 });
 
+test('revisi langsung sebelum pembayaran memerlukan role dan akses edit', () => {
+  for (const [role, stage, allowed, canEdit = true, receiptOnly = false, paymentName = null] of [
+    ['owner', 'REVIEW', true], ['finance', 'REVIEW', true], ['owner', 'PAYMENT', true],
+    ['finance', 'REVISION', true], ['finance', 'PAYMENT', false, true, false, 'paid.jpg'],
+    ['owner', 'REVIEW', false, false], ['finance', 'REVIEW', false, true, true],
+    ['inventory', 'REVIEW', false], ['staff', 'REVIEW', false], ['supervisor', 'REVIEW', false],
+    ['owner', 'RECEIVE', false], ['finance', 'POSTED', false], ['owner', 'REJECTED', false],
+  ] as const) {
+    const h = detailHarness();
+    const tree = h.render({ row: { ...row, stage, receiptOnly, creatorId: 'other', paymentName,
+      receiveName: null, receiveDate: null, expenseId: null }, form: {},
+      profile: { id: role, role, displayName: 'Admin' }, canEdit, onClose() {}, onSaved() {} });
+    assert.equal(nodes(tree).some(node => node.type === 'Button' && text(node).trim() === 'Edit'), allowed, `${role} ${stage}`);
+    h.unmount();
+  }
+});
+
 test('inventory melihat semua informasi tetapi tidak dapat mengedit pengajuan', () => {
   const h = detailHarness();
   const own = { ...row, stage: 'REVISION', creatorId: 'inv', receiptOnly: false };
