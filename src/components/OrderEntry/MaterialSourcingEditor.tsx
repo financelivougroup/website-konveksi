@@ -100,7 +100,7 @@ export function MaterialSourcingEditor({ title, sourcingRows, setSourcingRows, s
                   return (
                     <TableRow key={row.key}>
                       <TableCell>
-                        {sourcingEditable && row.manual ? (
+                        {sourcingEditable ? (
                           <Input
                             aria-label={`Material ${rowLabel}`}
                             value={row.materialId}
@@ -112,7 +112,7 @@ export function MaterialSourcingEditor({ title, sourcingRows, setSourcingRows, s
                         ) : (row.materialId || '—')}
                       </TableCell>
                       <TableCell className="text-[12px] text-slate-600">
-                        {sourcingEditable && row.manual ? (
+                        {sourcingEditable ? (
                           <Input
                             aria-label={`Kategori material ${rowLabel}`}
                             value={row.category}
@@ -162,7 +162,7 @@ export function MaterialSourcingEditor({ title, sourcingRows, setSourcingRows, s
                       <TableCell className="text-right tabular-nums">
                         <div className="flex items-center justify-end gap-1">
                           <span>{needed}</span>
-                          {sourcingEditable && row.manual ? (
+                          {sourcingEditable ? (
                             <Input aria-label={`Satuan BOM material ${rowLabel}`} placeholder="Unit"
                               className="max-w-14 px-1 text-xs md:text-xs" value={row.unit} disabled={sourcingBusy}
                               onChange={event => setSourcingRows(rows => updateSourcingRow(rows, row.key, { unit: event.target.value }))} />

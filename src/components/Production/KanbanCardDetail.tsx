@@ -97,7 +97,7 @@ interface Props {
 }
 
 export function KanbanCardDetail({
-  group, sample, sampleName,
+  group, sample,
   lifecycleStage = 'PROGRESS',
   newContent,
   costingContent,
@@ -315,7 +315,6 @@ export function KanbanCardDetail({
           <p className="truncate text-[13px] font-semibold leading-tight text-white">{group.product || EM_DASH}
             {group.brand && <span className="font-normal text-white/60"> · {group.brand}</span>}
           </p>
-          {sampleName && <p className="!mt-0.5 truncate text-[11px] leading-[14px] text-white/80" title={sampleName}>Sample: {sampleName}</p>}
           <dl className="grid grid-cols-[56px_minmax(0,1fr)] items-baseline gap-x-2 gap-y-1">
             <dt className="text-[11px] uppercase tracking-wide text-white/60">Konveksi</dt>
             <dd className="min-w-0 truncate text-[11px] font-medium text-white" title={group.productNote}>{group.productNote}</dd>
