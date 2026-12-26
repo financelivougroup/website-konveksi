@@ -163,7 +163,7 @@ test('server refusals are propagated unchanged and a minimal ack is accepted', a
 
 function dialogFns() {
   const ast = ts.createSourceFile('dialog.tsx', dialogSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  const names = ['newSourcingRow', 'positiveRate', 'sourcingRowsFromBom', 'sourcingRowsFromServer', 'rateForSize', 'materialSourcingPayload'];
+  const names = ['updateSourcingRow', 'newSourcingRow', 'positiveRate', 'sourcingRowsFromBom', 'sourcingRowsFromServer', 'rateForSize', 'materialSourcingPayload'];
   const declarations: string[] = [];
   function visit(node: ts.Node) {
     if (ts.isFunctionDeclaration(node) && node.name && names.includes(node.name.text)) declarations.push(node.getText(ast));
@@ -178,6 +178,18 @@ function dialogFns() {
   );
   return context;
 }
+
+test('replacing a saved production material preserves rates but not the old catalog price', () => {
+  const f = dialogFns();
+  const original = { key: 'x', manual: false, materialId: 'KAIN-A', unit: 'm', category: 'FABRIC', providedBy: 'KONVEKSI', qtyPerPiece: '1.4', unitPrice: '1000', shippedQty: '', shippedUnit: '' };
+  const rows = f.updateSourcingRow([original], 'x', { materialId: 'KAIN-B' });
+  const result = f.materialSourcingPayload(rows, [], new Map([['kain-b', 2500]]));
+  assert.equal(result.error, null);
+  assert.equal(result.rows[0].materialId, 'KAIN-B');
+  assert.equal(result.rows[0].unitPrice, 2500);
+  assert.equal(result.rows[0].qtyPerPiece, 1.4);
+  assert.equal(original.materialId, 'KAIN-A');
+});
 
 test('BOM lines preload names only with blank rate and supplier', () => {
   const fns = dialogFns();

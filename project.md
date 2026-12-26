@@ -165,6 +165,8 @@ Dependency/script versions follow `package.json` and `package-lock.json`; exact 
 
 ## Latest Progress
 
+- **2026-12-26 — Kanban dan Sumber material.** Kartu produksi tidak menampilkan nama sample. Baris bawaan dan tersimpan bisa diganti di editor produksi tanpa mengubah Sampling. Harga lama tidak ikut saat mengganti material.
+
 - **2026-12-26 — Costing restock dan BOM Prepare.** Harga kosong di Costing mengikuti produksi terdahulu untuk brand dan Product ID sama, tetap editable tanpa autosave; Material Basic dihitung dari order sekarang. Prepare memakai editor Request untuk kain dan aksesori, menyimpan revisi terpisah tanpa mengubah Request, Sampling atau harga ACC. Migrasi `20261226050254_production_prepare_bom.sql`; uji rollback `supabase/tests/production_prepare_bom.sql`.
 
 - **2026-12-26 — Rilis: kode produksi mengikuti Register Product, sample bersama Livou–Cassca.** Kode `PO/<client>/<YYMM>/P/B/G`: P = nomor produk di Register Product (urut tanggal approve sampling per client), B = produksi ke berapa untuk produk itu, G = produksi ke berapa untuk client itu (`20261225183000`). Pratinjau di Create New Order memakai aturan yang sama dan mengikuti sample yang dipilih. Livou dan Cassca boleh memakai satu sample; pemiliknya tetap satu, brand peminjam mendapat baris dan nomor P sendiri setelah disambungkan di Register Product → Nama Produksi (`20261226033000`, empat sambungan disetujui pengguna). Nama order Livou/Cassca memakai nama produksi Pancake (`20261225173500`). Proof Pola bisa diunggah sesudah approve sampai BOM dikonfirmasi (`20261225164243`).

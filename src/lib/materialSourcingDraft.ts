@@ -20,7 +20,7 @@ export interface SourcingDraftRow {
   /** Empty until the Request user explicitly chooses a supplier. */
   providedBy: MaterialProvidedBy | '';
   unitPrice: string;
-  /** Baris tambahan buatan user: materialId boleh diketik. */
+  /** Asal baris tambahan, bukan penentu izin edit. */
   manual: boolean;
 }
 
@@ -145,7 +145,12 @@ export function updateSourcingRow(
   key: string,
   patch: Partial<Omit<SourcingDraftRow, 'key'>>,
 ): SourcingDraftRow[] {
-  return rows.map(row => (row.key === key ? { ...row, ...patch } : row));
+  return rows.map(row => {
+    if (row.key !== key) return row;
+    const changed = patch.materialId !== undefined && patch.materialId.trim().toLowerCase() !== row.materialId.trim().toLowerCase();
+    // A replacement keeps production quantities, never the previous material's price.
+    return { ...row, ...patch, ...(changed ? { unitPrice: '' } : {}) };
+  });
 }
 
 export function removeSourcingRow(rows: readonly SourcingDraftRow[], key: string): SourcingDraftRow[] {
