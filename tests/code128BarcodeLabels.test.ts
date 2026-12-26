@@ -74,6 +74,16 @@ test('printed label renders QR only; internal KONVEKSI payload stays in the pars
   assert.doesNotMatch(printable, /client_production|batchCode|product_note/);
 });
 
+test('only product print sheets break between consecutive labels and leave paper size to the driver', () => {
+  const printable = readFileSync(new URL('../src/components/Production/QrPrintableLabel.tsx', import.meta.url), 'utf8');
+  const productPrint = printable.match(/sheet\.every\(item => item\.kind === 'product'\) && <style media="print">\{`([\s\S]*?)`\}<\/style>/)?.[1];
+  assert.ok(productPrint);
+  assert.match(productPrint, /\[data-qr-admin-print\] > div\s*\{\s*display: block;/);
+  assert.match(productPrint, /\[data-barcode-label\] \+ \[data-barcode-label\]\s*\{\s*break-before: page;/);
+  assert.doesNotMatch(productPrint, /\bsize:|break-after:/);
+  assert.match(printable, /className="grid grid-cols-3 gap-2"/);
+});
+
 test('user removals: helper texts gone, product small code gone, bottom typography', () => {
   const printable = readFileSync(new URL('../src/components/Production/QrPrintableLabel.tsx', import.meta.url), 'utf8');
   const cutting = readFileSync(new URL('../src/components/Production/QrCuttingAdmin.tsx', import.meta.url), 'utf8');

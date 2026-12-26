@@ -165,6 +165,8 @@ Dependency/script versions follow `package.json` and `package-lock.json`; exact 
 
 ## Latest Progress
 
+- **2026-12-26 — QR produk roll.** Cetak batch produk satu label per halaman mengikuti ukuran media dari driver. Label penjahit dan tampilan layar tetap. PDF Chromium 40×30 mm dan A4 masing-masing menghasilkan 351 halaman dengan 351 QR uji yang terbaca sesuai urutan. Printer fisik belum diuji.
+
 - **2026-12-26 — ACC Planning per produk.** Kelulusan mengikuti client dan Product ID lintas batch dan versi. Nama sampel tidak harus sama dengan nama produksi. ACC tunggal dan massal memakai `orderDesignKeys`; Sewing dan QR tetap memerlukan planning yang disetujui untuk PO, penjahit dan bulan terkait. Migrasi `20261226102500_tailor_product_qualification.sql`.
 
 - **2026-12-26 — Planning Jahit.** Tes approved pada desain impor dan desain Sampling berlaku timbal balik untuk client, Product ID dan versi yang sama. Dropdown, ACC, Sewing dan QR memakai kunci per PO; histori tetap asli. Migrasi `20261226081932_tailor_design_order_keys.sql`.
