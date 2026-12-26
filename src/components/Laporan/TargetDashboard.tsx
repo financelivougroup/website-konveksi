@@ -349,16 +349,21 @@ export function TargetDashboard({
           active={period}
           onChange={(next) => { setPeriod(next); setSelected(''); }}
         />
-        {person && (
-          <AppSelect
-            bare
-            value={person}
-            options={names.map((value) => ({ value, label: value }))}
-            onValueChange={setPerson}
-            triggerClassName="h-8 w-48 rounded-lg text-[12px] font-medium"
-          />
-        )}
-        <ReportDatePicker value={key} label={label} weekly={period === 'Weekly'} options={options} onChange={setSelected} />
+        {/* Tanggal selalu tepat di samping nama. Lebar nama pas untuk nama terpanjang (17 huruf);
+            yang lebih panjang dipotong elipsis. Di HP sempit ikon kalender yang mengalah. */}
+        <div className="flex min-w-0 max-w-full items-center gap-2">
+          {person && (
+            <AppSelect
+              bare
+              value={person}
+              options={names.map((value) => ({ value, label: value }))}
+              onValueChange={setPerson}
+              triggerClassName="h-8 w-[150px] rounded-lg text-[12px] font-medium [&>span]:block [&>span]:truncate"
+            />
+          )}
+          <ReportDatePicker value={key} label={label} weekly={period === 'Weekly'} options={options} onChange={setSelected}
+            className={person ? 'max-[383px]:[&>svg]:hidden' : undefined} />
+        </div>
         {!person && chosen && <div className="ml-auto">{actions}</div>}
       </div>
       <section className="space-y-3 rounded-2xl bg-[#f5f5f5] p-3 text-sm dark:bg-muted/40">

@@ -75,6 +75,47 @@ export async function computeDebtForStaffId(staffId: number, realisasiCost: numb
   return { totalTargetCost, ...debtAmounts(totalTargetCost, realisasiCost) }
 }
 
+/** Planning approved yang qty-nya belum (seluruhnya) masuk ke target jahit. */
+export interface PlanningTargetRow {
+  id: number
+  namaPenjahit: string
+  /** 'YYYY-MM' */
+  bulanTarget: string
+  productNote: string | null
+  product: string
+  warna: string | null
+  size: string | null
+  /** Sisa yang belum masuk target, bukan qty penuh planning-nya. */
+  qty: number
+  /** false = gaji penjahit di bulan itu belum diinput, jadi belum bisa digenerate. */
+  salary: boolean
+}
+
+function isPlanningTargetRow(value: unknown): value is PlanningTargetRow {
+  if (!value || typeof value !== 'object') return false
+  const row = value as Record<string, unknown>
+  const text = (key: string) => typeof row[key] === 'string'
+  const optional = (key: string) => row[key] === null || text(key)
+  return Number.isSafeInteger(row.id) && Number(row.id) > 0
+    && Number.isSafeInteger(row.qty) && Number(row.qty) > 0
+    && typeof row.salary === 'boolean'
+    && text('namaPenjahit') && text('product')
+    && text('bulanTarget') && /^\d{4}-(0[1-9]|1[0-2])$/.test(String(row.bulanTarget))
+    && optional('productNote') && optional('warna') && optional('size')
+}
+
+/** Isi dialog Generate Target. Server yang menentukan planning mana yang belum masuk target. */
+export async function fetchPlanningTargets(): Promise<{ data: PlanningTargetRow[]; error: Error | null }> {
+  try {
+    const { data, error } = await supabase.rpc('planning_target_list')
+    if (error) return { data: [], error: kpiError(error) }
+    if (!Array.isArray(data) || !data.every(isPlanningTargetRow)) throw new Error('Respons daftar planning tidak valid.')
+    return { data, error: null }
+  } catch (error) {
+    return { data: [], error: kpiError(error) }
+  }
+}
+
 export interface GenerateTargetsResult {
   created: number
   merged: number

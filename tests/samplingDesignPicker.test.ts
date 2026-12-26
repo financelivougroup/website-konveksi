@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import type { Design } from '../src/lib/designRegister.ts';
-import { filterDesignGroups, groupDesigns } from '../src/lib/samplingDesign.ts';
+import { createDesignPreview, filterDesignGroups, groupDesigns, registeredDesign } from '../src/lib/samplingDesign.ts';
 import type { SamplingRequest } from '../src/types/sampling.ts';
 
 const request = (id: string, sampleCode: string, product: string, clientId = '1') =>
   ({ id, sampleCode, product, clientId, attempts: [] }) as unknown as SamplingRequest;
-const design = (id: number, sampleCode: string, product: string, clientId = 1) =>
-  ({ id, sampleCode, product, clientId }) as unknown as Design;
+const design = (id: number, sampleCode: string, product: string, clientId = 1, sharedFrom: string | null = null) =>
+  ({ id, sampleCode, product, clientId, sharedFrom }) as unknown as Design;
 
 const requests = [
   request('a11', 'SMPL_LVU-01_AT-11', 'Pleats Pants'),
@@ -57,6 +57,19 @@ test('Register designs appear once, only when they have no attempt yet', () => {
 
 test("another client's samples never appear", () => {
   assert.deepEqual(groupDesigns([request('x', 'SMPL_CSC-01_AT-1', 'Peplum Top', '2')], [], '1'), []);
+});
+
+test('a borrowed Register row is never a design of that client nor a revision, but still supplies the photo', () => {
+  const borrowed = design(30, 'SMPL_CSC-04', 'Satin Pants', 1, 'Cassca');
+  const owner = design(11, 'SMPL_CSC-04', 'Satin Pants', 2);
+  const rows = [borrowed, owner];
+  assert.deepEqual(groupDesigns([], rows, '1'), []);
+  assert.deepEqual(groupDesigns([], rows, '2').map(group => group.registerId), ['11']);
+  // Nama yang sama di Livou tetap sample baru; di pemiliknya tetap revisi.
+  assert.deepEqual(createDesignPreview(rows, [], '1', 'Satin Pants'), { version: 1 });
+  assert.equal(createDesignPreview(rows, [], '2', 'satin  pants').register, owner);
+  assert.equal(registeredDesign(rows, { clientId: '1', sampleCode: 'SMPL_CSC-04_AT-11' }), borrowed);
+  assert.equal(registeredDesign(rows, { clientId: '2', sampleCode: 'SMPL_CSC-04_AT-11' }), owner);
 });
 
 test('search matches the product name or the workcode', () => {

@@ -76,7 +76,9 @@ test('only owner and inventory may edit registered products', () => {
 
 test('pending-code hint explains why the number cannot move, without inventing a date', () => {
   assert.match(KODE_TERTUNDA_HINT, /tidak bisa digeser/);
+  // Server punya dua alasan: LABEL_QR_TERBIT dan KODE_PRODUKSI_TERBIT.
   assert.match(KODE_TERTUNDA_HINT, /label\/QR/);
+  assert.match(KODE_TERTUNDA_HINT, /kode produksi/);
   assert.doesNotMatch(KODE_TERTUNDA_HINT, /\d{2}\/\d{2}\/\d{4}/);
 });
 

@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useCallback } from 'react';
 import { PageHeader } from '@/components/Layout/PageHeader';
 import { LoadError } from '@/components/LoadError';
 import { MonthField } from '@/components/MonthField';
-import { Plus, Search, Sparkles, Trash2 } from 'lucide-react';
+import { Plus, Search, Trash2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatMonthYearFromYm } from '@/lib/monthYear';
 import { T_SOFT_BADGE_TONE, T_CODE, TABLE_TEMPLATE_WRAPPER, TABLE_TEMPLATE_EDGE_PAD } from '@/lib/tableStyles';
@@ -22,7 +22,6 @@ import {
   type PlanningProduksiRow,
 } from '@/services/planningProduksi';
 import { fetchAll as fetchAllPenjahit, activePenjahitNames, type RegisterPenjahitRow } from '@/services/registerPenjahit';
-import { generateTargetsFromPlanning } from '@/services/staffDebt';
 import { AppSelect } from '@/components/AppSelect';
 import {
   sizeChoicesFor,
@@ -137,11 +136,6 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
   const [formError, setFormError] = useState<string | null>(null);
   // Prefill dari tombol "Buat planning" di Register Design.
   const [planSeed, setPlanSeed] = useState<{ tailor: string; designKey: string } | null>(null);
-
-  // Generate Target controls. Bulan target tidak lagi dipilih di toolbar: tiap
-  // baris planning membawa `bulanTarget`-nya sendiri, jadi generate mengikuti
-  // baris yang dicentang. Lihat `handleGenerate`.
-  const [generating, setGenerating] = useState(false);
 
   const refreshDesigns = useCallback(async (): Promise<TailorDesignBundle | null> => {
     setDesignsLoading(true);
@@ -403,54 +397,6 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
     notify.success(`${ids.length} planning menjadi ${status}.`);
   }, [canManage, selectedRows, items, setItems, designBundle, designsLoading]);
 
-  // Generate Target handler — hanya baris yang DICENTANG yang diproses.
-  //
-  // Bulan target diambil dari tiap baris planning (`bulanTarget`), bukan dari satu
-  // input bulan, jadi mencentang baris dari dua bulan sekaligus tetap benar.
-  // Kalau penjahit sudah punya target di bulan itu, JUMLAHNYA yang ditambah —
-  // baris target baru tidak dibuat (lihat `generateTargetsFromPlanning`).
-  const handleGenerate = useCallback(async () => {
-    if (!canManage) return;
-    const ids = [...selectedRows];
-    if (ids.length === 0) return;
-    setGenerating(true);
-    try {
-      const result = await generateTargetsFromPlanning(ids);
-      if (result.error) {
-        notify.error(result.error, 'Target gagal dibuat.');
-        return;
-      }
-      const selesai: string[] = [];
-      if (result.merged > 0) selesai.push(`${result.merged} target ditambah qty-nya`);
-      if (result.created > 0) selesai.push(`${result.created} target baru dibuat`);
-      const dilewati: string[] = [];
-      if (result.skippedNotApproved > 0) dilewati.push(`${result.skippedNotApproved} belum approved`);
-      if (result.skippedIncomplete > 0) dilewati.push(`${result.skippedIncomplete} data belum lengkap`);
-
-      if (selesai.length > 0) {
-        notify.success(`${selesai.join(', ')}.${dilewati.length > 0 ? ` Dilewati: ${dilewati.join(', ')}.` : ''}`);
-      } else if (result.missingSalary.length === 0) {
-        notify.error(result.skippedNotApproved > 0
-          ? `${result.skippedNotApproved} planning belum approved. Ubah statusnya dulu.`
-          : 'Tidak ada planning yang bisa digenerate dari pilihan ini.');
-      }
-      // Ditulis dengan NAMA dan BULANnya, dan ditahan lebih lama: user harus
-      // membacanya lalu mengisi gajinya dulu di Expense sebelum mencoba lagi.
-      if (result.missingSalary.length > 0) {
-        const nama = result.missingSalary.map((m) => `${m.nama} (${m.bulan})`).join(', ');
-        notify.error(`Gaji belum diinput: ${nama}. Isi di Expense (MANPOWER › SALARY), lalu generate lagi.`, undefined, 15000);
-      }
-      // Pilihan dikosongkan setelah berhasil, mengikuti pola `handleBulkStatus`.
-      // Karena generate MENAMBAH qty, centang yang tertinggal lalu terklik lagi
-      // akan menambah dua kali tanpa disadari.
-      if (selesai.length > 0) setSelectedRows(new Set());
-    } catch (e: unknown) {
-      notify.error(e, 'Target gagal dibuat.');
-    } finally {
-      setGenerating(false);
-    }
-  }, [canManage, selectedRows]);
-
   const PLAN_FIELDS: FieldOption[] = [
     { key: 'namaPenjahit', label: 'Nama Penjahit' },
     { key: 'productNote', label: 'Kode Produksi Konveksi' },
@@ -709,31 +655,16 @@ export function PlanningProduksiPage({ access = 'full' }: { access?: AccessLevel
         onValueChange={(value) => setActiveTab(value === 'design' ? 'design' : 'planning')}
         className="flex-1 flex flex-col min-h-0 min-w-0"
       >
-      <PageHeader title="Planning Produksi" className="px-3 pt-3">
-        {activeTab === 'planning' && canManage && (
-          <>
-            <Button
-              onClick={() => void handleGenerate()}
-              disabled={generating || selectedRows.size === 0}
-              size="sm"
-              className="disabled:opacity-100"
-              title={
-                selectedRows.size === 0
-                  ? 'Centang planning yang mau digenerate dulu'
-                  : `Generate ${selectedRows.size} planning terpilih`
-              }
-            >
-              <Sparkles />{generating ? 'Membuat target…' : `Generate Target${selectedRows.size > 0 ? ` (${selectedRows.size})` : ''}`}
-            </Button>
-            <Button onClick={openCreate} size="sm"><Plus />Add</Button>
-          </>
-        )}
-      </PageHeader>
-      <div className="shrink-0 px-3 pt-2">
+      <PageHeader title="Planning Produksi" className="px-3 pt-3" />
+      <div className="flex shrink-0 items-center justify-between gap-2 px-3 pt-2">
         <TabsList aria-label="Pilih tampilan Planning Produksi">
           <TabsTrigger value="planning">Planning Jahit</TabsTrigger>
           <TabsTrigger value="design">Register Design</TabsTrigger>
         </TabsList>
+        {/* Setinggi toggle di sebelahnya, juga di layar sentuh. */}
+        {activeTab === 'planning' && canManage && (
+          <Button onClick={openCreate} size="sm" className="pointer-coarse:h-10"><Plus />Add</Button>
+        )}
       </div>
 
       <TabsContent value="planning" className="flex-1 flex flex-col min-h-0 overflow-hidden mt-0 data-[state=inactive]:hidden">

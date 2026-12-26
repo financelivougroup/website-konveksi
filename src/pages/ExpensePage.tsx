@@ -232,7 +232,7 @@ export function ExpensePage({ access, initialApproval }: { access: AccessLevel; 
     { key: 'unitPrice', label: 'Harga/Item', align: 'right' as const, width: '110px', render: moneyCell('unitPrice') },
     { key: 'total', label: 'Total', align: 'right' as const, width: '120px', render: moneyCell('total') },
     { key: 'shippingAdmin', label: 'Ongkir + Admin', align: 'right' as const, width: '120px', render: moneyCell('shippingAdmin') },
-    { key: 'discountCashback', label: 'Discount/Cashback', align: 'right' as const, width: '130px', render: moneyCell('discountCashback') },
+    { key: 'discountCashback', label: 'Discount/Cashback', align: 'right' as const, width: '144px', render: moneyCell('discountCashback') },
     { key: 'totalPayment', label: 'Total Payment', align: 'right' as const, width: '130px', render: moneyCell('totalPayment') },
     {
       key: 'stageLabel', label: 'Tahap', width: '210px',

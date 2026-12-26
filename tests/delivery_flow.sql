@@ -5,6 +5,8 @@ BEGIN
  IF current_database()<>'konveksi_local' THEN RAISE EXCEPTION 'wrong target';END IF;
  SELECT id INTO STRICT u FROM public.profiles WHERE role='owner' LIMIT 1;
  SELECT count(*) INTO orig FROM public.invoices;
+ -- Produk uji tidak ada di Register Product; penghitung P lama membuat kodenya tetap bisa terbit.
+ INSERT INTO public.production_code_counters(scope,brand,product_key,next_value) VALUES('P','Livou',p,2),('P','Cassca',p,2);
  FOR i IN 1..3 LOOP
   v:=gen_random_uuid();
   INSERT INTO public.production_orders(id,brand,product_id,product,lifecycle_stage,status) VALUES(p||i,CASE WHEN i=3 THEN 'Cassca' ELSE 'Livou' END,p,'QA','PROGRESS','PULLED');

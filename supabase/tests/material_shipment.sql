@@ -11,6 +11,8 @@ begin
   select id into strict actor from public.profiles where role='owner' order by id limit 1;
   perform set_config('request.jwt.claim.sub',actor::text,true);
   perform set_config('request.jwt.claims',json_build_object('sub',actor,'role','authenticated')::text,true);
+  -- Produk uji tidak ada di Register Product; penghitung P lama membuat kodenya tetap bisa terbit.
+  insert into public.production_code_counters(scope,brand,product_key,next_value) values('P','Jojocara','QA-SHIP',2);
   insert into public.production_orders(id,product_id,brand,lifecycle_stage) values(oid,'QA-SHIP','Jojocara','REQUEST');
   set local role authenticated;
   for shipment in select value from jsonb_array_elements('[{"shippedQty":2.5,"shippedUnit":"roll"},{"shippedQty":0,"shippedUnit":"pax"},{}]') loop

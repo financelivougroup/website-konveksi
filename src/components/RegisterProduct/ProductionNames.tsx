@@ -10,10 +10,10 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Skeleton } from '@/components/ui/skeleton';
-import type { DesignLink } from '@/lib/designLinks';
+import { designChoices, type DesignLink } from '@/lib/designLinks';
 import type { Design } from '@/lib/designRegister';
 import { notify } from '@/lib/notify';
-import { groupDesigns, type SamplingDesignGroup } from '@/lib/samplingDesign';
+import type { SamplingDesignGroup } from '@/lib/samplingDesign';
 import { cn } from '@/lib/utils';
 import * as designLinkSvc from '@/services/designLinks';
 import * as samplingSvc from '@/services/sampling';
@@ -51,11 +51,7 @@ export function ProductionNames({ links, register, canWrite, onChanged, onClose 
     return () => { live = false; };
   }, [attempt]);
 
-  const designs = useMemo(() => {
-    const byClient = new Map<string, SamplingDesignGroup[]>();
-    if (requests) for (const clientId of new Set(links.map(link => link.clientId))) byClient.set(clientId, groupDesigns(requests, register, clientId));
-    return byClient;
-  }, [links, register, requests]);
+  const designs = useMemo(() => designChoices(links, requests ?? [], register), [links, register, requests]);
 
   const open = links.filter(link => !link.sampleCode).length;
   const term = query.trim().toLowerCase();

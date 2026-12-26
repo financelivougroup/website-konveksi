@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dashboard, weekDates, reportCsv, dailyCosts } from '../src/lib/targetDashboard.ts';
+import { dashboard, weekDates, reportCsv, dailyCosts, periodOptions } from '../src/lib/targetDashboard.ts';
 import { countWorkdays } from '../src/lib/targetCompute.ts';
 const targets = ['December 2025', 'Januari 2026'].map((bulan_tahun) => ({
   nama: 'A',
@@ -29,6 +29,12 @@ test('Sunday belongs to prior Monday, prorate across year including holidays, co
   assert.equal(data.points[4].target, 0);
   assert.ok(reportCsv(data).includes('2026-01-04'));
   assert.equal(data.people[0].actual, 6);
+});
+test('week labels write the year once, unless the week crosses New Year', () => {
+  const labels = periodOptions(targets, true).map(({ label }) => label);
+  assert.ok(labels.includes('22 Des – 28 Des 2025'));
+  assert.ok(labels.includes('29 Des 2025 – 4 Jan 2026'));
+  assert.ok(labels.includes('26 Jan – 1 Feb 2026'));
 });
 test('monthly and cumulative never sum prefixes, exclude people outside target scope', () => {
   const m = dashboard(targets, records, [], 'Monthly', '2026-01');

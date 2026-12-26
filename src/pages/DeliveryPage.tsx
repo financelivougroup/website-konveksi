@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { PageHeader } from '@/components/Layout/PageHeader';
-import { Plus, RefreshCw } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { LoadError } from '@/components/LoadError';
 import { TableSkeleton } from '@/components/Table/TableSkeleton';
@@ -62,12 +62,10 @@ function Workspace({ orderId, permissions }: { orderId?: string; permissions: Re
     setError('');
     setRevision(v => v + 1);
   }
-  const actions = <>
-    <Button variant="outline" size="icon" className="size-8" aria-label="Muat ulang Delivery" title="Muat ulang" disabled={!view && !error} onClick={() => reload()}><RefreshCw /></Button>
-    {permissions.write && <Button size="sm" disabled={!view?.available.length} onClick={() => setTask({ type: 'create' })}><Plus />Buat Surat Jalan</Button>}
-  </>;
   return <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 p-3">
-    {orderId ? <div className="flex items-center justify-end gap-2">{actions}</div> : <PageHeader title="Outbound · Delivery">{actions}</PageHeader>}
+    {!orderId && <PageHeader title="Outbound · Delivery" />}
+    {/* Surat jalan dibuat dari order-nya, di Production Order. */}
+    {orderId && permissions.write && <Button size="sm" className="self-end" disabled={!view?.available.length} onClick={() => setTask({ type: 'create' })}><Plus />Buat Surat Jalan</Button>}
     {error ? <LoadError error={error} onRetry={() => reload()} /> : !view || !snapshot ? <TableSkeleton columns={7} /> :
       <Tabs className="flex min-h-0 flex-1 flex-col" value={tab} onValueChange={next => setTab(next === 'tracking' ? 'tracking' : 'sj')}>
         {!orderId && <div className="shrink-0 overflow-x-auto">

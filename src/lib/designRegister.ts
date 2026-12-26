@@ -21,6 +21,8 @@ export const productSchema = z.object({
   mediaCount: z.number().int(),
   revision: z.number().int(),
   coverId: z.string().uuid().nullable(),
+  /** Nama brand pemilik bila desain ini pinjaman (sample bersama Livou dan Cassca). */
+  sharedFrom: z.string().nullish(),
 });
 export type Design = z.infer<typeof productSchema>;
 export const maxPhotos = 8;

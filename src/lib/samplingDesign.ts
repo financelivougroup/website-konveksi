@@ -18,7 +18,8 @@ export function registeredDesign(rows: Design[], request: Pick<SamplingRequest, 
 // A typed name may resolve a preview, but never selects another request's reviews.
 export function createDesignPreview(rows: Design[], requests: SamplingRequest[], clientId: string, product: string, selected?: Design | SamplingRequest) {
   const key = productKey(product);
-  const match = selected ?? rows.find(row => String(row.clientId) === clientId && productKey(row.product) === key)
+  // Desain pinjaman bukan milik client ini, jadi nama yang sama tetap sample baru, bukan revisi.
+  const match = selected ?? rows.find(row => !row.sharedFrom && String(row.clientId) === clientId && productKey(row.product) === key)
     ?? requests.find(row => row.clientId === clientId && productKey(row.product) === key);
   if (!key || !match) return { version: 1 };
   const code = designCode(match.sampleCode);
@@ -66,7 +67,7 @@ export function groupDesigns(requests: SamplingRequest[], register: Design[], cl
     groups.set(code, group);
   }
   for (const design of register) {
-    if (String(design.clientId) !== clientId) continue;
+    if (design.sharedFrom || String(design.clientId) !== clientId) continue;
     const code = designCode(design.sampleCode);
     if (groups.has(code)) continue;
     groups.set(code, { code, product: design.product.trim().replace(/\s+/g, ' '), registerId: String(design.id), attempts: [] });

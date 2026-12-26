@@ -83,11 +83,12 @@ export const NO_APPROVAL_LABEL = 'Belum ada sampling approved'
 /**
  * Penjelasan badge `kode_tertunda`. Flag ini datang dari server; UI hanya
  * menampilkannya. Artinya kode tidak bisa mengikuti urutan tanggal approve
- * karena produk lain di client yang sama sudah menerbitkan label/QR — nomor
+ * karena nomor produk di client yang sama sudah terbit: tercetak di label/QR
+ * (`LABEL_QR_TERBIT:`) atau di kode produksi (`KODE_PRODUKSI_TERBIT:`). Nomor
  * yang tampil adalah nomor final yang diberikan server, bukan tebakan UI.
  */
 export const KODE_TERTUNDA_HINT =
-  'Kode produk ini tidak bisa digeser ke urutan tanggal approve karena sudah ada produk lain di client ini yang label/QR-nya terbit. Nomor ini final dan dipakai apa adanya; alasan lengkap dikirim server pada kode_tertunda_alasan.'
+  'Kode produk ini tidak bisa digeser ke urutan tanggal approve karena nomor produk di client ini sudah terbit di label/QR atau di kode produksi. Nomor ini final dan dipakai apa adanya; alasan lengkap dikirim server pada kode_tertunda_alasan.'
 
 /** Field yang boleh diubah lewat Register Product; identitas tidak termasuk. */
 export type EditableProductField = 'kategori' | 'pic' | 'foto_url'

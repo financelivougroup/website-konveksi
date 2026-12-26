@@ -84,6 +84,8 @@ test('only the new report dashboard remains, with a shadcn calendar and period p
   assert.match(reportPage, /<TargetDashboard /);
   assert.doesNotMatch(reportPage + dashboard, /Detail bulanan|TargetRealisasiChart|CostRealisasiChart|Kembali ke dashboard/);
   assert.match(dashboard, /<ReportDatePicker value=\{key\}/);
+  // Nama dan tanggal satu baris yang tidak bisa patah, juga di HP.
+  assert.match(dashboard, /<div className="flex min-w-0 max-w-full items-center gap-2">\s*\{person && \(\s*<AppSelect[^>]*?[\s\S]*?\/>\s*\)\}\s*<ReportDatePicker /);
   assert.match(picker, /<Calendar mode="range" locale=\{id\} weekStartsOn=\{1\}/);
   assert.match(picker, /choose\(monday\(date\)\)/);
 });

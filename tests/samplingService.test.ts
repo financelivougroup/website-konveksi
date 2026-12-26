@@ -67,6 +67,11 @@ test('Waiting facts save exact readback and recover; null proof allowed, text is
   assert.equal(h.calls[0].name, 'sampling_waiting_details_save');
   const recovered = harness([ok(resultFor(saved)), ok(saved)]);
   assert.equal((await recovered.service.recoverOperation({ kind: 'saveWaitingDetails', input })).error, null);
+  // After approval the pattern photo can still be completed; the decision comes back untouched.
+  const proven = { ...approved, revision: 3, attempts: [{ ...approved.attempts[0], proofPola: 'private/pattern.png' }] };
+  const late = await harness([ok(resultFor(proven)), ok(proven)]).service.saveWaitingDetails({ ...input, proofPola: 'private/pattern.png', polaMaster: null });
+  assert.equal(late.error, null);
+  assert.equal(late.data?.latest.attempts[0].decision?.value, 'APPROVED');
   const bad = harness([]);
   assert.ok((await bad.service.saveWaitingDetails({ ...input, polaMaster: true } as never)).error);
   assert.equal(bad.calls.length, 0);

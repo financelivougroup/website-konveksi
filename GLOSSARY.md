@@ -31,7 +31,7 @@ Pengenal produk yang sudah digunakan dalam lingkup satu Client; berbeda dari nom
 _Avoid_: Kode Produksi Konveksi, nomor urut produk, nama produk.
 
 **Nomor Urut Produk**:
-Nomor otomatis Produk Terdaftar dalam lingkup satu Client, ditandai P pada Kode Produksi Konveksi dan tetap sama saat produk dipesan ulang.
+Nomor produk di Register Product dalam lingkup satu Client, urut tanggal approve sampling, ditandai P pada Kode Produksi Konveksi dan tetap sama saat produk dipesan ulang. Satu sample dapat dipakai Livou dan Cassca; masing-masing memakai nomor P miliknya sendiri.
 _Avoid_: Product ID, nomor sample, nomor BOM.
 
 **Batch Produksi Client** (juga disebut Batch Produksi pada kode Client):

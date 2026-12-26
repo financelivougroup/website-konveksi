@@ -4,10 +4,11 @@
 --        -f tests/marker-shared-remnants.rehearsal.sql
 BEGIN;
 
-INSERT INTO public.production_orders (id, product_note, product, brand, lifecycle_stage, status, production_date)
+-- created_by import: kode di bawah dipakai apa adanya, bukan diterbitkan lewat Register Product.
+INSERT INTO public.production_orders (id, product_note, product, brand, lifecycle_stage, status, production_date, created_by)
 VALUES
-  ('rpc_shared_a', 'PO/REH/2612/P001/B00/G9101', 'Rehearsal A', 'Cassca', 'RECEIVE', 'PULLED', current_date),
-  ('rpc_shared_b', 'PO/REH/2612/P001/B00/G9102', 'Rehearsal B', 'Cassca', 'PREPARE', 'PULLED', current_date);
+  ('rpc_shared_a', 'PO/REH/2612/P001/B00/G9101', 'Rehearsal A', 'Cassca', 'RECEIVE', 'PULLED', current_date, 'excel-migration:uji'),
+  ('rpc_shared_b', 'PO/REH/2612/P001/B00/G9102', 'Rehearsal B', 'Cassca', 'PREPARE', 'PULLED', current_date, 'excel-migration:uji');
 
 INSERT INTO public.production_order_variations
   (id, production_order_id, color, size, quantity, variation_id, sort_order, planned_quantity)

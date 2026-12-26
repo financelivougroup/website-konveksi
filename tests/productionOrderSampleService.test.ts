@@ -33,6 +33,23 @@ test('sample save uses exact reviewed order payload, preserving separate planned
   }, selection } } }]);
 });
 
+test('the code preview sends the chosen sample, and null for what is still unknown', async () => {
+  const code = 'PO/01-LVU/2612/P004/B02/G0021';
+  const h = harness([{ data: code, error: null }, { data: code, error: null }]);
+  assert.equal(await h.service.previewProductionCode('Livou', 'LVU-PNT-05', 'SMPL_CSC-04'), code);
+  assert.equal(await h.service.previewProductionCode('Jojocara'), code);
+  assert.deepEqual(plain(h.calls), [
+    { name: 'production_code_preview', args: { p_brand: 'Livou', p_product_id: 'LVU-PNT-05', p_sample_code: 'SMPL_CSC-04' } },
+    { name: 'production_code_preview', args: { p_brand: 'Jojocara', p_product_id: null, p_sample_code: null } },
+  ]);
+});
+
+test('a half-known code, an unknown client and a failed preview never reach the form', async () => {
+  for (const answer of [{ data: 'PO/03-JCR/2612/P…/B…/G0003', error: null }, { data: null, error: null }, { data: 'PO/03-JCR/2612/P001/B01/G0003', error: new Error('offline') }]) {
+    assert.equal(await harness([answer]).service.previewProductionCode('Jojocara', null, null), null);
+  }
+});
+
 test('omitted references keep both RPC signatures intact for a manual client', async () => {
   for (const sampleSelection of [selection, undefined]) {
     const h = harness([{ data: { id: 'PO-1', variations: [] }, error: null }]);

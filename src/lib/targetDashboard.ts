@@ -131,12 +131,16 @@ export function periodOptions(rows: Plan[], weekly: boolean) {
   const months = [...new Set(rows.map((row) => monthKey(row.bulan_tahun)).filter(Boolean))].sort().reverse();
   if (!weekly) return months.map((value) => ({ value, label: formatMonthYearFromYm(value) }));
   const weeks = new Set(months.flatMap(monthDates).map((day) => weekDates(day)[0]));
-  const format = (d: string) =>
-    utc(d).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
   return [...weeks]
     .sort()
     .reverse()
-    .map((value) => ({ value, label: `${format(value)} – ${format(weekDates(value)[6])}` }));
+    .map((value) => ({ value, label: weekLabel(value, weekDates(value)[6]) }));
+}
+/** Tahun ditulis sekali ("30 Nov – 6 Des 2026"), kecuali minggunya melewati pergantian tahun. */
+function weekLabel(first: string, last: string) {
+  const format = (day: string, year: boolean) =>
+    utc(day).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: year ? 'numeric' : undefined, timeZone: 'UTC' });
+  return `${format(first, first.slice(0, 4) !== last.slice(0, 4))} – ${format(last, true)}`;
 }
 const sum = (rows: { actual: number; target: number }[]) =>
   rows.reduce((s, r) => ({ target: s.target + r.target, actual: s.actual + r.actual }), {

@@ -12,6 +12,8 @@ import { cn } from '@/lib/utils';
 export interface OrderProductGalleryItem {
   id: string;
   name: string;
+  /** Nama di Sampling; ikut dicari walaupun kartunya memakai nama produksi. */
+  sampleName: string;
   brand: string;
   code: string;
   photo: string | null;
@@ -50,7 +52,7 @@ function filterOrderProducts(
   const needle = query.trim().toLowerCase();
   if (!needle) return items;
   return items.filter(item =>
-    [item.name, item.brand, item.code].some(value => (value ?? '').toLowerCase().includes(needle)),
+    [item.name, item.sampleName, item.brand, item.code].some(value => (value ?? '').toLowerCase().includes(needle)),
   );
 }
 

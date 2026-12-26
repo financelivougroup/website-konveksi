@@ -26,6 +26,15 @@ test('latest normalized PDFF wins; zero POS qty is valid and unknown dates come 
   assert.throws(() => availablePdff(null));
 });
 
+test('a PDFF name loses only the suffix that repeats its own Product ID', () => {
+  const name = (product: string, productId = gena.productId) => availablePdff([{ ...gena, product, productId }])[0].product;
+  assert.equal(name('Gena Pants | LVU-PNT-03'), 'Gena Pants');
+  assert.equal(name(' Sheen Pants  | CSC-PNT-05 ', 'CSC-PNT-05'), 'Sheen Pants');
+  for (const product of ['Gena Pants', 'Gena Pants | LVU-PNT-02', 'Gena Pants | LVU-PNT-03 | XL', 'Top | Skirt Set', 'Gena Pants LVU-PNT-03', 'LVU-PNT-03']) {
+    assert.equal(name(product), product);
+  }
+});
+
 test('search both brands by code, order, client, product or SKU without changing order', () => {
   for (const text of [' noir ', 'po-22', 'CSC-PNT', '02-csc', 'cassca', noir.code]) {
     assert.deepEqual(searchClientOrders([gena, noir], text), [noir]);

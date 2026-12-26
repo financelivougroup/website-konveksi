@@ -338,7 +338,7 @@ async function readMutationReceipt(name: string, payload: MutationInput, value: 
       }
       if (name === 'sampling_start_attempt' && (active.decision !== null || active.bomRevisions.length !== 0 || active.stage !== 'PROGRESS')) throw new SamplingContractError('Start receipt mismatch');
       if ('decision' in payload && (active.decision?.value !== payload.decision || !(payload.decision === 'REJECTED' ? ['COMPLETED', 'PROGRESS'].includes(active.stage) : active.stage === 'WAITING_CONFIRMATION') || !sameAudit(active.decision.audit, payload.audit))) throw new SamplingContractError('Decision receipt mismatch');
-      if (name === 'sampling_waiting_details_save' && 'proofPola' in payload && (active.proofPola !== payload.proofPola || active.polaMaster !== payload.polaMaster || active.stage !== 'WAITING_CONFIRMATION' || active.decision)) throw new SamplingContractError('Waiting details receipt mismatch');
+      if (name === 'sampling_waiting_details_save' && 'proofPola' in payload && (active.proofPola !== payload.proofPola || active.polaMaster !== payload.polaMaster || active.stage !== 'WAITING_CONFIRMATION' || active.decision?.value === 'REJECTED')) throw new SamplingContractError('Waiting details receipt mismatch');
       if ('mediaRefs' in payload) {
         if ('allowMissingEvidenceForTesting' in payload && payload.allowMissingEvidenceForTesting && payload.mediaRefs.length === 0 && (!active.evidenceWaivedForTesting || !active.evidenceWaivedBy || !active.evidenceWaivedAt)) throw new SamplingContractError('Testing waiver receipt mismatch');
         if (payload.completionDate !== undefined && active.completionDate !== payload.completionDate) throw new SamplingContractError('Completion date receipt mismatch');

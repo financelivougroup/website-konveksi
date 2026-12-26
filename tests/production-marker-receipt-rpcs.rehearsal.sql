@@ -4,11 +4,12 @@
 --        -f tests/production-marker-receipt-rpcs.rehearsal.sql
 BEGIN;
 
-INSERT INTO public.production_orders (id, product_note, product, brand, lifecycle_stage, status, production_date)
+-- created_by import: kode di bawah dipakai apa adanya, bukan diterbitkan lewat Register Product.
+INSERT INTO public.production_orders (id, product_note, product, brand, lifecycle_stage, status, production_date, created_by)
 VALUES
-  ('rpc_rehearsal_gelar',  'PO/REH/2612/P001/B00/G9001', 'Rehearsal gelar',  'Cassca', 'PREPARE', 'PULLED', current_date),
-  ('rpc_rehearsal_receipt','PO/REH/2612/P001/B00/G9002', 'Rehearsal receipt','Cassca', 'RECEIVE', 'PULLED', current_date),
-  ('rpc_rehearsal_locked', 'PO/REH/2612/P001/B00/G9003', 'Rehearsal locked', 'Cassca', 'CUTTING', 'PULLED', current_date);
+  ('rpc_rehearsal_gelar',  'PO/REH/2612/P001/B00/G9001', 'Rehearsal gelar',  'Cassca', 'PREPARE', 'PULLED', current_date, 'excel-migration:uji'),
+  ('rpc_rehearsal_receipt','PO/REH/2612/P001/B00/G9002', 'Rehearsal receipt','Cassca', 'RECEIVE', 'PULLED', current_date, 'excel-migration:uji'),
+  ('rpc_rehearsal_locked', 'PO/REH/2612/P001/B00/G9003', 'Rehearsal locked', 'Cassca', 'CUTTING', 'PULLED', current_date, 'excel-migration:uji');
 
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claims',

@@ -3,6 +3,8 @@ DO $test$
 DECLARE o text:='test-'||gen_random_uuid(); t text:=gen_random_uuid()::text; f text:=o||'/'||gen_random_uuid()||'.png'; b text:='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='; u uuid; v jsonb; j jsonb; a uuid:=gen_random_uuid();
 BEGIN
  SELECT id INTO STRICT u FROM public.profiles WHERE role='owner' LIMIT 1;
+ -- Produk uji tidak ada di Register Product; penghitung P lama membuat kodenya tetap bisa terbit.
+ INSERT INTO public.production_code_counters(scope,brand,product_key,next_value) VALUES('P','Livou',o,2);
  INSERT INTO public.production_orders(id,product_id,brand,product,lifecycle_stage,material_sourcing) VALUES(o,o,'Livou','QA','RECEIVE','[{"materialId":"QA","qtyPerPiece":1,"providedBy":"CLIENT","unit":"Meter","shippedUnit":"Roll","shippedQty":2}]');
  INSERT INTO public.receive_form_links(order_id,created_at,token_hash) VALUES(o,now(),encode(sha256(convert_to(t,'UTF8')),'hex'));
  SET LOCAL ROLE anon;

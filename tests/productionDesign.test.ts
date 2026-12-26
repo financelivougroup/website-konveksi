@@ -20,6 +20,13 @@ test('draft and pulled cards reconstruct the same Register identity from persist
   }
 });
 
+test('an order on a borrowed sample shows the owner photo, not the row of its own brand', () => {
+  const rows = [{ id: 30, clientId: 1, sampleCode: 'SMPL_CSC-28', sharedFrom: 'Cassca' }, ...designs] as Design[];
+  const sample = productionDesign({ sourceOrderId: 'po', workOrders: [] }, preparations)!;
+  assert.deepEqual(sample, { clientId: '2', sampleCode: 'SMPL_CSC-28_AT-1' });
+  assert.equal(registeredDesign(rows, sample)?.id, 23);
+});
+
 test('mixed-source and legacy orders retain their own photo, never infer a design by name', () => {
   for (const group of [{ workOrders: [] }, { sourceOrderId: 'other', workOrders: [] }, { workOrders: [{ sourceOrderId: 'po' }, { sourceOrderId: 'other' }] }]) {
     assert.equal(productionDesign(group, preparations), undefined);
