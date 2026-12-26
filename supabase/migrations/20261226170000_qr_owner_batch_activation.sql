@@ -90,6 +90,16 @@ begin
     anchor := step.old_sql;
     replacement := step.new_sql;
     if strpos(body,replacement)>0 then continue; end if;
+    -- The live function uses uppercase SQL keywords. Match the exact
+    -- original span; never lowercase the function body or its literals.
+    if step.fn=submit and strpos(body,anchor)=0 then
+      anchor := case anchor
+        when $sql$update work_orders set prod_status='PROGRESS' where source_order_id=p_order and prod_status='NEW';$sql$
+          then $sql$UPDATE work_orders SET prod_status='PROGRESS' WHERE source_order_id=p_order AND prod_status='NEW';$sql$
+        when $sql$update production_orders set lifecycle_stage='PROGRESS' where id=p_order;$sql$
+          then $sql$UPDATE production_orders SET lifecycle_stage='PROGRESS' WHERE id=p_order;$sql$
+        else anchor end;
+    end if;
     if array_length(string_to_array(body,anchor),1) is distinct from 2 then
       raise exception 'Unexpected RPC definition: %', step.fn;
     end if;
