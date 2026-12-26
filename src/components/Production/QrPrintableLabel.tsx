@@ -93,6 +93,11 @@ export function QrPrintButton({ children, prepare, disabled = false, onError }: 
     </Button>
     {sheet && createPortal(<div data-qr-admin-print>
       <style>{`[data-qr-admin-print] { display: none; } @media print { body:has(> [data-qr-admin-print]) > :not([data-qr-admin-print]) { display: none !important; } body:has(> [data-qr-admin-print]) { overflow: visible !important; padding: 0 !important; } [data-qr-admin-print] { display: block !important; } [data-qr-admin-print] svg[data-label-qr] { width: auto !important; max-width: none !important; height: 12mm !important; aspect-ratio: 1 / 1; } }`}</style>
+      {sheet.every(item => item.kind === 'product') && <style media="print">{`
+        @page { margin: 0; }
+        [data-qr-admin-print] > div { display: block; }
+        [data-qr-admin-print] [data-barcode-label] + [data-barcode-label] { break-before: page; }
+      `}</style>}
       <div className="grid grid-cols-3 gap-2" style={{ printColorAdjust: 'exact' }}>
         {sheet.map((item, index) => <LabelGraphic item={item} key={index} />)}
       </div>
