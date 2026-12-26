@@ -149,7 +149,7 @@ export function updateSourcingRow(
     if (row.key !== key) return row;
     const changed = patch.materialId !== undefined && patch.materialId.trim().toLowerCase() !== row.materialId.trim().toLowerCase();
     // A replacement keeps production quantities, never the previous material's price.
-    return { ...row, ...patch, ...(changed ? { unitPrice: '' } : {}) };
+    return { ...row, ...(changed ? { unitPrice: '' } : {}), ...patch };
   });
 }
 
