@@ -79,9 +79,14 @@ function qualification(
   id?: string | null,
 ) {
   const map = bundle.orderDesignKeys;
-  const keys = (id && map?.[id]) || map?.[code] || [design.key];
-  if (keys[0] !== design.key) return undefined;
-  return keys.find(candidate => approved.has(candidate) && approved.get(candidate) === design.version);
+  // RPC lama tanpa peta: hanya desain dan versi persis. Jika peta tersedia,
+  // referensi yang hilang bisa ambigu; jangan menebak dari nama atau desain.
+  if (!map) {
+    return approved.has(design.key) && approved.get(design.key) === design.version ? design.key : undefined;
+  }
+  const keys = (id && map[id]) || map[code];
+  if (keys?.[0] !== design.key) return undefined;
+  return keys.find(candidate => approved.has(candidate));
 }
 
 export interface PlanningOrder {
@@ -138,7 +143,7 @@ export function eligiblePoOptions(
   });
 }
 
-/** ACC tetap memeriksa nama produk PO, bukan nama pada snapshot tes. */
+/** Nama sampel bisa berbeda dari nama produksi. SQL memvalidasi produk draft terhadap PO. */
 export function isTailorEligible(
   bundle: TailorDesignGateBundle | null | undefined,
   tailor: string,
@@ -149,7 +154,7 @@ export function isTailorEligible(
   const wantedProduct = normalizeDesignName(product);
   if (!code || !wantedProduct || !bundle) return false;
   const approved = approvedKeys(bundle, tailor);
-  return bundle.designs.some(design => normalizeDesignName(design.product) === wantedProduct &&
+  return bundle.designs.some(design => (bundle.orderDesignKeys || normalizeDesignName(design.product) === wantedProduct) &&
     design.orders.some(order => normalizeDesignCode(order) === code &&
       qualification(bundle, approved, design, order.trim())));
 }

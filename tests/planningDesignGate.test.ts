@@ -152,38 +152,53 @@ test('legacy dan sample setara hanya sesuai kunci per PO, termasuk prefill, ACC 
     ...bundle,
     designs: [
       { key: legacy, version: 1, product: 'Gena Pants', orders: [older] },
-      { key: sample, version: 1, product: 'Gena Baru', orders: [latest, foreign] },
+      { key: sample, version: 1, product: 'Pleats Pants', orders: [latest, foreign] },
       { key: 'sample:gena:v2', product: 'Gena Pants', orders: ['V2'] },
     ],
     records: [{ ...record('1', 'Asni', legacy, 'Gena Pants', 'approved'), version: 1 }],
     orderDesignKeys: { [latest]: [sample, legacy], [foreign]: [sample], [older]: [legacy, sample] },
   };
   const options = eligiblePoOptions(data, 'Asni', () => client);
-  const active = { sourceOrderId: 'id10', productionCode: latest, product: 'Gena Baru', clientCode: client };
+  const active = { sourceOrderId: 'id10', productionCode: latest, product: 'Gena Pants', clientCode: client };
   assert.deepEqual(eligiblePoOptions(data, 'Asni', []), []);
-  assert.deepEqual(eligiblePoOptions(data, 'Asni', [active], legacy), [options[0]]);
+  assert.deepEqual(eligiblePoOptions(data, 'Asni', [active], legacy), [{ ...options[0], product: 'Gena Pants' }]);
   const activeOlder = { ...active, sourceOrderId: 'id9', productionCode: older, product: 'Gena Pants' };
   assert.deepEqual(eligiblePoOptions(data, 'Asni', [
     { ...activeOlder, createdAt: '2026-12-08' }, { ...active, createdAt: '2026-12-10' },
   ]).map(o => o.value), [latest, older]);
   const idOnly = { ...data, orderDesignKeys: { id10: [sample, legacy] } };
-  assert.deepEqual(eligiblePoOptions(idOnly, 'Asni', [active], legacy), [options[0]]);
-  const wrongVersion = { ...data, records: [{ ...data.records[0], version: 2 }] };
-  assert.deepEqual(eligiblePoOptions(wrongVersion, 'Asni', [active]), []);
-  assert.equal(isTailorEligible(wrongVersion, 'Asni', latest, 'Gena Baru'), false);
+  assert.deepEqual(eligiblePoOptions(idOnly, 'Asni', [active], legacy), [{ ...options[0], product: 'Gena Pants' }]);
+  const differentProduct = 'PO/01-LVU/2612/P004/B11/G0024';
+  const unrelated = { ...data, designs: [{ ...data.designs[1], orders: [differentProduct] }],
+    orderDesignKeys: { [differentProduct]: [sample] } };
+  assert.equal(isTailorEligible(unrelated, 'Asni', differentProduct, active.product), false);
+  assert.deepEqual(eligiblePoOptions(unrelated, 'Asni'), []);
+  const nextVersion = { ...data, designs: [{ ...data.designs[1], key: 'sample:gena:v2', version: 2 }],
+    orderDesignKeys: { [latest]: ['sample:gena:v2', legacy], [foreign]: ['sample:gena:v2'] } };
+  const draft = { namaPenjahit: 'Asni', productNote: latest, product: active.product, clientProductionCode: client,
+    warna: 'Black', size: 'M', qty: 20, bulanTarget: '2026-12', status: 'draft' };
+  for (const snapshot of [data, nextVersion]) {
+    assert.equal(isTailorEligible(snapshot, draft.namaPenjahit, latest, draft.product), true);
+    assert.deepEqual(unqualifiedApprovalRows(snapshot, [draft]), []);
+    assert.deepEqual(eligiblePoOptions(snapshot, 'Asni', [active], legacy).map(o => o.product), [draft.product]);
+    assert.deepEqual(eligiblePoOptions(snapshot, 'Asni', [active]).map(o => o.value), [latest]);
+    assert.equal(isTailorEligible(snapshot, 'Asni', foreign, draft.product), false);
+    assert.equal(isTailorEligible(snapshot, 'Asni', latest, ''), false);
+  }
+  assert.equal(isTailorEligible(idOnly, 'Asni', latest, 'Pleats Pants'), false);
+  assert.equal(isTailorEligible({ ...data, orderDesignKeys: { [latest]: [sample] } }, 'Asni', latest, draft.product), false);
   assert.deepEqual(options.map(o => o.value), [latest, older]);
-  assert.equal(options[0].product, 'Gena Baru');
+  assert.equal(options[0].product, 'Pleats Pants');
   assert.equal(options[0].clientCode, client);
-  assert.equal(isTailorEligible(data, 'Asni', latest, 'Gena Baru'), true);
-  assert.equal(isTailorEligible(data, 'Asni', latest, 'Gena Pants'), false);
-  assert.equal(isTailorEligible(data, 'Asni', foreign, 'Gena Baru'), false);
+  assert.equal(isTailorEligible(data, 'Asni', latest, 'Pleats Pants'), true);
+  assert.equal(isTailorEligible(data, 'Asni', foreign, 'Pleats Pants'), false);
   assert.equal(isTailorEligible(data, 'Asni', 'V2', 'Gena Pants'), false);
-  assert.equal(isTailorEligible({ ...data, orderDesignKeys: undefined }, 'Asni', latest, 'Gena Baru'), false);
-  assert.equal(isTailorEligible({ ...data, tailors: [{ id: 4, name: 'Asni' }] }, 'Asni', latest, 'Gena Baru'), false);
-  assert.equal(isTailorEligible({ ...data, tailors: [...data.tailors, { id: 4, name: 'Asni' }] }, 'Asni', latest, 'Gena Baru'), false);
-  const rows = [latest, foreign].map(productNote => ({ productNote, product: 'Gena Baru', namaPenjahit: 'Asni' }));
+  assert.equal(isTailorEligible({ ...data, orderDesignKeys: undefined }, 'Asni', latest, 'Pleats Pants'), false);
+  assert.equal(isTailorEligible({ ...data, tailors: [{ id: 4, name: 'Asni' }] }, 'Asni', latest, 'Pleats Pants'), false);
+  assert.equal(isTailorEligible({ ...data, tailors: [...data.tailors, { id: 4, name: 'Asni' }] }, 'Asni', latest, 'Pleats Pants'), false);
+  const rows = [latest, foreign].map(productNote => ({ productNote, product: 'Pleats Pants', namaPenjahit: 'Asni' }));
   assert.deepEqual(unqualifiedApprovalRows(data, rows), [rows[1]]);
-  const samplePass = { ...record('2', 'Asni', sample, 'Gena Baru', 'approved'), version: 1 };
+  const samplePass = { ...record('2', 'Asni', sample, 'Pleats Pants', 'approved'), version: 1 };
   assert.equal(isTailorEligible({ ...data, records: [samplePass] }, 'Asni', older, 'Gena Pants'), true);
   const both = { ...data, records: [samplePass, ...data.records] };
   assert.deepEqual(eligiblePoOptions(both, 'Asni', () => client, legacy).map(o => o.value), [latest, older]);
