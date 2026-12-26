@@ -20,3 +20,15 @@ test('first issuance is not blocked by lifecycle stage (existing Completed order
   assert.match(admin, /const canIssue = true/);
   assert.match(admin, /issueBatch/);
 });
+
+test('preflight alert clears preview, disables print and retries by reading, never issuing', () => {
+  const report = admin.slice(admin.indexOf('function report'), admin.indexOf('async function load'));
+  assert.match(report, /setError\(qrBatchErrorMessage\(error\)\)/);
+  assert.match(report, /setBatch\(null\)/);
+  assert.match(report, /setVerified\(false\)/);
+  const alert = admin.slice(admin.indexOf('{error &&'), admin.indexOf('{!working && verified'));
+  assert.match(alert, /role="alert"/);
+  assert.match(alert, /disabled>Cetak semua label/);
+  assert.match(alert, /load\(false\)/);
+  assert.match(admin, /orderId && verified && batch &&[\s\S]*<QrPrintButton[\s\S]*await qrLabels.readBatch\(orderId\)/);
+});

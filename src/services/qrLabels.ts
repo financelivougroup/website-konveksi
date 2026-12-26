@@ -105,6 +105,19 @@ export function parseQrLabelPayload(payload: string, configuredOrigin?: unknown,
   return null;
 }
 
+export function qrBatchErrorMessage(error: unknown): string {
+  switch (error instanceof Error ? error.message : '') {
+    case 'QR_BATCH_PENDING_PROGRESS': return 'Label sudah terbit. Tutup dialog, Submit Cutting, lalu buka kembali label di tahap Cutting saat order masuk Progress.';
+    case 'QR_BATCH_APPROVAL_REQUIRED': return 'Batch belum mendapat persetujuan yang sesuai. Minta Owner memeriksa aktivasi batch.';
+    case 'QR_ACTIVATION_HELD': return 'Stasiun QR belum aktif. Hubungi admin sebelum mencetak.';
+    case 'QR_BATCH_NOT_ELIGIBLE': return 'Batch belum memenuhi syarat operasi QR. Periksa tahap order, data Cutting, dan aktivasi batch.';
+    case 'QR_BATCH_INTEGRITY_FAILED': return 'Data label tidak sesuai dengan batch. Minta admin memeriksa jumlah, variasi, dan nomor seri.';
+    case 'QR_CUTTING_CHANGED': return 'Actual Cutting berubah sejak label diterbitkan. Cetak dihentikan; periksa data Cutting. (QR_CUTTING_CHANGED)';
+    case 'QR_BATCH_CHANGED': return 'Batch berubah. Muat ulang dan periksa kembali label sebelum mencetak.';
+    default: return 'Kesiapan label QR belum dapat dipastikan. Muat ulang label atau hubungi admin.';
+  }
+}
+
 function invalid(): never { throw new Error('QR_INVALID_RESPONSE'); }
 function validated<T>(schema: z.ZodType<T>, data: unknown): T {
   const parsed = schema.safeParse(data);

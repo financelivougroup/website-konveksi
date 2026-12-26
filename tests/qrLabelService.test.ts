@@ -146,6 +146,32 @@ test('read-only empty state cannot issue; stale, malformed or partial batches ne
   await assert.rejects(changed.readBatch('PO-X'), /QR_CUTTING_CHANGED/);
 });
 
+test('batch preflight blocks preview after issue or on later pages, preserving actionable errors', async () => {
+  const { qrBatchErrorMessage } = await import('../src/services/qrLabels.ts');
+  for (const [message, hint] of [
+    ['QR_BATCH_PENDING_PROGRESS', /Submit Cutting.*Progress/],
+    ['QR_BATCH_APPROVAL_REQUIRED', /persetujuan/],
+    ['QR_ACTIVATION_HELD', /Stasiun QR/],
+    ['QR_BATCH_NOT_ELIGIBLE', /syarat/],
+    ['QR_BATCH_INTEGRITY_FAILED', /data label/i],
+    ['QR_CUTTING_CHANGED', /Actual Cutting/],
+  ] as const) {
+    const service = createQrLabelService(true, async (name, args) => {
+      if (name === 'qr_product_labels_issue') return { data: batch, error: null };
+      if (args.p_after_serial_no === 0) return { data: page(0), error: null };
+      return { data: null, error: { message } };
+    });
+    for (const action of [service.issueBatch, service.readBatch]) {
+      await assert.rejects(action('PO-X'), (error: Error) => {
+        assert.equal(error.message, message);
+        assert.match(qrBatchErrorMessage(error), hint);
+        return true;
+      });
+    }
+  }
+  assert.doesNotMatch(qrBatchErrorMessage(new Error(token)), new RegExp(token));
+});
+
 test('employee RPC cannot edit code/date; saved avatar and issued token are verified by readback', async () => {
   const calls: unknown[] = [];
   const service = createQrLabelService(true, async (name, args) => {

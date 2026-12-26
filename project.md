@@ -165,6 +165,12 @@ Dependency/script versions follow `package.json` and `package-lock.json`; exact 
 
 ## Latest Progress
 
+- 2026-12-26 — QR `20261226170000_qr_owner_batch_activation.sql`: batch baru yang diterbitkan Owner saat Cutting diproses untuk aktivasi setelah Submit Cutting ke Progress, atau langsung jika diterbitkan saat Progress. Reprint tidak mengubah status aktivasi. Enrollment resmi mengunci input manual.
+
+- 2026-12-26 — Dialog label Cutting menampilkan hasil pemeriksaan batch otomatis. Bila ditolak, pratinjau dihapus dan cetak dinonaktifkan tanpa mengunci Submit Cutting. Fixture Chromium dengan RPC simulasi: menunggu Progress, aktivasi tertahan, muat ulang siap, dan perubahan saat cetak ulang. Bukan uji printer atau deployment.
+
+- 2026-12-26 — QR `20261226173000_qr_batch_preflight.sql`: verify the entire manifest on issue/retry and every print page; only the token-bearing getter requires activation and exact approval. DEV MCP rollback `supabase/tests/qr_batch_preflight.sql` passed after 163000 + 170000, including Cutting → Progress, legacy approval, mismatches and activation hold. Not deployed.
+
 - 2026-12-26 — QR batch approval: `20261226163000_qr_batch_approval_required.sql` rejects an otherwise eligible pair/reservation without matching batch approval before recording. No automatic approval or new grants. MCP `konveksi_local`: migration twice + `supabase/tests/qr_batch_approval_required.sql` passed, including privileged approval with enrollment trigger, stale timestamp refusal and reserve retry.
 
 - 2026-12-26 — Target Jahit uses active MANPOWER/SALARY requests from New for generation and target salary; one row per staff/month, posted ledger takes precedence. No expense posting from generation. `20261226113000_target_salary_approvals.sql` tested together with direct revisions in local rollback.
