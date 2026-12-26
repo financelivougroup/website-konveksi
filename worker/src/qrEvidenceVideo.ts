@@ -1,3 +1,4 @@
+import { media, streamVerifiedVideo } from './qrCustomer';
 import { UUID_PATTERN } from './cleanup';
 import type { Env } from './env';
 import { HttpError } from './errors';
@@ -32,7 +33,7 @@ function config(env: Env) {
   } catch { throw configError(); }
 }
 
-async function rpc(cfg: ReturnType<typeof config>, name: 'qr_evidence_video_authorize_upload' | 'qr_evidence_video_attest', args: object): Promise<unknown> {
+async function rpc(cfg: ReturnType<typeof config>, name: 'qr_history_video_private' | 'qr_evidence_video_authorize_upload' | 'qr_evidence_video_attest', args: object): Promise<unknown> {
   let response: Response;
   try {
     response = await fetch(`${cfg.base}/rest/v1/rpc/${name}`, {
@@ -127,6 +128,17 @@ async function storeOrRecover(bucket: R2Bucket, reserved: Reservation, bytes: Ui
     || hex(object.checksums.sha256) !== sha256 || !validEtag(object.etag)
     || (reserved.state === 'attested' && object.etag !== reserved.etag)) throw conflict();
   return { etag: object.etag, sha256 };
+}
+
+export async function readQrHistoryVideo(env: Env, viewerId: string, reservationId: string, origin: string | null) {
+  const denied = () => new HttpError(404, 'QR_HISTORY_UNAVAILABLE', 'Video tidak tersedia.');
+  if (!UUID_PATTERN.test(reservationId) || reservationId !== reservationId.toLowerCase()) throw denied();
+  const cfg = config(env);
+  const expected = media(await rpc(cfg, 'qr_history_video_private', {
+    p_viewer_id: viewerId, p_reservation_id: reservationId,
+  }));
+  if (!expected || expected.reservationId !== reservationId) throw denied();
+  return streamVerifiedVideo(cfg.bucket, expected, origin);
 }
 
 export async function uploadQrEvidenceVideo(request: Request, env: Env, actorId: string, reservationId: string) {

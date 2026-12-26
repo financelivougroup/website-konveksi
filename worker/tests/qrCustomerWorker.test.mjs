@@ -20,6 +20,8 @@ async function usingRuntime(run, enabled = true) {
   const unexpected = [];
   const mf = new Miniflare({ workers: [{
     dev: { outboundService: { type: 'fetcher', handler: async request => {
+      if (request.url === 'https://db.example/auth/v1/user' && request.method === 'GET'
+        && request.headers.get('authorization') === 'Bearer fixture-session') return Response.json({ id: tailorToken });
       const index = pending.findIndex(x => x.url === request.url && request.method === 'POST');
       if (index === -1) { unexpected.push(request.url); return new Response(null, { status: 500 }); }
       const [call] = pending.splice(index, 1);
@@ -32,6 +34,7 @@ async function usingRuntime(run, enabled = true) {
       name: 'qr-customer-test', compatibilityDate: '2025-01-01',
       manifest: { mainModule: 'index.js', modules: { 'index.js': { type: 'esm', contents: code } } },
       env: {
+        QR_EVIDENCE_VIDEO_ENABLED: { type: 'json', value: String(enabled) },
         QR_CUSTOMER_ENABLED: { type: 'json', value: String(enabled) },
         ALLOWED_ORIGINS: { type: 'json', value: app },
         SUPABASE_SERVICE_ROLE_KEY: { type: 'json', value: 'fixture-server-key' },
@@ -61,6 +64,32 @@ async function store(bucket, metadata = { actorId, reservationId }) {
   return { actorId, reservationId, objectKey, contentType: 'video/mp4', sizeBytes: bytes.length, state: 'attested',
     etag: object.etag, sha256: Buffer.from(digest).toString('hex'), expiresAt };
 }
+
+test('internal evidence uses verified session, projection RPC and exact attested R2 object', () => usingRuntime(async ({ mf, rpc, bucket }) => {
+  const url = `https://worker.example/qr-evidence/video/${reservationId}`;
+  const get = (headers = {}) => mf.dispatchFetch(url, { headers: { Origin: app, Authorization: 'Bearer fixture-session', ...headers } });
+  const authorize = response => rpc('qr_history_video_private', { p_viewer_id: tailorToken, p_reservation_id: reservationId }, response);
+  assert.equal((await get({ Authorization: '' })).status, 401);
+  assert.equal((await get({ Origin: 'https://other.example' })).status, 404);
+  assert.equal((await get({ Range: 'bytes=0-1' })).status, 404);
+  const stored = await store(bucket);
+  for (const response of [null, { ...stored, state: 'pending' }, { ...stored, expiresAt: '2000-01-01' },
+    { ...stored, actorId: productToken }, { ...stored, sha256: '0'.repeat(64) },
+    { ...stored, reservationId: productToken, objectKey: `qr-evidence-video/v1/${productToken}.mp4` }]) {
+    authorize(response);
+    assert.equal((await get()).status, 404);
+  }
+  authorize(stored);
+  const res = await get();
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('cache-control'), 'private, no-store');
+  assert.equal(res.headers.get('access-control-allow-origin'), app);
+  assert.equal(res.headers.get('content-type'), 'video/mp4');
+  assert.deepEqual(new Uint8Array(await res.arrayBuffer()), bytes);
+  await bucket.delete(objectKey);
+  authorize(stored);
+  assert.equal((await get()).status, 404);
+}));
 
 const videoArgs = { p_product_token: productToken, p_stage: 'sewing' };
 const lookupArgs = { p_product_token: productToken, p_tailor_token: tailorToken };

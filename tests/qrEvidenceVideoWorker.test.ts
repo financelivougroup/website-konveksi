@@ -64,7 +64,7 @@ test('missing QR private configuration fails closed after authentication; public
   assert.equal(disabled.status, 503);
   assert.equal(disabled.headers.get('cache-control'), 'no-store');
   assert.equal((await h.call(new Request(endpoint, { method: 'POST' }))).status, 401);
-  assert.equal((await h.call(new Request(endpoint))).status, 404);
+  assert.equal((await h.call(new Request(endpoint))).status, 401);
   for (const path of [
     `/media/qr-evidence-video/v1/${reservationId}.mp4`,
     `/media/%71r-evidence-video/v1/${reservationId}.mp4`,

@@ -1,5 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { ProductionDesignImage, type ProductionDesign } from '@/components/Production/ProductionDesignImage';
+import { QrHistoryVideo } from '@/components/Production/QrHistoryVideo';
+import { historyVideoId } from '@/services/qrHistoryVideo';
 import { OrderLifecycleResult } from '@/components/Production/OrderLifecycleResult';
 import { Image as ImageIcon, ImageOff } from 'lucide-react';
 import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from 'recharts';
@@ -235,6 +237,8 @@ export function KanbanCardDetail({
       {
         key: 'bukti', label: 'Bukti', width: '80px', align: 'center' as const,
         render: (row: Record<string, unknown>) => {
+          const videoId = historyVideoId(row);
+          if (videoId) return <QrHistoryVideo key={videoId} id={videoId} />;
           if (!row.bukti) return <span className="text-muted-foreground">{EM_DASH}</span>;
           const bukti = String(row.bukti);
           return (

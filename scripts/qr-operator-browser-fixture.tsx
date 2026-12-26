@@ -4,6 +4,8 @@ import qrcode from 'qrcode-generator';
 import '@/index.css';
 import { BrowserRouter, useNavigate } from 'react-router';
 import App from '@/App';
+import { QrOperatorStation } from '@/components/Production/QrOperatorStation';
+import { connectQrOperator } from '@/services/qrOperatorApp';
 import { qrLabelPayload } from '@/services/qrLabels';
 
 const productToken = '00000000-0000-4000-8000-000000000001';
@@ -19,6 +21,9 @@ type Station = keyof typeof stationData;
 const trackSets: MediaStreamTrack[][] = [];
 const concurrentCameras: number[] = [];
 const pairs: unknown[] = [];
+const checks: unknown[] = [];
+let releaseCheck: (() => void) | undefined;
+let presented = productToken;
 const reservations: unknown[] = [];
 const requests: { url: string; body: BodyInit | null | undefined }[] = [];
 const finalizations: unknown[] = [];
@@ -38,7 +43,17 @@ Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { async value() {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 320;
   const ctx = canvas.getContext('2d')!;
+  const kind = nextCamera;
+  let code: ReturnType<typeof qrcode> | undefined;
+  let lastToken = '';
   function paint(frame: number) {
+    const token = kind === 'tailor' ? tailorToken : presented;
+    if (kind !== 'video' && lastToken !== token) {
+      lastToken = token;
+      code = qrcode(0, 'L');
+      code.addData(qrLabelPayload(kind, token));
+      code.make();
+    }
     ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 320, 320);
     if (code) {
       ctx.fillStyle = '#000';
@@ -47,8 +62,6 @@ Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { async value() {
       }
     } else { ctx.fillStyle = '#173d55'; ctx.fillRect(40 + frame % 80, 40, 100, 100); }
   }
-  const code = nextCamera === 'video' ? undefined : qrcode(0, 'L');
-  if (code) { code.addData(qrLabelPayload(nextCamera === 'tailor' ? 'tailor' : 'product', nextCamera === 'tailor' ? tailorToken : productToken)); code.make(); }
   paint(0);
   const stream = canvas.captureStream(20);
   const tracks = stream.getTracks();
@@ -87,6 +100,18 @@ window.fetch = async (input, request) => {
       && !committed.has(entry.reservation) && (!prerequisite || committed.has(prerequisite));
   }
   switch (url.pathname) {
+    case '/rest/v1/rpc/qr_operator_product_check': {
+      checks.push(args);
+      if (args.p_product_token === actorId) return Response.json({ status: 'unavailable' });
+      if (args.p_product_token === sewingReservation) await new Promise<void>(resolve => { releaseCheck = resolve; });
+      if (args.p_product_token === finishingReservation || committed.has(entry.reservation)) {
+        return Response.json({ status: 'already_recorded', picName: 'TEST PIC', recordedAt: '2026-12-08T19:01:02+00:00' });
+      }
+      if (station === 'finishing' && !committed.has(sewingReservation) && args.p_product_token === productToken) {
+        return Response.json({ status: 'sewing_required' });
+      }
+      return Response.json({ status: 'ready' });
+    }
     case '/rest/v1/rpc/qr_operator_pair':
       pairs.push(args);
       if (!allowed()) return denied();
@@ -126,7 +151,9 @@ window.fetch = async (input, request) => {
 Object.assign(window, { fixture: {
   chooseCamera: (kind: typeof nextCamera) => { nextCamera = kind; }, denyCamera: () => { cameraDenied = true; }, allowCamera: () => { cameraDenied = false; },
   releaseFinalize: () => finishFirst?.(),
-  snapshots: () => ({ live: isLive(), concurrentCameras, pairs, reservations, finalizations,
+  present: (token: string) => { presented = token; },
+  releaseCheck: () => releaseCheck?.(),
+  snapshots: () => ({ checks, live: isLive(), concurrentCameras, pairs, reservations, finalizations,
     committed: [...committed.keys()], urls: requests.map(row => row.url),
     retrySameBlob: requests.length >= 2 && requests[0].body === requests[1].body, bytes: (requests[0]?.body as Blob | undefined)?.size }),
   backendCalls: () => backendCalls,
@@ -135,7 +162,11 @@ Object.assign(window, { fixture: {
 
 document.documentElement.classList.add('dark');
 export function Shell() {
-  Object.assign(window, { fixtureNavigate: useNavigate() });
+  const [session, restart] = React.useReducer(value => value + 1, 0);
+  Object.assign(window, { fixtureNavigate: useNavigate(), restart });
+  if (location.search.startsWith('?station-test')) {
+    return <QrOperatorStation key={session} service={connectQrOperator(actorId)} scanOnly={location.search.endsWith('local')} onUnresolvedChange={() => {}} />;
+  }
   return <App />;
 }
 createRoot(document.getElementById('root')!).render(<React.StrictMode><BrowserRouter><Shell /></BrowserRouter></React.StrictMode>);

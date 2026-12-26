@@ -12,7 +12,7 @@ import { errorBody, HttpError, json } from './errors';
 import { deleteObject, getObject, putObject } from './sign';
 import { uploadSampling } from './sampling';
 import { uploadSamplingRequestDesignPhoto } from './samplingRequestMedia';
-import { QR_VIDEO_UPLOAD_PREFIX, uploadQrEvidenceVideo } from './qrEvidenceVideo';
+import { QR_VIDEO_UPLOAD_PREFIX, readQrHistoryVideo, uploadQrEvidenceVideo } from './qrEvidenceVideo';
 import { handleQrCustomer, QR_CUSTOMER_PREFIX } from './qrCustomer';
 
 /**
@@ -32,7 +32,8 @@ export default {
       return handleQrCustomer(request, env, url, origin);
     }
     const qrVideoUpload = request.method === 'POST' && url.pathname.startsWith(QR_VIDEO_UPLOAD_PREFIX);
-    const qrHeaders: Record<string, string> = qrVideoUpload ? { 'Cache-Control': 'no-store' } : {};
+    const qrHistory = request.method === 'GET' && url.pathname.startsWith(QR_VIDEO_UPLOAD_PREFIX);
+    const qrHeaders: Record<string, string> = qrHistory ? { 'Cache-Control': 'private, no-store' } : qrVideoUpload ? { 'Cache-Control': 'no-store' } : {};
 
     // Preflight CORS.
     if (request.method === 'OPTIONS') {
@@ -42,6 +43,13 @@ export default {
     try {
       if (request.method === 'GET' && url.pathname === '/health') {
         return json({ ok: true }, 200, origin);
+      }
+      if (qrHistory) {
+        if (url.search || request.headers.has('range') || (request.headers.has('origin') && !origin)) {
+          throw new HttpError(404, 'QR_HISTORY_UNAVAILABLE', 'Video tidak tersedia.');
+        }
+        const { userId } = await requireUser(request, env);
+        return await readQrHistoryVideo(env, userId, url.pathname.slice(QR_VIDEO_UPLOAD_PREFIX.length), origin);
       }
       if (qrVideoUpload) {
         const { userId } = await requireUser(request, env);
@@ -69,7 +77,7 @@ export default {
       }
       // Detail hanya ke log Worker; balasan tetap generik supaya pesan internal
       // (mis. status R2) tidak bocor ke browser.
-      if (qrVideoUpload) console.error('qr_video_unhandled');
+      if (qrVideoUpload || qrHistory) console.error('qr_video_unhandled');
       else console.error('worker_unhandled', error instanceof Error ? error.message : String(error));
       return json(
         errorBody(new HttpError(500, 'INTERNAL', 'Terjadi kesalahan di server.')),
