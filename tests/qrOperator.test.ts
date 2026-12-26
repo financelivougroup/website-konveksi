@@ -275,6 +275,7 @@ test('station: pair denied names the missing predecessor per stage (finishing ne
   assert.match(stationSrc, /reportIssue\(stationErrorText\(error, 'Pasangan QR belum dapat diperiksa\. Coba scan kembali\.', station\)\);/);
   // The old generic entry is gone: it stays only as the sewing-stage text.
   assert.doesNotMatch(stationSrc, /^\s+QR_PAIR_DENIED:/m);
+  assert.match(stationSrc, /QR_BATCH_APPROVAL_REQUIRED: 'Batch QR .*petugas berwenang.*sebelum merekam/);
   assert.equal((stationSrc.match(/Pasangan QR tidak diizinkan untuk stasiun ini\. Periksa label produk/g) ?? []).length, 1);
 });
 

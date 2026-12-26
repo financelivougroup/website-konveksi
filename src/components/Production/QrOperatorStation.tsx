@@ -29,6 +29,7 @@ function pcsHeading(serial: string): string {
 }
 
 const issueText: Record<string, string> = {
+  QR_BATCH_APPROVAL_REQUIRED: 'Batch QR ini belum memiliki persetujuan yang sesuai. Minta petugas berwenang memeriksa dan menyetujui batch sebelum merekam.',
   QR_SESSION_REQUIRED: 'Sesi akun tidak tersedia atau berubah. Masuk kembali dengan akun operator yang sama.',
   QR_INVALID_VIDEO_INPUT: 'Video harus berupa MP4 atau WebM dan tidak boleh kosong atau melebihi 20 MiB.',
   QR_RESERVATION_CONFLICT: 'Sudah ada reservasi lain untuk tahap ini. Hubungi admin; jangan rekam ulang.',
