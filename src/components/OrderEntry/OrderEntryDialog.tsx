@@ -50,10 +50,10 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import * as samplingSvc from '@/services/sampling';
 import * as designLinkSvc from '@/services/designLinks';
-import type { SamplingRequest, SamplingProductionSelection, SamplingBomLine } from '@/types/sampling';
+import type { SamplingRequest, SamplingProductionSelection } from '@/types/sampling';
 import { cn } from '@/lib/utils';
 import { EDIT_ANY_STAGE } from '@/lib/stageEditing';
-import { materialRequirement, totalMaterialPlan, productionSizes, sizedRequirement } from '@/lib/materialRequirement';
+import { productionSizes } from '@/lib/materialRequirement';
 import { T_CODE, BOM_TABLE, BOM_TABLE_CARD, BOM_TABLE_CONTENT } from '@/lib/tableStyles';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Card, CardContent } from '@/components/ui/card';
@@ -68,7 +68,9 @@ import {
 import { buildVariationId } from '@/lib/workOrderIdentity';
 import { productPhotoUrl } from '@/services/productPhotos';
 import * as productionOrderSvc from '@/services/productionOrders';
-import type { MaterialProvidedBy, MaterialSourcingRow, MaterialSourcingSaveRow } from '@/services/productionOrders';
+import { Section } from '@/components/OrderEntry/Section';
+import { MaterialSourcingEditor } from '@/components/OrderEntry/MaterialSourcingEditor';
+import { applyCatalogPrices, materialSourcingPayload, mergeCatalogPrices, mergeSourcingRowsWithBom, sourcingRowsFromServer, type SourcingDraftRow } from '@/lib/materialSourcingDraft';
 import type {
   OrderEntryDetail,
   OrderEntrySaveInput,
@@ -153,213 +155,6 @@ function withoutKey<T>(source: Record<string, T>, key: string): Record<string, T
   const next = { ...source };
   delete next[key];
   return next;
-}
-
-/**
- * Baris draft tabel material per potong (step Request).
- *
- * Satu baris = satu material BOM dan penyedianya. Harga tersimpan dipertahankan.
- * Angka disimpan sebagai teks karena input yang belum valid tidak boleh
- * dipaksa jadi 0; konversi dan penolakan terjadi saat baris dikirim.
- */
-interface SourcingDraftRow {
-  key: string;
-  materialId: string;
-  category: string;
-  unit: string;
-  qtyPerPiece: string;
-  sizeRates?: { size: string; qtyPerPiece: string }[];
-  shippedQty: string;
-  shippedUnit: string;
-  /** Empty until the Request user explicitly chooses a supplier. */
-  providedBy: MaterialProvidedBy | '';
-  unitPrice: string;
-  /** Baris tambahan buatan user: materialId boleh diketik. */
-  manual: boolean;
-}
-
-let sourcingRowSequence = 0;
-
-/** Baris baru tidak punya penyedia/rate bawaan: user harus mengisinya. */
-function newSourcingRow(seed: Partial<Omit<SourcingDraftRow, 'key'>> = {}): SourcingDraftRow {
-  sourcingRowSequence += 1;
-  return {
-    key: `sourcing-row-${sourcingRowSequence}`,
-    materialId: '',
-    category: '',
-    unit: '',
-    qtyPerPiece: '',
-    shippedQty: '',
-    shippedUnit: '',
-    providedBy: '',
-    unitPrice: '',
-    manual: true,
-    ...seed,
-  };
-}
-
-function positiveRate(value: number | null | undefined): string {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? String(value) : '';
-}
-
-/** Baris dari BOM sample: isi Qty/pcs yang valid, abaikan data legacy yang kosong. */
-/** Harga katalog dipakai hanya untuk material Konveksi yang belum punya harga sendiri. */
-function catalogPriceText(prices: ReadonlyMap<string, number | null>, materialId: string): string {
-  const price = prices.get(materialId.trim().toLowerCase());
-  return price == null ? '' : String(price);
-}
-
-/** Register Material weighted average (by material name) wins over the raw catalog price. */
-function mergeCatalogPrices(
-  catalogRows: ReadonlyArray<{ materialId: string; unitPrice: number | null }>,
-  registerRows: ReadonlyArray<{ name: string; avgPrice: number }>,
-): Map<string, number | null> {
-  const prices = new Map<string, number | null>();
-  for (const row of catalogRows) prices.set(row.materialId.trim().toLowerCase(), row.unitPrice);
-  for (const row of registerRows) prices.set(row.name.trim().toLowerCase(), row.avgPrice);
-  return prices;
-}
-
-function applyCatalogPrices(rows: readonly SourcingDraftRow[], prices: ReadonlyMap<string, number | null>): SourcingDraftRow[] {
-  if (prices.size === 0) return [...rows];
-  let changed = false;
-  const next = rows.map(row => {
-    if (row.providedBy !== 'KONVEKSI' || row.unitPrice) return row;
-    const price = catalogPriceText(prices, row.materialId);
-    if (!price) return row;
-    changed = true;
-    return { ...row, unitPrice: price };
-  });
-  return changed ? next : [...rows];
-}
-
-function sourcingRowsFromBom(lines: readonly SamplingBomLine[]): SourcingDraftRow[] {
-  return lines.map(line => {
-    const rates = (line.sizeRates ?? [])
-      .map(rate => ({ size: rate.size.trim().toUpperCase(), qtyPerPiece: positiveRate(rate.qtyPerPiece) }))
-      .filter(rate => rate.size && rate.qtyPerPiece);
-    return newSourcingRow({
-      materialId: line.materialId,
-      category: line.category ?? '',
-      unit: line.unit,
-      qtyPerPiece: positiveRate(line.quantity) || rates[0]?.qtyPerPiece || '',
-      ...(rates.length ? { sizeRates: rates } : {}),
-      manual: false,
-    });
-  });
-}
-
-/**
- * Gabungkan BOM ke baris yang sudah ada tanpa menimpa input/override user.
- * Baris manual di luar BOM tetap dipertahankan.
- */
-function mergeSourcingRowsWithBom(existing: readonly SourcingDraftRow[], lines: readonly SamplingBomLine[]): SourcingDraftRow[] {
-  const bomRows = sourcingRowsFromBom(lines);
-  const byMaterial = new Map(existing.map(row => [row.materialId.trim().toLowerCase(), row]));
-  const used = new Set<string>();
-  const merged = bomRows.map(bomRow => {
-    const key = bomRow.materialId.trim().toLowerCase();
-    const current = byMaterial.get(key);
-    if (!current) return bomRow;
-    used.add(key);
-    return {
-      ...current,
-      qtyPerPiece: current.qtyPerPiece || bomRow.qtyPerPiece,
-      sizeRates: current.sizeRates ?? bomRow.sizeRates,
-    };
-  });
-  const extras = existing.filter(row => {
-    const key = row.materialId.trim().toLowerCase();
-    return key && !used.has(key) && !bomRows.some(bomRow => bomRow.materialId.trim().toLowerCase() === key);
-  });
-  return [...merged, ...extras];
-}
-
-/** Sourcing rows as saved by the server; received qty lives in the Receive step. */
-function sourcingRowsFromServer(rows: readonly MaterialSourcingRow[]): SourcingDraftRow[] {
-  return rows.map((row) => newSourcingRow({
-    materialId: row.materialId,
-    category: row.category,
-    unit: row.unit,
-    qtyPerPiece: row.qtyPerPiece == null ? '' : String(row.qtyPerPiece),
-    sizeRates: row.sizeRates?.map(rate => ({ size: rate.size.trim().toUpperCase(), qtyPerPiece: String(rate.qtyPerPiece) })),
-    shippedQty: row.providedBy === 'KONVEKSI' || row.shippedQty == null ? '' : String(row.shippedQty),
-    shippedUnit: row.providedBy === 'KONVEKSI' ? '' : row.shippedUnit ?? '',
-    providedBy: row.providedBy ?? '',
-    unitPrice: row.unitPrice == null ? '' : String(row.unitPrice),
-    manual: false,
-  }));
-}
-
-function rateForSize(row: SourcingDraftRow, size: string): string {
-  return row.sizeRates?.find(rate => rate.size === size)?.qtyPerPiece ?? '';
-}
-
-function updateSourcingRow(
-  rows: readonly SourcingDraftRow[],
-  key: string,
-  patch: Partial<Omit<SourcingDraftRow, 'key'>>,
-): SourcingDraftRow[] {
-  return rows.map(row => (row.key === key ? { ...row, ...patch } : row));
-}
-
-function removeSourcingRow(rows: readonly SourcingDraftRow[], key: string): SourcingDraftRow[] {
-  return rows.filter(row => row.key !== key);
-}
-
-/**
- * Payload sourcing `{rows}` — hanya baris yang benar-benar terisi.
- *
- * Pertahankan harga yang sudah tersimpan kecuali penyedia berubah menjadi CLIENT.
- */
-function materialSourcingPayload(rows: readonly SourcingDraftRow[], sizes: string[] = [], catalogPrices: ReadonlyMap<string, number | null> = new Map()): { rows: MaterialSourcingSaveRow[]; error: string | null } {
-  const payload: MaterialSourcingSaveRow[] = [];
-  const seen = new Set<string>();
-  for (const [index, row] of rows.entries()) {
-    const materialId = row.materialId.trim();
-    const unit = row.unit.trim();
-    const sizeRates: MaterialSourcingSaveRow['sizeRates'] = [];
-    if (row.sizeRates) {
-      if (!sizes.length) return { rows: [], error: 'Isi size variasi produksi terlebih dahulu.' };
-      for (const size of sizes) {
-        const text = rateForSize(row, size).trim().replace(',', '.');
-        if (!/^(?:\d+\.?\d*|\.\d+)$/.test(text) || Number(text) > Number.MAX_SAFE_INTEGER || !(Number(text) > 0)) {
-          return { rows: [], error: `Isi Qty/pcs ${materialId} size ${size} lebih dari 0` };
-        }
-        sizeRates.push({ size, qtyPerPiece: Number(text) });
-      }
-    }
-    const qtyText = (row.qtyPerPiece || String(sizeRates[0]?.qtyPerPiece ?? '')).trim().replace(',', '.');
-    const shippedText = row.providedBy === 'KONVEKSI' ? '' : row.shippedQty?.trim().replace(',', '.') ?? '';
-    const shippedUnit = row.providedBy === 'KONVEKSI' ? '' : row.shippedUnit?.trim() ?? '';
-    const shippedQty = Number(shippedText);
-    if ((shippedText || shippedUnit) && (!shippedUnit || shippedUnit.length > 50 || !/^(?:\d+\.?\d*|\.\d+)$/.test(shippedText) || shippedQty > Number.MAX_SAFE_INTEGER)) {
-      return { rows: [], error: `Isi Qty Kirim dan satuan kirim yang valid di baris ${index + 1}` };
-    }
-    // Baris manual yang belum disentuh sama sekali tidak dikirim.
-    if (!materialId && !unit && !qtyText && !shippedText) continue;
-    if (!materialId) return { rows: [], error: `Material baris ${index + 1} wajib diisi` };
-    if (seen.has(materialId)) return { rows: [], error: `Material baris ${index + 1} duplikat: ${materialId}` };
-    seen.add(materialId);
-    if (!unit) return { rows: [], error: `Satuan baris ${index + 1} wajib diisi` };
-    const qtyPerPiece = Number(qtyText);
-    if (!/^(?:\d+\.?\d*|\.\d+)$/.test(qtyText) || qtyPerPiece > Number.MAX_SAFE_INTEGER || qtyPerPiece <= 0) {
-      return { rows: [], error: `Qty/pcs baris ${index + 1} harus angka lebih dari 0` };
-    }
-    if (row.providedBy !== 'CLIENT' && row.providedBy !== 'KONVEKSI') {
-      return { rows: [], error: `Pilih penyedia material baris ${index + 1}` };
-    }
-    const unitPrice = row.providedBy === 'CLIENT' ? null
-      : row.unitPrice ? Number(row.unitPrice)
-        : row.providedBy === 'KONVEKSI' ? (catalogPrices.get(materialId.toLowerCase()) ?? null) : null;
-    payload.push({
-      materialId, category: row.category.trim(), unit, qtyPerPiece, providedBy: row.providedBy, unitPrice,
-      ...(sizeRates.length ? { sizeRates } : {}),
-      ...(shippedText ? { shippedQty, shippedUnit } : {}),
-    });
-  }
-  if (!payload.length) return { rows: [], error: 'Tambahkan minimal satu material Request.' };
-  return { rows: payload, error: null };
 }
 
 /**
@@ -482,7 +277,6 @@ export function OrderEntryDialog({
   });
 
   const watchedVariations = form.watch('variations');
-  const materialPlan = totalMaterialPlan(watchedVariations);
   const sizes = productionSizes(watchedVariations);
   const watchedBrand = form.watch('brand');
   const watchedProductId = form.watch('productId');
@@ -1739,223 +1533,10 @@ export function OrderEntryDialog({
                     )}
 
                     {!isNewOrder && (
-                    <Section
-                      title="Sumber material"
-                      action={sourcingEditable ? (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="h-7 px-2.5 text-[11px]"
-                          disabled={sourcingBusy}
-                          onClick={() => setSourcingRows(rows => [...rows, newSourcingRow()])}
-                        >
-                          <Plus className="h-3.5 w-3.5" /> Tambah material lain
-                        </Button>
-                      ) : null}
-                    >
-                      <div className="space-y-3">
-                        {sourcingLoading ? (
-                          <p className="text-[12px] text-slate-500">
-                            <Loader2 className="mr-1 inline h-3 w-3 animate-spin" /> Memuat material…
-                          </p>
-                        ) : (
-                          <Card className={BOM_TABLE_CARD}><CardContent className={BOM_TABLE_CONTENT}>
-                            <datalist id="shipment-units">
-                              {['pax', 'roll', 'pcs', 'pack', 'm', 'yard', 'kg', 'lembar'].map(unit => <option key={unit} value={unit} />)}
-                            </datalist>
-                            <Table className={`${BOM_TABLE} min-w-[940px] table-fixed [&_td]:px-2 [&_th]:px-2 [&_td]:[overflow-wrap:anywhere]`}>
-                              <TableHeader><TableRow>
-                                <TableHead>Material</TableHead>
-                                <TableHead className="w-[13%]">Kategori</TableHead>
-                                <TableHead className="w-[150px] !text-right">Qty/pcs</TableHead>
-                                <TableHead className="w-[13%] !text-right">Kebutuhan</TableHead>
-                                <TableHead className="w-[128px]">Penyedia</TableHead>
-                                <TableHead className="w-[12%] !text-right">Qty Kirim</TableHead>
-                                <TableHead className="w-[112px]">Satuan Kirim</TableHead>
-                                {sourcingEditable && <TableHead className="w-12 !text-right">Aksi</TableHead>}
-                              </TableRow></TableHeader>
-                              <TableBody>
-                                {sourcingRows.length === 0 && (
-                                  <TableRow>
-                                    <TableCell colSpan={sourcingEditable ? 8 : 7} className="text-[12px] text-slate-500">
-                                      {sourcingEditable ? (
-                                        <span className="flex flex-wrap items-center justify-center gap-2">
-                                          Belum ada material pada BOM order ini.
-                                          <Button
-                                            type="button"
-                                            variant="outline"
-                                            size="sm"
-                                            className="h-7 px-2.5 text-[11px]"
-                                            disabled={sourcingBusy}
-                                            onClick={() => setSourcingRows(rows => [...rows, newSourcingRow()])}
-                                          >
-                                            <Plus className="h-3.5 w-3.5" /> Tambah material
-                                          </Button>
-                                        </span>
-                                      ) : (
-                                        <span className="block text-center">Belum ada material pada BOM order ini.</span>
-                                      )}
-                                    </TableCell>
-                                  </TableRow>
-                                )}
-                                {sourcingRows.map((row, index) => {
-                                  const isClient = row.providedBy === 'CLIENT';
-                                  const rowLabel = index + 1;
-                                  const rates = sizes.map(size => ({ size, qtyPerPiece: rateForSize(row, size) }));
-                                  const needed = row.sizeRates
-                                    ? sizedRequirement(rates, watchedVariations)
-                                    : materialRequirement(row.qtyPerPiece, materialPlan);
-                                  return (
-                                    <TableRow key={row.key}>
-                                      <TableCell>
-                                        {sourcingEditable && row.manual ? (
-                                          <Input
-                                            aria-label={`Material ${rowLabel}`}
-                                            value={row.materialId}
-                                            disabled={sourcingBusy}
-                                            placeholder="ID material"
-                                            className="h-8 text-[13px]"
-                                            onChange={event => setSourcingRows(rows => updateSourcingRow(rows, row.key, { materialId: event.target.value }))}
-                                          />
-                                        ) : (row.materialId || '—')}
-                                      </TableCell>
-                                      <TableCell className="text-[12px] text-slate-600">
-                                        {sourcingEditable && row.manual ? (
-                                          <Input
-                                            aria-label={`Kategori material ${rowLabel}`}
-                                            value={row.category}
-                                            disabled={sourcingBusy}
-                                            placeholder="fabric / accessories"
-                                            className="h-8 text-[12px]"
-                                            onChange={event => setSourcingRows(rows => updateSourcingRow(rows, row.key, { category: event.target.value }))}
-                                          />
-                                        ) : (row.category || '—')}
-                                      </TableCell>
-                                      <TableCell className="text-right">
-                                        {sourcingEditable && <Select value={row.sizeRates ? 'sized' : 'shared'} disabled={sourcingBusy}
-                                          onValueChange={mode => setSourcingRows(rows => updateSourcingRow(rows, row.key, {
-                                            sizeRates: mode === 'sized' ? [] : undefined,
-                                          }))}>
-                                          <SelectTrigger className="mb-1 h-8 text-xs" aria-label={`Berlaku untuk material ${rowLabel}`}><SelectValue /></SelectTrigger>
-                                          <SelectContent>
-                                            <SelectItem value="shared">Semua size</SelectItem>
-                                            <SelectItem value="sized">Per size</SelectItem>
-                                          </SelectContent>
-                                        </Select>}
-                                        {row.sizeRates ? <div className="space-y-1">
-                                          {rates.map(({ size, qtyPerPiece }) => <label key={size} className="flex items-center justify-between gap-1">
-                                            <span>{size}</span>
-                                            {sourcingEditable ? <Input inputMode="decimal" aria-label={`Qty per pcs material ${rowLabel} size ${size}`}
-                                              value={qtyPerPiece} placeholder="—" disabled={sourcingBusy}
-                                              className="min-w-0 flex-1 px-2 text-right text-xs tabular-nums md:text-xs"
-                                              onChange={event => {
-                                                const next = event.target.value;
-                                                setSourcingRows(rows => rows.map(item => item.key !== row.key ? item : {
-                                                  ...item, sizeRates: [...(item.sizeRates ?? []).filter(rate => rate.size !== size), { size, qtyPerPiece: next }],
-                                                }));
-                                              }} /> : <span>{qtyPerPiece || '—'}</span>}
-                                          </label>)}
-                                        </div> : sourcingEditable ? (
-                                          <Input
-                                            aria-label={`Qty per pcs material ${rowLabel}`}
-                                            inputMode="decimal"
-                                            value={row.qtyPerPiece}
-                                            placeholder="—"
-                                            disabled={sourcingBusy}
-                                            className="px-2 text-right text-xs tabular-nums md:text-xs"
-                                            onChange={event => setSourcingRows(rows => updateSourcingRow(rows, row.key, { qtyPerPiece: event.target.value }))}
-                                          />
-                                        ) : (row.qtyPerPiece || '—')}
-                                      </TableCell>
-                                      <TableCell className="text-right tabular-nums">
-                                        <div className="flex items-center justify-end gap-1">
-                                          <span>{needed}</span>
-                                          {sourcingEditable && row.manual ? (
-                                            <Input aria-label={`Satuan BOM material ${rowLabel}`} placeholder="Unit"
-                                              className="max-w-14 px-1 text-xs md:text-xs" value={row.unit} disabled={sourcingBusy}
-                                              onChange={event => setSourcingRows(rows => updateSourcingRow(rows, row.key, { unit: event.target.value }))} />
-                                          ) : <span>{row.unit}</span>}
-                                        </div>
-                                      </TableCell>
-                                      <TableCell>
-                                        {sourcingEditable ? (
-                                          <Select
-                                            value={row.providedBy}
-                                            disabled={sourcingBusy}
-                                            onValueChange={(value) => setSourcingRows(rows => updateSourcingRow(rows, row.key, {
-                                              providedBy: value as MaterialProvidedBy,
-                                              // Harga milik konveksi; pindah ke client mengosongkannya.
-                                              ...(value === 'CLIENT' ? { unitPrice: '' } : {}),
-                                              // Qty Kirim hanya untuk material yang dikirim client.
-                                              ...(value === 'KONVEKSI' ? {
-                                                shippedQty: '', shippedUnit: '',
-                                                unitPrice: row.unitPrice || catalogPriceText(catalogPrices, row.materialId),
-                                              } : {}),
-                                            }))}
-                                          >
-                                            <SelectTrigger aria-label={`Disediakan oleh material ${rowLabel}`} className="h-8 text-[12px]" aria-required>
-                                              <SelectValue placeholder="Pilih penyedia" />
-                                            </SelectTrigger>
-                                            <SelectContent>
-                                              <SelectItem value="CLIENT">Client</SelectItem>
-                                              <SelectItem value="KONVEKSI">Konveksi</SelectItem>
-                                            </SelectContent>
-                                          </Select>
-                                        ) : (isClient ? 'Client' : row.providedBy === 'KONVEKSI' ? 'Konveksi' : '—')}
-                                      </TableCell>
-                                      <TableCell className="text-right tabular-nums">
-                                        {sourcingEditable ? (
-                                          <Input aria-label={`Qty Kirim material ${rowLabel}`} inputMode="decimal"
-                                            className="px-2 text-right text-xs tabular-nums md:text-xs" value={isClient ? row.shippedQty : ''}
-                                            disabled={sourcingBusy || !isClient} placeholder="—"
-                                            onChange={event => setSourcingRows(rows => updateSourcingRow(rows, row.key, { shippedQty: event.target.value }))} />
-                                        ) : (isClient ? (row.shippedQty || '—') : '—')}
-                                      </TableCell>
-                                      <TableCell>
-                                        {sourcingEditable ? (
-                                          <Input aria-label={`Satuan Kirim material ${rowLabel}`} list="shipment-units" maxLength={50}
-                                            className="px-2 text-xs md:text-xs" value={isClient ? row.shippedUnit : ''} disabled={sourcingBusy || !isClient} placeholder="—"
-                                            onChange={event => setSourcingRows(rows => updateSourcingRow(rows, row.key, { shippedUnit: event.target.value }))} />
-                                        ) : (isClient ? (row.shippedUnit || '—') : '—')}
-                                      </TableCell>
-                                      {sourcingEditable && (
-                                        <TableCell className="text-right">
-                                          <Button
-                                            type="button"
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-8 w-8"
-                                            disabled={sourcingBusy}
-                                            aria-label={`Hapus material ${rowLabel}`}
-                                            onClick={() => setSourcingRows(rows => removeSourcingRow(rows, row.key))}
-                                          >
-                                            <Trash2 className="h-3.5 w-3.5 text-red-500" />
-                                          </Button>
-                                        </TableCell>
-                                      )}
-                                    </TableRow>
-                                  );
-                                })}
-                              </TableBody>
-                            </Table>
-                          </CardContent></Card>
-                        )}
-                        {sourcingEditable && (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            className="h-8 w-full text-[12px]"
-                            disabled={sourcingBusy}
-                            onClick={() => setSourcingRows(rows => [...rows, newSourcingRow()])}
-                          >
-                            <Plus className="h-3.5 w-3.5" /> Tambah material lain
-                          </Button>
-                        )}
-                        {(sourcingIssue || sourcingError) && <p role="alert" className="text-[12px] text-rose-600">{sourcingIssue || sourcingError}</p>}
-                      </div>
-                    </Section>
+                      <MaterialSourcingEditor title="Sumber material" sourcingRows={sourcingRows} setSourcingRows={setSourcingRows}
+                        sourcingEditable={sourcingEditable} sourcingBusy={sourcingBusy} sourcingLoading={sourcingLoading}
+                        sourcingIssue={sourcingIssue} sourcingError={sourcingError} catalogPrices={catalogPrices}
+                        watchedVariations={watchedVariations} />
                     )}
 
                     {readOnly && !embedded && detail?.editBlockReason && (
@@ -2078,30 +1659,6 @@ function OrderContent({ embedded, children, ...props }: React.ComponentProps<typ
     : <DialogContent {...props}>{children}</DialogContent>;
 }
 
-function Section({
-  title,
-  description,
-  action,
-  children,
-}: {
-  title: string;
-  description?: string;
-  action?: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <section className="overflow-hidden rounded-lg border border-gray-200 bg-white">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 px-4 py-2.5">
-        <div className="min-w-0">
-          <h3 className="text-[13px] font-semibold text-slate-700">{title}</h3>
-          {description && <p className="mt-0.5 text-[12px] text-slate-500">{description}</p>}
-        </div>
-        {action}
-      </div>
-      <div className="p-4">{children}</div>
-    </section>
-  );
-}
 
 function Field({
   label,

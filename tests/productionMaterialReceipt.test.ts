@@ -6,7 +6,9 @@ import ts from 'typescript';
 import { z } from 'zod';
 
 const source = readFileSync(new URL('../src/services/productionOrders.ts', import.meta.url), 'utf8');
-const dialogSource = readFileSync(new URL('../src/components/OrderEntry/OrderEntryDialog.tsx', import.meta.url), 'utf8');
+const dialogSource = readFileSync(new URL('../src/components/OrderEntry/OrderEntryDialog.tsx', import.meta.url), 'utf8')
+  + readFileSync(new URL('../src/lib/materialSourcingDraft.ts', import.meta.url), 'utf8').replace(/^export /gm, '')
+  + readFileSync(new URL('../src/components/OrderEntry/MaterialSourcingEditor.tsx', import.meta.url), 'utf8');
 
 const receipt = {
   orderId: 'PO-1',

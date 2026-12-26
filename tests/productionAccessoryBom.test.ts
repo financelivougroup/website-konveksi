@@ -133,42 +133,38 @@ test('uploadAccessoryPhoto writes to accessory-photos/<orderId>/<materialId>-<ts
 const card = read('components/Production/AccessoryBomCard.tsx');
 const panel = read('components/Production/PreparationPanel.tsx');
 
-test('accessory BOM shows only non-fabric lines', () => {
-  assert.match(card, /return !\(line\.category \?\? ''\)\.toLowerCase\(\)\.includes\('fabric'\)/);
-  assert.match(card, /lines\.filter\(isAccessoryLine\)/);
-  assert.match(card, /rows\.map\(line =>/);
-  assert.doesNotMatch(card, /lines\.map\(/);
-});
-
-test('accessory BOM matches the sheet columns and has no TTD/Convert Yard', () => {
-  for (const header of ['Jenis aksesoris', 'Detail', 'Berlaku untuk', 'Qty / pcs', 'Total qty', 'Unit']) {
-    assert.ok(card.includes(`>${header}<`), `header ${header} hilang`);
-  }
-  assert.match(card, /Semua variasi/);
-  assert.doesNotMatch(card, /<TableHead[^>]*>[^<]*(?:Ttd|TTD)/i);
-  assert.doesNotMatch(card, /<TableHead[^>]*>\s*Foto/i, 'kolom foto aksesoris sudah dihapus');
-  assert.doesNotMatch(card, /<TableHead[^>]*>[^<]*Convert Yard/i);
-  assert.match(card, /BOM_TABLE/);
-});
-
-test('total qty is qty/pcs x totalPcs and totalPcs null renders a dash', () => {
-  assert.match(card, /const total = line\.sizeRates \|\| totalPcs == null \|\| line\.quantity == null \? null : line\.quantity \* totalPcs;/);
-  assert.match(card, /sizedRequirement\(line\.sizeRates, plans\) : total == null \? '—' : formatQty\(total\)\}/);
-  assert.equal(Number(0.3 * 152), 45.6);
-});
-
-test('accessory BOM has no photo column or upload controls', () => {
-  assert.doesNotMatch(card, /<TableHead[^>]*>\s*Foto/i);
-  assert.doesNotMatch(card, /uploadAccessoryPhoto/);
-  assert.doesNotMatch(card, /saveAccessoryPhotos/);
-  assert.doesNotMatch(card, /fetchAccessoryPhotos/);
-  assert.doesNotMatch(card, /<SamplingMediaField/);
-  assert.doesNotMatch(card, /Lihat foto/);
-});
-
-test('Prepare renders the accessory BOM last with orderId, lines, totalPcs and locked', () => {
-  // Order hasil import tidak punya snapshot sampling; BOM tetap dirender kosong.
-  assert.match(panel, /<AccessoryBomCard orderId=\{orderId\} lines=\{value\.snapshot\?\.lines \?\? \[\]\} totalPcs=\{totalPcs\} locked=\{locked\} onBusyChange=\{setAccessoryBusy\} plans=\{value\.plans\} \/>/);
+test('Prepare shares the Request editor and keeps the stage lock and pending gate', () => {
+  const editor = read('components/OrderEntry/MaterialSourcingEditor.tsx');
+  assert.match(read('components/OrderEntry/OrderEntryDialog.tsx'), /<MaterialSourcingEditor title="Sumber material"/);
+  assert.match(card, /<MaterialSourcingEditor title="BOM Prepare"/);
+  assert.match(card, /!locked && bom\?\.editable === true/);
+  assert.match(card, /onBusyChange\(!bom \|\| dirty \|\| saving\)/);
+  assert.doesNotMatch(card, /isAccessoryLine|saveMaterialSourcing|fetchMaterialSourcing|uploadAccessoryPhoto/);
+  assert.match(editor, /sizedRequirement\(rates, watchedVariations\)/);
+  assert.match(editor, /materialRequirement\(row.qtyPerPiece, materialPlan\)/);
+  assert.match(panel, /<AccessoryBomCard orderId=\{orderId\} locked=\{locked\} onBusyChange=\{setAccessoryBusy\} plans=\{value.plans\} \/>/);
   assert.ok(panel.indexOf('<MarkerOutput') < panel.indexOf('<AccessoryBomCard'));
-  assert.doesNotMatch(panel, /aria-label="Bill of material"/);
+});
+
+test('Prepare saves all materials separately and reloads the order without prices', async () => {
+  const materials = [
+    { materialId: 'Kain', category: 'FABRIC', unit: 'm', providedBy: 'CLIENT', qtyPerPiece: 1, unitPrice: null,
+      shippedQty: 1, shippedUnit: 'roll', sizeRates: [{ size: 'S', qtyPerPiece: 1.25 }, { size: 'L', qtyPerPiece: 1.75 }] },
+    { materialId: 'Kancing', category: 'KANCING', unit: 'pcs', providedBy: 'KONVEKSI', qtyPerPiece: 3, unitPrice: 500 },
+  ];
+  const rows = materials.map(line => Object.fromEntries(Object.entries(line).filter(([key]) => key !== 'unitPrice')));
+  const value = { orderId: 'PO-1', rows, revision: 1, editable: true };
+  orderStubs.calls.length = 0;
+  const { service } = serviceHarness('services/prepareBom.ts', orderStubs(() => value));
+  await service.savePrepareBom('PO-1', 0, materials);
+  const reopened = await service.fetchPrepareBom('PO-1');
+  assert.deepEqual(JSON.parse(JSON.stringify(reopened)), value);
+  assert.deepEqual(JSON.parse(JSON.stringify(orderStubs.calls)), [
+    { name: 'production_prepare_bom_save', args: { p_input: { orderId: 'PO-1', rows, revision: 0 } } },
+    { name: 'production_prepare_bom_get', args: { p_order_id: 'PO-1' } },
+  ]);
+  await assert.rejects(service.fetchPrepareBom('PO-2') as Promise<unknown>, /diverifikasi/);
+  await assert.rejects(service.savePrepareBom('PO-1', 0, [{ ...materials[0], providedBy: null }]) as Promise<unknown>, /Periksa/);
+  await assert.rejects(service.savePrepareBom('PO-1', 0, []) as Promise<unknown>, /Periksa/);
+  assert.equal(orderStubs.calls.length, 3);
 });

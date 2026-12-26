@@ -53,18 +53,22 @@ export async function fetchAll(): Promise<{ data: OrderEntryOverview[] | null; e
   return { data: rows, error: null };
 }
 
-export async function fetchById(id: string): Promise<{ data: OrderEntryDetail | null; error: Error | null }> {
+/** The pricing projection does not depend on the availability of legacy preparation plans. */
+export async function fetchOrderEntry(id: string): Promise<{ data: OrderEntryDetail | null; error: Error | null }> {
   const { data, error } = await supabase.rpc('order_entry_get', { p_order_id: id });
-  if (error) return { data: null, error };
-  const row = (data as Record<string, unknown> | null) ?? null;
-  if (!row) return { data: null, error: null };
+  if (error || !data) return { data: null, error };
+  return { data: withVariationPhotos(data) as unknown as OrderEntryDetail, error: null };
+}
+
+export async function fetchById(id: string): Promise<{ data: OrderEntryDetail | null; error: Error | null }> {
+  const { data: detail, error } = await fetchOrderEntry(id);
+  if (!detail) return { data: null, error };
   const preparationResult = await supabase.rpc('production_preparation_get', { p_input: { orderId: id } });
   if (preparationResult.error) return { data: null, error: preparationResult.error };
   const preparation = preparationResult.data as OrderPreparationMetadata | null;
   if (!preparation || preparation.orderId !== id || !Array.isArray(preparation.plans)) {
     return { data: null, error: new Error('Invalid production preparation response') };
   }
-  const detail = withVariationPhotos(row) as unknown as OrderEntryDetail;
   return { data: { ...detail, preparation, variations: detail.variations.map(variation => ({
     ...variation, plannedQuantity: preparation.plans.find(plan => plan.variationId === variation.id)?.plannedQuantity ?? null,
   })) }, error: null };
