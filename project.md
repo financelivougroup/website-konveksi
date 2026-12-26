@@ -165,6 +165,10 @@ Dependency/script versions follow `package.json` and `package-lock.json`; exact 
 
 ## Latest Progress
 
+- 2026-12-26 — Target Jahit uses active MANPOWER/SALARY requests from New for generation and target salary; one row per staff/month, posted ledger takes precedence. No expense posting from generation. `20261226113000_target_salary_approvals.sql` tested together with direct revisions in local rollback.
+
+- 2026-12-26 — Expense/Procurement: direct revision for Finance and Owner (including Admin mapped to owner) in REVIEW (new), REVISION and unpaid PAYMENT. Saves return to REVIEW; no payment or posting from the direct edit. Legacy FINANCE rejects changes to payable amount or payment method. `20261226114500_expense_direct_revision.sql` rehearsed via local MCP with rollback only; not deployed.
+
 - **2026-12-26 — ACC Planning per produk.** Kelulusan mengikuti client dan Product ID lintas batch dan versi. Nama sampel tidak harus sama dengan nama produksi. ACC tunggal dan massal memakai `orderDesignKeys`; Sewing dan QR tetap memerlukan planning yang disetujui untuk PO, penjahit dan bulan terkait. Migrasi `20261226102500_tailor_product_qualification.sql`.
 
 - **2026-12-26 — Planning Jahit.** Tes approved pada desain impor dan desain Sampling berlaku timbal balik untuk client, Product ID dan versi yang sama. Dropdown, ACC, Sewing dan QR memakai kunci per PO; histori tetap asli. Migrasi `20261226081932_tailor_design_order_keys.sql`.

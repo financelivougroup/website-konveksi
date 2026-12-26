@@ -91,6 +91,7 @@ export function TargetJahitReportPage() {
         ] as const),
       );
 
+      if (canSeeCost && sal.error) throw new Error('Gaji untuk Target Jahit gagal dimuat.');
       if (canSeeCost && money.error) throw money.error;
       // Nama kanonik per staff_id (register) — lihat TargetJahitPage. Tanpa
       // peta ini gaji "Arif Budiman"/"Selvi Oktapiani" tidak ketemu baris
@@ -110,9 +111,7 @@ export function TargetJahitReportPage() {
           d.data ?? [],
           (l.data ?? []).map((r) => r.tanggal),
           new Date(),
-          // `Target Cost / Posisi` = gaji bulan itu, dibaca dari expense_entries.
-          // Kegagalan memuatnya TIDAK menjatuhkan laporan — biaya tampil 0 dan
-          // badge "belum diinput" hanya ada di halaman Target Jahit.
+          // Sama dengan Target Jahit: gaji terposting atau pengajuan aktif, bukan penjumlahan keduanya.
           buildSalaryLookup(sal.data ?? [], canonicalByStaffId),
           rateByWorkOrder,
         );

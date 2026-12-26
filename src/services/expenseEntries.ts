@@ -1,7 +1,6 @@
 import { supabase } from '@/lib/supabase'
 import { attachmentUrlFor, durableAttachmentUrlFor, removeFromR2, uploadToR2 } from '@/services/r2Storage'
 import type { ExpenseEntry } from '@/lib/expenseEntries'
-import { SALARY_SUB_CATEGORY } from '@/lib/staffSalary'
 
 const TABLE = 'expense_entries'
 
@@ -111,36 +110,20 @@ export interface SalaryRow {
   staffId: number | null
   /** `YYYY-MM-DD` — bulannya dipakai sebagai kunci. */
   entryDate: string
-  /** Nominal gaji = `total_payment` (uang yang benar-benar keluar). */
+  /** Gaji untuk target, bukan bukti bahwa dana sudah keluar. */
   amount: number
 }
 
 /**
- * Ambil SEMUA baris gaji yang boleh dibaca pengguna ini.
- *
- * Penyaringan siapa-yang-boleh-melihat dilakukan RLS, bukan di sini: policy
- * `Read own salary or finance owner` yang memutuskan. Finance dan owner melihat
- * seluruh baris; seorang karyawan hanya melihat barisnya sendiri.
- *
- * Baris NON-gaji tidak ikut terambil — `staff_id is not null` plus kategori
- * SALARY, sama seperti definisi di `src/lib/staffSalary.ts`.
- *
- * `staffName` opsional: bila diisi, hanya gaji orang itu yang diambil (dipakai
- * `computeDebt`). Membiarkannya kosong mengambil semua yang boleh dibaca.
+ * RPC membatasi akses dan memilih satu sumber per staf/bulan: gaji tercatat
+ * atau pengajuan MANPOWER › SALARY aktif sejak NEW. Jangan gabungkan lagi
+ * dengan fetchAll() — daftar pengeluaran aktual tetap hanya dari ledger.
  */
 export async function fetchSalaries(
   staffIdOrName?: string | number,
 ): Promise<{ data: SalaryRow[] | null; error: Error | null }> {
-  let query = supabase
-    .from(TABLE)
-    .select('staff_id, vendor_name, entry_date, total_payment, sub_category_name')
-    .not('staff_id', 'is', null)
-    .eq('sub_category_name', SALARY_SUB_CATEGORY)
-  // `staff_id` adalah kunci identitas yang benar (`vendor_name` kini berisi
-  // nama penerima dari Excel yang bisa berbeda ejaan dari register, mis.
-  // "Arif Budiman" vs "Arief Budiman"). Parameter string lama tetap diterima
-  // sebagai fallback nama (pemanggil lama), tetapi pemanggil baru WAJIB
-  // memakai `staffId` numerik.
+  let query = supabase.rpc('target_salary_rows')
+  // Utamakan ID register; nama penerima lama bisa berbeda ejaan.
   if (typeof staffIdOrName === 'number') query = query.eq('staff_id', staffIdOrName)
   else if (staffIdOrName !== undefined) query = query.eq('vendor_name', staffIdOrName)
 

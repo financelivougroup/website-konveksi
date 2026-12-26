@@ -301,7 +301,7 @@ test('receipt tasks allow financial review and downloads independently of edit p
       shipping_admin: 5, discount_cashback: 1, flow_transaction: 'REIMBURSEMENT' } };
   const profile = { role: 'inventory', id: 'self' };
   const actions = (stage: string, role: string, creatorId = 'other', canEdit = true) => text(components.ApprovalDetail({
-    profile: { ...profile, role }, canEdit, row: { ...row, receiptOnly: false, stage, creatorId },
+    profile: { ...profile, role }, canEdit, row: { ...row, receiptOnly: false, stage, creatorId, paymentName: stage === 'FINANCE' ? row.paymentName : null },
   }));
   assert.match(actions('REVIEW', 'owner', 'self'), /Tolak.*Minta revisi.*Setujui/);
   assert.doesNotMatch(actions('REVIEW', 'owner', 'self', false), /Tolak|Minta revisi|Setujui/);
@@ -309,7 +309,7 @@ test('receipt tasks allow financial review and downloads independently of edit p
   assert.match(actions('FINANCE', 'finance'), /Edit.*Validasi & catat/);
   assert.doesNotMatch(actions('FINANCE', 'owner'), /Edit|Validasi & catat/);
   assert.match(actions('REVISION', 'staff', 'self'), /Edit/);
-  assert.doesNotMatch(actions('REVISION', 'finance'), /Edit/);
+  assert.match(actions('REVISION', 'finance'), /Edit/);
   for (const canEdit of [false, true]) {
     const board = components.ExpenseApprovals({ profile, canEdit, kanban: true, rows: [row], selected: 'r' });
     const children = nodes(board).filter(node => typeof node.type === 'function');
@@ -338,10 +338,10 @@ test('receipt tasks allow financial review and downloads independently of edit p
     assert.equal(body.includes('Tolak'), canEdit);
   }
 });
-test('only the original editor can process a returned request, including their own Owner request', async () => {
+test('Finance, Owner or original editor can process returned requests with write access', async () => {
   for (const [role, access, creatorId, action] of [
     ['owner', 'full', 'self', 'Proses'], ['staff', 'edit', 'self', 'Proses'],
-    ['finance', 'edit', 'other', ''], ['owner', 'full', 'other', ''], ['staff', 'view', 'self', ''],
+    ['finance', 'edit', 'other', 'Proses'], ['owner', 'full', 'other', 'Proses'], ['staff', 'view', 'self', ''],
   ]) {
     const h = harness([], role, access);
     h.render();
@@ -354,7 +354,7 @@ test('revision form keeps saved IDs; Finance has no manual payment upload and ca
   const code = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   }).outputText;
-  for (const [stage, post] of [['REVISION', false], ['FINANCE', false], ['FINANCE', true]] as const) {
+  for (const [stage, post] of [['REVISION', false], ['REVIEW', false], ['PAYMENT', false], ['FINANCE', false], ['FINANCE', true]] as const) {
     const request = { stage, id: 'existing', transactionType: 'Expense', paymentType: 'Cash', invoiceName: 'saved.pdf',
       paymentName: 'paid.pdf', payload: { quantity: 2, unit_price: 50, shipping_admin: 5, discount_cashback: 1,
         type_name: 'A', main_category_name: 'B', sub_category_name: 'C', item_name: 'D', category_id: 12, item_id: 32,
@@ -400,7 +400,7 @@ test('revision form keeps saved IDs; Finance has no manual payment upload and ca
     assert.equal(text(tree).includes('Bukti pembayaran'), false);
     const form = nodes(render()).find(node => node.type === 'form')!;
     await (form.props.onSubmit as (e: unknown) => Promise<void>)({ preventDefault() {}, nativeEvent: {
-      submitter: { getAttribute: () => post || stage === 'REVISION' ? 'post' : null },
+      submitter: { getAttribute: () => post || stage !== 'FINANCE' ? 'post' : null },
     } });
     assert.equal(calls.length, 1);
     const [row, input, invoice, payment, posted] = calls[0];

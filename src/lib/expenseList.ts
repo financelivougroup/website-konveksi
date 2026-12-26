@@ -28,8 +28,13 @@ export function visibleExpenses(entries: ExpenseEntry[], approvals: ExpenseAppro
 }
 
 export function canReviseRequest(row: ExpenseApproval, profile: Pick<Profile, 'id' | 'role'>) {
-  return !row.receiptOnly && ((row.stage === 'REVISION' && row.creatorId === profile.id)
-    || (row.stage === 'FINANCE' && profile.role === 'finance'));
+  if (row.receiptOnly || row.expenseId != null || profile.role === 'inventory') return false;
+  if (row.stage === 'FINANCE') return profile.role === 'finance'; // Legacy validation, not direct revision.
+  if (row.paymentName || row.receiveName || row.receiveDate) return false;
+  if (row.stage === 'REVISION' && row.creatorId === profile.id) return true;
+  // New requests are stored as REVIEW. Saving PAYMENT restarts owner review.
+  return (profile.role === 'finance' || profile.role === 'owner')
+    && (row.stage === 'REVIEW' || row.stage === 'REVISION' || row.stage === 'PAYMENT');
 }
 
 export function requestFields(approval: ExpenseApproval) {
