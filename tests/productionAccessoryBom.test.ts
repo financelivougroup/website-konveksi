@@ -140,7 +140,7 @@ test('Prepare shares the Request editor and keeps the stage lock and pending gat
   assert.match(card, /!locked && bom\?\.editable === true/);
   assert.match(card, /onBusyChange\(!bom \|\| dirty \|\| saving\)/);
   assert.doesNotMatch(card, /isAccessoryLine|saveMaterialSourcing|fetchMaterialSourcing|uploadAccessoryPhoto/);
-  assert.match(editor, /sizedRequirement\(rates, watchedVariations\)/);
+  assert.match(editor, /sizedRequirement\(rates, scope.plans\)/);
   assert.match(editor, /materialRequirement\(row.qtyPerPiece, materialPlan\)/);
   assert.match(panel, /<AccessoryBomCard orderId=\{orderId\} locked=\{locked\} onBusyChange=\{setAccessoryBusy\} plans=\{value.plans\} \/>/);
   assert.ok(panel.indexOf('<MarkerOutput') < panel.indexOf('<AccessoryBomCard'));
@@ -148,7 +148,7 @@ test('Prepare shares the Request editor and keeps the stage lock and pending gat
 
 test('Prepare saves all materials separately and reloads the order without prices', async () => {
   const materials = [
-    { materialId: 'Kain', category: 'FABRIC', unit: 'm', providedBy: 'CLIENT', qtyPerPiece: 1, unitPrice: null,
+    { materialId: 'Kain', variationColor: 'Black', category: 'FABRIC', unit: 'm', providedBy: 'CLIENT', qtyPerPiece: 1, unitPrice: null,
       shippedQty: 1, shippedUnit: 'roll', sizeRates: [{ size: 'S', qtyPerPiece: 1.25 }, { size: 'L', qtyPerPiece: 1.75 }] },
     { materialId: 'Kancing', category: 'KANCING', unit: 'pcs', providedBy: 'KONVEKSI', qtyPerPiece: 3, unitPrice: 500 },
   ];
@@ -166,5 +166,6 @@ test('Prepare saves all materials separately and reloads the order without price
   await assert.rejects(service.fetchPrepareBom('PO-2') as Promise<unknown>, /diverifikasi/);
   await assert.rejects(service.savePrepareBom('PO-1', 0, [{ ...materials[0], providedBy: null }]) as Promise<unknown>, /Periksa/);
   await assert.rejects(service.savePrepareBom('PO-1', 0, []) as Promise<unknown>, /Periksa/);
+  await assert.rejects(service.savePrepareBom('PO-1', 0, [{ ...materials[0], variationColor: ' ' }]) as Promise<unknown>, /Periksa/);
   assert.equal(orderStubs.calls.length, 3);
 });

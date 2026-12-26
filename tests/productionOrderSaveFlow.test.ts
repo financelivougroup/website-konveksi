@@ -27,7 +27,7 @@ function dialogHarness() {
   const context = vm.createContext({
     Error, designLinks: [], sampleMismatch, pdff: null, productIdFromClientCode, requiresPdff: (brand: string) => /^(Cassca|Livou)$/.test(brand), readOnly: false, pendingStart: null, detail: null, effectiveMode: 'create', orderId: null, actor: 'Inventory',
     clientId: '42', samples: [sample], sampleBlocker: () => null,
-    sampleOrderVariationIssue, productionSizes: () => ['M'],
+    sampleOrderVariationIssue, catalog: [],
     materialSourcingPayload: (rows: Array<{ providedBy?: string; qtyPerPiece?: string }>) => {
       if (!rows.length) return { rows: [], error: 'Tambahkan minimal satu material Request.' };
       for (const [index, row] of rows.entries()) {

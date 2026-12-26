@@ -388,6 +388,7 @@ export interface MaterialSourcingRow {
    * form must collect a positive rate instead of implying one.
    */
   qtyPerPiece: number | null;
+  variationColor?: string;
   /** Exclusive rates, never added to the reference qtyPerPiece. */
   sizeRates?: { size: string; qtyPerPiece: number }[];
   /** Independent of BOM consumption and warehouse receipt; omitted as a pair. */
@@ -418,6 +419,7 @@ export interface MaterialSourcingSaveInput {
 }
 
 const sourcingRowFields = {
+  variationColor: z.string().trim().min(1, 'Pilih warna variasi').optional(),
   materialId: z.string().trim().min(1, 'Material wajib diisi'),
   category: z.string().trim(),
   unit: z.string().trim().min(1, 'Satuan material wajib diisi'),
@@ -524,6 +526,9 @@ export async function saveMaterialSourcing(
   if (full.success) {
     if (full.data.orderId !== payload.orderId) {
       return { data: null, error: new Error('Invalid production material sourcing response: orderId') };
+    }
+    if (payload.rows.some(row => row.variationColor !== full.data.rows.find(r => r.materialId === row.materialId)?.variationColor)) {
+      return { data: null, error: new Error('Warna material tersimpan tidak sesuai. Buka ulang order.') };
     }
     return { data: full.data, error: null };
   }

@@ -8,7 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Card, CardContent } from '@/components/ui/card';
 import { BOM_TABLE, BOM_TABLE_CARD, BOM_TABLE_CONTENT } from '@/lib/tableStyles';
 import { materialRequirement, totalMaterialPlan, productionSizes, sizedRequirement } from '@/lib/materialRequirement';
-import { catalogPriceText, newSourcingRow, rateForSize, removeSourcingRow, updateSourcingRow, type SourcingDraftRow } from '@/lib/materialSourcingDraft';
+import { materialScope, type MaterialHint, catalogPriceText, newSourcingRow, rateForSize, removeSourcingRow, updateSourcingRow, type SourcingDraftRow } from '@/lib/materialSourcingDraft';
 import type { MaterialProvidedBy } from '@/services/productionOrders';
 
 interface Props {
@@ -20,15 +20,14 @@ interface Props {
   sourcingLoading: boolean;
   sourcingIssue: string | null;
   sourcingError: string | null;
+  catalog?: readonly MaterialHint[];
   catalogPrices?: ReadonlyMap<string, number | null>;
   watchedVariations: Parameters<typeof productionSizes>[0];
   children?: ReactNode;
 }
 
 export function MaterialSourcingEditor({ title, sourcingRows, setSourcingRows, sourcingEditable,
-  sourcingBusy, sourcingLoading, sourcingIssue, sourcingError, catalogPrices = new Map(), watchedVariations, children }: Props) {
-  const sizes = productionSizes(watchedVariations);
-  const materialPlan = totalMaterialPlan(watchedVariations);
+  sourcingBusy, sourcingLoading, sourcingIssue, sourcingError, catalogPrices = new Map(), catalog, watchedVariations, children }: Props) {
   return (
     <Section
       title={title}
@@ -93,9 +92,12 @@ export function MaterialSourcingEditor({ title, sourcingRows, setSourcingRows, s
                 {sourcingRows.map((row, index) => {
                   const isClient = row.providedBy === 'CLIENT';
                   const rowLabel = index + 1;
+                  const scope = materialScope(row, watchedVariations, catalog);
+                  const sizes = productionSizes(scope.plans);
+                  const materialPlan = totalMaterialPlan(scope.plans);
                   const rates = sizes.map(size => ({ size, qtyPerPiece: rateForSize(row, size) }));
                   const needed = row.sizeRates
-                    ? sizedRequirement(rates, watchedVariations)
+                    ? sizedRequirement(rates, scope.plans)
                     : materialRequirement(row.qtyPerPiece, materialPlan);
                   return (
                     <TableRow key={row.key}>
@@ -110,6 +112,21 @@ export function MaterialSourcingEditor({ title, sourcingRows, setSourcingRows, s
                             onChange={event => setSourcingRows(rows => updateSourcingRow(rows, row.key, { materialId: event.target.value }))}
                           />
                         ) : (row.materialId || '—')}
+                        {(scope.colors.length > 1 || scope.color != null) && (sourcingEditable ? (
+                          <Select value={scope.invalid ? '' : scope.color === null ? 'all' : `color:${scope.color}`}
+                            disabled={sourcingBusy} onValueChange={value => {
+                              if (value) setSourcingRows(rows => updateSourcingRow(rows, row.key, {
+                                variationColor: value === 'all' ? null : value.slice('color:'.length),
+                              }));
+                            }}>
+                            <SelectTrigger className="mt-1 h-8 w-full text-xs" aria-label={`Warna variasi material ${rowLabel}`}
+                              aria-invalid={scope.invalid}><SelectValue placeholder="Pilih warna" /></SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="all">Semua warna</SelectItem>
+                              {scope.colors.map(color => <SelectItem key={color} value={`color:${color}`}>{color}</SelectItem>)}
+                            </SelectContent>
+                          </Select>
+                        ) : <div>{scope.color ?? 'Semua warna'}</div>)}
                       </TableCell>
                       <TableCell className="text-[12px] text-slate-600">
                         {sourcingEditable ? (

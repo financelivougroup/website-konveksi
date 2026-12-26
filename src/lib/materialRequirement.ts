@@ -19,7 +19,7 @@ export function materialRequirement(input: string, total: number | null): string
   const decimal = digits.slice(-fraction.length).replace(/0+$/, '');
   return digits.slice(0, -fraction.length) + (decimal ? `,${decimal}` : '');
 }
-interface SizePlan { size?: string | null; plannedQuantity?: number | null }
+export interface SizePlan { color?: string | null; size?: string | null; plannedQuantity?: number | null }
 type SizeRate = { size: string; qtyPerPiece: string | number };
 
 export function productionSizes(plans: readonly SizePlan[]): string[] {

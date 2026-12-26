@@ -6,7 +6,7 @@ const text = z.string().trim().min(1);
 const quantity = z.number().positive().max(Number.MAX_SAFE_INTEGER);
 const row = z.strictObject({
   materialId: text, category: z.string(), unit: text, providedBy: z.enum(['CLIENT', 'KONVEKSI']),
-  qtyPerPiece: quantity,
+  qtyPerPiece: quantity, variationColor: text.optional(),
   sizeRates: z.array(z.strictObject({ size: text, qtyPerPiece: quantity })).nonempty().optional(),
   shippedQty: z.number().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
   shippedUnit: text.max(50).optional(),
@@ -34,8 +34,8 @@ export async function fetchPrepareBom(orderId: string): Promise<PrepareBom> {
 
 export async function savePrepareBom(orderId: string, revision: number, materials: MaterialSourcingSaveRow[]): Promise<PrepareBom> {
   // No price field crosses the Prepare RPC boundary, even for Konveksi supplies.
-  const rows = materials.map(({ materialId, category, unit, providedBy, qtyPerPiece, sizeRates, shippedQty, shippedUnit }) => ({
-    materialId, category, unit, providedBy, qtyPerPiece, sizeRates, shippedQty, shippedUnit,
+  const rows = materials.map(({ materialId, category, unit, providedBy, qtyPerPiece, variationColor, sizeRates, shippedQty, shippedUnit }) => ({
+    materialId, category, unit, providedBy, qtyPerPiece, variationColor, sizeRates, shippedQty, shippedUnit,
   }));
   const input = response.omit({ editable: true }).extend({ rows: z.array(row).nonempty() }).safeParse({ orderId, revision, rows });
   if (!input.success) throw new Error('Periksa kembali material dan jumlah BOM Prepare.');
@@ -45,5 +45,8 @@ export async function savePrepareBom(orderId: string, revision: number, material
   if (error) throw new Error('Gagal menyimpan BOM Prepare.');
   const saved = parseBom(data, orderId);
   if (saved.revision !== revision + 1) throw new Error('Revisi BOM tidak sesuai. Buka ulang order.');
+  if (rows.some(line => line.variationColor !== saved.rows.find(r => r.materialId === line.materialId)?.variationColor)) {
+    throw new Error('Warna BOM tersimpan tidak sesuai. Buka ulang order.');
+  }
   return saved;
 }

@@ -1,3 +1,4 @@
+import * as draftsModule from '../src/lib/materialSourcingDraft.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
@@ -130,6 +131,7 @@ test('save rejects duplicates and invalid rows locally without calling the RPC',
   const { service, calls } = harness();
   const base = { materialId: 'KAIN-01', category: 'fabric', unit: 'm', qtyPerPiece: 1, providedBy: 'CLIENT', unitPrice: null };
   const cases = [
+    { rows: [{ ...base, variationColor: ' ' }], pattern: /warna/ },
     { rows: [base, base], pattern: /duplikat: KAIN-01/i },
     { rows: [{ ...base, materialId: ' ' }], pattern: /Material wajib diisi/ },
     { rows: [{ ...base, qtyPerPiece: 0 }], pattern: /Qty per potong/ },
@@ -161,26 +163,8 @@ test('server refusals are propagated unchanged and a minimal ack is accepted', a
   assert.equal(accepted.data.saved, true);
 });
 
-function dialogFns() {
-  const ast = ts.createSourceFile('dialog.tsx', dialogSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  const names = ['updateSourcingRow', 'newSourcingRow', 'positiveRate', 'sourcingRowsFromBom', 'sourcingRowsFromServer', 'rateForSize', 'materialSourcingPayload'];
-  const declarations: string[] = [];
-  function visit(node: ts.Node) {
-    if (ts.isFunctionDeclaration(node) && node.name && names.includes(node.name.text)) declarations.push(node.getText(ast));
-    ts.forEachChild(node, visit);
-  }
-  visit(ast);
-  assert.equal(declarations.length, names.length);
-  const context = vm.createContext({ Error, Number, String, Map, Set, Array });
-  vm.runInContext(
-    ts.transpileModule(`let sourcingRowSequence = 0;\n${declarations.join('\n')}`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText,
-    context,
-  );
-  return context;
-}
-
 test('replacing a saved production material preserves rates but not the old catalog price', () => {
-  const f = dialogFns();
+  const f = draftsModule;
   const original = { key: 'x', manual: false, materialId: 'KAIN-A', unit: 'm', category: 'FABRIC', providedBy: 'KONVEKSI', qtyPerPiece: '1.4', unitPrice: '1000', shippedQty: '', shippedUnit: '' };
   const rows = f.updateSourcingRow([original], 'x', { materialId: 'KAIN-B' });
   const result = f.materialSourcingPayload(rows, [], new Map([['kain-b', 2500]]));
@@ -192,7 +176,7 @@ test('replacing a saved production material preserves rates but not the old cata
 });
 
 test('BOM lines preload names only with blank rate and supplier', () => {
-  const fns = dialogFns();
+  const fns = draftsModule;
   const rows = fns.sourcingRowsFromBom([
     { id: '1', materialId: 'KAIN-01', category: 'fabric', quantity: null, unit: 'm' },
     { id: '2', materialId: 'BENANG-01', category: 'Accessories', unit: 'pcs' },
@@ -206,7 +190,7 @@ test('BOM lines preload names only with blank rate and supplier', () => {
 });
 
 test('unsaved Request rows keep null rate/supplier as blank inputs', () => {
-  const fns = dialogFns();
+  const fns = draftsModule;
   const rows = fns.sourcingRowsFromServer([
     { materialId: 'KAIN-01', category: 'fabric', unit: 'm', qtyPerPiece: null, providedBy: null, unitPrice: null },
   ]) as Array<Record<string, unknown>>;
@@ -215,7 +199,7 @@ test('unsaved Request rows keep null rate/supplier as blank inputs', () => {
 });
 
 test('Request payload requires a positive rate and an explicit supplier', () => {
-  const fns = dialogFns();
+  const fns = draftsModule;
   const base = { key: 'a', materialId: 'KAIN-01', category: 'fabric', unit: 'm', qtyPerPiece: '1.5', shippedQty: '', shippedUnit: '', providedBy: 'CLIENT', unitPrice: '', manual: false };
   const blankRate = fns.materialSourcingPayload([{ ...base, qtyPerPiece: '' }]) as { error: string | null };
   assert.match(blankRate.error!, /Qty\/pcs baris 1/);
@@ -229,7 +213,7 @@ test('Request payload requires a positive rate and an explicit supplier', () => 
 });
 
 test('saved sourcing rows keep their provider, price and per-piece quantity', () => {
-  const fns = dialogFns();
+  const fns = draftsModule;
   const rows = fns.sourcingRowsFromServer([
     { materialId: 'KAIN-01', category: 'fabric', unit: 'm', qtyPerPiece: 1.75, providedBy: 'CLIENT', unitPrice: null },
     { materialId: 'BENANG-01', category: 'accessories', unit: 'pcs', qtyPerPiece: 4, providedBy: 'KONVEKSI', unitPrice: 750 },
@@ -273,8 +257,11 @@ test('shipping quantity and unit survive sourcing save and reload independently 
 
 test('three rates round-trip on one material; duplicate and invalid sizes fail before RPC', async () => {
   const sizeRates = ['S','M','L'].map((size,i) => ({ size, qtyPerPiece: 1.5 + i / 4 }));
-  const row = { ...sourcing.rows[0], sizeRates };
+  const row = { ...sourcing.rows[0], variationColor:'Smoked Espresso', sizeRates };
   const input = { orderId: sourcing.orderId, rows: [row] };
+  const dropped = harness(() => ({ ...sourcing, saved: true }));
+  const mismatch = await dropped.service.saveMaterialSourcing(input) as {error:Error};
+  assert.match(mismatch.error.message, /Warna material/);
   const { service, calls } = harness(() => ({ ...input, saved:true }));
   await service.saveMaterialSourcing(input);
   assert.deepEqual(JSON.parse(JSON.stringify(calls[0].args)), { p_input: input });
