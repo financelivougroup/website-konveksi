@@ -1,4 +1,6 @@
 import type { MaterialProvidedBy, MaterialSourcingRow, MaterialSourcingSaveRow } from '@/services/productionOrders';
+import { getColorAbbreviation } from './workOrderIdentity.ts';
+import { productionSizes, type SizePlan } from './materialRequirement.ts';
 import type { SamplingBomLine } from '@/types/sampling';
 
 /**
@@ -10,6 +12,8 @@ import type { SamplingBomLine } from '@/types/sampling';
  */
 export interface SourcingDraftRow {
   key: string;
+  /** undefined = infer for new fabric, null = explicit all (including saved legacy rows). */
+  variationColor?: string | null;
   materialId: string;
   category: string;
   unit: string;
@@ -121,9 +125,10 @@ export function mergeSourcingRowsWithBom(existing: readonly SourcingDraftRow[], 
 }
 
 /** Sourcing rows as saved by the server; received qty lives in the Receive step. */
-export function sourcingRowsFromServer(rows: readonly MaterialSourcingRow[]): SourcingDraftRow[] {
+export function sourcingRowsFromServer(rows: readonly MaterialSourcingRow[], saved = true): SourcingDraftRow[] {
   return rows.map((row) => newSourcingRow({
     materialId: row.materialId,
+    variationColor: row.variationColor ?? (saved ? null : undefined),
     category: row.category,
     unit: row.unit,
     qtyPerPiece: row.qtyPerPiece == null ? '' : String(row.qtyPerPiece),
@@ -149,7 +154,7 @@ export function updateSourcingRow(
     if (row.key !== key) return row;
     const changed = patch.materialId !== undefined && patch.materialId.trim().toLowerCase() !== row.materialId.trim().toLowerCase();
     // A replacement keeps production quantities, never the previous material's price.
-    return { ...row, ...(changed ? { unitPrice: '' } : {}), ...patch };
+    return { ...row, ...(changed ? { unitPrice: '', variationColor: undefined } : {}), ...patch };
   });
 }
 
@@ -157,17 +162,57 @@ export function removeSourcingRow(rows: readonly SourcingDraftRow[], key: string
   return rows.filter(row => row.key !== key);
 }
 
+export type MaterialHint = { materialId: string; name: string };
+
+function words(value: string) {
+  return value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
+
+/** Match whole tokens only. Catalogue and SKU hints must agree; never use row order. */
+function inferColor(materialId: string, colors: string[], catalog: readonly MaterialHint[]) {
+  const id = materialId.trim().toLowerCase();
+  const labels = [materialId, ...catalog.filter(m => m.materialId.trim().toLowerCase() === id)
+    .map(m => m.name)].map(label => ` ${words(label)} `);
+  const matches = colors.filter(color => {
+    const name = words(color);
+    const sku = getColorAbbreviation(color).toLowerCase();
+    const aliases = [name];
+    if (/^[a-z0-9]{3}$/.test(sku)) aliases.push(sku);
+    // Material catalogue code differs from the production SKU (SMK).
+    if (name === 'smoked espresso') aliases.push('seo');
+    return aliases.some(alias => alias && labels.some(label => label.includes(` ${alias} `)));
+  });
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+export function materialScope(row: SourcingDraftRow, plans: readonly SizePlan[], catalog: readonly MaterialHint[] = []) {
+  const colors = [...new Set(plans.map(p => p.color?.trim() || '').filter(Boolean))];
+  const fabric = /^(fabric|kain)$/i.test(row.category.trim());
+  const color = row.variationColor === undefined && fabric && colors.length > 1
+    ? inferColor(row.materialId, colors, catalog) : row.variationColor ?? null;
+  const scoped = color === null ? plans : plans.filter(p => !!color && p.color?.trim() === color);
+  return { colors, color, plans: scoped, invalid: color !== null && !scoped.length };
+}
+
 /**
  * Payload sourcing `{rows}` — hanya baris yang benar-benar terisi.
  *
  * Pertahankan harga yang sudah tersimpan kecuali penyedia berubah menjadi CLIENT.
  */
-export function materialSourcingPayload(rows: readonly SourcingDraftRow[], sizes: string[] = [], catalogPrices: ReadonlyMap<string, number | null> = new Map()): { rows: MaterialSourcingSaveRow[]; error: string | null } {
+export function materialSourcingPayload(
+  rows: readonly SourcingDraftRow[],
+  plans: readonly SizePlan[] = [],
+  catalogPrices: ReadonlyMap<string, number | null> = new Map(),
+  catalog: readonly MaterialHint[] = [],
+): { rows: MaterialSourcingSaveRow[]; error: string | null } {
   const payload: MaterialSourcingSaveRow[] = [];
   const seen = new Set<string>();
   for (const [index, row] of rows.entries()) {
     const materialId = row.materialId.trim();
     const unit = row.unit.trim();
+    const scope = materialScope(row, plans, catalog);
+    if (scope.invalid) return { rows: [], error: `Pilih warna variasi untuk ${materialId || `material baris ${index + 1}`}` };
+    const sizes = productionSizes(scope.plans);
     const sizeRates: MaterialSourcingSaveRow['sizeRates'] = [];
     if (row.sizeRates) {
       if (!sizes.length) return { rows: [], error: 'Isi size variasi produksi terlebih dahulu.' };
@@ -204,6 +249,7 @@ export function materialSourcingPayload(rows: readonly SourcingDraftRow[], sizes
         : row.providedBy === 'KONVEKSI' ? (catalogPrices.get(materialId.toLowerCase()) ?? null) : null;
     payload.push({
       materialId, category: row.category.trim(), unit, qtyPerPiece, providedBy: row.providedBy, unitPrice,
+      ...(scope.color ? { variationColor: scope.color } : {}),
       ...(sizeRates.length ? { sizeRates } : {}),
       ...(shippedText ? { shippedQty, shippedUnit } : {}),
     });

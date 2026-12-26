@@ -165,6 +165,8 @@ Dependency/script versions follow `package.json` and `package-lock.json`; exact 
 
 ## Latest Progress
 
+- **2026-12-26 — Kebutuhan material per warna.** Request dan Prepare menyimpan `variationColor` per material. Warna terbaca dari nama/kode atau dipilih manual; baris tersimpan tanpa warna tetap berlaku untuk semua. Receive dan Register Material memakai cakupan tersebut. Migrasi `20261226072444_production_material_variation_color.sql` diperlukan sebelum penggunaan. Contoh M/L/XL 1,40/1,52/1,70: Black 66 per ukuran = 304,92; Smoked Espresso 51 = 235,62.
+
 - **2026-12-26 — Kanban dan Sumber material.** Kartu produksi tidak menampilkan nama sample. Baris bawaan dan tersimpan bisa diganti di editor produksi tanpa mengubah Sampling. Harga lama tidak ikut saat mengganti material.
 
 - **2026-12-26 — Costing restock dan BOM Prepare.** Harga kosong di Costing mengikuti produksi terdahulu untuk brand dan Product ID sama, tetap editable tanpa autosave; Material Basic dihitung dari order sekarang. Prepare memakai editor Request untuk kain dan aksesori, menyimpan revisi terpisah tanpa mengubah Request, Sampling atau harga ACC. Migrasi `20261226050254_production_prepare_bom.sql`; uji rollback `supabase/tests/production_prepare_bom.sql`.

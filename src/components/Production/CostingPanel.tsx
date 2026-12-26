@@ -9,7 +9,7 @@ import * as service from '@/services/productionOrders';
 import { PRODUCTION_LIFECYCLE_WRITE_ROLES, canApproveProductionCosting } from '@/lib/productionBoardLifecycle';
 import { friendlyCostingError } from '@/lib/costingErrors';
 import { useAuth } from '@/contexts/AuthContext';
-import { ORDER_PRICE_COMPONENTS } from '@/types/pipeline';
+import { ORDER_PRICE_COMPONENTS, type ProductionOrderVariation } from '@/types/pipeline';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { BOM_TABLE, BOM_TABLE_CARD, BOM_TABLE_CONTENT } from '@/lib/tableStyles';
 
@@ -58,6 +58,7 @@ export function CostingPanel({ orderId, onSaved, onSubmitted, onApprove, stage =
   const [baseline, setBaseline] = useState(EMPTY_ROWS);
   const [materialError, setMaterialError] = useState(false);
   const [materialOrder, setMaterialOrder] = useState('');
+  const [plans, setPlans] = useState<ProductionOrderVariation[]>([]);
   const [materials, setMaterials] = useState<service.MaterialSourcingRow[]>([]);
 
   useEffect(() => {
@@ -71,6 +72,7 @@ export function CostingPanel({ orderId, onSaved, onSubmitted, onApprove, stage =
         return;
       }
       const stored = result.data.pricing?.components ?? [];
+      setPlans(result.data.variations ?? []);
       setIdentity({ product:result.data.product, brand:result.data.brand, code:result.data.clientProductionCode || result.data.productionCode });
       const initial = ORDER_PRICE_COMPONENTS.map(component => {
         const match = stored.find(item => item.key === component.key);
@@ -192,7 +194,7 @@ export function CostingPanel({ orderId, onSaved, onSubmitted, onApprove, stage =
               const cost = complete ? (rate.qtyPerPiece as number) * (material.unitPrice as number) : 0;
               const provider = material.providedBy === 'CLIENT' ? 'Client' : material.providedBy === 'KONVEKSI' ? 'Konveksi' : '—';
               return <TableRow key={JSON.stringify([material.materialId, rate.size])}>
-                <TableCell><span className="font-medium">{name}{rate.size && ` · ${rate.size}`}</span>
+                <TableCell><span className="font-medium">{name}{material.variationColor && ` · ${material.variationColor}`}{rate.size && ` · ${rate.size}`}</span>
                   {variant.length > 0 && <span className="block text-[11px] text-muted-foreground">{variant.join(' | ')}</span>}
                 </TableCell>
                 <TableCell ><span className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">{provider}</span></TableCell>
@@ -209,7 +211,7 @@ export function CostingPanel({ orderId, onSaved, onSubmitted, onApprove, stage =
             {materials.length === 0 && <TableRow><TableCell colSpan={6} className="text-center text-[12px] text-slate-500">Belum ada material di Request.</TableCell></TableRow>}
           </TableBody>
         </Table>
-        {materials.length > 0 && materialSubtotals(materials).map(({size,value}) => <div key={size} className="flex justify-between border-t bg-muted/40 px-4 py-3 font-semibold">
+        {materials.length > 0 && materialSubtotals(materials, plans).map(({size,value}) => <div key={size} className="flex justify-between border-t bg-muted/40 px-4 py-3 font-semibold">
           <span>Subtotal material{size && ` · ${size}`}</span><span>{value == null ? '—' : `Rp ${value.toLocaleString('id-ID')}`}</span>
         </div>)}
         </>}

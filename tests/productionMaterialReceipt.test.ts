@@ -1,3 +1,4 @@
+import * as draftsModule from '../src/lib/materialSourcingDraft.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
@@ -162,35 +163,8 @@ test('save rejects a malformed response and accepts a minimal order acknowledgem
   });
 });
 
-function dialogDrafts() {
-  const ast = ts.createSourceFile('dialog.tsx', dialogSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  const names = [
-    'newSourcingRow',
-    'positiveRate',
-    'sourcingRowsFromBom',
-    'sourcingRowsFromServer',
-    'updateSourcingRow',
-    'removeSourcingRow',
-    'materialSourcingPayload',
-    'rateForSize',
-  ];
-  const declarations: string[] = [];
-  function visit(node: ts.Node) {
-    if (ts.isFunctionDeclaration(node) && node.name && names.includes(node.name.text)) declarations.push(node.getText(ast));
-    ts.forEachChild(node, visit);
-  }
-  visit(ast);
-  assert.equal(declarations.length, names.length);
-  const context = vm.createContext({ Error, Number, String, Map, Set, Array });
-  vm.runInContext(
-    ts.transpileModule(`let sourcingRowSequence = 0;\n${declarations.join('\n')}`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText,
-    context,
-  );
-  return context;
-}
-
 test('sourcing rows add, edit and remove by stable key', () => {
-  const drafts = dialogDrafts();
+  const drafts = draftsModule;
   const first = drafts.newSourcingRow() as { key: string };
   const second = drafts.newSourcingRow() as { key: string };
   assert.notEqual(first.key, second.key);
@@ -216,7 +190,7 @@ test('sourcing rows add, edit and remove by stable key', () => {
 });
 
 test('sourcing payload rejects duplicate material ids and blank qty', () => {
-  const drafts = dialogDrafts();
+  const drafts = draftsModule;
   const row = { materialId: 'KAIN-01', category: 'fabric', unit: 'm', qtyPerPiece: '2', providedBy: 'CLIENT', unitPrice: '', receivedQty: '' };
   const duplicate = drafts.materialSourcingPayload([{ ...row, key: 'a', manual: false }, { ...row, key: 'b', manual: false }]) as { error: string | null };
   assert.match(duplicate.error!, /duplikat: KAIN-01/);
@@ -239,7 +213,7 @@ test('the Request dialog renders one sourcing table and no price or receipt cont
   assert.match(dialogSource, /unitPrice: row\.unitPrice == null/);
   assert.match(dialogSource, /Tambah material lain/);
   assert.match(dialogSource, /const sourcingEditable = !readOnly && !isNewOrder && detail\?\.canEdit === true && sourcingStageIsRequest/);
-  assert.match(dialogSource, /persistMaterialSourcing\(data\.id\)/);
+  assert.match(dialogSource, /persistMaterialSourcing\(data\.id, input.variations\)/);
   // Receipt capture moved to the Receive step; saving a Request must not send it.
   assert.doesNotMatch(dialogSource, /persistMaterialReceipt/);
   assert.doesNotMatch(dialogSource, /saveMaterialReceipt/);
@@ -247,7 +221,7 @@ test('the Request dialog renders one sourcing table and no price or receipt cont
 });
 
 test('Request distinguishes shipment from the per-piece BOM and receipt', () => {
-  const drafts = dialogDrafts();
+  const drafts = draftsModule;
   const row = { materialId: 'TEST', category: 'fabric', unit: 'm', qtyPerPiece: 1.125, providedBy: 'CLIENT', unitPrice: null, shippedQty: 2.5, shippedUnit: 'roll' };
   const [draft] = drafts.sourcingRowsFromServer([row]);
   assert.equal(draft.shippedQty, '2.5');
@@ -257,12 +231,12 @@ test('Request distinguishes shipment from the per-piece BOM and receipt', () => 
   assert.deepEqual(JSON.parse(JSON.stringify(parsed)), { rows: [row], error: null });
   assert.match(drafts.materialSourcingPayload([{ ...draft, shippedUnit: '' }]).error, /Qty Kirim/);
   assert.match(drafts.materialSourcingPayload([{ ...draft, shippedQty: '-1' }]).error, /Qty Kirim/);
-  assert.match(dialogSource, /totalMaterialPlan\(watchedVariations\)/);
+  assert.match(dialogSource, /totalMaterialPlan\(scope.plans\)/);
   assert.match(dialogSource, /materialRequirement\(row.qtyPerPiece, materialPlan\)/);
 });
 
 test('BOM preload is names-only; manual per-size rates save and reopen by size', () => {
-  const drafts = dialogDrafts();
+  const drafts = draftsModule;
   const [cloth, label] = drafts.sourcingRowsFromBom([
     {materialId:'Cotton',category:'FABRIC',unit:'m'},
     {materialId:'Tag',category:'LABEL BRAND',unit:'pcs'},
@@ -274,9 +248,9 @@ test('BOM preload is names-only; manual per-size rates save and reopen by size',
   label.providedBy = 'KONVEKSI';
   label.qtyPerPiece = '1';
   cloth.sizeRates = [];
-  assert.match(drafts.materialSourcingPayload([cloth],sizes).error, /size S/);
+  assert.match(drafts.materialSourcingPayload([cloth],sizes.map(size => ({ size }))).error, /size S/);
   cloth.sizeRates = [{size:'S',qtyPerPiece:'1,2'}, {size:'M',qtyPerPiece:'1.5'}, {size:'L',qtyPerPiece:'1.725'}];
-  const saved = drafts.materialSourcingPayload([cloth,label],sizes);
+  const saved = drafts.materialSourcingPayload([cloth,label],sizes.map(size => ({ size })));
   assert.equal(saved.error,null);
   assert.equal(saved.rows[1].sizeRates,undefined);
   const [reopened] = drafts.sourcingRowsFromServer(saved.rows);

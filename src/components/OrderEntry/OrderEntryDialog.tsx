@@ -53,7 +53,6 @@ import * as designLinkSvc from '@/services/designLinks';
 import type { SamplingRequest, SamplingProductionSelection } from '@/types/sampling';
 import { cn } from '@/lib/utils';
 import { EDIT_ANY_STAGE } from '@/lib/stageEditing';
-import { productionSizes } from '@/lib/materialRequirement';
 import { T_CODE, BOM_TABLE, BOM_TABLE_CARD, BOM_TABLE_CONTENT } from '@/lib/tableStyles';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Card, CardContent } from '@/components/ui/card';
@@ -217,6 +216,7 @@ export function OrderEntryDialog({
   const [galleryLoading, setGalleryLoading] = useState(false);
   const [galleryError, setGalleryError] = useState<string | null>(null);
   // Harga katalog material (unitPrice) untuk prefill penyedia Konveksi.
+  const [catalog, setCatalog] = useState<materialCatalogSvc.MaterialCatalogRow[]>([]);
   const [catalogPrices, setCatalogPrices] = useState<ReadonlyMap<string, number | null>>(new Map());
   const catalogPricesRef = useRef<ReadonlyMap<string, number | null>>(new Map());
   const [galleryClientFilter, setGalleryClientFilter] = useState<string | null>(null);
@@ -277,7 +277,6 @@ export function OrderEntryDialog({
   });
 
   const watchedVariations = form.watch('variations');
-  const sizes = productionSizes(watchedVariations);
   const watchedBrand = form.watch('brand');
   const watchedProductId = form.watch('productId');
   const readOnly = saveUnverified || Boolean(pendingStart) || effectiveMode === 'view' || (!EDIT_ANY_STAGE && !detail?.canEdit && effectiveMode === 'edit');
@@ -304,7 +303,7 @@ export function OrderEntryDialog({
    */
   const sourcingStageIsRequest = sourcingStage === null || sourcingStage === 'REQUEST';
   const sourcingEditable = !readOnly && !isNewOrder && detail?.canEdit === true && sourcingStageIsRequest;
-  const sourcingIssue = sourcingEditable ? materialSourcingPayload(sourcingRows, sizes).error : null;
+  const sourcingIssue = sourcingEditable ? materialSourcingPayload(sourcingRows, watchedVariations, catalogPrices, catalog).error : null;
   const variationIssue = !readOnly && (sampleBacked
     || watchedVariations.some(variation => (variation.color ?? '').trim() || (variation.size ?? '').trim() || variation.plannedQuantity != null))
     ? sampleOrderVariationIssue(watchedVariations)
@@ -616,6 +615,7 @@ export function OrderEntryDialog({
     let active = true;
     void Promise.all([materialCatalogSvc.list({ includeInactive: false }), materialCatalogSvc.listRegister()]).then(([catalogResult, registerResult]) => {
       if (!active) return;
+      setCatalog(catalogResult.data ?? []);
       const prices = mergeCatalogPrices(
         catalogResult.error || !catalogResult.data ? [] : catalogResult.data,
         registerResult.error || !registerResult.data ? [] : registerResult.data,
@@ -698,7 +698,7 @@ export function OrderEntryDialog({
           .then(([sourcingResult, stageResult]) => {
             if (cancelled) return;
             if (sourcingResult.data) {
-              const rows = applyCatalogPrices(sourcingRowsFromServer(sourcingResult.data.rows), catalogPricesRef.current);
+              const rows = applyCatalogPrices(sourcingRowsFromServer(sourcingResult.data.rows, sourcingResult.data.saved), catalogPricesRef.current);
               const snapshotLines = data.preparation?.snapshot?.lines ?? [];
               setSourcingRows(!sourcingResult.data.saved && snapshotLines.length
                 ? applyCatalogPrices(mergeSourcingRowsWithBom(rows, snapshotLines), catalogPricesRef.current)
@@ -822,9 +822,9 @@ export function OrderEntryDialog({
    * supaya pemanggil bisa menampilkan pesan server apa adanya dan berhenti
    * tanpa mengklaim submit sukses.
    */
-  async function persistMaterialSourcing(orderIdToUse: string): Promise<string | null> {
+  async function persistMaterialSourcing(orderIdToUse: string, plans: OrderEntrySaveInput['variations']): Promise<string | null> {
     if (!sourcingEditable) return null;
-    const parsed = materialSourcingPayload(sourcingRows, sizes, catalogPrices);
+    const parsed = materialSourcingPayload(sourcingRows, plans, catalogPrices, catalog);
     if (parsed.error) return parsed.error;
 
     setSourcingBusy(true);
@@ -944,7 +944,7 @@ export function OrderEntryDialog({
     // No bypass: Request material completeness is enforced at submit, not only
     // by a disabled button. Create never saves sourcing, so it is skipped.
     if (!sampleSaveIntent.current && sourcingEditable) {
-      const issue = materialSourcingPayload(sourcingRows, productionSizes(values.variations), catalogPrices).error;
+      const issue = materialSourcingPayload(sourcingRows, values.variations, catalogPrices, catalog).error;
       if (issue) {
         setError(issue);
         return;
@@ -1036,7 +1036,7 @@ export function OrderEntryDialog({
     // Order sudah sah tersimpan. Sourcing hanya disimpan saat Request dibuka
     // kembali; Create New Order tidak pernah mengirim source/rate/shipment.
     // Bila sourcing gagal, berhenti tanpa mengklaim submit selesai.
-    const sourcingFailure = sourcingEditable ? await persistMaterialSourcing(data.id) : null;
+    const sourcingFailure = sourcingEditable ? await persistMaterialSourcing(data.id, input.variations) : null;
     if (sourcingFailure) {
       setError(`Order tersimpan, tetapi sumber material gagal disimpan: ${sourcingFailure}`);
       return;
@@ -1535,7 +1535,7 @@ export function OrderEntryDialog({
                     {!isNewOrder && (
                       <MaterialSourcingEditor title="Sumber material" sourcingRows={sourcingRows} setSourcingRows={setSourcingRows}
                         sourcingEditable={sourcingEditable} sourcingBusy={sourcingBusy} sourcingLoading={sourcingLoading}
-                        sourcingIssue={sourcingIssue} sourcingError={sourcingError} catalogPrices={catalogPrices}
+                        sourcingIssue={sourcingIssue} sourcingError={sourcingError} catalog={catalog} catalogPrices={catalogPrices}
                         watchedVariations={watchedVariations} />
                     )}
 
