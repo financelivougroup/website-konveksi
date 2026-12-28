@@ -1,111 +1,176 @@
 import { useState } from 'react';
+import { Loader2 } from 'lucide-react';
 import { AppSelect } from '@/components/AppSelect';
+import { DetailRow, FormRow } from '@/components/Expense/ExpenseRows';
+import { toOptions } from '@/components/selectOptions';
+import { FileField } from '@/components/Upload/FileField';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { parseMutationCsv, type MutationFile } from '@/lib/bankMutationParser';
 import { candidatesFor, matchTotal } from '@/lib/bankReconciliation';
+import { stageNames } from '@/lib/expenseApproval';
+import { formatMonthYearFromYm } from '@/lib/monthYear';
 import {
   bankMutationImport,
   bankMutationMatch,
   bankMutationUnmatch,
   bankMutationIgnore,
   bankReconcileCandidates,
+  type MatchKind,
   type Mutation,
   type MutationImportResult,
 } from '@/services/bankMutations';
-import { Grid, Notice, Popup } from './DeskControls';
-import { day, rp, stamp, useAction, useRead, valueOfResult } from './desk';
+import { Grid, Notice, Popup, SearchField } from './DeskControls';
+import { day, directionNames, ROW_BUTTON, rp, stamp, useAction, useRead, valueOfResult } from './desk';
+
+const previewColumns = { Tanggal: 90, Keterangan: 158, Arah: 70, Nominal: 132, Saldo: 140 };
 export function ImportDialog({ close, done }: { close: () => void; done: (summary: MutationImportResult) => void }) {
-  const [file, setFile] = useState<MutationFile & { fileName: string }>();
+  const [picked, setPicked] = useState<File | null>(null);
+  const [file, setFile] = useState<MutationFile>();
+  const [tried, setTried] = useState(false);
   const action = useAction();
+  const total = file?.rows.length.toLocaleString('id-ID');
+  const pending = file?.rows.filter((x) => x.pending).length;
+  function pick(next: File | null) {
+    setPicked(next);
+    setFile(undefined);
+    setTried(false);
+    void action.run(async () => {
+      if (next) setFile(parseMutationCsv(await next.text()));
+    });
+  }
+  function save() {
+    setTried(true);
+    // Rekening ikut menentukan mutasi mana yang kembar, jadi tidak boleh kosong.
+    if (!picked || !file?.bank || !file.accountNo) return;
+    const { bank, accountNo, rows } = file;
+    void action.run(async () => {
+      done(
+        await valueOfResult<MutationImportResult>(
+          bankMutationImport({ bank, accountNo, rows, fileName: picked.name }),
+        ),
+      );
+    });
+  }
   return (
-    <Popup title="Impor CSV" close={close} busy={action.busy}>
-      <fieldset disabled={action.busy} className="grid min-w-0 gap-3">
-        <label>
-          Berkas BCA / BRI
-          <Input
-            type="file"
-            accept=".csv,text/csv"
-            onChange={(e) => {
-              const picked = e.target.files?.[0];
-              setFile(undefined);
-              if (picked)
-                void action.run(async () => {
-                  const parsed = parseMutationCsv(await picked.text());
-                  setFile({ ...parsed, fileName: picked.name });
-                });
-            }}
-          />
-        </label>
+    <Popup
+      title="Impor CSV"
+      close={close}
+      busy={action.busy}
+      error={action.error}
+      footer={
+        <>
+          <Button type="button" size="sm" variant="outline" disabled={action.busy} onClick={close}>
+            Batal
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            disabled={action.busy || !file?.rows.length}
+            aria-busy={action.busy}
+            onClick={save}
+          >
+            {action.busy && <Loader2 className="animate-spin" />}
+            {file ? `Impor ${total} mutasi` : 'Impor'}
+          </Button>
+        </>
+      }
+    >
+      <div className="divide-y divide-border/60">
+        <FormRow htmlFor="mutation-file" label="Berkas BCA / BRI">
+          <FileField id="mutation-file" file={picked} onChange={pick} accept=".csv,text/csv" />
+        </FormRow>
         {file && (
           <>
-            <div className="grid gap-2 sm:grid-cols-2">
+            <FormRow htmlFor="mutation-bank-trigger" label="Bank" error={tried && !file.bank ? 'Pilih bank.' : undefined}>
               <AppSelect
-                label="Bank"
+                id="mutation-bank"
                 placeholder="Pilih bank"
+                showPlaceholderOption={false}
                 value={file.bank ?? ''}
-                options={['BCA', 'BRI'].map((value) => ({ value, label: value }))}
+                options={toOptions(['BCA', 'BRI'])}
                 onValueChange={(v) => setFile({ ...file, bank: v === 'BCA' || v === 'BRI' ? v : null })}
+                className="gap-0"
+                triggerClassName="h-9 text-[13px]"
               />
-              <label>
-                Nomor rekening
-                <Input
-                  value={file.accountNo}
-                  inputMode="numeric"
-                  onChange={(e) => setFile({ ...file, accountNo: e.target.value.replace(/\D/g, '') })}
-                />
-              </label>
-            </div>
-            <strong>
-              {file.rows.length} mutasi · {file.rows.filter((x) => x.pending).length} PEND · {file.skipped.length}{' '}
-              dilewati
-            </strong>
-            {!!file.skipped.length && (
-              <div className="max-h-28 overflow-auto text-destructive">
-                {file.skipped.map((x) => (
-                  <p key={x.line}>
-                    Baris {x.line}: {x.reason}
-                  </p>
-                ))}
-              </div>
-            )}
-            <Grid
-              headers={['Tanggal', 'Keterangan', 'Arah', 'Nominal', 'Saldo']}
-              rows={file.rows
-                .map((x, i) => ({ ...x, key: String(i) }))
-                .sort((a, b) => (b.date ?? 'z').localeCompare(a.date ?? 'z'))}
-              rowKey={(x) => x.key}
-              cells={(x) => [x.pending ? 'PEND' : day(x.date), x.description, x.direction, rp(x.amount), rp(x.balance)]}
-            />
-            <Button
-              disabled={!file.bank || !file.rows.length}
-              onClick={() =>
-                action.run(async () => {
-                  if (file.bank)
-                    done(
-                      await valueOfResult<MutationImportResult>(
-                        bankMutationImport({
-                          bank: file.bank,
-                          fileName: file.fileName,
-                          accountNo: file.accountNo,
-                          rows: file.rows,
-                        }),
-                      ),
-                    );
-                })
-              }
+            </FormRow>
+            <FormRow
+              htmlFor="mutation-account"
+              label="Nomor rekening"
+              error={tried && !file.accountNo ? 'Isi nomor rekening.' : undefined}
             >
-              Impor {file.rows.length} mutasi
-            </Button>
+              <Input
+                id="mutation-account"
+                className="tabular-nums"
+                value={file.accountNo}
+                aria-invalid={(tried && !file.accountNo) || undefined}
+                inputMode="numeric"
+                onChange={(e) => setFile({ ...file, accountNo: e.target.value.replace(/\D/g, '') })}
+              />
+            </FormRow>
           </>
         )}
-        <Notice {...action} loading={action.busy} />
-      </fieldset>
+      </div>
+      {file && (
+        <div className="space-y-2 pt-2">
+          <p className="text-[13px] font-semibold tabular-nums">
+            {[
+              file.rows.length && `${total} mutasi`,
+              pending && `${pending} PEND`,
+              file.skipped.length && `${file.skipped.length} baris tidak terbaca`,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </p>
+          {!!file.skipped.length && (
+            <div className="max-h-28 overflow-y-auto text-[12px] text-destructive">
+              {file.skipped.map((x) => (
+                <p key={x.line}>
+                  Baris {x.line}: {x.reason}
+                </p>
+              ))}
+            </div>
+          )}
+          <Grid
+            inline
+            unit="mutasi"
+            columns={previewColumns}
+            rows={[...file.rows].sort((a, b) => (b.date ?? 'z').localeCompare(a.date ?? 'z'))}
+            cells={(x) => [
+              x.pending ? 'PEND' : day(x.date),
+              x.description,
+              directionNames[x.direction],
+              rp(x.amount),
+              rp(x.balance),
+            ]}
+          />
+        </div>
+      )}
     </Popup>
   );
 }
+
 const load = () => valueOfResult(bankReconcileCandidates());
 const labels = { EXPENSE: 'Expense', TOPUP: 'Top up', INVOICE_PAYMENT: 'Invoice' };
+interface Transaction {
+  kind: MatchKind;
+  date: string;
+  title: string;
+  subtitle: string;
+}
+/** Baris kedua sebuah transaksi. Keterangan top up dari server berakhir dengan bulan `YYYY-MM`. */
+const detail = (x: Transaction) =>
+  [day(x.date), x.kind === 'TOPUP' ? x.subtitle.replace(/\d{4}-\d{2}$/, formatMonthYearFromYm) : x.subtitle]
+    .filter(Boolean)
+    .join(' · ');
+function TransactionText({ of }: { of: Transaction }) {
+  return (
+    <div className="min-w-0 whitespace-normal break-words">
+      {labels[of.kind]} · {of.title}
+      <p className="text-muted-foreground">{detail(of)}</p>
+    </div>
+  );
+}
 export function ReconcileDialog({
   row,
   edit,
@@ -120,6 +185,7 @@ export function ReconcileDialog({
   const action = useAction();
   const { total, difference } = matchTotal(row.amount, row.matches);
   const ignored = row.status === 'IGNORED';
+  const matched = row.matches.length > 0;
   function save(request: () => Promise<unknown>) {
     if (edit)
       void action.run(async () => {
@@ -129,56 +195,89 @@ export function ReconcileDialog({
   }
   return (
     <Popup
-      title={`${row.bank} ${row.accountNo} · ${day(row.date)} · ${row.direction}`}
+      title={`${row.bank} ${row.accountNo} · ${day(row.date)} · ${directionNames[row.direction]}`}
       busy={action.busy}
+      error={action.error}
       close={close}
-    >
-      <p className="break-words">
-        {row.description} {row.pending && '· PEND'}
-      </p>
-      <div className="flex flex-wrap justify-between gap-2 rounded-lg bg-muted p-3 font-medium tabular-nums">
-        <span>Mutasi {rp(row.amount)}</span>
-        <span>Pasangan {rp(total)}</span>
-        <span className={difference ? 'text-destructive' : ''}>Selisih {rp(difference)}</span>
-      </div>
-      <Notice error={action.error} />
-      <fieldset disabled={action.busy} className="grid min-w-0 gap-3">
-        {row.matches.map((x) => (
-          <div key={x.id} className="flex items-center gap-2 border-b pb-2">
-            <div className="min-w-0 flex-1 break-words">
-              {labels[x.kind]} · {day(x.date)} · {x.title} · {x.subtitle}
-              <p className="text-muted-foreground">
-                {x.matchedBy} · {stamp(x.matchedAt)}
-              </p>
-            </div>
-            {rp(x.amount)}
-            {edit && (
-              <Button variant="outline" size="sm" onClick={() => save(() => valueOfResult(bankMutationUnmatch(x.id)))}>
-                Lepas
+      footer={
+        (edit || matched) && (
+          <>
+            {matched ? (
+              <span className="mr-auto text-[13px] tabular-nums">
+                Selisih <strong className={difference ? 'text-destructive' : undefined}>{rp(difference)}</strong>
+              </span>
+            ) : (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="mr-auto"
+                disabled={action.busy}
+                onClick={() => save(() => valueOfResult(bankMutationIgnore([row.id], !ignored)))}
+              >
+                {ignored ? 'Batalkan abaikan' : 'Abaikan'}
               </Button>
             )}
-          </div>
-        ))}
+            {edit && (
+              <Button type="button" size="sm" variant="outline" disabled={action.busy} onClick={close}>
+                Batal
+              </Button>
+            )}
+          </>
+        )
+      }
+    >
+      <div className="divide-y divide-border/60">
+        <DetailRow label="Keterangan">
+          {row.description}
+          {row.pending && ' · PEND'}
+        </DetailRow>
+        <DetailRow label="Nominal" strong>
+          {rp(row.amount)}
+        </DetailRow>
         {ignored && (
-          <p>
-            Diabaikan oleh {row.ignoredBy} · {stamp(row.ignoredAt)}
-          </p>
+          <DetailRow label="Diabaikan">
+            {row.ignoredBy} · {stamp(row.ignoredAt)}
+          </DetailRow>
         )}
-        {!row.matches.length && edit && (
-          <Button
-            size="sm"
-            variant="outline"
-            className="justify-self-end"
-            onClick={() => save(() => valueOfResult(bankMutationIgnore([row.id], !ignored)))}
-          >
-            {ignored ? 'Batalkan abaikan' : 'Abaikan'}
-          </Button>
+        {matched && (
+          <DetailRow label="Pasangan" strong>
+            {rp(total)}
+          </DetailRow>
         )}
-        {!ignored && <Candidates row={row} edit={edit} save={save} />}
-      </fieldset>
+      </div>
+      {matched && (
+        <ul className="mt-1 divide-y divide-border/60 rounded-lg border px-3 text-[12px]">
+          {row.matches.map((x) => (
+            <li key={x.id} className="flex items-center gap-3 py-2 max-sm:flex-wrap max-sm:gap-y-1">
+              <div className="min-w-0 flex-1 max-sm:basis-full">
+                <TransactionText of={x} />
+                <p className="text-muted-foreground">
+                  {x.matchedBy} · {stamp(x.matchedAt)}
+                </p>
+              </div>
+              <span className="shrink-0 tabular-nums max-sm:mr-auto">{rp(x.amount)}</span>
+              {edit && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className={ROW_BUTTON}
+                  onClick={() => save(() => valueOfResult(bankMutationUnmatch(x.id)))}
+                >
+                  Lepas
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {!ignored && <Candidates row={row} edit={edit} save={save} />}
     </Popup>
   );
 }
+const candidateColumns = { Transaksi: 216, Nominal: 132, 'Sisa setelah cocok': 142 };
+const matchColumns = { ...candidateColumns, Aksi: 100 };
 function Candidates({
   row,
   edit,
@@ -192,49 +291,58 @@ function Candidates({
   const [search, setSearch] = useState('');
   if (!query.data) return <Notice {...query} />;
   const { same, other, pending } = candidatesFor(row, query.data);
-  const filter = (x: { title: string; subtitle: string; amount: number }) =>
-    `${x.title} ${x.subtitle} ${x.amount}`.toLowerCase().includes(search.trim().toLowerCase());
+  const found = (amount: number, ...text: string[]) =>
+    [...text, amount, rp(amount)].join(' ').toLowerCase().includes(search.trim().toLowerCase());
+  const requests = pending.filter((x) => found(x.amount, x.requestNo, x.title, x.subtitle));
+  const groups = [
+    { title: 'Nominal sesuai', items: same },
+    { title: 'Nominal berbeda', items: other },
+  ]
+    .map(({ title, items }) => ({ title, rows: items.filter((x) => found(x.amount, x.title, detail(x))) }))
+    .filter(({ rows }) => rows.length);
   return (
-    <>
-      <Input placeholder="Cari transaksi atau nominal" value={search} onChange={(e) => setSearch(e.target.value)} />
-      {!!pending.length && (
-        <div className="space-y-1 rounded-lg bg-muted p-2">
-          <strong>Expense belum masuk ledger</strong>
-          {pending.filter(filter).map((x) => (
-            <p key={x.refId}>
-              {day(x.date)} · {x.requestNo} · {x.title} · {x.stage} · {rp(x.amount)}
+    <div className="space-y-4 pt-4">
+      <SearchField placeholder="Cari transaksi atau nominal" value={search} onChange={setSearch} />
+      {!!requests.length && (
+        <div className="space-y-1 rounded-lg bg-muted p-3 text-[12px]">
+          <h3 className="text-[13px] font-semibold">Pengajuan Expense belum selesai</h3>
+          {requests.map((x) => (
+            <p key={x.refId} className="break-words">
+              {day(x.date)} · {x.requestNo} · {x.title} · {stageNames[x.stage]} · {rp(x.amount)}
             </p>
           ))}
         </div>
       )}
-      {[
-        { title: 'Nominal sesuai', items: same },
-        { title: 'Nominal berbeda', items: other },
-      ].map(({ title, items }) => (
-        <div key={title} className="min-w-0 space-y-2">
-          <strong>{title}</strong>
+      {!groups.length && <p className="py-6 text-center text-[13px] text-muted-foreground">Tidak ada data</p>}
+      {groups.map(({ title, rows }) => (
+        <section key={title} className="min-w-0 space-y-2">
+          <h3 className="text-[13px] font-semibold">{title}</h3>
           <Grid
-            key={search}
-            rows={items.filter(filter)}
-            rowKey={(x) => x.kind + x.refId}
-            headers={['Transaksi', 'Tanggal', 'Nominal', 'Sisa setelah cocok', 'Aksi']}
+            inline
+            unit="transaksi"
+            resetKey={search}
+            columns={edit ? matchColumns : candidateColumns}
+            rows={rows}
             cells={(x) => [
-              <div className="whitespace-normal break-words sm:w-44">
-                {labels[x.kind]} · {x.title}
-                <p className="text-muted-foreground">{x.subtitle}</p>
-              </div>,
-              day(x.date),
+              <TransactionText of={x} />,
               rp(x.amount),
               rp(matchTotal(row.amount, [...row.matches, x]).difference),
-              edit && (
-                <Button size="sm" onClick={() => save(() => valueOfResult(bankMutationMatch(row.id, x.kind, x.refId)))}>
-                  Cocokkan
-                </Button>
-              ),
+              ...(edit
+                ? [
+                    <Button
+                      type="button"
+                      size="sm"
+                      className={ROW_BUTTON}
+                      onClick={() => save(() => valueOfResult(bankMutationMatch(row.id, x.kind, x.refId)))}
+                    >
+                      Cocokkan
+                    </Button>,
+                  ]
+                : []),
             ]}
           />
-        </div>
+        </section>
       ))}
-    </>
+    </div>
   );
 }

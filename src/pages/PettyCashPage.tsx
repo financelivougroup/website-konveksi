@@ -1,16 +1,46 @@
 import { useState } from 'react';
+import { Plus } from 'lucide-react';
+import { LoadError } from '@/components/LoadError';
 import { PageHeader } from '@/components/Layout/PageHeader';
 import { PillTabs } from '@/components/Production/PillTabs';
+import { TableSkeleton } from '@/components/Table/TableSkeleton';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { useAuth } from '@/contexts/AuthContext';
 import type { AccessLevel } from '@/lib/dashboardAccess';
+import { formatMonthYearFromYm } from '@/lib/monthYear';
 import { currentPeriod, monthRows, walletBalance, topupColumns, topupStages } from '@/lib/pettyCash';
+import { cn } from '@/lib/utils';
 import { cashOverview, type CashTopup } from '@/services/pettyCash';
 import { CashForm, Movements, Proof, TopupDetail } from './finance/CashDialogs';
-import { Grid, Notice, Refresh } from './finance/DeskControls';
-import { rp, stamp, useRead, valueOfResult } from './finance/desk';
+import { Grid, Refresh, SearchField } from './finance/DeskControls';
+import { ROW_BUTTON, rp, stamp, useRead, valueOfResult } from './finance/desk';
+
 const load = () => valueOfResult(cashOverview());
+const monthColumns = {
+  Bulan: 122,
+  'Saldo awal': 132,
+  'Top up': 132,
+  Terpakai: 168,
+  'Menurut data': 140,
+  Dicatat: 132,
+  Selisih: 140,
+  Bukti: 105,
+  PIC: 113,
+  Catatan: 94,
+};
+const editColumns = { ...monthColumns, Aksi: 74 };
+const topupListColumns = {
+  Tanggal: 134,
+  Nomor: 114,
+  Dompet: 110,
+  Bulan: 122,
+  Nominal: 132,
+  Pengaju: 120,
+  Status: 150,
+  Catatan: 200,
+  Diskusi: 76,
+};
 export function PettyCashPage({ access }: { access: AccessLevel }) {
   const { profile } = useAuth();
   if (access === 'none' || !['finance', 'owner'].includes(profile.role)) return null;
@@ -31,7 +61,16 @@ function CashDesk({ edit }: { edit: boolean }) {
   const name = (row: CashTopup) => data?.accounts.find((a) => a.id === row.accountId)?.name ?? row.accountId;
   const requests = (data?.topups ?? [])
     .filter((x) =>
-      [x.requestNo, name(x), x.note, x.period, x.submittedBy, topupStages[x.status].label]
+      [
+        x.requestNo,
+        name(x),
+        x.note,
+        formatMonthYearFromYm(x.period),
+        x.amount,
+        rp(x.amount),
+        x.submittedBy,
+        topupStages[x.status].label,
+      ]
         .join(' ')
         .toLowerCase()
         .includes(search.trim().toLowerCase()),
@@ -50,7 +89,7 @@ function CashDesk({ edit }: { edit: boolean }) {
     query.reload();
   }
   return (
-    <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-auto p-3 text-xs">
+    <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 p-3 text-xs max-sm:overflow-y-auto">
       <PageHeader title="Kas Kecil">
         <Refresh {...query} />
         {edit && wallet && (
@@ -59,12 +98,14 @@ function CashDesk({ edit }: { edit: boolean }) {
               Tutup bulan
             </Button>
             <Button size="sm" onClick={() => setDialog({ kind: 'topup', period: currentPeriod() })}>
+              <Plus />
               Ajukan top up
             </Button>
           </>
         )}
       </PageHeader>
-      <Notice {...query} />
+      {query.error && <LoadError error={query.error} onRetry={query.reload} />}
+      {query.loading && <TableSkeleton columns={9} />}
       {data && !wallet && <p>Belum ada dompet aktif.</p>}
       {wallet && data && (
         <>
@@ -84,7 +125,7 @@ function CashDesk({ edit }: { edit: boolean }) {
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-2">
             <PillTabs
-              size="sm"
+              aria-label="Tampilan Kas Kecil"
               active={tab}
               onChange={setTab}
               items={[
@@ -96,106 +137,108 @@ function CashDesk({ edit }: { edit: boolean }) {
             {tab === 'months' ? (
               <strong>{wallet.name}</strong>
             ) : (
-              <Input
-                className="h-8 max-w-xs"
-                placeholder="Cari top up semua dompet"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
+              <SearchField placeholder="Cari top up semua dompet" value={search} onChange={setSearch} />
             )}
           </div>
           {tab === 'months' ? (
             <Grid
-              key={wallet.id}
+              key="months"
+              unit="bulan"
+              resetKey={wallet.id}
+              columns={edit ? editColumns : monthColumns}
               rows={active.rows}
-              rowKey={(x) => x.period}
-              headers={[
-                'Bulan',
-                'Saldo awal',
-                'Top up',
-                'Terpakai',
-                'Menurut data',
-                'Dicatat',
-                'Selisih',
-                'Bukti',
-                'PIC',
-                'Catatan',
-                'Aksi',
-              ]}
               cells={(x) => [
                 x.label,
                 rp(x.opening),
                 rp(x.topup),
                 <Button
-                  size="sm"
                   variant="link"
-                  className="h-7 px-0 text-xs"
+                  className="h-auto p-0 text-xs font-normal tabular-nums pointer-coarse:after:-inset-y-2.5"
                   onClick={() => setDialog({ kind: 'spent', period: x.period })}
                 >
                   {rp(x.spent)} ({x.count})
                 </Button>,
                 rp(x.expected),
                 rp(x.recorded),
-                <span className={x.difference ? 'text-destructive' : ''}>{rp(x.difference)}</span>,
-                x.balance?.hasProof ? <Proof id={x.balance.id} /> : '—',
+                <span className={cn('tabular-nums', x.difference && 'text-destructive')}>{rp(x.difference)}</span>,
+                x.balance?.hasProof ? <Proof id={x.balance.id} className={ROW_BUTTON} /> : '—',
                 x.balance?.recordedBy ?? '—',
-                x.balance?.note,
-                edit && x.period <= currentPeriod() && (
-                  <Button variant="outline" size="sm" onClick={() => setDialog({ kind: 'close', period: x.period })}>
-                    {x.balance ? 'Ubah' : 'Tutup'}
-                  </Button>
-                ),
+                x.balance?.note || '—',
+                ...(edit
+                  ? [
+                      x.period <= currentPeriod() && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className={ROW_BUTTON}
+                          onClick={() => setDialog({ kind: 'close', period: x.period })}
+                        >
+                          {x.balance ? 'Ubah' : 'Tutup'}
+                        </Button>
+                      ),
+                    ]
+                  : []),
               ]}
             />
           ) : tab === 'list' ? (
             <Grid
-              key={search}
+              key="list"
+              unit="top up"
+              resetKey={search}
+              columns={topupListColumns}
               rows={requests}
-              rowKey={(x) => x.id}
-              headers={['Tanggal', 'Nomor', 'Dompet', 'Bulan', 'Nominal', 'Pengaju', 'Status', 'Catatan', 'Diskusi']}
               cells={(x) => [
                 stamp(x.submittedAt),
-                <Button size="sm" variant="link" className="px-0" onClick={() => setDetail(x)}>
+                <Button
+                  variant="link"
+                  className="h-auto p-0 text-xs pointer-coarse:after:-inset-y-2.5"
+                  onClick={() => setDetail(x)}
+                >
                   {x.requestNo}
                 </Button>,
                 name(x),
-                x.period,
+                formatMonthYearFromYm(x.period),
                 rp(x.amount),
                 x.submittedBy,
                 topupStages[x.status].label,
-                x.note,
+                x.note || '—',
                 x.commentCount,
               ]}
             />
           ) : (
-            <div className="flex min-h-48 gap-2 overflow-auto max-sm:flex-col">
+            <div className="flex gap-3 max-sm:flex-col sm:min-h-0 sm:flex-1 sm:overflow-x-auto">
               {[...topupColumns, ...(requests.some((x) => x.status === 'REJECTED') ? ['REJECTED' as const] : [])].map(
                 (status) => {
                   const items = requests.filter((x) => x.status === status);
                   return (
-                    <section key={status} className="min-w-[210px] flex-1 space-y-2 rounded-lg bg-muted/60 p-2 max-sm:flex-none">
-                      <h3 className="flex justify-between font-medium">
+                    <section
+                      key={status}
+                      className="flex min-h-0 flex-col rounded-xl border bg-muted/40 sm:min-w-[210px] sm:flex-1"
+                    >
+                      <h2 className="flex items-center gap-2 p-3 text-sm font-medium">
                         {topupStages[status].label}
-                        <span>{items.length}</span>
-                      </h3>
-                      {items.map((x) => (
-                        <Button
-                          key={x.id}
-                          variant="outline"
-                          className="grid h-auto w-full justify-stretch gap-1 p-3 text-left text-xs"
-                          onClick={() => setDetail(x)}
-                        >
-                          <span>
-                            {x.requestNo} · {x.period}
-                          </span>
-                          <strong>
-                            {name(x)} · {rp(x.amount)}
-                          </strong>
-                          <span className="truncate text-muted-foreground">
-                            {x.submittedBy} · {stamp(x.submittedAt)}
-                          </span>
-                        </Button>
-                      ))}
+                        <Badge variant="secondary" className="ml-auto">
+                          {items.length}
+                        </Badge>
+                      </h2>
+                      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3 pt-0">
+                        {items.map((x) => (
+                          <Button
+                            key={x.id}
+                            variant="outline"
+                            className="grid h-auto w-full min-w-0 grid-cols-1 justify-items-start gap-1 rounded-xl bg-card p-3 text-left text-[13px] font-normal"
+                            onClick={() => setDetail(x)}
+                          >
+                            <span className="w-full truncate font-semibold tabular-nums">{x.requestNo}</span>
+                            <span className="w-full truncate">{name(x)}</span>
+                            <span>{formatMonthYearFromYm(x.period)}</span>
+                            <strong className="tabular-nums">{rp(x.amount)}</strong>
+                            <span className="w-full truncate text-[11px] text-muted-foreground">
+                              {x.submittedBy} · {stamp(x.submittedAt)}
+                            </span>
+                          </Button>
+                        ))}
+                      </div>
                     </section>
                   );
                 },

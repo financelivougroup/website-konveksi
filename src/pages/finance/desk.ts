@@ -60,3 +60,6 @@ export const rp = (x: number | null) => (x == null ? '—' : currency.format(x))
 export const stamp = (x: string | null) =>
   x ? new Date(x).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' }) : '—';
 export const day = (x: string | null) => (x ? x.split('-').reverse().join('/') : '—');
+export const directionNames = { DEBIT: 'Keluar', CREDIT: 'Masuk' };
+/** Tombol di dalam baris tabel; marginnya menjaga tinggi baris tetap 37px. */
+export const ROW_BUTTON = 'h-7 px-2 sm:-my-1';

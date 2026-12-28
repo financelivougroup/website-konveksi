@@ -226,6 +226,8 @@ const rpcPath = name => `/rest/v1/rpc/${name}`;
 const keys = new WeakMap();
 function permit(req, url) {
   const route = url.pathname;
+  // Font aplikasi, supaya ukuran pada gambar bukti sama dengan yang dilihat pengguna.
+  if (/^fonts\.(googleapis|gstatic)\.com$/.test(url.hostname)) return req.method() === 'GET';
   if (![APP, API].includes(url.origin)) return false;
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method())) return true;
   if (url.origin === APP) return route === '/auth/v1/token' && url.searchParams.get('grant_type') === 'password';
@@ -313,7 +315,7 @@ async function visit(p, view, reload = false) {
   await show(p.locator('nav[aria-label="Modul"], [data-mobile-page-title], [data-mobile-title-fallback]').first());
   if (keys.get(p) === 'staff') await show(p.getByText(/Tidak ada akses ke modul ini/));
   else if (view === 'kas-kecil') await show(button(p, /^Deposit Cash/));
-  else await show(p.getByRole('tab', { name: /^Semua/ }));
+  else await show(p.getByRole('tab', { name: /^Semua \(/ }));
   await identity(p);
 }
 async function nav(p, name) {
@@ -337,14 +339,37 @@ async function shot(p, name) {
   }
   await p.screenshot({ path: join(shots, `finance-${name}.png`), animations: 'disabled' });
 }
-async function pair(p, key, interact) {
-  await shot(p, key + '-desktop');
-  await p.setViewportSize(phone); await shot(p, key + '-hp');
+// Tombol dialog harus bisa ditekan tanpa menggulir isinya.
+async function inView(p, names) {
+  for (const name of names) assert.ok(await button(dialog(p), name).first().evaluate(el => {
+    const box = el.getBoundingClientRect(), hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+    return box.top >= 0 && box.bottom <= innerHeight && (el === hit || el.contains(hit));
+  }), `Tombol ${name} tidak terlihat tanpa menggulir`);
+}
+async function pair(p, key, interact, visible = []) {
+  await shot(p, key + '-desktop'); await inView(p, visible);
+  await p.setViewportSize(phone); await shot(p, key + '-hp'); await inView(p, visible);
   await interact();
   await p.setViewportSize(desktop);
 }
 
 const proofInput = p => dialog(p).locator('input[type=file]');
+const rupiah = amount => amount.toLocaleString('id-ID');
+const monthName = ym => new Date(ym + '-01T00:00:00Z').toLocaleDateString('id-ID', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+// Baris label dan nilainya di dialog yang hanya dibaca.
+const detailRow = (p, label, value) => dialog(p).locator('div').filter({ hasText: new RegExp(`^${label}${value}$`) }).first();
+async function nominal(p, label, amount) {
+  const field = dialog(p).getByLabel(label);
+  await field.fill(String(amount));
+  assert.equal(await field.inputValue(), rupiah(amount), 'Nominal harus bertitik ribuan');
+}
+async function monthButton(p, ym) {
+  const wanted = Number(ym.slice(0, 4)), field = p.locator('#cash-month');
+  let year = Number((await field.innerText()).slice(-4));
+  await field.click();
+  for (; year !== wanted; year += Math.sign(wanted - year)) await button(p, year < wanted ? 'Tahun berikutnya' : 'Tahun sebelumnya').click();
+  return button(p, monthName(ym));
+}
 const cashRead = () => sql(`select id,period,ending_balance amount,revision,md5(proof::text) checksum,
   split_part(proof->>'dataUrl',';',1) mime,length(proof->>'dataUrl') bytes from cash_month_balances
   where recorded_by='${ids.finance}' order by period`);
@@ -378,7 +403,7 @@ async function saveDialog(p, name, twice = false) {
 async function openProof(p, target, name, pdf) {
   await button(target, name).click();
   const popup = p.getByRole('dialog', { name, exact: true });
-  await show(popup.getByText('Unduh bukti'));
+  assert.ok(await popup.getByRole('link', { name: 'Unduh bukti', exact: true }).getAttribute('download'));
   if (pdf) {
     assert.ok(await popup.locator('iframe').evaluate(el => atob(el.getAttribute('src').split(',')[1]).startsWith('%PDF-')));
   } else {
@@ -390,26 +415,33 @@ async function cash(p, media) {
   log('Tutup bulan, ganti nominal, buka bukti');
   await visit(p, 'kas-kecil', true);
   await button(p, 'Tutup bulan').click();
-  const month = dialog(p).locator('input[type=month]');
-  await month.fill(calendar.future);
-  assert.ok(await month.evaluate(el => el.validity.rangeOverflow));
-  // Rangsang validasi native dengan input lain yang sah. Tidak boleh ada RPC tulis.
-  const before = writes.filter(path=>path===rpcPath('cash_month_close')).length;
-  await dialog(p).locator('[name=amount]').fill('125000');
-  await dialog(p).locator('[name=note]').fill(tag+' masa depan');
-  await proofInput(p).setInputFiles(media.pdf);
+  const month = p.locator('#cash-month');
+  const sent = () => writes.filter(path=>path===rpcPath('cash_month_close')).length, before = sent();
   await button(dialog(p),'Simpan').click();
-  assert.ok(await month.evaluate(el => !el.form.checkValidity()));
-  assert.equal(writes.filter(path=>path===rpcPath('cash_month_close')).length,before);
-  await month.fill(calendar.prev);
-  const form = async (amount, note, file) => {
-    await dialog(p).locator('[name=amount]').fill(String(amount));
-    await dialog(p).locator('[name=note]').fill(tag + ' ' + note);
-    if (file) await proofInput(p).setInputFiles(file);
-    await saveDialog(p, 'Simpan');
+  await show(dialog(p).getByText('Isi saldo akhir.')); await show(dialog(p).getByText('Lampirkan bukti saldo.'));
+  // Isian lain sah, tetapi bulan depan tetap tidak bisa dipilih. Tidak boleh ada RPC tulis.
+  await nominal(p, 'Saldo akhir', 125000);
+  await dialog(p).getByLabel('Catatan').fill(tag+' masa depan');
+  await proofInput(p).setInputFiles(media.pdf);
+  const future = await monthButton(p, calendar.future);
+  assert.ok(await future.isDisabled(), 'Bulan depan bisa dipilih');
+  await future.evaluate(el => el.click());
+  assert.equal(await month.innerText(), monthName(calendar.period));
+  await p.keyboard.press('Escape'); await future.waitFor({ state: 'hidden' });
+  assert.ok(await (await monthButton(p, calendar.period)).isEnabled());
+  await p.keyboard.press('Escape');
+  await (await monthButton(p, calendar.prev)).click();
+  assert.equal(await month.innerText(), monthName(calendar.prev));
+  assert.equal(sent(), before);
+  const form = async (amount, note, file, evidence) => {
+    await nominal(p, 'Saldo akhir', amount);
+    await dialog(p).getByLabel('Catatan').fill(tag + ' ' + note);
+    if (file) { await proofInput(p).setInputFiles(file); await show(dialog(p).getByText(file.name, { exact: true })); }
+    const store = () => saveDialog(p, 'Simpan');
+    if (evidence) await pair(p, evidence, store, ['Batal', 'Simpan']); else await store();
     await show(row(p, tag + ' ' + note));
   };
-  await form(125000, 'foto', media.photo);
+  await form(125000, 'foto', media.photo, 'tutup');
   const [first] = cashRead();
   assert.equal(first.amount,125000); assert.equal(first.mime,'data:image/jpeg'); assert.ok(first.bytes < 500000);
   await visit(p, 'kas-kecil', true);
@@ -451,7 +483,7 @@ async function reject(p, reason, locked=false) {
   const win = dialog(p);
   await button(win,'Tolak').click();
   assert.ok(await button(win,'Konfirmasi tolak').isDisabled());
-  await win.getByPlaceholder('Alasan penolakan').fill(reason);
+  await win.getByLabel('Alasan penolakan').fill(reason);
   if (!locked) return saveDialog(p, 'Konfirmasi tolak');
   await button(win,'Konfirmasi tolak').click();
   await show(win.getByText(/sudah direkonsiliasi/));
@@ -459,8 +491,8 @@ async function reject(p, reason, locked=false) {
 }
 async function submit(p, amount, note, lose) {
   await button(p,'Ajukan top up').click();
-  await dialog(p).locator('[name=amount]').fill(String(amount));
-  await dialog(p).locator('[name=note]').fill(tag + ' ' + note);
+  await nominal(p, 'Nominal', amount);
+  await dialog(p).getByLabel('Catatan').fill(tag + ' ' + note);
   const target = rpcPath('cash_topup_submit');
   const count = () => writes.filter(x => x === target).length, start = count();
   if (lose) {
@@ -491,9 +523,10 @@ async function approvals(owner, p, media) {
   ids.first = first.id; ids.second = second.id;
   await visit(p,'kas-kecil',true); await tab(p,'Kanban');
   await p.getByPlaceholder('Cari top up semua dompet').fill(tag);
-  assert.deepEqual(await p.locator('section button').filter({hasText:/KK-/}).evaluateAll(els=>els.map(el=>el.textContent.split(' · ')[0])),[second.no,first.no]);
+  assert.deepEqual(await p.locator('section button').filter({hasText:/KK-/}).evaluateAll(els=>els.map(el=>el.firstElementChild.textContent)),[second.no,first.no]);
   await cashList(p,false);
   assert.deepEqual(await p.locator('tbody button').allTextContents(),[second.no,first.no]);
+  await show(row(p,first.no).getByText(monthName(calendar.period),{exact:true}));
   await button(p, first.no).click();
   await absent(button(dialog(p), /Setujui|Tolak|Validasi/));
   const body = tag + ' periksa bukti';
@@ -520,7 +553,7 @@ async function approvals(owner, p, media) {
   await request(owner,second.no,'Review Approval');
   await reject(owner,'Pengajuan ganda');
   assert.equal(topups()[0].reason,'Pengajuan ganda');
-  await request(owner,second.no,'Ditolak'); await show(dialog(owner).getByText(/Alasan: Pengajuan ganda/));
+  await request(owner,second.no,'Ditolak'); await show(detailRow(owner,'Alasan penolakan','Pengajuan ganda'));
   await close(owner);
   console.log(first.no, 'PAID; urutan terbaru, komentar, tab usang, retry dan penolakan',second.no,'OK');
 }
@@ -536,6 +569,7 @@ function samples() {
     bri:csv('BRI',['Mutasi Rekening Bank BRI','NOREK;TGL_TRAN;DESK_TRAN;MUTASI_DEBET;MUTASI_KREDIT;SALDO_AKHIR_MUTASI',
       `${account};${calendar.date};${names.credit};0,00;90000,00;2078000,00`]),
     settle:csv('buku',[...head,entry(calendar.date,names.pending,'6500.00')]),
+    many:csv('120',[...head,...Array.from({length:120},(_,i)=>entry(calendar.date,'BARIS CONTOH '+(i+1),`${i+1}000.00`))]),
   };
 }
 function mutations(){
@@ -546,7 +580,9 @@ async function preview(p,file,n) {
   await button(p,'Impor CSV').click(); await proofInput(p).setInputFiles(file);
   await show(button(dialog(p),`Impor ${n} mutasi`));
   assert.equal(await dialog(p).getByLabel('Nomor rekening').inputValue(),account);
-  assert.equal(await dialog(p).locator('tbody tr').count(),n);
+  assert.equal(await dialog(p).locator('tbody tr').count(),Math.min(n,50));
+  await show(dialog(p).getByTestId('page-footer').getByText(`dari ${n}`));
+  await absent(dialog(p).getByText(/^(DEBIT|CREDIT)$/));
 }
 async function commitImport(p,n,added,duplicate,booked) {
   await saveDialog(p,`Impor ${n} mutasi`);
@@ -561,10 +597,14 @@ async function imports(p){
   await button(p,'Impor CSV').click(); await proofInput(p).setInputFiles(csv('salah',['BUKAN BERKAS MUTASI']));
   await show(dialog(p).getByRole('alert').filter({hasText:/bukan CSV mutasi bank/i}));
   await absent(button(dialog(p),/^Impor \d/)); await close(p);
-  const { bca,bri,settle }=samples();
+  const { bca,bri,settle,many }=samples();
+  await preview(p,many,120); await show(dialog(p).getByText('120 mutasi',{exact:true}));
+  await pair(p,'impor',async()=>{ await button(dialog(p),'Batal').click(); await dialog(p).waitFor({state:'hidden'}); },['Batal','Impor 120 mutasi']);
+  assert.ok(!writes.includes(rpcPath('bank_mutation_import')));
   await preview(p,bca,3); await show(dialog(p).getByText(/Baris 7: .*rusak/i));
+  await show(dialog(p).getByText('3 mutasi · 1 PEND · 1 baris tidak terbaca',{exact:true}));
   assert.equal(mutations().length,0);
-  await pair(p,'impor',()=>commitImport(p,3,3,0,0));
+  await p.setViewportSize(phone); await commitImport(p,3,3,0,0); await p.setViewportSize(desktop);
   await visit(p,'mutasi-bank',true); await show(row(p,names.pending).getByText(/PEND/));
   const initial = mutations(); assert.equal(initial.length,3);
   const pending = initial.find(r => r.pending); assert.equal(pending.description,names.pending);
@@ -582,7 +622,22 @@ async function imports(p){
     const saved = result.find(r=>r.description===label);
     assert.equal(saved.bank,key === 'credit' ? 'BRI' : 'BCA'); ids[key] = saved.id;
   }
+  await dateFilter(p,result.length);
   console.log('BCA 3 + BRI 1, duplikat 3+1, PEND 1 diperbarui; total',result.length);
+}
+async function dateFilter(p,total) {
+  await p.getByPlaceholder('Cari rekening, keterangan, nominal').fill(account);
+  const from=p.getByLabel('Dari tanggal'), to=p.getByLabel('Sampai tanggal'), clear=button(p,'Hapus filter tanggal');
+  const range=async (start,end)=>{ await from.fill(start); await to.fill(end); };
+  await absent(clear);
+  const past='01/'+calendar.prev.split('-').reverse().join('/');
+  await range(past,past); await show(p.getByText('Tidak ada data',{exact:true})); await absent(row(p,account));
+  await range(calendar.date,calendar.date); await show(row(p,account).first());
+  assert.equal(await row(p,account).count(),total);
+  await range(past,past); await show(p.getByText('Tidak ada data',{exact:true}));
+  await clear.click(); await show(row(p,account).first());
+  assert.equal(await row(p,account).count(),total); await absent(clear);
+  assert.deepEqual([await from.inputValue(),await to.inputValue()],['','']);
 }
 function matches(){
   return sql(`select id,mutation_id mutation,expense_id expense,invoice_payment_id payment,topup_id topup from bank_mutation_matches
@@ -609,7 +664,7 @@ async function match(p,key,query,field,ref,already=false) {
 async function unmatch(p,key,query,field,ref){
   await recon(p,names[key],'Cocok');
   const win=dialog(p);
-  await win.locator('div.border-b').filter({hasText:query}).getByRole('button',{name:'Lepas'}).click();
+  await win.locator('li').filter({hasText:query}).getByRole('button',{name:'Lepas'}).click();
   await win.waitFor({state:'hidden'});
   assert.ok(!matches().some(x=>x[field]===ref));
 }
@@ -618,7 +673,11 @@ async function reconcile(owner,p) {
   await nav(p,'Rekonsiliasi'); await show(row(p,names.debit));
   const no = topups()[1].no;
   await match(p,'debit',no,'topup',ids.first);
-  await recon(p,names.debit,'Cocok'); await show(dialog(p).getByText(/Selisih .*37\.500/)); await close(p);
+  await recon(p,names.debit,'Cocok'); await show(dialog(p).getByText(/Selisih .*37\.500/));
+  await show(dialog(p).getByRole('heading',{name:/ · Keluar$/})); await show(dialog(p).locator('li').getByText(monthName(calendar.period)));
+  await dialog(p).getByPlaceholder('Cari transaksi atau nominal').fill(tag);
+  await show(row(dialog(p),'Benang '+tag));
+  await pair(p,'cocokkan',async()=>{ await button(dialog(p),'Batal').click(); await dialog(p).waitFor({state:'hidden'}); },['Lepas','Cocokkan','Batal']);
   await request(owner,no,'Receive Confirmation'); await reject(owner,'Tidak diterima',true);
   assert.equal(topups()[1].status,'PAID');
   await match(p,'debit','Benang '+tag,'expense',ids.expense,true);
@@ -634,6 +693,10 @@ async function reconcile(owner,p) {
   await show(button(row(p,names.pending),'Belum cocok →'));
   for (const key of ['debit','credit','wageDebit']) await show(button(row(p,names[key]),'Cocok →'));
   assert.equal(matches().length,4);
+  const gap=label=>row(p,label).locator('td:not([aria-hidden])').last();
+  const gaps=await Promise.all([names.debit,names.credit,names.pending].map(async label=>
+    [(await gap(label).innerText()).trim().replace(/\s/g,' '),await gap(label).locator('.text-destructive').count()]));
+  assert.deepEqual(gaps,[['Rp 2.500',1],['Rp 0',0],['—',0]]);
   await pair(p,'rekon',async()=>{
     await button(row(p,names.debit),'Cocok →').click();
     await show(dialog(p).getByText(/Selisih .*2\.500/));
@@ -753,7 +816,7 @@ async function complete(owner,p,media) {
   await request(p,first.no,'Receive Confirmation');
   assert.ok(await button(dialog(p),'Konfirmasi penerimaan').isDisabled());
   await proofInput(p).setInputFiles(media.photo);
-  await saveDialog(p,'Konfirmasi penerimaan');
+  await pair(p,'topup',()=>saveDialog(p,'Konfirmasi penerimaan'),['Tolak','Batal','Konfirmasi penerimaan']);
   const received=topups()[1];assert.ok(received.received && received.receipt && received.status==='RECEIVED');
   await request(owner,first.no,'Data Verification');
   await absent(button(dialog(owner),/Validasi|Tolak/)); await close(owner);
@@ -779,12 +842,12 @@ async function complete(owner,p,media) {
   assert.equal(topups()[0].status,'PAID');await unmatch(p,'pending',third.no,'topup',third.id);
   await request(owner,third.no,'Receive Confirmation');await reject(owner,'Salah nominal');
   const declined=topups()[0]; assert.equal(declined.status,'REJECTED'); assert.equal(declined.reason,'Salah nominal');
-  await request(p,third.no,'Ditolak');await show(dialog(p).getByText('Alasan: Salah nominal'));await close(p);
+  await request(p,third.no,'Ditolak');await show(detailRow(p,'Alasan penolakan','Salah nominal'));await close(p);
   await visit(p,'kas-kecil',true); await show(row(p,tag+' PDF')); await pair(p,'kas',async()=>{
     await button(row(p,tag+' PDF'),'Ubah').click();
-    assert.equal(await dialog(p).locator('[name=amount]').inputValue(),'185000');
+    assert.equal(await dialog(p).getByLabel('Saldo akhir').inputValue(),'185.000');
     await close(p);await tab(p,'Table List');await button(p,third.no).click();
-    await show(dialog(p).getByText('Alasan: Salah nominal'));await close(p);
+    await show(detailRow(p,'Alasan penolakan','Salah nominal'));await close(p);
   });
   console.log(first.no, 'VALIDATED dengan kedua bukti;',third.no,'ditolak hanya setelah lepas.');
 }

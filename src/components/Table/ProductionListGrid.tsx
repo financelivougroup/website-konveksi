@@ -1,4 +1,4 @@
-import { type ReactNode, useMemo } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
 import { DataTable } from '@/components/Table/DataTable';
 import { PageFooter } from '@/components/Table/PageFooter';
 import { useClientPagination } from '@/hooks/useClientPagination';
@@ -26,26 +26,39 @@ interface Props<T> {
   // Keep variations of a production order together on one page.
   details?: (row: T) => ReactNode[][];
   unit?: string;
+  /** Lebar per label kolom, mengganti lebar baku di atas. */
+  columnWidths?: Record<string, number>;
+  /** Label kolom yang rata kanan, mengganti daftar baku di atas. */
+  numericColumns?: ReadonlySet<string>;
+  /** Isi pencarian, filter, atau tab: tabel kembali ke halaman 1 saat nilainya berubah. */
+  resetKey?: string;
+  /** Tabel di dalam dialog: setinggi isinya, yang bergulir dialognya. */
+  inline?: boolean;
 }
-export function ProductionListGrid<T extends object>({ rows, headers, cells, details, unit }: Props<T>) {
+export function ProductionListGrid<T extends object>({ rows, headers, cells, details, unit, columnWidths, numericColumns = NUMERIC, resetKey, inline = false }: Props<T>) {
   const { page, setPage, pageSize, pageRows, onPageSizeChange } = useClientPagination(rows);
+  const [shownKey, setShownKey] = useState(resetKey);
+  if (shownKey !== resetKey) {
+    setShownKey(resetKey);
+    setPage(1);
+  }
   const columns = useMemo(() => headers.map((label, i) => ({
-    key: `col${i}`, label, width: `${label === 'Status' && unit === 'surat jalan' ? 188 : widths[label] ?? 106}px`,
-    align: NUMERIC.has(label) ? 'right' as const : undefined,
+    key: `col${i}`, label, width: `${columnWidths?.[label] ?? (label === 'Status' && unit === 'surat jalan' ? 188 : widths[label] ?? 106)}px`,
+    align: numericColumns.has(label) ? 'right' as const : undefined,
     render: (row: Record<string, unknown>) => {
       const value = row[`col${i}`] as ReactNode;
       if (typeof value !== 'string' && typeof value !== 'number') return value;
       const text = typeof value === 'number' ? value.toLocaleString('id-ID') : value;
-      return <span title={text} className={cn('block max-w-full truncate', NUMERIC.has(label) && 'tabular-nums')}>{text}</span>;
+      return <span title={text} className={cn('block max-w-full truncate', numericColumns.has(label) && 'tabular-nums')}>{text}</span>;
     },
-  })), [headers, unit]);
+  })), [headers, unit, columnWidths, numericColumns]);
   const data = useMemo(() => pageRows.flatMap((row, index) => [cells(row), ...(details?.(row) ?? [])].map((values, n) => ({
     id: `${page}:${index}:${n}`,
     ...Object.fromEntries(values.map((value, i) => [`col${i}`, value ?? '—'])),
   }))), [pageRows, page, cells, details]);
   return <>
-    <div className="flex flex-1 min-h-0 flex-col overflow-hidden">
-      <DataTable variant="plain" fillTemplate fillHeight rowHeight="relaxed"
+    <div className={cn('flex flex-col overflow-hidden', !inline && 'flex-1 min-h-0')}>
+      <DataTable variant="plain" fillTemplate fillHeight={!inline} rowHeight="relaxed"
         bodyTextClass="text-[12px] font-normal text-neutral-950 dark:text-foreground"
         surfaceClassName="rounded-lg border-0 bg-white dark:bg-card shadow-none"
         headerRowClassName="[&>th]:font-medium [&>th]:text-neutral-950 dark:[&>th]:text-foreground"
