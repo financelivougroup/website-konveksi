@@ -6,7 +6,8 @@ import { isRealDate } from './typedDate.ts';
  *
  * Sengaja murni, tanpa DOM dan jaringan, supaya bisa dites langsung. Nominal atau
  * tanggal yang bisa dibaca dua cara tidak ditebak: barisnya masuk `skipped` beserta
- * nomor baris di berkas asli, supaya tidak ada mutasi yang hilang diam-diam.
+ * nomor baris di berkas asli, supaya tidak ada mutasi yang hilang diam-diam. Letak kolom
+ * juga harus terbukti: jumlah selnya sama dengan kepala, dan saldo per barisnya cocok.
  */
 export type MutationBank = 'BCA' | 'BRI';
 export type MutationDirection = 'DEBIT' | 'CREDIT';
@@ -38,6 +39,10 @@ export interface MutationFile {
 export const MAX_MUTATION_ROWS = 5000;
 
 type Period = [from: string, to: string];
+/** Satu baris di bawah kepala tabel. `period` null bila baris Periode ada tetapi tidak terbaca. */
+type DataLine = { line: number; cells: string[]; badQuotes: boolean; period?: Period | null };
+/** `textBranch`: cabang di tabel ini bertanda petik, jadi yang tanpa tanda petik bukan cabang. */
+type Table = { columns: Columns; textBranch: boolean; today: string; delimiter: string };
 
 const DIRECTIONS: Record<string, MutationDirection> = {
   D: 'DEBIT', DB: 'DEBIT', DR: 'DEBIT', DEBET: 'DEBIT', DEBIT: 'DEBIT',
@@ -47,6 +52,7 @@ const DIRECTIONS: Record<string, MutationDirection> = {
 // Dicocokkan dengan hasil label(): huruf kecil, tanpa tanda baca dan keterangan mata uang.
 const COLUMNS = {
   date: /^(tanggal|tgl|date)( (transaksi|trx|tran|mutasi|posting|buku))?$|^(transaction|trx|posting) date$/,
+  effective: /^tgl efektif$/,
   description: /^(keterangan|ket|uraian|deskripsi|desk|description|remarks?|berita)( (transaksi|trx|tran|mutasi))?$|^(transaction|trx) (description|remarks?)$/,
   remark: /^remark custom$/,
   sign: /^glsign$/,
@@ -58,9 +64,13 @@ const COLUMNS = {
   credit: /^(mutasi )?(kredit|credit)$/,
   balance: /^(saldo|balance)( akhir)?( mutasi)?$/,
   account: /^(no|nomor) rek(ening)?$|^norek$|^account (no|number)$/,
+  currency: /^(kode )?mata uang$|^currency( code)?$|^ccy$/,
 };
-/** Indeks tiap kolom, -1 bila tidak ada. `unnamed` = kolom tanpa nama, tempat BCA menaruh DB/CR. */
-type Columns = { header: string[]; unnamed: number; personal: boolean; bank: MutationBank | null } & Record<keyof typeof COLUMNS, number>;
+/**
+ * Indeks tiap kolom, -1 bila tidak ada. `unnamed` = kolom tanpa nama, tempat BCA menaruh DB/CR.
+ * `used` = jumlah kolom sampai yang terakhir dipakai; sesudahnya hanya sel kosong tambahan Excel.
+ */
+type Columns = { header: string[]; used: number; unnamed: number; personal: boolean; bank: MutationBank | null } & Record<keyof typeof COLUMNS, number>;
 
 const OPENING_CLOSING = /^(saldo (awal|akhir)|(opening|beginning|closing|ending) balance)$/;
 const SUMMARY = /^(saldo (awal|akhir)|(starting|ending) balance|(jumlah )?(mutasi )?(debet|debit|db|kredit|credit|cr))$/;
@@ -68,6 +78,8 @@ const TIME = /[\sT]\d{1,2}[:.]\d{2}([:.]\d{2})?$/;
 const PENDING = /^pend(ing)?$/i;
 const NAMED_MONTH = /^(\d{1,2})-([a-z]{3})-(\d{4})$/i;
 const YEAR_FIRST = /^(\d{4})([-/])(\d{1,2})\2(\d{1,2})$/;
+const WRONG_WIDTH = 'Jumlah kolom tidak sesuai', MANY_BANKS = 'Berkas berisi lebih dari satu bank.';
+const TOO_MANY = 'Maksimal 5.000 mutasi sekali impor. Pilih periode yang lebih pendek.';
 /** Berbentuk tanggal (atau PEND), belum tentu tanggalnya ada di kalender. */
 function isDay(cell: string) {
   const date = cell.replace(TIME, '');
@@ -77,40 +89,56 @@ function isDay(cell: string) {
 /** Tanpa spasi tepi dan tanpa tanda petik penanda teks di depan sel. */
 const clean = (cell: string | undefined) => (cell ?? '').trim().replace(/^'/, '').trim();
 
+/** Sel bertanda petik di depan, penanda teks KlikBCA pada tanggal dan cabang. */
+const isText = (cell: string | undefined) => !!cell?.trim().startsWith("'");
+
 /** Isi sel untuk alasan: kolom yang bergeser bisa berisi keterangan panjang. */
 const shown = (cell: string) => (cell.length > 40 ? `${cell.slice(0, 40)}…` : cell || 'kosong');
 
 /** 'No. Rekening' -> 'no rekening', 'Debet (Rp)' -> 'debet', 'Saldo Awal : 1.000' -> 'saldo awal'. */
 const label = (cell: string) => clean(cell).toLowerCase().replace(/\(.*?\)/g, ' ').replace(/[^a-z]+/g, ' ').trim().replace(/ (rp|idr)$/, '');
 
-/** Satu catatan CSV mulai dari `start`. Tanda kutip hanya berlaku di awal sel, seperti aturan CSV. */
+/** 'Label,=,nilai' atau baris berisi satu dua sel: bukan mutasi yang kehilangan tanggal. */
+const isNote = (cells: string[]) => cells[1] === '=' || cells.filter(Boolean).length < 3;
+
+/**
+ * Satu catatan CSV mulai dari `start`. Tanda kutip hanya berlaku di awal sel, seperti aturan CSV.
+ * `badQuotes`: ada teks sesudah kutip penutup, atau di catatan berkutip ada sel yang kehilangan kutip pembuka.
+ */
 function readRecord(text: string, start: number, delimiter: string) {
   const cells: string[] = [];
-  let cell = '', quoted = false, lines = 1, i = start;
+  let cell = '', state: 'plain' | 'open' | 'closed' = 'plain', lines = 1, i = start, quoted = false, trailing = false, unpaired = false;
+  const endCell = () => {
+    unpaired ||= state === 'plain' && /"("|\s*$)/.test(cell);
+    cells.push(cell);
+    cell = '';
+  };
   for (; i < text.length; i += 1) {
     const char = text[i];
-    if (quoted) {
-      if (char === '"' && text[i + 1] === '"') { cell += '"'; i += 1; }
-      else if (char === '"') quoted = false;
-      else { cell += char; if (char === '\n') lines += 1; }
-    } else if (char === '"' && !cell.trim()) { quoted = true; cell = ''; }
-    else if (char === delimiter) { cells.push(cell); cell = ''; }
+    if (state === 'open') {
+      if (char !== '"') { cell += char; if (char === '\n') lines += 1; }
+      else if (text[i + 1] === '"') { cell += '"'; i += 1; }
+      else state = 'closed';
+    } else if (char === delimiter) { endCell(); state = 'plain'; }
     else if (char === '\n') break;
-    else cell += char;
+    else if (char === '"' && state === 'plain' && !cell.trim()) { state = 'open'; quoted = true; cell = ''; }
+    else { trailing ||= state === 'closed' && char.trim() !== ''; cell += char; }
   }
-  cells.push(cell);
-  return { cells, lines, end: i + 1, closed: !quoted };
+  endCell();
+  return { cells, lines, end: i + 1, closed: state !== 'open', badQuotes: trailing || (quoted && unpaired) };
 }
 
 /** Letak tiap kolom, atau null bila baris ini bukan kepala tabel mutasi. */
 function columnsOf(cells: string[], table: Columns | null = null): Columns | null {
   if (table && isDay(clean(cells[table.date]))) return null;
+  // Kepala tidak memuat angka; keterangan yang menirukan nama kolom selalu ditemani nominal.
+  if (cells.some(cell => /^\d[\d.,]*$/.test(clean(cell)))) return null;
   const names = cells.map(label);
   const at = Object.fromEntries(Object.entries(COLUMNS).map(([key, name]) => [key, names.findIndex(value => name.test(value))])) as Record<keyof typeof COLUMNS, number>;
-  if (at.date < 0) at.date = names.indexOf('tgl efektif');
+  if (at.date < 0) at.date = at.effective;
   if (at.description < 0) at.description = names.indexOf('trremk');
   if (at.date < 0 || (at.description < 0 && at.remark < 0) || (at.amount < 0 && (at.debit < 0 || at.credit < 0))) return null;
-  const signature = names.join(',');
+  const signature = names.join(',').replace(/,+$/, '');
   const personal = /^(tanggal,keterangan,cabang,jumlah,,saldo|date,description,branch,amount,,balance)$/.test(signature);
   const bca = signature === 'tanggal transaksi,keterangan,cabang,jumlah,saldo'
     || (at.branch >= 0 && at.amount >= 0 && names[at.amount + 1] === '');
@@ -118,7 +146,8 @@ function columnsOf(cells: string[], table: Columns | null = null): Columns | nul
   const bri = (names.includes('tgl tran') && names.includes('desk tran'))
     || (mutations && names.some(name => /^(tgl tran|tgl efektif|desk tran|saldo akhir mutasi|remark custom)$/.test(name)));
   const unnamed = names[at.amount + 1] === '' ? at.amount + 1 : names.indexOf('');
-  return { header: cells.map(clean), personal, bank: bca ? 'BCA' : bri ? 'BRI' : null, unnamed, ...at };
+  const used = Math.max(signature.split(',').length, at.amount >= 0 ? unnamed + 1 : 0);
+  return { header: cells.map(clean), used, personal, bank: bca ? 'BCA' : bri ? 'BRI' : null, unnamed, ...at };
 }
 
 const isBlank = (text: string) => /^[-–]*$/.test(text);
@@ -151,6 +180,21 @@ function splitMark(text: string): { number: string; direction?: MutationDirectio
   return direction ? { number: match[1], direction } : null;
 }
 
+/** Saldo boleh minus atau berakhiran DB. null bila kosong, undefined bila tidak terbaca. */
+function readBalance(text: string): number | null | undefined {
+  if (isBlank(text)) return null;
+  const minus = text.startsWith('-'), parts = splitMark(minus ? text.slice(1) : text), value = parts && readAmount(parts.number);
+  if (value === null) return undefined;
+  return value && (minus || parts?.direction === 'DEBIT') ? -value : value;
+}
+
+const cents = (value: number) => Math.round(value * 100);
+const signed = (row: Pick<MutationRow, 'amount' | 'direction'>) => (row.direction === 'CREDIT' ? row.amount : -row.amount);
+
+/** Nomor hari untuk mengukur jarak, setiap bulan dianggap 31 hari. */
+const dayNumber = (year: number, month: number, day: number) => year * 372 + month * 31 + day;
+const dayOf = (iso: string) => { const [year, month, day] = iso.split('-').map(Number); return dayNumber(year, month, day); };
+
 /** Tahun dua angka berarti 20xx. null bila tanggalnya tidak ada di kalender. */
 function isoDate(day: string, month: string, year: string): string | null {
   const full = year.length === 2 ? `20${year}` : year;
@@ -158,73 +202,143 @@ function isoDate(day: string, month: string, year: string): string | null {
   return `${full}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
 }
 
-/** Tahun untuk DD/MM: dari Periode bila ada, selain itu tahun berjalan atau setahun sebelumnya. */
-function inferYear(day: string, month: string, period: Period | null, today: string): string | null {
+/**
+ * Tahun untuk DD/MM. Tanpa Periode: tahun berjalan, atau setahun sebelumnya bila jatuh di masa depan.
+ * Dengan Periode: tahun yang membuatnya masuk Periode, atau yang paling dekat. null bila masuk dua kali.
+ */
+function inferYear(day: string, month: string, period: Period | undefined, today: string): string | null {
   const at = (year: number) => isoDate(day, month, String(year));
   if (!period) {
     const year = Number(today.slice(0, 4)), date = at(year);
     return date && date <= today ? date : at(year - 1);
   }
-  const [first, last] = period.map(date => Number(date.slice(0, 4)));
-  const dates = Array.from({ length: last - first + 1 }, (_, i) => at(first + i)).filter(date => date !== null);
-  const inside = dates.filter(date => date >= period[0] && date <= period[1]);
-  const choices = inside.length ? inside : dates;
-  return choices.length === 1 ? choices[0] : null;
+  const [from, to] = period.map(dayOf), first = Number(period[0].slice(0, 4)), last = Number(period[1].slice(0, 4));
+  const years = Array.from({ length: last - first + 3 }, (_, i) => first - 1 + i).map(year => {
+    const number = dayNumber(year, Number(month), Number(day));
+    return { year, gap: Math.max(from - number, number - to, 0) };
+  }).sort((a, b) => a.gap - b.gap);
+  return years[1].gap ? at(years[0].year) : null;
 }
 
-function readDate(text: string, period: Period | null, today: string): string | null {
+/** `swap` membaca hari dan bulan terbalik, hanya untuk memeriksa. Tanggal bernama bulan tidak berubah. */
+function readDate(text: string, { period, today, swap = false }: { period?: Period | null; today: string; swap?: boolean }): string | null {
   const day = text.replace(TIME, '');
-  const iso = YEAR_FIRST.exec(day);
-  if (iso) return isoDate(iso[4], iso[3], iso[1]);
   const named = NAMED_MONTH.exec(day);
   if (named) {
     const month = monthKey(`${named[2].replace(/^agt$/i, 'Agustus')} ${named[3]}`);
     return month ? isoDate(named[1], month.slice(5), named[3]) : null;
   }
-  const match = /^(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{4}|\d{2}))?$/.exec(day);
-  if (!match) return null;
-  return match[3] ? isoDate(match[1], match[2], match[3]) : inferYear(match[1], match[2], period, today);
+  const iso = YEAR_FIRST.exec(day), parts = iso ? [iso[4], iso[3], iso[1]] : /^(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{4}|\d{2}))?$/.exec(day)?.slice(1);
+  if (!parts) return null;
+  const [date, month] = swap ? [parts[1], parts[0]] : parts;
+  if (parts[2]) return isoDate(date, month, parts[2]);
+  return period === null ? null : inferYear(date, month, period, today);
 }
 
-/** '01/12/2025 - 14/01/2026' atau 'Desember 2025'. */
+/** '01/12/2025 - 14/01/2026' atau 'Desember 2025'. null bila bentuknya lain atau ada tanggal yang mustahil. */
 function readPeriod(text: string): Period | null {
+  if (/(?<!\d)\d{4}([/.-])\d{1,2}\1\d{1,2}(?!\d)/.test(text)) return null;
   const days = [...text.matchAll(/(?<!\d)(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})(?!\d)/g)].map(match => isoDate(match[1], match[2], match[3]));
   const months = [...text.matchAll(/[a-z]+ \d{4}/gi)].map(match => monthKey(match[0])).filter(Boolean).flatMap(month => [`${month}-01`, `${month}-31`]);
-  const ends = (days.length ? days.filter(day => day !== null) : months).sort();
-  return ends.length ? [ends[0], ends[ends.length - 1]] : null;
+  const ends = (days.length ? days : months).filter(day => day !== null).sort();
+  return ends.length && ends.length >= days.length ? [ends[0], ends[ends.length - 1]] : null;
 }
 
-/** Nomor rekening dari satu teks. Notasi ilmiah Excel (1,23E+12) sudah kehilangan angka, jadi diabaikan. */
-function readAccount(text: string): string {
-  const digits = /\de\+?\d/i.test(text) ? '' : /\d[\d .-]*\d/.exec(text)?.[0].replace(/\D/g, '') ?? '';
-  return digits.length >= 6 ? digits : '';
+/**
+ * Nomor rekening dari satu teks. Nomor tersamar, notasi ilmiah (1,23E+12), dan berdesimal sudah kehilangan
+ * angka: `digits` dikosongkan supaya diisi pengguna, `key` tetap membedakannya dari rekening lain.
+ */
+function readAccount(text: string): { key: string; digits: string } {
+  const found = /(\d|[x*#•]{2,})\S*( (\d|[x*#•]{2,})\S*)*/i.exec(text)?.[0] ?? '';
+  // Hanya satu pemisah di antara angka yang dibuang; deretan titik atau strip juga penyamaran.
+  const key = found.toUpperCase().replace(/(?<=\w)[ .-](?=\w)|[.,;:)]$/g, '');
+  return { key, digits: /^\d{6,}$/.test(key) && !/^\d+\.\d{1,2}$/.test(found) ? key : '' };
+}
+
+/** Semua nominal disimpan sebagai rupiah, jadi mata uang lain ditolak, bukan disalin angkanya. */
+function requireRupiah(currency: string) {
+  if (/[a-z$€£¥]/i.test(currency) && !/^(idr|rp|rupiah|indonesian?)\b/i.test(currency)) {
+    throw new Error(`Rekening ini memakai ${shown(currency)}. Hanya mutasi Rupiah yang bisa diimpor.`);
+  }
+}
+
+/** Tanggal berbeda yang terakhir sebelum tiap baris. */
+function previousDates(dates: (number | null)[]) {
+  let run: number | null = null, before: number | null = null;
+  return dates.map(date => {
+    if (date && date !== run) [before, run] = [run, date];
+    return before;
+  });
+}
+
+/**
+ * Baris yang hari dan bulannya mungkin tertukar: tanggalnya di luar Periode, TGL_EFEKTIF, atau tanggal baris di
+ * atas dan bawahnya, tetapi masuk bila ditukar. Tanggal yang hanya mungkin sebagai bulan/hari, misalnya 12/25/2026,
+ * membuat semua tanggal sebentuk di tabel itu diragukan, kecuali ada juga yang hanya mungkin sebagai hari/bulan.
+ */
+function findSwappedDates(columns: Columns, records: DataLine[], today: string): boolean[] {
+  const now = dayOf(today), dayFirst = new Set<string>(), monthFirst = new Set<string>();
+  // Tidak ada di kalender atau di masa depan berarti mustahil.
+  const proves = (one: number | null, two: number | null) => !!one && (!two || (one <= now && two > now));
+  const days = records.map(({ cells, period }) => {
+    const text = clean(cells[columns.date]), shape = text.replace(TIME, '').replace(/\d+/g, '0');
+    const [date, other] = [false, true].map(swap => readDate(text, { period, today, swap })).map(iso => (iso ? dayOf(iso) : null));
+    if (proves(date, other)) dayFirst.add(shape);
+    if (proves(other, date)) monthFirst.add(shape);
+    return { date, other, shape };
+  });
+  const dates = days.map(({ date }) => date), above = previousDates(dates), below = previousDates(dates.reverse()).reverse();
+  return days.map(({ date, other, shape }, index) => {
+    if (!date || !other || date === other) return false;
+    if (proves(other, date) || (monthFirst.has(shape) && !dayFirst.has(shape))) return true;
+    const { cells, period } = records[index], ranges = period ? [period.map(dayOf)] : [];
+    const effective = clean(cells[columns.effective]).replace(TIME, '');
+    const booked = columns.effective !== columns.date && YEAR_FIRST.test(effective) && readDate(effective, { today });
+    if (booked) ranges.push([dayOf(booked) - 7, dayOf(booked) + 7]);
+    // Mutasi tercetak berurutan. Baris paling ujung hanya punya satu tetangga, jadi selisihnya harus jauh.
+    const up = above[index], down = below[index], near = up ?? down;
+    if (up && down && Math.abs(up - down) <= 31) ranges.push([Math.min(up, down), Math.max(up, down)]);
+    if (near && !(up && down) && Math.abs(date - near) > 31) ranges.push([near - 7, near + 7]);
+    return ranges.some(([from, to]) => (date < from || date > to) && other >= from && other <= to);
+  });
 }
 
 /** Mutasi yang terbaca, alasan bila tidak terbaca, atau null untuk baris kosong dan ringkasan. */
-function readRow(source: string[], columns: Columns, period: Period | null, today: string, delimiter: string): MutationRow | string | null {
+function readRow({ cells: source, badQuotes, period }: DataLine, { columns, textBranch, today, delimiter }: Table): MutationRow | string | null {
   // KlikBCA Individu tidak selalu mengutip keterangan berkoma. Pastikan keempat kolom bank utuh dari kanan.
-  if (delimiter === ',' && columns.personal && source.length > 6 && isDay(clean(source[0]))) {
+  if (delimiter === ',' && columns.personal && source.length > columns.header.length && isDay(clean(source[0]))) {
     const [branch, amount, mark, balance] = source.slice(-4).map(clean);
     // Tanpa penanda teks pada cabang, 1234,5678,90 bisa berarti nominal 5678,90.
-    const splitAmount = !source.at(-4)?.trim().startsWith("'") && /^\d{4}$/.test(clean(source.at(-5)));
-    if (!/^\d{4}$/.test(branch) || splitAmount
+    const splitAmount = !isText(source.at(-4)) && /^\d{4}$/.test(clean(source.at(-5)));
+    // Sel yang tercetak dua kali juga menambah kolom, tetapi bukan bagian dari keterangan.
+    const text = source.slice(1, -4), half = text.length / 2;
+    const repeated = source.some((cell, index) => cell.trim() && cell === source[index + 1]) || String(text.slice(0, half)) === String(text.slice(half));
+    if (!/^\d{4}$/.test(branch) || splitAmount || repeated
       || !readAmount(amount) || !/^(DB|CR)$/i.test(mark) || isBlank(balance)
-      || readAmount(balance.replace(/^-/, '')) === null) return 'Jumlah kolom tidak sesuai';
-    source = [source[0], source.slice(1, -4).join(','), ...source.slice(-4)];
+      || readAmount(balance.replace(/^-/, '')) === null) return WRONG_WIDTH;
+    source = [source[0], text.join(','), ...source.slice(-4)];
   }
   const cells = source.map(clean);
   const cell = (index: number) => cells[index] ?? '';
-  const first = cells.find(Boolean), day = cell(columns.date);
+  const first = cells.find(Boolean), day = cell(columns.date), sameWidth = source.length === columns.header.length;
   const description = (cell(columns.description) || cell(columns.remark)).replace(/\s+/g, ' ');
   // Pada ekspor bank yang dikenali, keterangan transaksi bebas. Ringkasan KlikBCA ada di kolom pertama.
   if (!first || (!columns.bank && OPENING_CLOSING.test(description.toLowerCase()))) return null;
-  if (!isDay(day) && (SUMMARY.test(label(cells[0])) || /^total\b/.test(label(first)))) return null;
+  // Mutasi yang kehilangan tanggal bisa berawalan sama, tetapi selnya lebih banyak daripada ringkasan.
+  if (!isDay(day) && SUMMARY.test(label(cells[0])) && (isNote(cells) || cells[0].includes(':'))) return null;
+  if (!isDay(day) && /^total\b/.test(label(first)) && (isNote(cells) || (!columns.bank && sameWidth))) return null;
+  if (badQuotes) return 'Tanda kutip tidak sesuai';
   // Koma ribuan atau koma keterangan yang tidak dikutip menggeser kolom.
-  if (cells.slice(columns.header.length).some(Boolean)) return 'Jumlah kolom tidak sesuai';
+  if (cells.slice(columns.used).some(Boolean)) return WRONG_WIDTH;
+  // Cabang KlikBCA berupa kode, dan tanda petik menandai teks, bukan nominal. Selain itu selnya bergeser.
+  if (columns.personal && isDay(day) && (!/^\d{0,4}$/.test(cell(columns.branch)) || isText(source[columns.amount])
+    || (textBranch && !isText(source[columns.branch])))) return WRONG_WIDTH;
 
   const pending = PENDING.test(day);
-  const date = pending ? null : readDate(day, period, today);
-  if (!pending && !date) return `Tanggal tidak terbaca: ${shown(day)}`;
+  const date = pending ? null : readDate(day, { period, today });
+  if (!pending && !date) {
+    return `${period === null && readDate(day, { today }) ? 'Tahun tidak pasti, Periode tidak terbaca' : 'Tanggal tidak terbaca'}: ${shown(day)}`;
+  }
 
   let amount: number | null, direction: MutationDirection | undefined;
   if (columns.debit >= 0 && columns.credit >= 0) {
@@ -255,17 +369,46 @@ function readRow(source: string[], columns: Columns, period: Period | null, toda
   if (!direction) return 'Arah DB/CR tidak jelas';
 
   // Saldo yang rusak biasanya tanda kolom bergeser, jadi barisnya tidak dipercaya.
-  const saldo = cell(columns.balance), minus = saldo.startsWith('-');
-  const parts = splitMark(minus ? saldo.slice(1) : saldo), left = parts && readAmount(parts.number);
-  if (left === null) return `Saldo tidak terbaca: ${shown(saldo)}`;
-  const balance = isBlank(saldo) ? null : left && (minus || parts?.direction === 'DEBIT') ? -left : left;
+  const balance = readBalance(cell(columns.balance));
+  if (balance === undefined) return `Saldo tidak terbaca: ${shown(cell(columns.balance))}`;
+  if (columns.opening >= 0 && columns.balance >= 0) {
+    const opening = readBalance(cell(columns.opening));
+    if (typeof opening !== 'number' || balance === null || cents(opening) + cents(signed({ amount, direction })) !== cents(balance)) {
+      return 'Saldo awal, nominal, dan saldo akhir tidak cocok';
+    }
+  }
+  if (!sameWidth) return WRONG_WIDTH;
 
   const raw: Record<string, string> = {};
   columns.header.forEach((name, index) => {
     if (!name && !cell(index)) return;
     raw[name && !(name in raw) ? name : `${name || 'Kolom'} ${index + 1}`] = cell(index);
   });
-  return { date, pending, description, branch: cell(columns.branch) || null, amount, direction, balance, raw };
+  // Server menolak keterangan kosong, dan satu baris saja menggagalkan seluruh impor.
+  return { date, pending, description: description || 'Tanpa keterangan', branch: cell(columns.branch) || null, amount, direction, balance, raw };
+}
+
+/** Semua baris satu tabel. Kebiasaan lebar dan urutan tanggal baru terlihat bila dibaca bersama. */
+function readTable(columns: Columns, records: DataLine[], today: string, delimiter: string): ReturnType<typeof readRow>[] {
+  const width = columns.header.length, dated = records.filter(({ cells }) => isDay(clean(cells[columns.date])));
+  // Sel kosong berlebih di ujung hanya kebiasaan format bila semua baris data memilikinya.
+  const widths = new Set(dated.map(({ cells }) => (cells.slice(width).some(cell => cell.trim()) ? 0 : cells.length)));
+  const padded = widths.size === 1 && Math.max(...widths) > width;
+  const table = { columns, textBranch: dated.some(({ cells }) => isText(cells.at(-4))), today, delimiter };
+  const rows = records.map(record => readRow(padded ? { ...record, cells: record.cells.slice(0, width) } : record, table));
+
+  // Kolom yang bergeser juga bisa menyisakan sel kosong. Arah BCA menempel pada nominal dan BRI punya saldo awal;
+  // tabel lain harus diakhiri saldo yang cocok dengan saldo baris sebelahnya.
+  const proven = !padded || columns.bank === 'BCA' || (columns.opening >= 0 && columns.balance >= 0);
+  const follows = (from?: typeof rows[number], to?: typeof rows[number]) => !!from && !!to && typeof from === 'object' && typeof to === 'object'
+    && from.balance !== null && to.balance !== null && cents(from.balance) + cents(signed(to)) === cents(to.balance);
+  const matches = (index: number) => columns.balance === columns.used - 1 && (follows(rows[index - 1], rows[index]) || follows(rows[index], rows[index + 1]));
+  const swapped = findSwappedDates(columns, records, today);
+  return rows.map((row, index) => {
+    if (!row || typeof row === 'string') return row;
+    if (!proven && !matches(index)) return WRONG_WIDTH;
+    return swapped[index] ? `Hari dan bulan mungkin tertukar: ${shown(clean(records[index].cells[columns.date]))}` : row;
+  });
 }
 
 /**
@@ -281,20 +424,32 @@ export function parseMutationCsv(source: string, options: { bank?: MutationBank;
     text = text.replace(/^"((?:[^"\n]|"")*)"$/gm, (_, row: string) => row.replace(/""/g, '"'));
   }
   const lines = text.split('\n');
-  const delimiter = [',', ';', '\t', '|'].find(mark => lines.some(line => columnsOf(readRecord(line, 0, mark).cells)));
-  if (!delimiter) throw new Error('Berkas ini bukan CSV mutasi bank.');
+  const found = [',', ';', '\t', '|'].flatMap(mark => {
+    for (const line of lines) {
+      const header = line.includes(mark) && columnsOf(readRecord(line, 0, mark).cells);
+      if (header) return [{ mark, bank: header.bank }];
+    }
+    return [];
+  });
+  if (!found.length) throw new Error('Berkas ini bukan CSV mutasi bank.');
+  if (found.some(({ bank }) => bank !== found[0].bank)) throw new Error(MANY_BANKS);
+  if (found.length > 1) throw new Error('Berkas berisi dua tabel dengan pemisah kolom berbeda.');
+  const delimiter = found[0].mark;
 
-  const rows: MutationRow[] = [], skipped: MutationFile['skipped'] = [], banks = new Set<MutationBank>();
-  let columns: Columns | null = null, period: Period | null = null, accountNo = '';
+  const tables: { columns: Columns; bank: MutationBank | null; records: DataLine[] }[] = [];
+  const rows: MutationRow[] = [], skipped: MutationFile['skipped'] = [];
+  let period: DataLine['period'], accountKey = '', accountNo = '', banks = new Set<MutationBank>(), dated = 0;
   const setAccount = (value: string) => {
-    if (value && accountNo && value !== accountNo) throw new Error('Berkas berisi lebih dari satu rekening.');
-    accountNo ||= value;
+    const { key, digits } = readAccount(value);
+    if (key && accountKey && key !== accountKey) throw new Error('Berkas berisi lebih dari satu rekening.');
+    if (!accountKey) [accountKey, accountNo] = [key, digits];
   };
 
   for (let start = 0, line = 1; start < text.length;) {
-    const record = readRecord(text, start, delimiter), at = line, table: Columns | null = columns;
+    const record = readRecord(text, start, delimiter), at = line, open = tables.at(-1), table = open?.columns ?? null;
     // Kutip yang lupa ditutup menelan baris berikutnya. Laporkan barisnya, lalu lanjut dari baris sesudahnya.
-    const swallowed = table && lines.slice(at, at + record.lines - 1).some(inner => isDay(clean(inner.replace(/"/g, '').split(delimiter)[table.date])));
+    const swallowed = lines.slice(at, at + record.lines - 1).some(inner => (table
+      ? isDay(clean(inner.replace(/"/g, '').split(delimiter)[table.date])) : columnsOf(readRecord(inner, 0, delimiter).cells)));
     if (!record.closed || swallowed) {
       skipped.push({ line: at, reason: 'Tanda kutip tidak ditutup' });
       start += lines[at - 1].length + 1;
@@ -306,30 +461,50 @@ export function parseMutationCsv(source: string, options: { bank?: MutationBank;
 
     const header = columnsOf(record.cells, table);
     if (header) {
-      columns = header;
+      for (const column of [header.amount, header.debit, header.credit, header.balance]) requireRupiah(/\(([A-Z]{3})\)/.exec(header.header[column] ?? '')?.[1] ?? '');
+      // Kepala yang sama persis berarti tabel yang sama berlanjut.
+      const continued = !banks.size && String(open?.columns.header) === String(header.header);
       if (header.bank) banks.add(header.bank);
+      const bank = continued && open ? open.bank : banks.size === 1 ? [...banks][0] : null;
+      if (open && open.bank !== bank) throw new Error(MANY_BANKS);
+      tables.push({ columns: header, bank, records: [] });
+      banks = new Set();
       continue;
     }
     // Berkas gabungan bisa mengulang Periode dan rekening di tengah; baris bertanggal tidak pernah dibaca sebagai kepala.
-    const info = record.cells.map(clean).join(' ').trim(), name = label(table ? record.cells[0] : info);
-    if (!table && !/^(atas )?nama\b|^(account )?name\b/.test(name)) {
-      // Nama bank hanya dipercaya di kepala berkas, dan bukan di baris nama pemilik.
-      if (/\bbca\b|bank central asia/i.test(info)) banks.add('BCA');
-      if (/\bbri(mo)?\b|bank rakyat indonesia/i.test(info)) banks.add('BRI');
-    }
-    if (!table || !isDay(clean(record.cells[table.date]))) {
+    const cells = record.cells.map(clean), info = cells.join(' ').trim(), name = label(table ? cells[0] : info);
+    if (!table || (isNote(cells) && !isDay(cells[table.date] ?? ''))) {
+      // Nama pemilik bisa memuat nama bank lain.
+      if (!/^(atas )?nama\b|^(account )?name\b/.test(name)) {
+        if (/\bbca\b|bank central asia/i.test(info)) banks.add('BCA');
+        if (/\bbri(mo)?\b|bank rakyat indonesia/i.test(info)) banks.add('BRI');
+      }
       if (/^period(e)?\b/.test(name)) { period = readPeriod(info); continue; }
-      if (/^((no|nomor) rek(ening)?|account (no|number))\b/.test(name)) { setAccount(readAccount(info)); continue; }
+      if (/^((no|nomor) rek(ening)?|account (no|number))\b/.test(name)) { setAccount(info); continue; }
+      if (/^((kode )?mata uang|currency)\b/.test(name)) { requireRupiah(info.replace(/^.*?(mata uang|currency( code)?)\W*/i, '')); continue; }
     }
-    if (!table) continue;
+    // Baris di bawah kepala yang tidak dikenali tidak boleh dibaca dengan kolom tabel sebelumnya.
+    if (table && !isNote(cells) && !/\d/.test(info) && cells.some(cell => COLUMNS.date.test(label(cell)))) throw new Error('Berkas berisi tabel lain yang tidak dikenali.');
+    if (table && isDay(cells[table.date] ?? '')) dated += 1;
+    // Jauh di atas batas: berhenti di sini, jangan sampai peramban macet.
+    if (dated > 2 * MAX_MUTATION_ROWS) throw new Error(TOO_MANY);
+    open?.records.push({ line: at, cells: record.cells, badQuotes: record.badQuotes, period });
+  }
 
-    const row = readRow(record.cells, table, period, today, delimiter);
-    if (typeof row === 'string') skipped.push({ line: at, reason: row });
-    else if (row) {
-      setAccount(readAccount(clean(record.cells[table.account])));
-      if (rows.push(row) > MAX_MUTATION_ROWS) throw new Error('Maksimal 5.000 mutasi sekali impor. Pilih periode yang lebih pendek.');
-    }
+  for (const { columns, records } of tables) {
+    readTable(columns, records, today, delimiter).forEach((row, index) => {
+      const { line, cells } = records[index];
+      if (typeof row === 'string') skipped.push({ line, reason: row });
+      else if (row) {
+        requireRupiah(clean(cells[columns.currency]));
+        setAccount(clean(cells[columns.account]));
+        if (rows.push(row) > MAX_MUTATION_ROWS) throw new Error(TOO_MANY);
+      }
+    });
   }
   if (!rows.length && !skipped.length) throw new Error('Tidak ada mutasi di berkas ini.');
-  return { bank: options.bank ?? (banks.size === 1 ? [...banks][0] : null), accountNo, rows, skipped };
+  skipped.sort((a, b) => a.line - b.line);
+  const bank = options.bank ?? tables[0]?.bank ?? null;
+  // Rekening BRI 15 angka. Nol di depannya hilang bila berkas pernah disimpan dari Excel.
+  return { bank, accountNo: bank === 'BRI' && /^\d{12,14}$/.test(accountNo) ? '' : accountNo, rows, skipped };
 }

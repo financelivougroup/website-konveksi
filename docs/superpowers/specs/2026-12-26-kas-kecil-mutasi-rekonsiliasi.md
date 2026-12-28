@@ -64,6 +64,7 @@ Finance atau Owner mencatat saldo akhir hasil hitung nyata beserta buktinya. Buk
 
 - Berkas CSV BCA atau BRI dibaca di browser, ditampilkan ringkasannya, baru disimpan setelah pengguna menekan Impor.
 - Identitas satu mutasi: bank, nomor rekening, tanggal, keterangan, nominal, arah, **dan urutan ke-n** untuk baris yang sama persis di berkas itu. Impor ulang tidak menggandakan; dua transfer kembar di hari yang sama tetap dua mutasi.
+- Nomor rekening wajib terisi sebelum Impor, karena ikut menentukan mutasi mana yang kembar.
 - Impor pertama menentukan Tanggal Import dan PIC Import; dicap server, tidak pernah ditimpa.
 - Baris `PEND` (belum dibukukan bank) disimpan bertanggal hari impor (Asia/Jakarta) dengan `pending = true`. Penanda aslinya tetap di `raw`.
   - Saat versi yang sudah dibukukan datang (bank, rekening, keterangan, nominal, arah sama; tanggal berselisih ≤ 7 hari), baris `PEND` itu **diperbarui** menjadi tanggal bukunya. Id dan pasangan rekonsiliasinya tetap. Tidak ada baris baru.
@@ -156,3 +157,16 @@ Acuan: parser app Finance, dengan tiga perbaikan yang wajib punya tes.
 3. Tanggal tanpa tahun (`31/12`) memakai tahun dari baris Periode; tanpa Periode, tahun berjalan, dan mundur setahun bila jatuhnya di masa depan.
 
 Baris yang tidak terbaca dilaporkan beserta nomornya, tidak pernah hilang diam-diam. Baris ringkasan (Saldo Awal, Kredit, Debet, Saldo Akhir) memang dilewati.
+
+Koma tanpa tanda kutip bisa menggeser nominal dan arah, jadi letak kolom harus terbukti. Baris ini dilewati dengan alasan, tidak ditebak:
+
+- Jumlah selnya tidak sama dengan kepala. Sel kosong berlebih hanya diterima bila semua baris data memilikinya.
+- BRI: saldo awal + kredit − debet tidak sama dengan saldo akhir, sampai sen.
+- Tanggalnya baru masuk akal bila hari dan bulan ditukar, dilihat dari Periode, tanggal efektif, atau baris di atas dan bawahnya.
+- Tanggal tanpa tahun, sedangkan baris Periode ada tetapi tidak terbaca.
+
+Seluruh berkas ditolak bila memakai mata uang selain rupiah, atau berisi lebih dari satu bank, lebih dari satu rekening, atau tabel yang tidak dikenali.
+
+Nomor rekening yang tersamar, bernotasi ilmiah, berdesimal, atau rekening BRI yang kurang dari 15 angka dikosongkan supaya diisi pengguna. Keterangan kosong menjadi `Tanpa keterangan`.
+
+Yang tidak bisa dibuktikan dari isinya: berkas tanpa Periode yang semua tanggalnya bulan/hari dan tidak ada yang lebih dari 12.

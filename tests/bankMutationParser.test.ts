@@ -155,6 +155,7 @@ test('kutip yang tidak ditutup tidak menelan baris berikutnya', () => {
   // Dua baris rusak berurutan saling menutup kutip; keduanya tetap harus dilaporkan.
   const pair = bca(null, '\'01/12/2026,"RUSAK SATU,\'0000,1000.00,DB,0.00', '\'02/12/2026,"RUSAK DUA,\'0000,2000.00,DB,0.00', "'03/12/2026,CONTOH,'0000,3000.00,DB,0.00");
   assert.deepEqual([pair.rows.map(row => row.amount), pair.skipped.map(row => row.line)], [[3000], [6, 7]]);
+  assert.deepEqual(bca(null, "'01/12/2026,UJI,'0000,rusak,DB,0.00", '\'02/12/2026,"RUSAK,\'0000,1000.00,DB,0.00').skipped.map(row => row.line), [6, 7]);
 });
 
 test('kolom DB/CR bernama, dan kolom Jenis yang bukan DB/CR tidak menutupi kolom tanpa nama', () => {
@@ -405,6 +406,9 @@ test('BRI: abaikan penanda tanpa transaksi hanya bila kedua nominal nol dan sald
 test('KlikBCA: angka di akhir keterangan bukan cabang bila cabang ditandai tanda petik', () => {
   const file = bca(null, "'16/07/2026,PESANAN, 2026,'0741,8423.50,CR,123217.25");
   assert.deepEqual(file.rows.map(row => [row.description, row.branch, row.amount]), [['PESANAN, 2026', '0741', 8423.50]]);
+  // Cabang hilang, lalu nominal hilang: 2026 bukan cabang dan 8741 bukan nominal.
+  assert.deepEqual(bca(null, "'16/07/2026,PESANAN, 2026,8423.50,CR,123217.25", "'17/07/2026,UJI,'0741,1000.00,CR,124217.25").skipped, [{ line: 6, reason: 'Jumlah kolom tidak sesuai' }]);
+  assert.deepEqual(bca(null, "'16/07/2026,PESANAN, 2026,'8741,CR,123217.25").rows, []);
 });
 
 test('BRI: pasangan TGL_TRAN dan DESK_TRAN juga khas bila Debet dan Kredit tidak berawalan MUTASI', () => {
@@ -413,3 +417,205 @@ test('BRI: pasangan TGL_TRAN dan DESK_TRAN juga khas bila Debet dan Kredit tidak
   checkStatement(file, 'BRI', '000000000000553', 284691.25, 372162.50, [['2026-10-25', 'CREDIT', 92749.50], ['2026-10-26', 'DEBIT', 5278.25]]);
   assert.equal(table('Tanggal;Uraian;Mutasi Debet;Mutasi Kredit;Saldo', '25-10-2026;UJI C;0;92749.50;377440.75').bank, null);
 });
+
+const reasons = (file: ReturnType<typeof read>) => file.skipped.map(row => row.reason);
+const klik = 'Tanggal,Keterangan,Cabang,Jumlah,,Saldo';
+const briOpening = 'NOREK,TGL_TRAN,DESK_TRAN,SALDO_AWAL_MUTASI,MUTASI_DEBET,MUTASI_KREDIT,SALDO_AKHIR_MUTASI,REMARK_CUSTOM';
+const briPlain = briOpening.replace(',SALDO_AWAL_MUTASI', '');
+
+// Aturan saldo ini cocok untuk semua 612 baris https://github.com/itsmaul/Selena-App/tree/main/ML/data
+test('BRI: saldo awal, nominal, dan saldo akhir satu baris harus cocok sampai sen', () => {
+  const row = (rest: string) => `000000000000554,2026-12-05,${rest}`;
+  const file = table(briOpening, row('SETOR UJI,0.10,.00,0.20,0.30,'), row('TARIK UJI,-50.00,25.50,.00,-75.50,'),
+    row('KOMA RIBUAN,1000.00,.00,1,500.00,2500.00,'), row('TRSF,KAIN,25000.00,0,3500.00,28500.00,'), row('TRSF,REF,0,3500.00,0,-3500.00,'),
+    row('SELISIH SATU SEN,1000.00,.00,250.00,1250.01,'), row('SALDO AWAL KOSONG,,.00,250.00,1250.00,'));
+  assert.deepEqual(file.rows.map(({ direction, amount, balance }) => [direction, amount, balance]), [['CREDIT', 0.2, 0.3], ['DEBIT', 25.5, -75.5]]);
+  assert.deepEqual(file.skipped, [4, 5, 6, 7, 8].map(line => ({ line, reason: 'Saldo awal, nominal, dan saldo akhir tidak cocok' })));
+});
+
+test('jumlah sel harus sama dengan kepala; sel kosong berlebih hanya bila semua baris memilikinya', () => {
+  const wrong = 'Jumlah kolom tidak sesuai';
+  const full = (day: number, end = '') => `000000000000555,2026-12-0${day},UJI,1000.00,.00,1500.00,2500.00,${end}`;
+  assert.deepEqual(reasons(table(briOpening, full(5, ','), full(6))), [wrong]);
+  // Baris pertama kehilangan sel, dan arah baris ketiga akan terbalik bila sel kosongnya diabaikan.
+  const plain = table(briPlain, '000000000000555,2026-12-05,UJI,.00,1500.00,2500.00', '000000000000555,2026-12-06,UJI,700.00,.00,1800.00,', '000000000000555,2026-12-07,TRSF,,3500.00,0,12000.00,');
+  assert.deepEqual([plain.rows.map(row => row.amount), plain.skipped], [[700], [{ line: 2, reason: wrong }, { line: 4, reason: wrong }]]);
+
+  const umum = 'Tanggal,Keterangan,Debet,Kredit,Saldo';
+  for (const habit of [
+    table(briOpening, full(5, ','), full(6, ',')),
+    table(klik, "'05/12/2026,A,'0000,9000.00,CR,10000.00,", "'06/12/2026,B,'0000,1000.00,DB,9000.00,"),
+    table('"Tanggal Transaksi","Keterangan","Cabang","Jumlah","Saldo"', '"05/12/2026","A","0000","9,000.00 CR","10,000.00",', '"06/12/2026","B","0000","1,000.00 DB","9,000.00",'),
+    table(umum, '05/12/2026,A,0,9000,10000,', '06/12/2026,B,1000,0,9000,'),
+  ]) assert.deepEqual([habit.rows.length, habit.skipped], [2, []]);
+  // Semua baris bergeser sama rata, jadi hanya saldo yang bisa membuktikannya.
+  for (const shifted of [
+    table(umum, '05/12/2026,A,,1,500.00,', '06/12/2026,B,,2,700.00,'), table(umum, '05/12/2026,A,,1,500.00,'),
+    table(briPlain, '000000000000555,2026-12-05,A,.00,1,500.00,9500.00,', '000000000000555,2026-12-06,B,.00,1,501.00,11001.00,'),
+  ]) assert.deepEqual([shifted.rows, new Set(reasons(shifted))], [[], new Set([wrong])]);
+  // Excel menambah sel kosong pada kepala juga; keterangan TRSF, tanpa kutip akan membalik arah baris kedua.
+  const excel = table(`${umum},,`, '05/12/2026,A,1000,0,9000,,', '06/12/2026,TRSF,,1000,0,8000,');
+  assert.deepEqual([excel.rows.length, excel.skipped], [1, [{ line: 3, reason: wrong }]]);
+  assert.equal(table('Tanggal Transaksi,Keterangan,Cabang,Jumlah,Saldo,,', '05/12/2026,A,0000,"1,000.00 DB","9,000.00",,').bank, 'BCA');
+});
+
+test('tanggal di luar Periode dilewati hanya bila hari dan bulannya mungkin tertukar', () => {
+  const row = (day: string) => `'${day},CONTOH,'0000,1000.00,DB,0.00`;
+  const file = bca('01/01/2025 - 31/01/2025', row('09/01/2025'), row('01/11/2025'), row('01/11'), row('05/03/2025'), row('13/02/2025'));
+  assert.deepEqual(dates(file), ['2025-01-09', '2025-03-05', '2025-02-13']);
+  assert.deepEqual(file.skipped, [{ line: 8, reason: 'Hari dan bulan mungkin tertukar: 01/11/2025' }, { line: 9, reason: 'Hari dan bulan mungkin tertukar: 01/11' }]);
+  // Nama bulan tidak bisa tertukar.
+  assert.deepEqual(dates(read(['Periode : 01/01/2025 - 31/01/2025', 'Tanggal,Keterangan,Debet,Kredit,Saldo', '01-Nov-2025,CONTOH,1000,0,0'])), ['2025-11-01']);
+});
+
+test('Periode yang ada tetapi tidak terbaca membuat tanggal tanpa tahun dilewati, bukan ditebak', () => {
+  for (const periode of ['2025-12-01 - 2025-12-31', '2025-12-01/2025-12-31', '12/01/2025 - 12/31/2025', 'tidak ada']) {
+    const file = bca(periode, "'05/12,CONTOH,'0000,1000.00,DB,0.00", "'06/12/2025,CONTOH,'0000,1000.00,DB,0.00");
+    assert.deepEqual([dates(file), file.skipped], [['2025-12-06'], [{ line: 7, reason: 'Tahun tidak pasti, Periode tidak terbaca: 05/12' }]], periode);
+  }
+  // Tahun yang paling dekat dengan Periode, juga bila awal Periode tidak bertahun.
+  assert.deepEqual(dates(bca('01/01/2026 - 31/01/2026', "'31/12,CONTOH,'0000,1000.00,DB,0.00")), ['2025-12-31']);
+  assert.deepEqual(dates(bca('20/12 - 14/01/2026', "'25/12,CONTOH,'0000,1000.00,DB,0.00", "'05/01,CONTOH,'0000,1000.00,DB,0.00")), ['2025-12-25', '2026-01-05']);
+});
+
+test('tanpa Periode, hari dan bulan yang tertukar terlihat dari tanggal lain di tabel', () => {
+  const days = (...list: string[]) => table(klik, ...list.map(day => `'${day},CONTOH,'0000,1000.00,DB,0.00`));
+  const lines = (...list: string[]) => days(...list).skipped.map(row => row.line);
+  // Satu tanggal seperti 12/25 membuktikan berkasnya bulan/hari, misalnya disimpan ulang dari Excel.
+  assert.deepEqual(lines('12/05/2026', '12/07/2026', '12/25/2026'), [2, 3, 4]);
+  assert.deepEqual(lines('05/12/2026', '07/12/2026', '25/12/2026', '12/28/2026'), [5], 'ada bukti hari/bulan, jadi hanya satu baris yang rusak');
+  assert.deepEqual(lines('03/11/2026', '11/04/2026', '09/11/2026'), [3], 'di luar tanggal tetangganya');
+  assert.deepEqual(lines('11/03/2026', '04/11/2026', '09/11/2026'), [2], 'baris pertama');
+  assert.deepEqual(lines('03/12/2026', '04/12/2026', '12/05/2026'), [4], 'baris terakhir');
+  assert.deepEqual(lines('06/05/2026', '05/06/2026', '07/07/2026', '09/11/2026'), [], 'jarang bertransaksi, tetapi tetap berurutan');
+  assert.deepEqual(lines('26/02/2026', '28/02/2026', '02/01/2026', '05/01/2026'), [], 'dua bulan yang digabung terbalik');
+  const effective = table(briHeader, briFull(1, '2026-07-02', 'UJI', ['1000.00', '.00', '500.00', '1500.00'], '').join(',').replace('2026-07-02 09', '2026-02-07 09'));
+  assert.deepEqual([effective.rows.length, effective.skipped.length], [0, 1], 'jauh dari TGL_EFEKTIF');
+  // Excel bisa menulis TGL_EFEKTIF sebagai bulan/hari, jadi bentuk itu bukan bukti.
+  assert.deepEqual(dates(table(briHeader, briFull(1, '2026-07-02', 'UJI', ['1000.00', '.00', '500.00', '1500.00'], '').join(',').replace('2026-07-02 00:00:00', '7/2/2026 0:00'))), ['2026-07-02']);
+  // 11/12 baru terjadi sesudah hari ini, jadi berkasnya bulan/hari dan 11/05 ikut diragukan.
+  assert.deepEqual(read([klik, "'11/05/2026,UJI,'0000,1000.00,DB,0.00", "'11/12/2026,UJI,'0000,1000.00,DB,0.00"], { today: '2026-11-15' }).skipped.map(row => row.line), [2, 3]);
+});
+
+test('nomor rekening yang kehilangan angka dikosongkan, tidak pernah dipotong', () => {
+  const rekening = (...numbers: string[]) => table(briOpening, ...numbers.map(number => `${number},2026-12-05,UJI,1000.00,.00,1500.00,2500.00,`));
+  for (const number of ['00000000XXXX554', '00000000X554', '0000 0000 XXXX 554', '0000000....554', '***********0554', '1.234E+12', '000000000000554.00', '10000000000554']) {
+    const file = rekening(number, number);
+    assert.deepEqual([file.accountNo, file.rows.length], ['', 2], number);
+  }
+  for (const pair of [['00000000XXXX554', '00000000XXXX555'], ['000000000000554', '1.234E+12'], ['000000000000554', '000000000000555']]) {
+    assert.throws(() => rekening(...pair), { message: 'Berkas berisi lebih dari satu rekening.' });
+  }
+  for (const line of ['No. Rekening : 0000000554 (IDR)', '"No. Rekening : 0000000554, TOKO CONTOH"', 'No. Rekening Tahapan Xpresi : 0000 0005 54']) {
+    assert.equal(read([line, klik, "'05/12/2026,UJI,'0000,1000.00,DB,0.00"]).accountNo, '0000000554', line);
+  }
+});
+
+test('rekening selain Rupiah ditolak', () => {
+  const row = "'05/12/2026,UJI,'0000,1000.00,DB,0.00";
+  for (const line of ['Mata Uang,=,IDR', 'Mata Uang : Rupiah', '"Kode Mata Uang : Rp"', 'Currency : Indonesian Rupiah', 'Currency,=,']) assert.equal(read([line, klik, row]).rows.length, 1, line);
+  for (const file of [
+    ['Currency,=,USD', klik, row], ['"Kode Mata Uang : USD"', klik, row], [klik, row, 'Mata Uang,=,USD', klik, row],
+    ['Tanggal,Keterangan,Debet (USD),Kredit (USD),Saldo (USD)', '05/12/2026,UJI,1000,0,0'], ['Tanggal,Keterangan,Mata Uang,Debet,Kredit,Saldo', '05/12/2026,UJI,USD,1000,0,0'],
+  ]) assert.throws(() => read(file), { message: 'Rekening ini memakai USD. Hanya mutasi Rupiah yang bisa diimpor.' });
+});
+
+test('satu berkas hanya untuk satu bank', () => {
+  const umum = 'Tanggal,Keterangan,Debet,Kredit,Saldo', satu = '05/12/2026,UJI,1000,0,9000', dua = '06/12/2026,UJI,0,500,9500';
+  const klikRow = "'05/12/2026,UJI,'0000,1000.00,DB,0.00", briRow = '000000000000556,2026-12-05,UJI,1000.00,.00,1500.00,2500.00,';
+  for (const file of [
+    [klik, klikRow, briOpening, briRow], [briOpening, briRow, klik, klikRow], [briOpening.replaceAll(',', ';'), briRow.replaceAll(',', ';'), klik, klikRow],
+    [klik, klikRow, 'Bank BRI', umum, satu], ['Bank BRI', umum, satu, 'Bank BCA', umum, dua], [klik, klikRow, umum, satu],
+  ]) assert.throws(() => read(file), { message: 'Berkas berisi lebih dari satu bank.' });
+  assert.throws(() => read([umum, satu, umum.replaceAll(',', ';'), dua.replaceAll(',', ';')]), { message: 'Berkas berisi dua tabel dengan pemisah kolom berbeda.' });
+  assert.throws(() => read([umum, satu, 'Tanggal,Uraian,Masuk,Keluar,Sisa', dua]), { message: 'Berkas berisi tabel lain yang tidak dikenali.' });
+  // Kepala yang tercetak lagi di halaman berikutnya tetap tabel yang sama.
+  const pages = read(['Bank BRI', umum, satu, umum, dua]);
+  assert.deepEqual([pages.bank, pages.rows.length, pages.skipped], ['BRI', 2, []]);
+});
+
+test('keterangan kosong diberi nama supaya server tidak menolak seluruh berkas', () => {
+  for (const file of [table(klik, "'05/12/2026, ,'0000,1000.00,DB,0.00"), table(briOpening, '000000000000557,2026-12-05,,1000.00,.00,1500.00,2500.00,')]) {
+    assert.deepEqual([file.rows.map(row => row.description), file.skipped], [['Tanpa keterangan'], []]);
+  }
+});
+
+test('mutasi yang kehilangan tanggal dilaporkan, bukan dianggap ringkasan atau kepala', () => {
+  const file = table(klik, "KREDIT,'0000,1000.00,CR,5000.00", ",TOTAL BELANJA,'0000,1000.00,DB,4000.00", "LOT,Tanggal,Keterangan,Cabang,Jumlah,'0000,1000.00,DB,3000.00",
+    "'05/12/2026,UJI,'0000,1000.00,DB,2000.00", 'Kredit,=,1000.00', 'Total : 3');
+  assert.deepEqual([file.rows.length, file.skipped.map(row => row.line)], [1, [2, 3, 4]]);
+});
+
+test('kutip rusak sebelum kepala tidak menelan tabel, dan berkas terlalu besar cepat ditolak', () => {
+  const row = "'05/12/2026,UJI,'0000,1000.00,DB,0.00";
+  assert.deepEqual(read(['"Nama : TOKO CONTOH', klik, row, '"Saldo Akhir : 0.00"']).skipped, [{ line: 1, reason: 'Tanda kutip tidak ditutup' }]);
+  assert.deepEqual(read(['"Alamat : JALAN CONTOH', 'KOTA CONTOH"', klik, row]).skipped, []);
+  assert.throws(() => read([klik, ...Array(10_001).fill(row.replace('1000.00', 'rusak'))]), { message: /^Maksimal 5\.000 mutasi/ });
+});
+
+// Uji tahan rusak: tiap berkas sah dirusak satu per satu. Hasilnya harus sama dengan aslinya atau masuk skipped.
+type Sheet = { before: string[]; rows: string[][]; after: string[]; text: number; dates: number[] };
+const quoted = (...cells: string[]) => cells.map(cell => `"${cell}"`);
+const briFull = (id: number, day: string, text: string, amounts: string[], remark: string) => quoted(`${id}`, '000000000000560', `${day} 09:15:2${id}`, `${day} 00:00:00`, `09152${id}`,
+  `410${id}`, text, ...amounts, amounts[1] === '.00' ? 'Cr' : 'Db', '88', '5', `32${id}1`, text, '', '', remark);
+const sheets: Record<string, Sheet> = {
+  'KlikBCA Individu Indonesia': {
+    before: ["No. Rekening,=,'0000000560", 'Nama,=,TOKO FIKTIF', 'Mata Uang,=,IDR', '', klik], text: 1, dates: [0],
+    rows: [["'01/12/2026", 'SETOR UJI', "'0145", '33291.50', 'CR', '7526412.25'], ["'03/12/2026", 'BAYAR KAIN, MERAH', "'8410", '981241.50', 'DB', '6545170.75'],
+      ["'07/12/2026", 'KREDIT', "'8123", '9200.00', 'CR', '6554370.75'], ["'PEND", 'BIAYA UJI', "'5460", '250.00', 'DB', '6554120.75'], ["'18/12/2026", 'TOTAL, LOT 7', "'0000", '642.00', 'CR', '6554762.75']],
+    after: ['Saldo Awal,=,7493120.75', 'Kredit,=,43133.50', 'Debet,=,981491.50', 'Saldo Akhir,=,6554762.75'],
+  },
+  'KlikBCA Individu Inggris': {
+    before: ["Account No.,=,'0000000561", 'Name,=,TOKO FIKTIF', 'Currency,=,IDR', '', 'Date,Description,Branch,Amount,,Balance'], text: 1, dates: [0],
+    rows: [["'02/11", 'TRSF UJI', "'0451", '"418,251"', 'CR', '"2,849,435"'], ["'05/11", 'CREDIT', "'7310", '"1,200"', 'CR', '"2,850,635"'], ["'19/11", 'KARTU UJI, B', "'0998", '815', 'DB', '"2,849,820"']],
+    after: ['Starting Balance,=,"2,431,184"', 'Credit,=,"419,451"', 'Debet,=,815', 'Ending Balance,=,"2,849,820"'],
+  },
+  'KlikBCA Bisnis': {
+    before: ['"No. rekening : 0000000562"', '"Nama : USAHA FIKTIF"', '"Periode : 01/09/2025 - 30/09/2025"', '"Kode Mata Uang : Rp"', '"Tanggal Transaksi","Keterangan","Cabang","Jumlah","Saldo"'], text: 1, dates: [0],
+    rows: [quoted('02/09/2025', 'PELUNASAN, CONTOH', '0114', '1,273,489.25 CR', '7,145,879.25'), quoted('05/09/2025', 'PIPA 5"" UJI', '8225', '512,680.00 DB', '6,633,199.25'),
+      quoted('PEND', 'LOT 7', '7225', '250.00 DB', '6,632,949.25')],
+    after: ['"Saldo Awal : 5,872,390.00"', '"Mutasi Debet : 512,930.00","2"', '"Mutasi Kredit : 1,273,489.25","1"', '"Saldo Akhir : 6,632,949.25"'],
+  },
+  'BRI lengkap': {
+    before: [briHeader], text: 6, dates: [2, 3], after: [],
+    rows: [briFull(1, '2026-07-02', 'SETOR UJI', ['928371.25', '.00', '218641.50', '1147012.75'], 'Setor, kios'), briFull(2, '2026-07-05', 'BIAYA UJI', ['1147012.75', '3108.25', '.00', '1143904.50'], ''),
+      briFull(3, '2026-07-09', 'BELI, KAIN', ['1143904.50', '1000.00', '.00', '1142904.50'], 'Beli kain'), briFull(4, '2026-07-21', 'MASUK', ['1142904.50', '.00', '640.00', '1143544.50'], '')],
+  },
+  'BRI tanpa saldo awal': {
+    before: [briPlain], text: 2, dates: [1], after: [],
+    rows: [['000000000000563', '2026-07-02', 'SETOR UJI', '.00', '"1,500.00"', '"2,500.00"', ''], ['000000000000563', '2026-07-05', 'KAIN', '700.00', '.00', '"1,800.00"', 'Kain'],
+      ['000000000000563', '2026-07-09', 'BENANG', '.00', '900.00', '"2,700.00"', ''], ['000000000000563', '2026-07-16', 'KANCING', '300.00', '0', '"2,400.00"', '']],
+  },
+};
+const swapDay = (cell: string) => cell.replace(/(\d{4}-)(\d\d)-(\d\d)/, '$1$3-$2').replace(/(\d\d)\/(\d\d)/, '$2/$1');
+const only = (cells: string[], at: number, change: (cell: string) => string[]) => cells.flatMap((cell, index) => (index === at ? change(cell) : [cell]));
+const damages: Record<string, (cells: string[], sheet: Sheet) => string[][]> = {
+  'tanda kutip hilang': cells => {
+    const line = cells.join('\0');
+    return [line.replaceAll('"', '').split('\0'), ...cells.map((_, at) => only(cells, at, cell => [cell.replace(/^"|"$/g, '')])),
+      ...[...line].flatMap((char, at) => (char === '"' ? [(line.slice(0, at) + line.slice(at + 1)).split('\0')] : []))];
+  },
+  'koma di keterangan': (cells, { text }) => [1, 4, cells[text].length - 1].map(at => only(cells, text, cell => [`${cell.slice(0, at)},${cell.slice(at)}`])),
+  'satu sel hilang': cells => cells.map((_, at) => only(cells, at, () => [])),
+  'satu sel ganda': cells => cells.map((_, at) => only(cells, at, cell => [cell, cell])),
+  'hari dan bulan tertukar': (cells, { dates: at }) => [cells.map((cell, index) => (index === at[0] ? swapDay(cell) : cell)), cells.map((cell, index) => (at.includes(index) ? swapDay(cell) : cell))],
+};
+for (const [name, sheet] of Object.entries(sheets)) {
+  const open = (rows: string[][]) => read([...sheet.before, ...rows.map(cells => cells.join(',')), ...sheet.after]);
+  // Koma yang disisipkan memang menjadi bagian keterangan, jadi koma tidak ikut dibandingkan.
+  const plain = (row: unknown) => JSON.stringify(row).replaceAll(',', '');
+  test(`tahan rusak: ${name}`, () => {
+    const good = open(sheet.rows);
+    assert.deepEqual([good.rows.length, good.skipped], [sheet.rows.length, []]);
+    const check = (rows: string[][], what: string) => {
+      const file = open(rows), lost = new Set(file.skipped.map(row => row.line - sheet.before.length - 1));
+      assert.deepEqual(file.rows.map(plain), good.rows.filter((_, index) => !lost.has(index)).map(plain), what);
+      if (file.rows.length) assert.equal(file.accountNo, good.accountNo, what);
+    };
+    for (const [damage, change] of Object.entries(damages)) {
+      const variants = sheet.rows.map(cells => change(cells, sheet));
+      variants.forEach((list, row) => list.forEach(broken => check(sheet.rows.map((cells, index) => (index === row ? broken : cells)), `${damage}, baris ${row + 1}: ${broken.join(',')}`)));
+      variants[0].forEach((_, at) => check(variants.map((list, row) => list[at] ?? sheet.rows[row]), `${damage}, semua baris`));
+    }
+  });
+}
