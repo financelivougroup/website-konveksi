@@ -41,13 +41,22 @@ try {
   const present = (id: number) => page.evaluate(`fixture.present('00000000-0000-4000-8000-00000000000${id}')`);
   const scan = () => button('Buka kamera scan');
   const tailor = async () => { await see('QR produk terbaca'); await page.evaluate(`fixture.chooseCamera('tailor')`); await scan(); };
+  const startFinishing = async () => {
+    await button('FINISHING'); await page.getByRole('combobox').click();
+    await page.getByRole('option', { name: 'TEST Finishing PIC' }).click();
+    await button('Lanjut ke scan produk');
+  };
+  const record = async () => {
+    await page.evaluate(`fixture.chooseCamera('video')`); await button('Mulai rekam');
+    await page.getByLabel('Durasi rekaman').filter({ hasText: /^0:0[1-9]$/ }).waitFor();
+    await button('Stop & simpan');
+  };
   await page.goto(url + '=local'); page.setDefaultTimeout(12000);
   await button('SELESAI JAHIT'); await scan(); await tailor(); await see('Pasangan QR belum diverifikasi');
   assert.equal((await snapshot()).checks.length, 0);
   assert.equal((await snapshot()).pairs.length, 0);
   await page.goto(url);
-  await button('FINISHING'); await page.getByRole('combobox').click(); await page.getByRole('option').click();
-  await button('Lanjut ke scan produk'); await scan(); await see('Selesai Jahit belum tercatat');
+  await startFinishing(); await scan(); await see('Selesai Jahit belum tercatat');
   await see('Tutup kamera scan'); await page.waitForTimeout(900);
   assert.equal((await snapshot()).checks.length, 1);
   await present(3); await see('QR produk tidak valid');
@@ -72,7 +81,30 @@ try {
   await page.evaluate('fixture.releaseCheck()'); await page.waitForTimeout(450);
   await see('Pilih form');
   assert.equal((await snapshot()).live.some(Boolean), false);
-  console.log('PASS: stale response, scanOnly, both stages, duplicate/WIB, prerequisite, unavailable, retry, PIC, pair, camera cleanup');
+
+  // Save Sewing first, recovering from the fixture's dropped upload/finalize and malformed receipt.
+  await button('SELESAI JAHIT'); await present(1); await scan(); await tailor(); await record();
+  await button('Coba unggah lagi');
+  await page.waitForFunction('fixture.snapshots().committed.length === 1');
+  await page.evaluate('fixture.releaseFinalize()');
+  await button('Periksa pencatatan lagi');
+  await page.waitForFunction('fixture.snapshots().finalizations.length === 2');
+  await button('Periksa pencatatan lagi'); await see('Pcs #7 tersimpan');
+  await button('Kembali ke pilih form');
+
+  // Even the Owner goes straight from a saved Finishing receipt to the next scan.
+  await startFinishing(); await page.evaluate(`fixture.chooseCamera('product')`); await scan(); await tailor(); await record();
+  await see('Pcs #7 tersimpan'); await see('Video bukti tersimpan untuk stasiun ini.');
+  assert.equal((await snapshot()).committed.length, 2);
+  const station = page.getByRole('region', { name: 'Stasiun QR' });
+  assert.deepEqual(await station.getByRole('button').allTextContents(), ['Scan produk berikutnya', 'Kembali ke pilih form']);
+  assert.doesNotMatch(await station.innerText(), /Terbitkan|Menerbitkan|Sudah terbit/);
+  assert.equal(await page.evaluate('fixture.backendCalls().some(call => call.path.endsWith("/qr_customer_publish"))'), false);
+  await button('Scan produk berikutnya'); await see('Produk · belum discan'); await see('Penjahit · belum discan');
+  await page.evaluate(`fixture.chooseCamera('product')`); await present(5); await scan();
+  await see('Finishing sudah tercatat untuk pcs ini');
+  await button('Kembali ke pilih form'); await see('Pilih form');
+  console.log('PASS: stale response, scanOnly, both stages, duplicate/WIB, prerequisite, retry, PIC, camera cleanup, saved Finishing without publish, next scan');
 } finally {
   await browser.close();
 }

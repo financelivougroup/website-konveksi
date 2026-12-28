@@ -69,25 +69,24 @@ test('a throwing RPC transport is unconfirmed, never published', async () => {
     { status: 'error', message: 'Penerbitan belum terkonfirmasi. Coba lagi.' });
 });
 
-test('owner gating is wired at the placement and the token comes from scanned state', () => {
-  // Page passes the logged-in profile role, same pattern as other owner gates.
-  assert.match(pageSource, /canPublish=\{profile\.role === 'owner'\}/);
-  assert.match(pageSource, /publishCustomer=\{publishQrCustomerPublication\}/);
-  // Station hides the control unless owner + finishing + saved + receipt + scanned token.
-  assert.match(stationSource, /const canPublishCustomer = canPublish && Boolean\(publishCustomer\) && !scanOnly/);
-  assert.match(stationSource, /station === 'finishing' && step === 'saved' && Boolean\(receipt\) && Boolean\(product\)/);
-  // The call uses the scanned product state variable, never a literal or typed token.
-  assert.match(stationSource, /await publishCustomer\(product\)/);
-  assert.doesNotMatch(stationSource, /publishCustomerPage\([^)]*['"][0-9a-f]{8}-/);
-  assert.doesNotMatch(stationSource, /<input[^>]*publish|publish[^>]*<input/);
+test('the operator station neither offers nor requests customer publication', () => {
+  for (const source of [pageSource, stationSource]) {
+    assert.doesNotMatch(source, /canPublish|publishCustomer|qrCustomerPublish|publishQrCustomer|qr_customer_publish/i);
+    assert.doesNotMatch(source, /Terbitkan|Konfirmasi penerbitan|Menerbitkan halaman produk|Sudah terbit/);
+  }
 });
 
-test('confirmation, loading, success, and error surfaces exist in Indonesian', () => {
-  assert.match(stationSource, /Terbitkan halaman produk/);
-  assert.match(stationSource, /Terbitkan ke customer/);
-  assert.match(stationSource, /Menerbitkan halaman produk…/);
-  assert.match(stationSource, /Sudah terbit — customer dapat memutar video\./);
-  assert.match(stationSource, /publishResult\.message/);
+test('owners can still publish pending pieces from Finishing history', () => {
+  const history = read('src/components/Production/QrHistoryVideo.tsx');
+  assert.match(history, /finishing && profile\.role === 'owner' && <CustomerPublication/);
+  assert.match(history, /piece\.status === 'pending'/);
+  assert.match(history, /Terbitkan untuk customer/);
+  assert.match(history, /Konfirmasi penerbitan/);
+  assert.match(history, /Terbitkan ke customer/);
+  assert.match(history, /publishQrCustomerPublication\(piece\.productToken\)/);
+  assert.match(history, /Menerbitkan halaman produk…/);
+  assert.match(history, /Sudah terbit/);
+  assert.match(history, /result\.message/);
   assert.match(serviceSource, /Belum ada video Jahit dan Finishing terverifikasi untuk pcs ini\./);
 });
 

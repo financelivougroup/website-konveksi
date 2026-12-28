@@ -1,8 +1,11 @@
 -- Run only in a disposable PostgreSQL 16 cluster/database named qr_operator_fixture.
--- Bootstrap the baseline + first two migrations with:
---   psql -X -v bootstrap=true -d qr_operator_fixture -f tests/qr-operator-evidence.rehearsal.sql
--- Then run this file on the same isolated database. It installs the exact finalization
--- migration against the minimal synthetic baseline, not a full parity clone.
+-- Full publication chain on one fresh disposable database (one psql session per file):
+--   psql -X -v ON_ERROR_STOP=1 -d qr_operator_fixture -v bootstrap=true -f tests/qr-operator-evidence.rehearsal.sql
+--   psql -X -v ON_ERROR_STOP=1 -d qr_operator_fixture -f tests/qr-operator-finalization.rehearsal.sql
+--   psql -X -v ON_ERROR_STOP=1 -d qr_operator_fixture -f tests/qr-publication.rehearsal.sql
+--   psql -X -v ON_ERROR_STOP=1 -d qr_operator_fixture -f tests/qr-publication-playback.rehearsal.sql
+--   psql -X -v ON_ERROR_STOP=1 -d qr_operator_fixture -v installed=true -v history=true -v history_publication=true -f tests/qr-operator-finalization.rehearsal.sql
+-- Minimal synthetic baseline, not a full parity clone.
 -- Fixture data, helpers, constraint injection, and gate override roll back.
 -- Pass -v installed=true to repeat the assertions on an already-installed fixture.
 \set ON_ERROR_STOP on

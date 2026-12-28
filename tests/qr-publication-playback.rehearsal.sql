@@ -9,6 +9,9 @@ END $$;
 \ir ../supabase/migrations/2026-12-08-qr-publication-playback.sql
 \endif
 BEGIN;
+SET LOCAL ROLE supabase_admin;
+\ir ../supabase/migrations/20261228210000_qr_customer_auto_publish.sql
+RESET ROLE;
 CREATE FUNCTION pg_temp.check_playback(ok boolean, label text) RETURNS void LANGUAGE plpgsql AS $$ BEGIN
   IF ok IS NOT TRUE THEN RAISE EXCEPTION 'QR_PLAYBACK_FAIL: %',label; END IF;
 END $$;
@@ -93,6 +96,12 @@ BEGIN
   RESET ROLE;
   SET LOCAL ROLE authenticated;
   PERFORM public.qr_operator_finalize(rs);
+  RESET ROLE;
+  SET LOCAL ROLE service_role;
+  PERFORM pg_temp.check_playback(public.qr_customer_video_private(p,'sewing') IS NULL
+    AND public.qr_customer_lookup_private(p,t) IS NULL,'Sewing alone stays unpublished');
+  RESET ROLE;
+  SET LOCAL ROLE authenticated;
   PERFORM set_config('request.jwt.claim.sub',finisher::text,true);
   rf := (public.qr_operator_reserve_video('finishing',p,t,2000000173,'video/webm',4)->>'reservationId')::uuid;
   RESET ROLE;
@@ -103,11 +112,9 @@ BEGIN
   PERFORM public.qr_operator_finalize(rf);
   RESET ROLE;
   SET LOCAL ROLE service_role;
-  PERFORM pg_temp.check_playback(public.qr_customer_video_private(p,'finishing') IS NULL AND public.qr_customer_lookup_private(p,t) IS NULL,'finalized but unpublished');
-  RESET ROLE;
-  SET LOCAL ROLE authenticated;
-  PERFORM set_config('request.jwt.claim.sub',owner_id::text,true);
-  PERFORM pg_temp.check_playback(public.qr_customer_publish(p),'Owner explicitly publishes');
+  PERFORM pg_temp.check_playback(public.qr_customer_video_private(p,'finishing')->>'reservationId' = rf::text
+    AND public.qr_customer_lookup_private(p,t)#>>'{media,sewing,reservationId}' = rs::text,
+    'both verified clips resolve immediately after staff Finishing');
   RESET ROLE;
   SELECT sewing_expires_at INTO original_deadline FROM public.qr_customer_publications WHERE product_token=p;
 
@@ -126,7 +133,7 @@ BEGIN
     AND public.qr_customer_video_private(sibling,'sewing') IS NULL AND public.qr_customer_video_private(p,'cutting') IS NULL
     AND public.qr_customer_video_private(p,NULL) IS NULL AND public.qr_customer_video_private(NULL,'sewing') IS NULL,'tailor only, wrong pair, wrong type, sibling, invalid input');
   RESET ROLE;
-  RAISE NOTICE 'QR_PLAYBACK_PASS role ACL, no table access, unpublished, finalized, independent receipts, legacy projection, typed scope';
+  RAISE NOTICE 'QR_PLAYBACK_PASS role ACL, no table access, Sewing private, Finishing auto-published, independent receipts, legacy projection, typed scope';
 
   UPDATE public.qr_customer_publications SET sewing_expires_at=statement_timestamp(), finishing_expires_at=statement_timestamp()+interval '1 minute' WHERE product_token=p;
   SET LOCAL ROLE service_role;
@@ -151,6 +158,7 @@ BEGIN
   EXECUTE 'CREATE OR REPLACE FUNCTION public.qr_operator_activation_ready() RETURNS boolean
            LANGUAGE sql STABLE SET search_path = pg_catalog AS ''SELECT true''';
   SET LOCAL ROLE authenticated;
+  PERFORM set_config('request.jwt.claim.sub',owner_id::text,true);
   PERFORM pg_temp.check_playback(public.qr_customer_revoke(p),'Owner revokes');
   RESET ROLE;
   SET LOCAL ROLE service_role;
