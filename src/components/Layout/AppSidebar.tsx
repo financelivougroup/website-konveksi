@@ -4,6 +4,7 @@ import { TeamSwitcher } from './TeamSwitcher';
 import { NavMain } from './NavMain';
 import { NavRail } from './NavRail';
 import { CostingNotice } from '@/components/Control/CostingNotice';
+import { VideoNotice } from '@/components/Control/VideoNotice';
 import { NavUser } from './NavUser';
 import { entryForModule, findModule, visibleModules, moduleForView, type SidebarModuleId } from '@/data/navigation';
 import type { ModuleId } from '@/types';
@@ -91,6 +92,7 @@ export function AppSidebar({
           popoverEnabled={!isMobile}
           header={<TeamSwitcher isCollapsed subtitle={subtitle} />}
           footer={<>
+            {!samplingUnresolved && !qrUnresolved && <VideoNotice />}
             {canOpen?.('approval-center') && !samplingUnresolved && !qrUnresolved && activeView !== 'approval-center' && (
               <CostingNotice onOpen={() => { onSwitchView('approval-center'); setOpenMobile(false); }} />
             )}
