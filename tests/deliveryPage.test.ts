@@ -213,6 +213,49 @@ test('Buat Surat Jalan hanya ada di tab Outbound milik satu order, untuk yang bo
   }
 });
 
+function suratJalanRow(tree: unknown) {
+  const grid = elements(tree).find(node => node.type === 'ProductionListGrid')!;
+  const { headers, rows, cells } = grid.props as { headers: string[]; rows: unknown[]; cells: (row: unknown) => unknown[] };
+  const row = cells(rows[0]);
+  assert.equal(row.length, headers.length);
+  return Object.fromEntries(headers.map((name, i) => [name, row[i]]));
+}
+
+test('Aksi membuka detail utuh dari surat jalan gabungan yang belum dikirim, termasuk dari kartu Kanban', async () => {
+  for (const [bookedBy, action] of [['CLIENT', 'Serahkan'], ['KONVEKSI', 'Kirim'], [null, 'Kirim']] as const) {
+    const pending = { ...shipment, bookedBy, dispatchedDate: null, carrier: null, receiver: null, receivedDate: null };
+    const read = async () => ({ ...data, shipments: [pending] });
+    const { harness, tree } = await renderPage({ orderId: '1' }, 'inventory', read);
+    const row = suratJalanRow(tree);
+    assert.equal(text(row.Status), 'Menunggu Pengiriman');
+    assert.equal(row.Qty, 6, 'daftar di kartu hanya menghitung order aktif');
+    assert.equal(text(row.Aksi), action);
+    click(button(row.Aksi, action));
+    const dialog = elements(await harness.settle()).find(node => node.type === 'DeliveryDialog');
+    assert.deepEqual(dialog?.props.task, { type: 'detail', shipment: { ...pending, partialView: false } });
+    for (const [role, access] of [['finance', 'full'], ['owner', 'view']]) {
+      const denied = await renderPage({ access }, role, read);
+      assert.equal('Aksi' in suratJalanRow(denied.tree), false);
+    }
+  }
+});
+
+test('Client terkirim: tidak ada resi atau biaya, tombol Terima tetap terpisah', async () => {
+  const sent = { ...shipment, hasHandover: true, receiver: null, receivedDate: null,
+    lines: shipment.lines.map(item => ({ ...item, received: 0 })) };
+  const { harness, tree } = await renderPage({}, 'owner', async () => ({ ...data, shipments: [sent] }));
+  const row = suratJalanRow(tree);
+  assert.equal(text(row.Status), 'Terkirim');
+  assert.equal(row.Resi, null); // Grid menampilkan nilai kosong sebagai strip.
+  assert.equal(row['Tagihan Logistik'], '—');
+  assert.equal(row.Ongkir, '—');
+  assert.equal(text(row.Aksi), 'Terima');
+  click(button(row.Aksi, 'Terima'));
+  const dialog = elements(await harness.settle()).find(node => node.type === 'DeliveryDialog');
+  assert.deepEqual(dialog?.props.task, { type: 'receivePartial', shipment: { ...sent, partialView: false } });
+  assert.equal(suratJalanRow((await renderPage({})).tree).Aksi, '—', 'penerimaan lengkap');
+});
+
 test('gagal memuat ditawari coba lagi, lalu datanya tampil', async () => {
   let gagal = true;
   const { harness, tree } = await renderPage({}, 'owner', async () => { if (gagal) throw new Error('putus'); return data; });

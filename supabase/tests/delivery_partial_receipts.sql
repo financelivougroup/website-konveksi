@@ -1,6 +1,7 @@
 BEGIN;
 DO $test$
 DECLARE a uuid; w text; w2 text; sid uuid:=gen_random_uuid(); sid2 uuid:=gen_random_uuid(); rid uuid:=gen_random_uuid(); dt date:=(now() at time zone 'Asia/Jakarta')::date; req jsonb; snap jsonb; slip jsonb; vqty int; initial int;
+ img text:='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 BEGIN
  IF current_database()<>'konveksi_local' THEN RAISE EXCEPTION 'local test only'; END IF;
  SELECT id INTO STRICT a FROM public.profiles WHERE username='admin';
@@ -11,7 +12,8 @@ BEGIN
  PERFORM delivery_create(jsonb_build_object('id',sid2,'date',dt,'bookedBy','CLIENT','address','QA','lines',jsonb_build_array(jsonb_build_object('woId',w,'qty',2,'note',''))));
  req:=jsonb_build_object('id',rid,'noteId',sid,'receiver','QA','date',dt,'lines',jsonb_build_array(jsonb_build_object('woId',w,'qty',2)));
  BEGIN PERFORM delivery_receive_partial(req); RAISE EXCEPTION 'undispatched'; EXCEPTION WHEN OTHERS THEN IF sqlerrm<>'DELIVERY_RECEIPT' THEN RAISE; END IF; END;
- PERFORM delivery_dispatch(sid,'CLIENT',dt,'QA',NULL,NULL);PERFORM delivery_dispatch(sid2,'CLIENT',dt,'QA',NULL,NULL);
+ PERFORM delivery_handover(sid,dt,'QA',img);
+ PERFORM delivery_handover(sid2,dt,'QA',img);
  PERFORM delivery_receive_partial(req);PERFORM delivery_receive_partial(req);
  BEGIN PERFORM delivery_receive(sid,'QA',dt,NULL,NULL);RAISE EXCEPTION 'legacy bypass';EXCEPTION WHEN OTHERS THEN IF sqlerrm<>'DELIVERY_CONFLICT' THEN RAISE; END IF;END;
  BEGIN PERFORM delivery_receive_partial(req||jsonb_build_object('id',gen_random_uuid(),'lines',jsonb_build_array(jsonb_build_object('woId',w2,'qty',1),jsonb_build_object('woId',w,'qty',3))));RAISE EXCEPTION 'over';EXCEPTION WHEN OTHERS THEN IF sqlerrm<>'DELIVERY_CONFLICT' THEN RAISE; END IF;END;

@@ -46,7 +46,11 @@ async function flush() {
 
 const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta' }).format(new Date());
 
+const compressed = 'data:image/jpeg;base64,/9j/AA==';
+
 function loadPanel() {
+  const handovers: Record<string, unknown>[] = [];
+  const evidence: [string, string][] = [];
   const state: unknown[] = [];
   const refs: unknown[] = [];
   let cursor = 0;
@@ -77,13 +81,21 @@ function loadPanel() {
     '@/components/ui/label': { Label: 'Label' },
     '@/lib/typedDate': { formatDisplayDate: (value: string) => value },
     '@/lib/utils': { formatCurrency: (value: number) => `Rp ${value}` },
-    '@/services/delivery': { dispatchDelivery: async (input: Record<string, unknown>) => { calls.push(input); } },
+    '@/components/TailorDesign/photos': { compressPhoto: async (file: File) => {
+      if (file.name === 'rusak.jpg') throw new Error('Foto tidak terbaca.');
+      return compressed;
+    } },
+    '@/services/delivery': {
+      dispatchDelivery: async (input: Record<string, unknown>) => { calls.push(input); },
+      handoverDelivery: async (input: Record<string, unknown>) => { handovers.push(input); },
+      deliveryEvidence: async (id: string, kind: string) => { evidence.push([id, kind]); return compressed; },
+    },
   };
   const exports: Record<string, (props: Record<string, unknown>) => VNode> = {};
   new Function('exports', 'require', 'document', transpile('DispatchPanel'))(exports, (id: string) =>
     imports[id] ?? new Proxy({}, { get: (_, key) => key }), { body: null });
   return {
-    calls,
+    calls, handovers, evidence,
     saved,
     render(shipment: Record<string, unknown>, write = true) {
       cursor = 0;
@@ -96,7 +108,7 @@ function loadPanel() {
 function shipment(overrides: Record<string, unknown> = {}) {
   return {
     id: '2f8a2e6a-1f0c-4a5b-9c7e-0d5f1e3b4a6c',
-    number: 'SJ/202612/00001',
+    number: 'SJ/209901/98765',
     client: 'PT Contoh',
     date: today,
     sender: 'Konveksi Livou',
@@ -114,39 +126,109 @@ function shipment(overrides: Record<string, unknown> = {}) {
   };
 }
 
-test('legacy pending shipment requires an explicit booking choice and client dispatch carries no invoice', async () => {
+test('legacy: isian dan aksi mengikuti Dipesan oleh, tanpa membawa resi ke penyerahan Client', async () => {
   const panel = loadPanel();
   let tree = panel.render(shipment());
-  let all = nodes(tree);
-  assert.ok(byId(tree, 'AppSelect', 'dispatch-booked-by'), 'legacy bookedBy:null allows choosing at dispatch');
-  assert.deepEqual(byId(tree, 'AppSelect', 'dispatch-booked-by')!.props.options, [
+  const picker = () => byId(tree, 'AppSelect', 'dispatch-booked-by')!;
+  assert.deepEqual(picker().props.options, [
     { value: 'KONVEKSI', label: 'Konveksi (invoice pengiriman)' },
     { value: 'CLIENT', label: 'Client (tanpa biaya)' },
   ]);
-  assert.equal(byId(tree, 'AppSelect', 'dispatch-booked-by')!.props.value, '');
+  assert.equal(picker().props.value, '');
+  byId(tree, 'Input', 'dispatch-carrier')!.props.onChange({ target: { value: ' Kurir QA ' } });
+  tree = panel.render(shipment());
   assert.equal(button(tree)!.props.disabled, true);
-  assert.equal(all.some(node => node.props.id === 'dispatch-invoice-file'), false);
-
-  byId(tree, 'Input', 'dispatch-carrier')!.props.onChange({ target: { value: ' Andi (ambil sendiri) ' } });
+  picker().props.onValueChange('KONVEKSI');
   tree = panel.render(shipment());
-  assert.equal(button(tree)!.props.disabled, true, 'carrier alone cannot dispatch without a booking choice');
-
-  byId(tree, 'AppSelect', 'dispatch-booked-by')!.props.onValueChange('CLIENT');
-  tree = panel.render(shipment());
-  all = nodes(tree);
-  assert.equal(all.some(node => node.props.id === 'dispatch-invoice-file'), false, 'client booking has no fee fields');
-  assert.match(text(tree), /Client memesan pengiriman sendiri; tanpa biaya pengiriman\./);
+  byId(tree, 'Input', 'dispatch-tracking')!.props.onChange({ target: { value: 'RESI-QA' } });
+  assert.ok(byId(tree, 'FileField', 'dispatch-invoice-file'));
   assert.equal(button(tree)!.props.disabled, false);
-
-  byId(tree, 'Input', 'dispatch-tracking')!.props.onChange({ target: { value: '  RESI-9  ' } });
+  picker().props.onValueChange('CLIENT');
+  tree = panel.render(shipment());
+  assert.equal(byId(tree, 'Input', 'dispatch-tracking'), undefined);
+  assert.equal(byId(tree, 'FileField', 'dispatch-invoice-file'), undefined);
+  assert.equal(button(tree)!.props.disabled, true);
+  byId(tree, 'FileField', 'dispatch-handover')!.props.onChange(new File(['qa'], 'qa.jpg', { type: 'image/jpeg' }));
+  await flush();
   tree = panel.render(shipment());
   button(tree)!.props.onClick();
   await flush();
+  assert.deepEqual(panel.calls, []);
+  assert.deepEqual(panel.handovers, [{ id: shipment().id, date: today, carrier: 'Kurir QA', photo: compressed }]);
+  assert.equal(panel.saved[0][1], shipment().number);
+});
 
-  assert.deepEqual(panel.calls, [{
-    id: shipment().id, bookedBy: 'CLIENT', date: today, carrier: 'Andi (ambil sendiri)', tracking: 'RESI-9',
-  }]);
-  assert.deepEqual(panel.saved, [[`Pengiriman ${shipment().number} dikonfirmasi.`, shipment().number]]);
+test('Client: hanya tanggal, pengambil dan satu foto wajib; foto rusak atau dihapus memblokir simpan', async () => {
+  const panel = loadPanel();
+  const client = shipment({ bookedBy: 'CLIENT' });
+  const render = () => panel.render(client);
+  let tree = render();
+  assert.equal(button(panel.render(client, false)), undefined);
+  assert.equal(byId(tree, 'AppSelect', 'dispatch-booked-by'), undefined);
+  assert.match(text(tree), /Penyerahan barang.*Dipesan oleh.*Client.*Tanggal Kirim.*Kurir \/ Nama Pengambil.*Bukti Penyerahan Barang.*Simpan Penyerahan/);
+  assert.doesNotMatch(text(tree), /resi|invoice|ongkir|tagihan|Client memesan pengiriman/i);
+  assert.deepEqual(nodes(tree).filter(n => n.props.id).map(n => n.props.id), ['dispatch-date', 'dispatch-carrier', 'dispatch-handover']);
+  const pick = (file: File | null) => byId(tree, 'FileField', 'dispatch-handover')!.props.onChange(file);
+  assert.equal(byId(tree, 'FileField', 'dispatch-handover')!.props.required, true);
+  const changeCarrier = (value: string) => byId(tree, 'Input', 'dispatch-carrier')!.props.onChange({ target: { value } });
+  changeCarrier(' Kurir QA ');
+  tree = render();
+  assert.equal(button(tree)!.props.disabled, true);
+  button(tree)!.props.onClick();
+  await flush();
+  assert.equal(panel.handovers.length, 0);
+  const file = new File([Buffer.alloc(4 * 1024 * 1024)], 'paket.jpg', { type: 'image/jpeg' });
+  pick(file);
+  assert.equal(button(render())!.props.disabled, true, 'belum selesai diproses');
+  await flush();
+  tree = render();
+  assert.equal(nodes(tree).find(n => n.type === 'img')?.props.src, compressed);
+  assert.equal(button(tree)!.props.disabled, false);
+  pick(new File(['bad'], 'rusak.jpg', { type: 'image/jpeg' }));
+  await flush();
+  tree = render();
+  assert.match(text(tree), /Foto tidak terbaca/);
+  assert.equal(button(tree)!.props.disabled, true);
+  assert.equal(nodes(tree).find(n => n.type === 'img'), undefined);
+  pick(file);
+  await flush();
+  tree = render();
+  pick(null);
+  tree = render();
+  assert.equal(button(tree)!.props.disabled, true);
+  assert.equal(nodes(tree).find(n => n.type === 'img'), undefined);
+  pick(file);
+  await flush();
+  tree = render();
+  changeCarrier('   ');
+  assert.equal(button(render())!.props.disabled, true);
+  changeCarrier(' Kurir QA ');
+  byId(tree, 'AppDatePicker', 'dispatch-date')!.props.onChange('');
+  assert.equal(button(render())!.props.disabled, true);
+  byId(tree, 'AppDatePicker', 'dispatch-date')!.props.onChange(today);
+  tree = render();
+  assert.equal(button(tree)!.props.disabled, false);
+  button(tree)!.props.onClick();
+  button(tree)!.props.onClick();
+  await flush();
+  assert.deepEqual(panel.handovers, [{ id: client.id, date: today, carrier: 'Kurir QA', photo: compressed }]);
+  assert.deepEqual(panel.calls, []);
+});
+
+test('bukti penyerahan hanya dimuat saat diklik, termasuk pada ringkasan baca saja', async () => {
+  const panel = loadPanel();
+  const sent = shipment({ bookedBy: 'CLIENT', dispatchedDate: today, carrier: 'Kurir QA' });
+  assert.equal(button(panel.render(sent, false)), undefined);
+  assert.equal(button(panel.render({ ...sent, hasHandover: false }, false)), undefined);
+  const render = () => panel.render({ ...sent, hasHandover: true }, false);
+  const tree = render();
+  assert.equal(text(button(tree)), 'Bukti penyerahan');
+  assert.deepEqual(panel.evidence, []);
+  assert.equal(nodes(tree).find(n => n.type === 'img'), undefined);
+  button(tree)!.props.onClick();
+  await flush();
+  assert.deepEqual(panel.evidence, [[sent.id, 'handover']]);
+  assert.equal(nodes(render()).find(n => n.type === 'img')?.props.src, compressed);
 });
 
 test('konveksi dispatch keeps invoice optional and validates the 3 MB PDF or image attachment', async () => {
@@ -234,7 +316,7 @@ test('receipt proof stays behind dispatch and create requires an explicit bookin
       '@/lib/typedDate': { formatDisplayDate: (value: string) => value },
       '@/lib/utils': { randomUuid: () => '11111111-1111-4111-8111-111111111111' },
       '@/services/delivery': {
-        createDelivery: async (input: Record<string, unknown>) => { created.push(input); return 'SJ/202612/00001'; },
+        createDelivery: async (input: Record<string, unknown>) => { created.push(input); return 'SJ/209901/98765'; },
         receiveDelivery: async () => {},
         closeDelivery: async () => {},
       },

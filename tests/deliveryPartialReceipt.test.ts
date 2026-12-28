@@ -94,7 +94,7 @@ test('delivery_read accepts ordered, per-line received and receipt history while
   const snapshot = {
     lines: [deliveryLine({ ordered: 12 }), deliveryLine({ woId: 'wo-b', ordered: null })],
     shipments: [
-      shipment({ receipts: [{ id: RECEIPT_ID, date: '2026-12-21', receiver: 'Budi', lines: [{ woId: 'wo-a', qty: 2 }], hasPhoto: true, hasSignature: false }] }),
+      shipment({ hasHandover: true, receipts: [{ id: RECEIPT_ID, date: '2026-12-21', receiver: 'Budi', lines: [{ woId: 'wo-a', qty: 2 }], hasPhoto: true, hasSignature: false }] }),
       shipment({ id: '44444444-4444-4444-8444-444444444444', receivedDate: '2026-12-21', lines: [
         { woId: 'wo-a', orderId: 'order-a', code: 'KPK-001', product: 'Kemeja', color: 'Navy', size: 'M', qty: 10, note: '' },
       ] }),
@@ -103,10 +103,12 @@ test('delivery_read accepts ordered, per-line received and receipt history while
   service.handlers.delivery_read = () => snapshot;
   const read = await service.exports.readDelivery() as {
     lines: { ordered?: number | null }[];
-    shipments: { lines: { received?: number }[]; receipts?: { id: string }[] }[];
+    shipments: { hasHandover?: boolean; lines: { received?: number }[]; receipts?: { id: string }[] }[];
   };
   assert.equal(read.lines[0].ordered, 12);
   assert.equal(read.lines[1].ordered, null);
+  assert.equal(read.shipments[0].hasHandover, true);
+  assert.equal(read.shipments[1].hasHandover, undefined);
   assert.equal(read.shipments[0].lines[0].received, 2);
   assert.equal(read.shipments[0].receipts?.[0].id, RECEIPT_ID);
   assert.equal(read.shipments[1].receipts, undefined);
@@ -116,6 +118,26 @@ test('delivery_read accepts ordered, per-line received and receipt history while
     { id: RECEIPT_ID, date: '2026-12-21', receiver: 'Budi', lines: [{ woId: 'wo-a', qty: 0 }], hasPhoto: true, hasSignature: false },
   ] })] });
   await assert.rejects(() => service.exports.readDelivery() as Promise<unknown>, /Data Delivery tidak lengkap/);
+});
+
+test('penyerahan Client hanya mengirim identitas, tanggal, pengambil dan foto serta membaca bukti sesuai permintaan', async () => {
+  const { exports: api, handlers, calls, events } = loadService();
+  const photo = 'data:image/jpeg;base64,/9j/AA==';
+  const input = { id: SHIPMENT_ID, date: '2026-12-21', carrier: '  Kurir QA  ', photo };
+  handlers.delivery_handover = () => true;
+  await api.handoverDelivery(input);
+  assert.deepEqual(calls, [{ name: 'delivery_handover', args: {
+    p_id: SHIPMENT_ID, p_date: input.date, p_carrier: 'Kurir QA', p_photo: photo,
+  } }]);
+  assert.deepEqual(events, ['konveksi:delivery-changed']);
+  handlers.delivery_evidence = () => photo;
+  assert.equal(await api.deliveryEvidence(SHIPMENT_ID, 'handover'), photo);
+  assert.deepEqual(calls[1], { name: 'delivery_evidence', args: { p_id: SHIPMENT_ID, p_kind: 'handover' } });
+  handlers.delivery_handover = () => false;
+  await assert.rejects(api.handoverDelivery(input) as Promise<void>, /belum terkonfirmasi/);
+  assert.equal(events.length, 1, 'tanpa konfirmasi tidak ada notifikasi');
+  await assert.rejects(api.dispatchDelivery({ ...input, bookedBy: 'CLIENT', tracking: '' }) as Promise<void>, /Unggah bukti penyerahan barang\./);
+  assert.equal(calls.some(call => call.name === 'delivery_dispatch'), false);
 });
 
 test('partial receipt submits the jsonb payload, verifies readback and supports idempotent retries', async () => {
