@@ -90,21 +90,60 @@ try {
   await button('Periksa pencatatan lagi');
   await page.waitForFunction('fixture.snapshots().finalizations.length === 2');
   await button('Periksa pencatatan lagi'); await see('Pcs #7 tersimpan');
+  await see('Video bukti tersimpan untuk stasiun ini.');
+  const sewn = await snapshot();
+  assert.equal(sewn.recorders, 1);
+  assert.equal(sewn.reservations.length, 1);
+  assert.equal(sewn.retrySameBlob, true);
+  assert.equal(sewn.urls.length, 2);
+  assert.equal(sewn.finalizations.length, 3);
   await button('Kembali ke pilih form');
 
-  // Even the Owner goes straight from a saved Finishing receipt to the next scan.
-  await startFinishing(); await page.evaluate(`fixture.chooseCamera('product')`); await scan(); await tailor(); await record();
-  await see('Pcs #7 tersimpan'); await see('Video bukti tersimpan untuk stasiun ini.');
-  assert.equal((await snapshot()).committed.length, 2);
+  // Only the two scan streams open. Saving, including after a lost response, never opens a camera.
+  await startFinishing(); await page.evaluate(`fixture.chooseCamera('product')`); await scan(); await tailor();
   const station = page.getByRole('region', { name: 'Stasiun QR' });
+  const save = station.getByRole('button', { name: 'Simpan Finishing', exact: true });
+  await see('Pasangan QR terverifikasi');
+  assert.doesNotMatch(await station.innerText(), /Siap merekam|Mulai rekam/);
+  await save.waitFor();
+  assert.match(await station.innerText(), /Luna \| Biru M[\s\S]+Pak Contoh[\s\S]+PIC Finishing · TEST Finishing PIC/);
+  assert.equal(await station.locator('video').count(), 0);
+  const ready = await snapshot();
+  assert.equal(ready.live.length, sewn.live.length + 2);
+  assert.ok(ready.live.every((live: boolean) => !live));
+  if (process.env.QR_FINISH_READY_SCREENSHOT) await page.screenshot({ path: process.env.QR_FINISH_READY_SCREENSHOT });
+  await save.evaluate((el: HTMLButtonElement) => { el.click(); el.click(); });
+  await page.waitForFunction('fixture.snapshots().finishes.length === 1');
+  assert.ok(await station.getByRole('button', { name: 'Menyimpan…' }).isDisabled());
+  assert.equal((await snapshot()).committed.length, 2);
+  await page.evaluate('fixture.releaseFinish()');
+  await see('Finishing belum terkonfirmasi. Tekan Simpan Finishing lagi.');
+  assert.equal(await save.isEnabled(), true);
+  await save.click(); await see('Pcs #7 tersimpan');
+  const saved = await snapshot();
+  assert.deepEqual(saved.finishes, Array(2).fill({ p_product_token: '00000000-0000-4000-8000-000000000001',
+    p_tailor_token: '00000000-0000-4000-8000-000000000002', p_finishing_pic_id: 7 }));
+  assert.deepEqual(saved.committed, [...sewn.committed, 'QR-FINISHING-00000000-0000-4000-8000-000000000001']);
+  assert.deepEqual(saved.live, ready.live);
+  assert.equal(saved.recorders, sewn.recorders);
+  assert.deepEqual(saved.reservations, sewn.reservations);
+  assert.deepEqual(saved.urls, sewn.urls);
+  assert.deepEqual(saved.finalizations, sewn.finalizations);
+  assert.doesNotMatch(await station.innerText(), /Video bukti|merekam/);
+  if (process.env.QR_FINISH_SAVED_SCREENSHOT) await page.screenshot({ path: process.env.QR_FINISH_SAVED_SCREENSHOT });
   assert.deepEqual(await station.getByRole('button').allTextContents(), ['Scan produk berikutnya', 'Kembali ke pilih form']);
   assert.doesNotMatch(await station.innerText(), /Terbitkan|Menerbitkan|Sudah terbit/);
   assert.equal(await page.evaluate('fixture.backendCalls().some(call => call.path.endsWith("/qr_customer_publish"))'), false);
   await button('Scan produk berikutnya'); await see('Produk · belum discan'); await see('Penjahit · belum discan');
   await page.evaluate(`fixture.chooseCamera('product')`); await present(5); await scan();
   await see('Finishing sudah tercatat untuk pcs ini');
+  await present(6); await tailor(); await save.waitFor();
+  await see('PIC Finishing · TEST Finishing PIC');
+  const nextPair = (await snapshot()).pairs.at(-1);
+  assert.equal(nextPair.p_product_token, '00000000-0000-4000-8000-000000000006');
+  assert.equal(nextPair.p_finishing_pic_id, 7);
   await button('Kembali ke pilih form'); await see('Pilih form');
-  console.log('PASS: stale response, scanOnly, both stages, duplicate/WIB, prerequisite, retry, PIC, camera cleanup, saved Finishing without publish, next scan');
+  console.log('PASS: stale response, scanOnly, both stages, duplicate/WIB, prerequisite, retry, PIC, camera cleanup, Finishing retry without video or publish, next scan with the same PIC');
 } finally {
   await browser.close();
 }

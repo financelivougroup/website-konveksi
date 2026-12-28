@@ -14,7 +14,7 @@ import { tailorLabelDisplayName } from '@/services/qrLabels';
 import { publicScanTokenFromPath } from './publicScanRoute';
 
 const customerVideoService = createQrCustomerService(import.meta.env.VITE_R2_SIGN_ENDPOINT ?? '');
-const videoTitles: Record<CustomerProofStage, string> = { sewing: 'Video Jahit', finishing: 'Video Finishing' };
+const videoTitles: Record<CustomerProofStage, string> = { sewing: 'Video Produk', finishing: 'Video Finishing' };
 const videoStages: CustomerProofStage[] = ['sewing', 'finishing'];
 const avatars: Record<CustomerAvatar, number> = { jingga: 0, hijau: 1, biru: 2, ungu: 3 };
 
@@ -175,6 +175,7 @@ function ScanResult({ product, token }: { product: PublicScannedProduct; token: 
     <div className="scan-clips">
       {publication === undefined ? <p role="status">Memeriksa video…</p> : videoStages.map(stage => {
         const proof = publication?.proofs.find(item => item.stage === stage);
+        if (stage === 'finishing' && !proof) return null;
         return <PublicScanVideo key={stage} stage={stage} proof={proof} productToken={token} />;
       })}
     </div>

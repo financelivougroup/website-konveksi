@@ -5,7 +5,7 @@ export type CustomerTailor = { alias: string | null; avatarKey: CustomerAvatar |
 export type CustomerProof = { stage: CustomerProofStage; state: 'published' | 'expired'; expiresAt: string; playback: 'available' | 'unavailable' };
 export type CustomerProjection =
   | { kind: 'tailor'; requiresProductQr: true; tailor: CustomerTailor | null }
-  | { kind: 'product'; product: string; color: string | null; size: string | null; tailor: CustomerTailor | null; proofs: [CustomerProof, CustomerProof] };
+  | { kind: 'product'; product: string; color: string | null; size: string | null; tailor: CustomerTailor | null; proofs: [CustomerProof] | [CustomerProof, CustomerProof] };
 
 const uuid = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
 const tokenPattern = new RegExp(`^${uuid}(?![\\s\\S])`, 'i');
@@ -51,7 +51,10 @@ function publicProjection(value: unknown, expectsProduct: boolean): CustomerProj
     || !Array.isArray(data.proofs) || data.proofs.length !== 2) return null;
   const sewing = proofFor(data.proofs[0], 'sewing') ?? proofFor(data.proofs[1], 'sewing');
   const finishing = proofFor(data.proofs[0], 'finishing') ?? proofFor(data.proofs[1], 'finishing');
-  return sewing && finishing ? { kind: 'product', product: data.product, color: data.color, size: data.size, tailor, proofs: [sewing, finishing] } : null;
+  if (!sewing || !finishing) return null;
+  // The Worker still supplies both stages, even when Finishing has no recording.
+  return { kind: 'product', product: data.product, color: data.color, size: data.size, tailor,
+    proofs: finishing.playback === 'available' ? [sewing, finishing] : [sewing] };
 }
 
 function httpsOrigin(value: string): string | null {

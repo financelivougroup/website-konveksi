@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { button, createHarness, text } from './renderHarness.ts';
 import { progressReport } from '../src/lib/productionTimeline.ts';
 import { historyVideoId, loadHistoryVideo } from '../src/services/qrHistoryVideo.ts';
 
@@ -16,6 +17,34 @@ test('old finalized reports retain video identity without imageName, never infer
     assert.equal(historyVideoId({ stage: 'sewing', id }), null);
   }
   assert.equal(historyVideoId({ stage: 'cutting', id: record.id }), null);
+});
+
+test('Riwayat Laporan: Bukti shows a dash for a Finishing save and Video for an old recording', async () => {
+  const id = `QR-FINISHING-${uuid}`;
+  assert.equal(historyVideoId({ stage: 'finishing', id }), null);
+  type Table = { columns: { key: string; render: (row: unknown) => unknown }[]; data: unknown[] };
+  const app = createHarness({
+    real: ['@/components/Production/QrHistoryVideo'],
+    stubs: {
+      '@/services/qrHistoryVideo': { historyVideoId },
+      '@/services/qrCustomerPublishClient': {},
+      '@/contexts/AuthContext': { useAuth: () => ({ profile: { role: 'owner' } }) },
+      recharts: {},
+      '@/components/Table/DataTable': { DataTable: ({ columns, data }: Table) => {
+        const proof = columns.find(column => column.key === 'bukti');
+        return proof ? proof.render(data[0]) : null;
+      } },
+    },
+  });
+  const { KanbanCardDetail } = app.load('@/components/Production/KanbanCardDetail');
+  const report = (id: string) => app.mount(KanbanCardDetail, {
+    group: { workOrders: [{ id: 'wo' }], productNote: 'TEST', product: 'Jaket' },
+    sewingRecords: [], finishingRecords: [{ id, workOrderId: 'wo', qtyFinishing: 1 }],
+  });
+  const current = await report(id);
+  assert.match(text(current), /Riwayat Laporan—/);
+  assert.equal(button(current, 'Putar video bukti'), undefined);
+  assert.ok(button(await report(`QR-${uuid}`), 'Putar video bukti'));
 });
 
 test('only current bearer goes to the private Worker; no redirects, cookies or cache', async () => {

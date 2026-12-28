@@ -49,6 +49,19 @@ test('returns only public fields; tailor QR cannot select or receive a product',
   assert.equal(await fixture(() => Response.json(product)).service.lookup({ tailorToken }, new AbortController().signal), null);
 });
 
+test('both proofs are validated on the wire; only playable Finishing is included alongside Sewing', async () => {
+  const signal = new AbortController().signal;
+  const unavailable = { ...proof('finishing'), playback: 'unavailable' };
+  for (const sewing of [proof('sewing'), { ...proof('sewing'), playback: 'unavailable', state: 'expired' }]) {
+    const { service } = fixture(() => Response.json({ ...product, proofs: [unavailable, sewing] }));
+    assert.deepEqual(await service.lookup({ productToken }, signal), { ...product, proofs: [sewing] });
+  }
+  for (const proofs of [[proof('sewing')], [proof('sewing'), { ...unavailable, expiresAt: 'not a date' }]]) {
+    const { service } = fixture(() => Response.json({ ...product, proofs }));
+    assert.equal(await service.lookup({ productToken }, signal), null);
+  }
+});
+
 test('network failures, non-public and malformed responses collapse to unavailable', async () => {
   const signal = new AbortController().signal;
   for (const response of [() => Response.json(null), () => new Response('private detail', { status: 403 }),

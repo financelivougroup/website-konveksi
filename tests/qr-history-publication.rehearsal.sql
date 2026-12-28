@@ -70,6 +70,8 @@ BEGIN
   RAISE NOTICE 'QR_PENDING_PASS missing approval; failed publication left one event, one projection, pending status';
 END $$;
 
+\ir qr-publication-alert.rehearsal.sql
+
 -- Mixed backfill: the older finished piece qualifies; the stale pair does not.
 SET LOCAL ROLE supabase_admin;
 \ir ../supabase/migrations/20261228210000_qr_customer_auto_publish.sql

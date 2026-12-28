@@ -22,8 +22,8 @@ async function recordFrame(color: string) {
   return blob;
 }
 const recorded = recordFrame('#527a5a');
-const finishing = location.pathname.startsWith('/scan/') ? recordFrame('#915836') : null;
 const opts = new URLSearchParams(location.search);
+const finishing = location.pathname.startsWith('/scan/') && opts.has('both') ? recordFrame('#915836') : null;
 const clock = Date.now.bind(Date);
 let offset = 0;
 Date.now = () => clock() + offset;
@@ -43,7 +43,7 @@ window.fetch = async (input, init) => {
     if (body.productToken !== productToken) throw new Error('Unexpected fixture token');
     return Response.json({ kind: 'product', product: 'TEST Garment', color: 'Olive', size: 'M', tailor: opts.has('no-consent') ? null : display, serial: 'DO NOT SHOW', proofs: [
       { stage: 'sewing', playback: 'available', state: 'published', expiresAt: new Date(deadline).toISOString() },
-      { stage: 'finishing', playback: 'available', state: 'published', expiresAt: new Date(opts.has('both') ? deadline : deadline - 180_000).toISOString() },
+      { stage: 'finishing', playback: opts.has('both') ? 'available' : 'unavailable', state: 'published', expiresAt: new Date(deadline).toISOString() },
     ] });
   }
   if (url.pathname !== '/qr-customer/video' || body.productToken !== productToken) throw new Error('Unexpected fixture request');

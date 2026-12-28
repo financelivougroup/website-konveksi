@@ -39,7 +39,7 @@ test('error codes map to honest Indonesian states', () => {
   assert.deepEqual(classifyQrCustomerPublishError('QR_PUBLICATION_FORBIDDEN'),
     { status: 'forbidden', message: 'Hanya owner yang dapat menerbitkan halaman produk.' });
   assert.deepEqual(classifyQrCustomerPublishError('... QR_PUBLICATION_PROOF_REQUIRED ...'),
-    { status: 'proof-required', message: 'Belum ada video Jahit dan Finishing terverifikasi untuk pcs ini.' });
+    { status: 'proof-required', message: 'Belum ada video Jahit terverifikasi untuk pcs ini.' });
   assert.deepEqual(classifyQrCustomerPublishError('QR_PUBLICATION_HELD'),
     { status: 'held', message: 'Penerbitan belum aktif.' });
   assert.deepEqual(classifyQrCustomerPublishError('QR_PUBLICATION_REVOKED'),
@@ -87,7 +87,7 @@ test('owners can still publish pending pieces from Finishing history', () => {
   assert.match(history, /Menerbitkan halaman produk…/);
   assert.match(history, /Sudah terbit/);
   assert.match(history, /result\.message/);
-  assert.match(serviceSource, /Belum ada video Jahit dan Finishing terverifikasi untuk pcs ini\./);
+  assert.match(serviceSource, /Belum ada video Jahit terverifikasi untuk pcs ini\./);
 });
 
 test('service and client contain no hardcoded token and keep the RPC contract literal', () => {

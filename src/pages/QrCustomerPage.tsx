@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { createQrCustomerService, readQrCustomerFragment, type CustomerAvatar, type CustomerProof, type CustomerProjection, type CustomerQr, type CustomerTailor } from '@/services/qrCustomer';
 
 const service = createQrCustomerService(import.meta.env.VITE_R2_SIGN_ENDPOINT ?? '');
-const titles = { sewing: 'Video selesai jahit', finishing: 'Video finishing' } as const;
+const titles = { sewing: 'Video Produk', finishing: 'Video finishing' } as const;
 const avatars: Record<CustomerAvatar, number> = { jingga: 0, hijau: 1, biru: 2, ungu: 3 };
 const unavailable = 'Informasi tidak tersedia.';
 const videoUnavailable = 'Video tidak tersedia.';

@@ -5,7 +5,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { openOperatorCamera, operatorRecorder, QR_MAX_RECORD_MS, qrFrameReader, releaseOperatorCamera } from '@/lib/qrOperatorMedia';
 import { cn } from '@/lib/utils';
-import type { QrProductCheck, QrOperatorPic, QrOperatorFinalizeReceipt, QrOperatorDraft, QrOperatorService,
+import type { QrProductCheck, QrOperatorPic, QrOperatorFinalizeReceipt, QrOperatorFinishReceipt, QrOperatorDraft, QrOperatorService,
   QrOperatorStation as Station, QrVerifiedPair } from '@/services/qrOperator';
 import { productLabelBottomText, tailorLabelDisplayName } from '@/services/qrLabels';
 
@@ -58,8 +58,12 @@ const pairDeniedText: Record<Station, string> = {
   sewing: 'Pasangan QR tidak diizinkan untuk stasiun ini. Periksa label produk dan stiker penjahit, lalu pastikan desain sudah lolos dan planning PO bulan ini sudah di-ACC.',
   finishing: 'Pasangan QR tidak diizinkan untuk stasiun ini. Finishing butuh Jahit selesai untuk pcs ini dengan penjahit yang sama — rekam Selesai Jahit dulu (form Selesai Jahit, scan produk dan penjahit yang sama), lalu kembali ke Finishing. PIC Finishing juga tidak boleh orang yang sama dengan penjahit yang discan; pilih PIC lain bila itu penyebabnya.',
 };
-const stationErrorText = (error: unknown, fallback: string, st: Station) =>
-  error instanceof Error && error.message === 'QR_PAIR_DENIED' ? pairDeniedText[st] : errorText(error, fallback);
+const stationErrorText = (error: unknown, fallback: string, st: Station) => {
+  if (st === 'finishing' && error instanceof Error && error.message === 'QR_BATCH_APPROVAL_REQUIRED') {
+    return 'Batch QR ini belum memiliki persetujuan yang sesuai. Minta petugas berwenang memeriksa dan menyetujui batch sebelum menyimpan.';
+  }
+  return error instanceof Error && error.message === 'QR_PAIR_DENIED' ? pairDeniedText[st] : errorText(error, fallback);
+};
 
 export function QrOperatorStation({ service, scanOnly = false, onUnresolvedChange }: {
   service: QrOperatorService;
@@ -78,7 +82,7 @@ export function QrOperatorStation({ service, scanOnly = false, onUnresolvedChang
   const [elapsed, setElapsed] = useState(0);
   const [preview, setPreview] = useState<string>();
   const [attested, setAttested] = useState(false);
-  const [receipt, setReceipt] = useState<QrOperatorFinalizeReceipt>();
+  const [receipt, setReceipt] = useState<QrOperatorFinalizeReceipt | QrOperatorFinishReceipt>();
   const [attempted, setAttempted] = useState(false);
   const inputId = useId();
   const video = useRef<HTMLVideoElement>(null);
@@ -287,8 +291,29 @@ export function QrOperatorStation({ service, scanOnly = false, onUnresolvedChang
     locked.current = false; setBusy(false);
   }
 
+  async function saveFinishing() {
+    if (scanOnly || locked.current || pair?.target.stage !== 'finishing' || routedStep.current !== 'ready') return;
+    locked.current = true; setBusy(true); reportIssue('');
+    const epoch = operation.current;
+    onUnresolvedChange(true);
+    try {
+      const finished = await service.finish(pair);
+      if (operation.current !== epoch) return;
+      setReceipt(finished);
+      go('saved');
+    } catch (error) {
+      if (operation.current === epoch) reportIssue(stationErrorText(error,
+        'Finishing belum terkonfirmasi. Tekan Simpan Finishing lagi.', station));
+    } finally {
+      if (operation.current === epoch) {
+        locked.current = false; setBusy(false);
+        onUnresolvedChange(false);
+      }
+    }
+  }
+
   async function startRecording() {
-    if (scanOnly || locked.current || !pair || routedStep.current !== 'ready') return;
+    if (scanOnly || locked.current || pair?.target.stage !== 'sewing' || routedStep.current !== 'ready') return;
     locked.current = true; setBusy(true); reportIssue(''); setElapsed(0);
     stopScan();
     const epoch = mediaEpoch.current;
@@ -420,7 +445,15 @@ export function QrOperatorStation({ service, scanOnly = false, onUnresolvedChang
         <p className="text-sm text-slate-700">Format kedua QR sesuai. Pasangan QR belum diverifikasi.</p>
         <Button variant="ghost" className={cn(white, primary)} disabled>Simpan hasil QR</Button>
       </>}
-      {step === 'ready' && <>{chips}<p className="text-sm text-slate-700">Kedua QR terbaca. Siap merekam.</p>{summary}<Button variant="ghost" disabled={busy} className={cn(white, primary, 'border-slate-950 font-bold text-slate-950')} onClick={() => void startRecording()}>Mulai rekam</Button></>}
+      {step === 'ready' && <>
+        {chips}
+        {station === 'sewing' && <p className="text-sm text-slate-700">Kedua QR terbaca. Siap merekam.</p>}
+        {summary}
+        <Button variant="ghost" disabled={busy} className={cn(white, primary, 'border-slate-950 font-bold text-slate-950')}
+          onClick={() => station === 'sewing' ? void startRecording() : void saveFinishing()}>
+          {station === 'sewing' ? 'Mulai rekam' : busy ? 'Menyimpan…' : 'Simpan Finishing'}
+        </Button>
+      </>}
       {step === 'recording' && <>
         <div className={frame}><video ref={video} autoPlay muted playsInline aria-label="Pratinjau perekaman" className="size-full object-contain" />
           <span className="absolute left-3 top-3 rounded-md border border-red-500 bg-white px-2 py-1 text-xs font-bold tabular-nums text-red-700">● REC <span aria-label="Durasi rekaman">{Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')}</span></span>
@@ -438,7 +471,7 @@ export function QrOperatorStation({ service, scanOnly = false, onUnresolvedChang
         <div className="rounded-xl border border-slate-200 bg-white p-6 text-center">
           <span className="mx-auto grid size-14 place-items-center rounded-full border border-slate-300 bg-white text-slate-950"><Check className="size-7" aria-hidden="true" /></span>
           <h3 className="mt-3 text-xl font-black">{pcsHeading(pair.target.serial)}</h3>
-          <p className="mt-1 text-sm text-slate-700">Video bukti tersimpan untuk stasiun ini.</p>
+          {receipt.stage === 'sewing' && <p className="mt-1 text-sm text-slate-700">Video bukti tersimpan untuk stasiun ini.</p>}
         </div>
         <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200" role="progressbar" aria-valuenow={100} aria-valuemin={0} aria-valuemax={100} aria-label="Penyimpanan selesai">
           <div className="h-full w-full bg-slate-950" />
