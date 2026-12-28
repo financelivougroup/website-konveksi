@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { createQrPublicScanService } from '../src/services/qrPublicScan.ts';
+import { createQrPublicScanService, publicPlaybackDeadline } from '../src/services/qrPublicScan.ts';
 
 const token = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
 const identity = {
@@ -18,6 +18,18 @@ const detail = {
     finishing: { state: 'unavailable', expiresAt: null, recordedAt: null },
   },
 };
+
+test('only the Worker publication grants playback, never scan metadata', () => {
+  const now = Date.parse('2026-01-20T10:30:00Z');
+  const proof = { stage: 'sewing', state: 'published', playback: 'available', expiresAt: '2027-01-20T10:30:00.123456+07:00' } as const;
+  const deadline = Date.parse(proof.expiresAt);
+  assert.equal(publicPlaybackDeadline(proof, now), deadline);
+  assert.equal(publicPlaybackDeadline(proof, deadline), null);
+  assert.equal(publicPlaybackDeadline({ ...proof, state: 'expired' }, now), null);
+  assert.equal(publicPlaybackDeadline({ ...proof, playback: 'unavailable' }, now), null);
+  assert.equal(publicPlaybackDeadline({ ...proof, expiresAt: 'invalid' }, now), null);
+  assert.equal(publicPlaybackDeadline(undefined, now), null);
+});
 
 test('detail schema parses the new RPC shape (tailor + video metadata)', async () => {
   const service = createQrPublicScanService(async (name, args) => {
@@ -102,9 +114,9 @@ test('resolvePublicScanDetail never calls RPC for a non-UUID token', async () =>
   await assert.rejects(service.resolvePublicScanDetail('PNJ-23'), /QR_SCAN_INVALID_INPUT/);
 });
 
-test('customer page order: header -> tailor -> product -> Video selesai jahit -> Video finishing', () => {
+test('customer page order: header -> tailor -> product -> Video Jahit -> Video Finishing', () => {
   const page = readFileSync(new URL('../src/pages/PublicScanPage.tsx', import.meta.url), 'utf8');
-  const header = page.indexOf('Dicek dan dijahit dengan teliti');
+  const header = page.indexOf('product.brand');
   const tailor = page.indexOf('Dijahit oleh');
   // Render order in ScanResult: tailor card, product name, then the video
   // sections mapped in sewing->finishing order (titles live in a top map).
@@ -115,12 +127,12 @@ test('customer page order: header -> tailor -> product -> Video selesai jahit ->
   assert.ok(product > tailor, 'product after tailor');
   assert.ok(videosMap > product, 'video sections rendered after product');
   assert.ok(sewingFirst >= 0 && sewingFirst < videosMap, 'sewing before finishing in stage order');
-  assert.match(page, /'Video selesai jahit'/);
-  assert.match(page, /'Video finishing'/);
+  assert.match(page, /'Video Jahit'/);
+  assert.match(page, /'Video Finishing'/);
   assert.match(page, /Penjahit belum tercatat\./);
   assert.match(page, /Video belum tersedia\./);
   assert.match(page, /Video belum dapat diputar\./);
-  assert.match(page, /Putar video selesai jahit|Putar video \$\{/);
+  assert.match(page, /Putar \$\{title\}/);
   assert.match(page, /createQrCustomerService/);
   assert.doesNotMatch(page, /emerald|orange|violet/);
 });

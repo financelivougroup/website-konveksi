@@ -91,6 +91,8 @@ export function MaterialSourcingEditor({ title, sourcingRows, setSourcingRows, s
                 )}
                 {sourcingRows.map((row, index) => {
                   const isClient = row.providedBy === 'CLIENT';
+                  const clientLabel = <span className="bg-blue-100 text-blue-800">Client</span>;
+                  const konveksiLabel = <span className="bg-green-100 text-green-800">Konveksi</span>;
                   const rowLabel = index + 1;
                   const scope = materialScope(row, watchedVariations, catalog);
                   const sizes = productionSizes(scope.plans);
@@ -206,11 +208,11 @@ export function MaterialSourcingEditor({ title, sourcingRows, setSourcingRows, s
                               <SelectValue placeholder="Pilih penyedia" />
                             </SelectTrigger>
                             <SelectContent>
-                              <SelectItem value="CLIENT">Client</SelectItem>
-                              <SelectItem value="KONVEKSI">Konveksi</SelectItem>
+                              <SelectItem value="CLIENT">{clientLabel}</SelectItem>
+                              <SelectItem value="KONVEKSI">{konveksiLabel}</SelectItem>
                             </SelectContent>
                           </Select>
-                        ) : (isClient ? 'Client' : row.providedBy === 'KONVEKSI' ? 'Konveksi' : '—')}
+                        ) : (isClient ? clientLabel : row.providedBy === 'KONVEKSI' ? konveksiLabel : '—')}
                       </TableCell>
                       <TableCell className="text-right tabular-nums">
                         {sourcingEditable ? (

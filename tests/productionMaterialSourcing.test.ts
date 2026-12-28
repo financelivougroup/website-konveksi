@@ -230,8 +230,10 @@ test('the Request table exposes provide-by without prices or receipt', () => {
   assert.match(dialogSource, />Penyedia</);
   assert.doesNotMatch(dialogSource, />Harga</);
   assert.doesNotMatch(dialogSource, />Qty diterima</);
-  assert.match(dialogSource, /<SelectItem value="CLIENT">Client<\/SelectItem>/);
-  assert.match(dialogSource, /<SelectItem value="KONVEKSI">Konveksi<\/SelectItem>/);
+  assert.ok(dialogSource.includes('const clientLabel = <span className="bg-blue-100 text-blue-800">Client</span>'));
+  assert.ok(dialogSource.includes('<SelectItem value="CLIENT">{clientLabel}</SelectItem>'));
+  assert.ok(dialogSource.includes('const konveksiLabel = <span className="bg-green-100 text-green-800">Konveksi</span>'));
+  assert.ok(dialogSource.includes('<SelectItem value="KONVEKSI">{konveksiLabel}</SelectItem>'));
   assert.match(dialogSource, /aria-label={`Disediakan oleh material \$\{rowLabel\}`}/);
   assert.doesNotMatch(dialogSource, /Harga satuan material/);
   assert.match(dialogSource, /fetchMaterialSourcing\(data\.id\)/);

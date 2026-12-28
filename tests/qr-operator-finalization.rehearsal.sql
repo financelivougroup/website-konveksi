@@ -237,6 +237,9 @@ BEGIN
 END $$;
 \if :{?history}
 \ir qr-history-video.rehearsal.sql
+\if :{?history_publication}
+\ir qr-history-publication.rehearsal.sql
+\endif
 \endif
 ROLLBACK;
 DO $$ BEGIN

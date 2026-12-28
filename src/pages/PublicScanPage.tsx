@@ -1,24 +1,20 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Play } from 'lucide-react';
+import './PublicScanPage.css';
 import { ContactAvatar } from '@/components/Contact/ContactAvatar';
 import { Button } from '@/components/ui/button';
-import { createQrCustomerService, type CustomerAvatar, type CustomerProofStage } from '@/services/qrCustomer';
+import { createQrCustomerService, type CustomerAvatar, type CustomerProjection, type CustomerProof, type CustomerProofStage } from '@/services/qrCustomer';
 import { qrPublicScan } from '@/services/qrPublicScanClient';
 import {
   normalizePublicScanToken,
   type PublicScannedProduct,
   type PublicScannedTailor,
-  type PublicVideoMeta,
+  publicPlaybackDeadline,
 } from '@/services/qrPublicScan';
 import { tailorLabelDisplayName } from '@/services/qrLabels';
 import { publicScanTokenFromPath } from './publicScanRoute';
 
-// Worker playback is attempted exactly like QrCustomerPage ships it: the same
-// service, endpoints, deadline and blob/object-URL handling. When the worker
-// feature is off (the current live state) the call returns null and the section
-// honestly says the video cannot be played yet — playback is never faked.
 const customerVideoService = createQrCustomerService(import.meta.env.VITE_R2_SIGN_ENDPOINT ?? '');
-const videoTitles: Record<CustomerProofStage, string> = { sewing: 'Video selesai jahit', finishing: 'Video finishing' };
+const videoTitles: Record<CustomerProofStage, string> = { sewing: 'Video Jahit', finishing: 'Video Finishing' };
 const videoStages: CustomerProofStage[] = ['sewing', 'finishing'];
 const avatars: Record<CustomerAvatar, number> = { jingga: 0, hijau: 1, biru: 2, ungu: 3 };
 
@@ -53,11 +49,15 @@ function releaseVideo(video: HTMLVideoElement | null, objectUrl: { current: stri
  * happens in the app. Product tokens resolve via the detail RPC when deployed
  * (tailor identity + video metadata, identity-only fallback otherwise, with
  * tailor tokens falling through to qr_public_tailor_scan). Order on product
- * scans: Konveksi header, tailor identity, product identity, sewing video,
+ * scans: brand header, tailor identity, product identity, sewing video,
  * finishing video. Tailor-only scans show the tailor identity only.
  */
 export default function PublicScanPage() {
   const token = normalizePublicScanToken(publicScanTokenFromPath(window.location.pathname) ?? '');
+  return <ScanLookup key={token} token={token} />;
+}
+
+function ScanLookup({ token }: { token: string | null }) {
   const [state, setState] = useState<State>(() => (token ? { status: 'loading' } : { status: 'not-found' }));
 
   useEffect(() => {
@@ -82,6 +82,11 @@ export default function PublicScanPage() {
     return () => { cancelled = true; };
   }, [token]);
 
+  if (state.status === 'ok' && 'product' in state) {
+    return <main lang="id" aria-label="Hasil scan label" className="public-scan">
+      <ScanResult product={state.product} token={token ?? ''} />
+    </main>;
+  }
   return <main lang="id" className="min-h-dvh bg-white px-3 py-4 text-slate-950 [color-scheme:light]">
     <div className="mx-auto w-full max-w-[410px]">
       <section aria-label="Hasil scan label" className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
@@ -94,7 +99,6 @@ export default function PublicScanPage() {
           {state.status === 'not-found' && <p role="status" className="text-sm text-slate-700">Label tidak ditemukan. Pastikan QR ini adalah label produksi Konveksi.</p>}
           {state.status === 'disabled' && <p role="status" className="text-sm text-slate-700">Scan publik sedang tidak aktif.</p>}
           {state.status === 'unavailable' && <p role="status" className="text-sm text-slate-700">Tidak bisa memeriksa label. Periksa koneksi lalu muat ulang.</p>}
-          {state.status === 'ok' && 'product' in state && <ScanResult product={state.product} token={token ?? ''} />}
           {state.status === 'ok' && 'tailor' in state && <TailorResult tailor={state.tailor} />}
         </div>
       </section>
@@ -107,11 +111,15 @@ function formatJoinDate(iso: string): string {
   return `${d}/${m}/${y}`;
 }
 
+function PublicAvatar({ name, avatarKey }: { name: string; avatarKey?: CustomerAvatar | null }) {
+  return <ContactAvatar className="size-16 shrink-0 min-[380px]:size-[76px]" name={name.trim()} avatar={avatarKey ? avatars[avatarKey] : undefined} />;
+}
+
 function TailorResult({ tailor }: { tailor: PublicScannedTailor }) {
   const displayName = tailorLabelDisplayName(tailor.tailorId, tailor.name);
   return <>
     <div className="flex min-w-0 items-center gap-3 rounded-xl border border-slate-200 bg-white p-3">
-      {tailor.avatarKey && <ContactAvatar className="size-16 shrink-0 min-[380px]:size-[76px]" name={displayName} avatar={avatars[tailor.avatarKey]} />}
+      <PublicAvatar name={tailor.name} avatarKey={tailor.avatarKey} />
       <div className="min-w-0 break-words">
         <p className="text-xs text-slate-600">Penjahit</p>
         <h2 className="text-xl font-black">{displayName}</h2>
@@ -130,149 +138,166 @@ function TailorResult({ tailor }: { tailor: PublicScannedTailor }) {
         </div>
       )}
     </dl>
-    <p className="text-xs text-slate-600">Label produksi Konveksi — halaman ini hanya menampilkan informasi label. Pencatatan produksi dilakukan di aplikasi.</p>
   </>;
 }
 
 function ScanResult({ product, token }: { product: PublicScannedProduct; token: string }) {
-  const hasTailor = Boolean(product.tailorName?.trim());
-  const variationBits = [
-    product.warna || null,
-    product.size ? `Size ${product.size}` : null,
-    `pcs ke-${product.serialNo}`,
-  ].filter(Boolean);
-  return <>
-    {hasTailor ? (
-      <div className="flex min-w-0 items-center gap-3 rounded-xl border border-slate-200 bg-white p-3">
-        {product.avatarKey && (
-          <ContactAvatar
-            className="size-16 shrink-0 min-[380px]:size-[76px]"
-            name={tailorLabelDisplayName(product.tailorId ?? 0, product.tailorName ?? '')}
-            avatar={avatars[product.avatarKey]}
-          />
-        )}
-        <div className="min-w-0 break-words">
-          <p className="text-xs text-slate-600">Dijahit oleh</p>
-          <p className="font-bold">{tailorLabelDisplayName(product.tailorId ?? 0, product.tailorName ?? '')}</p>
-          {product.avatarKey && <p className="mt-1 text-xs text-slate-600">Ilustrasi profil penjahit.</p>}
-          {product.joinDate && <p className="mt-1 text-xs text-slate-600">Mulai bekerja {formatJoinDate(product.joinDate)}</p>}
-        </div>
-      </div>
-    ) : (
-      <div className="rounded-xl border border-slate-200 bg-white p-3">
-        <p className="text-xs text-slate-600">Dijahit oleh</p>
-        <p className="mt-1 text-sm text-slate-700">Penjahit belum tercatat.</p>
-      </div>
-    )}
-    <div className="space-y-1 break-words">
-      <h2 className="text-xl font-black">{product.productName ?? 'Produk Konveksi'}</h2>
-      <p className="text-xs text-slate-700">{variationBits.join(' · ')}{product.brand ? ` · ${product.brand}` : ''}</p>
+  const [publication, setPublication] = useState<Extract<CustomerProjection, { kind: 'product' }> | null>();
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 15_000);
+    let active = true;
+    customerVideoService.lookup({ productToken: token }, controller.signal).then(result => {
+      window.clearTimeout(timer);
+      if (active) setPublication(result?.kind === 'product' ? result : null);
+    });
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [token]);
+  const avatarKey = product.avatarKey ?? publication?.tailor?.avatarKey;
+  return <div className="scan-sheet">
+    {product.brand && <header>{product.brand}</header>}
+    <section className="scan-maker scan-glass">
+      {product.tailorName ? <>
+        <PublicAvatar name={product.tailorName} avatarKey={avatarKey} />
+        <div className="scan-label">Dijahit oleh</div>
+        <h2>{tailorLabelDisplayName(product.tailorId ?? 0, product.tailorName)}</h2>
+        {product.joinDate && <small>Mulai bekerja {new Date(product.joinDate).toLocaleDateString('id-ID', { dateStyle: 'long', timeZone: 'UTC' })}</small>}
+      </> : <p>Penjahit belum tercatat.</p>}
+    </section>
+    <section className="scan-product scan-glass">
+      <h1>{product.productName ?? 'Produk Konveksi'} <span>#{product.serialNo}</span></h1>
+      <div className="scan-spec">{product.warna}{product.size && <span>Ukuran {product.size}</span>}</div>
+    </section>
+    <div className="scan-clips">
+      {publication === undefined ? <p role="status">Memeriksa video…</p> : videoStages.map(stage => {
+        const proof = publication?.proofs.find(item => item.stage === stage);
+        return <PublicScanVideo key={stage} stage={stage} proof={proof} productToken={token} />;
+      })}
     </div>
-    <dl className="space-y-1 text-xs text-slate-600">
-      <div className="flex justify-between gap-3">
-        <dt>Kode Konveksi</dt>
-        <dd className="break-words text-right">{product.kodeKonveksi ?? '—'}</dd>
-      </div>
-      <div className="flex justify-between gap-3">
-        <dt>Kode Client</dt>
-        <dd className="break-words text-right">{product.kodeClient ?? '—'}</dd>
-      </div>
-      <div className="flex justify-between gap-3">
-        <dt>Nomor label</dt>
-        <dd className="text-right">{product.serialNo}</dd>
-      </div>
-    </dl>
-    {videoStages.map(stage => (
-      <PublicScanVideo key={stage} stage={stage} meta={product.videos?.[stage]} productToken={token} />
-    ))}
-    <p className="text-xs text-slate-600">Label produksi Konveksi — halaman ini hanya menampilkan informasi label. Pencatatan produksi dilakukan di aplikasi.</p>
-  </>;
+    <details className="scan-glass">
+      <summary>Detail kode</summary>
+      <dl>
+        <dt>Kode Konveksi</dt><dd>{product.kodeKonveksi ?? '—'}</dd>
+        <dt>Kode Client</dt><dd>{product.kodeClient ?? '—'}</dd>
+        <dt>Nomor label</dt><dd>{product.serialNo}</dd>
+      </dl>
+    </details>
+  </div>;
 }
 
-type VideoStatus = 'idle' | 'loading' | 'playing' | 'unavailable' | 'cannot-play';
+type VideoStatus = 'loading' | 'preview' | 'playing' | 'unavailable' | 'cannot-play';
 
-function PublicScanVideo({ stage, meta, productToken }: { stage: CustomerProofStage; meta?: PublicVideoMeta; productToken: string }) {
+function PublicScanVideo({ stage, proof, productToken }: { stage: CustomerProofStage; proof?: CustomerProof; productToken: string }) {
   const title = videoTitles[stage];
-  // Playback deadline only exists when the detail RPC reports a real
-  // publication expiry; without one there is nothing to expire against.
-  const deadline = meta?.expiresAt ? Date.parse(meta.expiresAt) : Number.NaN;
-  const hasDeadline = Number.isFinite(deadline);
-  const [status, setStatus] = useState<VideoStatus>(() =>
-    meta?.state === 'available' && (!hasDeadline || Date.now() < deadline) ? 'idle' : 'unavailable',
-  );
-  const [source, setSource] = useState<string>();
+  const [deadline] = useState(() => publicPlaybackDeadline(proof, Date.now()));
+  const [status, setStatus] = useState<VideoStatus>(deadline === null ? 'unavailable' : 'loading');
+  const [duration, setDuration] = useState<number>();
+  const [attempt, setAttempt] = useState(0);
   const videoRef = useRef<HTMLVideoElement>(null);
-  const inFlight = useRef<AbortController | null>(null);
   const objectUrl = useRef<string | null>(null);
 
-  // Synchronous cleanup pauses the element before React detaches it on route changes.
   useLayoutEffect(() => {
+    if (deadline === null) return;
+    const expiresAt = deadline;
+    const video = videoRef.current;
+    const controller = new AbortController();
     let timer: number;
+    let timeout: number;
+    function stop() {
+      controller.abort();
+      window.clearTimeout(timer);
+      window.clearTimeout(timeout);
+      releaseVideo(video, objectUrl);
+    }
     function checkDeadline() {
       window.clearTimeout(timer);
-      if (!hasDeadline) return;
-      const remaining = deadline - Date.now();
-      if (remaining <= 0) stopPlayback(true);
-      else timer = window.setTimeout(checkDeadline, Math.min(remaining, 2_147_483_647));
+      const remaining = expiresAt - Date.now();
+      if (remaining <= 0) {
+        stop();
+        setStatus('unavailable');
+      } else timer = window.setTimeout(checkDeadline, Math.min(remaining, 2_147_483_647));
     }
-    function stopPlayback(expired: boolean) {
-      inFlight.current?.abort();
-      inFlight.current = null;
-      release();
-      setSource(undefined);
-      setStatus(previous => expired || previous === 'unavailable' ? 'unavailable' : 'idle');
+    function leavePage() {
+      stop();
+      setStatus('unavailable');
     }
-    function leavePage() { stopPlayback(hasDeadline && Date.now() >= deadline); }
-    function release() { releaseVideo(videoRef.current, objectUrl); }
-    if (hasDeadline) timer = window.setTimeout(checkDeadline, Math.max(0, Math.min(deadline - Date.now(), 2_147_483_647)));
+    function restorePage(event: PageTransitionEvent) {
+      if (event.persisted && Date.now() < expiresAt) {
+        setStatus('loading');
+        setAttempt(value => value + 1);
+      }
+    }
+    // Decode the initial frame on the same element that receives the tap.
+    // The tiny media fragment prompts iOS Safari to paint before playback.
+    const start = window.setTimeout(async () => {
+      if (!video || controller.signal.aborted) return;
+      if (Date.now() >= deadline) return checkDeadline();
+      timeout = window.setTimeout(() => {
+        controller.abort();
+        setStatus('cannot-play');
+      }, 30_000);
+      const blob = await customerVideoService.video(productToken, stage, controller.signal);
+      window.clearTimeout(timeout);
+      if (controller.signal.aborted) return;
+      if (Date.now() >= deadline) return checkDeadline();
+      if (!blob) return setStatus('cannot-play');
+      objectUrl.current = URL.createObjectURL(blob);
+      video.src = `${objectUrl.current}#t=0.001`;
+      // Low Data Mode can defer loadeddata until a user gesture on iOS.
+      setStatus('preview');
+    }, 100);
+    checkDeadline();
+    document.addEventListener('visibilitychange', checkDeadline);
     window.addEventListener('pagehide', leavePage);
+    window.addEventListener('pageshow', restorePage);
     return () => {
-      if (hasDeadline) window.clearTimeout(timer);
+      window.clearTimeout(start);
+      document.removeEventListener('visibilitychange', checkDeadline);
       window.removeEventListener('pagehide', leavePage);
-      inFlight.current?.abort();
-      inFlight.current = null;
-      release();
+      window.removeEventListener('pageshow', restorePage);
+      stop();
     };
-  }, [deadline, hasDeadline]);
+  }, [deadline, attempt, productToken, stage]);
 
   function fail() {
     releaseVideo(videoRef.current, objectUrl);
-    setSource(undefined);
-    setStatus(hasDeadline && Date.now() >= deadline ? 'unavailable' : 'cannot-play');
+    setStatus(deadline === null || Date.now() >= deadline ? 'unavailable' : 'cannot-play');
   }
 
-  async function play() {
-    if (status !== 'idle' || inFlight.current || objectUrl.current) return;
-    if (meta?.state !== 'available' || (hasDeadline && Date.now() >= deadline)) return fail();
-    const controller = new AbortController();
-    inFlight.current = controller;
-    setStatus('loading');
-    const video = await customerVideoService.video(productToken, stage, AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]));
-    if (inFlight.current !== controller) return;
-    inFlight.current = null;
-    // Worker playback disabled/absent returns null: say so honestly instead
-    // of pretending the video played.
-    if (!video || (hasDeadline && Date.now() >= deadline)) return fail();
-    objectUrl.current = URL.createObjectURL(video);
-    setSource(objectUrl.current);
+  function checkActivePlayback() {
+    if (deadline !== null && Date.now() >= deadline) fail();
+  }
+
+  function play() {
+    const video = videoRef.current;
+    if (!video || deadline === null || Date.now() >= deadline) return fail();
     setStatus('playing');
+    void video.play().catch(() => { if (objectUrl.current) fail(); });
   }
 
-  function checkActivePlayback() { if (hasDeadline && Date.now() >= deadline) fail(); }
-
-  return <section aria-label={title} className="space-y-2.5">
-    <h3 className="text-sm font-bold">{title}</h3>
-    {source ? (
-      <video aria-label={title} className="aspect-video w-full rounded-xl border border-slate-200 bg-black object-contain" ref={videoRef} src={source} controls autoPlay playsInline preload="none" disablePictureInPicture disableRemotePlayback controlsList="nodownload noremoteplayback" onError={fail} onPlay={checkActivePlayback} onPlaying={checkActivePlayback} onTimeUpdate={checkActivePlayback} onSeeking={checkActivePlayback} />
-    ) : status === 'unavailable' ? (
-      <div role="status" className="grid aspect-video place-items-center rounded-xl border border-slate-200 bg-white px-4 text-center text-sm text-slate-700">Video belum tersedia.</div>
-    ) : status === 'cannot-play' ? (
-      <div role="status" className="grid aspect-video place-items-center rounded-xl border border-slate-200 bg-white px-4 text-center text-sm text-slate-700">Video belum dapat diputar.</div>
-    ) : (
-      <Button type="button" variant="ghost" disabled={status === 'loading'} className="flex aspect-video h-auto w-full flex-col justify-center gap-2 whitespace-normal rounded-xl border border-slate-300 bg-white px-3 text-center text-sm text-slate-950 hover:border-slate-500 hover:bg-white hover:text-slate-950 focus-visible:ring-slate-600" onClick={() => void play()}>
-        {status !== 'loading' && <Play className="size-5 fill-current text-slate-950" aria-hidden="true" />}
-        {status === 'loading' ? 'Memuat video…' : `Putar video ${stage === 'sewing' ? 'selesai jahit' : 'finishing'}`}
-      </Button>
-    )}
+  return <section aria-label={title}>
+    <div className="scan-row">
+      <h3>{title}</h3>
+      {duration !== undefined && (status === 'preview' || status === 'playing') &&
+        <small>{Math.floor(duration / 60)}:{String(duration % 60).padStart(2, '0')}</small>}
+    </div>
+    {status === 'unavailable' ? <p role="status">Video belum tersedia.</p> : status === 'cannot-play' ? <>
+      <p role="status">Video belum dapat diputar.</p>
+      <Button type="button" variant="ghost" onClick={() => { setStatus('loading'); setAttempt(value => value + 1); }}>Coba lagi</Button>
+    </> : <div className="scan-clip scan-glass">
+      <video aria-label={title} ref={videoRef} controls={status === 'playing'} muted playsInline preload="auto"
+        disablePictureInPicture disableRemotePlayback controlsList="nodownload noremoteplayback"
+        onDurationChange={({ currentTarget }) => {
+          if (Number.isFinite(currentTarget.duration)) setDuration(Math.ceil(currentTarget.duration));
+        }}
+        onError={() => { if (objectUrl.current) fail(); }} onPlay={checkActivePlayback}
+        onPlaying={checkActivePlayback} onTimeUpdate={checkActivePlayback} onSeeking={checkActivePlayback} />
+      {status === 'loading' && <span role="status">Memuat video…</span>}
+      {status === 'preview' && <Button type="button" variant="ghost" className="scan-play" aria-label={`Putar ${title}`} onClick={play} />}
+    </div>}
   </section>;
 }

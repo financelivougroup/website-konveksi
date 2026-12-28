@@ -1,4 +1,12 @@
 import { z } from 'zod';
+import type { CustomerProof } from './qrCustomer.ts';
+
+// Scan metadata describes recordings, not permission to play them.
+export function publicPlaybackDeadline(proof: CustomerProof | undefined, now: number): number | null {
+  if (proof?.state !== 'published' || proof.playback !== 'available') return null;
+  const deadline = Date.parse(proof.expiresAt);
+  return deadline > now ? deadline : null;
+}
 
 /**
  * Public (no-login) label lookup for the native-camera `/scan/{token}` page.
