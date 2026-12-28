@@ -146,7 +146,7 @@ async function verify() {
   assert.match(await text(), /LIVOU[\s\S]+Bu Contoh[\s\S]+5 Januari 2026[\s\S]+Gena Pants[\s\S]+Ukuran L/);
   assert.doesNotMatch(await text(), /Video proses|TEST-PO|Simulasi|DO NOT SHOW/);
   assert.deepEqual(await js(`Array.from(document.querySelectorAll('h3'), h => [h.textContent, getComputedStyle(h).fontSize, getComputedStyle(h).fontWeight, h.getBoundingClientRect().bottom < h.closest('section').querySelector('video').getBoundingClientRect().top])`),
-    [['Video Jahit','18px','700',true],['Video Finishing','18px','700',true]]);
+    [['Video Produk','18px','700',true],['Video Finishing','18px','700',true]]);
   assert.equal(await js(`document.images.length === 1 && document.images[0].width === 108 && !document.querySelector('footer') && document.documentElement.scrollWidth <= innerWidth`), true);
   const urls = await js(`Array.from(document.querySelectorAll('video'), v => v.paused && v.playsInline && v.readyState >= 2 && v.src.split('#')[0])`);
   assert.equal(urls.length, 2);
@@ -160,7 +160,7 @@ async function verify() {
     return g > r ? 'green' : 'brown';
   })`), ['green', 'brown']);
   await captureScan(process.env.QR_SCAN_SCREENSHOT);
-  await js(`document.querySelector('summary').click(); document.querySelector('[aria-label="Putar Video Jahit"]').click()`, true);
+  await js(`document.querySelector('summary').click(); document.querySelector('[aria-label="Putar Video Produk"]').click()`, true);
   await see('TEST-PO');
   await until(() => js(`document.querySelector('video').currentTime > 0.05 && document.querySelector('video').controls`), 'inline scan playback');
   await js(`document.querySelector('[aria-label="Putar Video Finishing"]').click()`, true);
@@ -171,11 +171,11 @@ async function verify() {
   await go(scan);
   await see('CASSCA');
   await until(() => js(`document.querySelector('.scan-play') && document.querySelector('video')?.readyState >= 2`), 'one decoded Sewing preview');
-  assert.deepEqual(await js(`Array.from(document.querySelectorAll('.scan-clips h3'), el => el.textContent)`), ['Video Jahit']);
+  assert.deepEqual(await js(`Array.from(document.querySelectorAll('.scan-clips h3'), el => el.textContent)`), ['Video Produk']);
   assert.doesNotMatch(await text(), /Video Finishing|Video belum tersedia/);
   assert.equal(await js(`document.querySelectorAll('video').length === 1 && document.documentElement.scrollWidth <= innerWidth`), true);
   await captureScan(process.env.QR_SCAN_SEWING_SCREENSHOT);
-  await js(`document.querySelector('[aria-label="Putar Video Jahit"]').click()`, true);
+  await js(`document.querySelector('[aria-label="Putar Video Produk"]').click()`, true);
   await until(() => js(`document.querySelector('video').currentTime > 0.05`), 'Sewing-only playback');
   assert.deepEqual((await videos()).map(call => call.body.stage), ['sewing']);
   await js(`window.dispatchEvent(new PageTransitionEvent('pagehide'))`);
@@ -183,7 +183,7 @@ async function verify() {
 
   await go(`${on}/scan/${missing}`);
   await see('Video belum tersedia.');
-  assert.deepEqual(await js(`Array.from(document.querySelectorAll('.scan-clips h3'), el => el.textContent)`), ['Video Jahit']);
+  assert.deepEqual(await js(`Array.from(document.querySelectorAll('.scan-clips h3'), el => el.textContent)`), ['Video Produk']);
   assert.equal(await js(`document.querySelectorAll('video, .scan-play').length`), 0);
   assert.deepEqual(await videos(), []);
   console.log('Public scan passed: two videos, Sewing only, unpublished, expiry, playback and pagehide');
@@ -217,8 +217,8 @@ async function verify() {
 
   await go(`${route}#p=${product}`);
   await see('TEST Garment');
-  await see('Putar video selesai jahit');
-  assert.match(await text(), /Dijahit oleh\s+TEST Alias[\s\S]+TEST Garment\s+Olive · Size M[\s\S]+Video selesai jahit/);
+  await see('Putar video produk');
+  assert.match(await text(), /Dijahit oleh\s+TEST Alias[\s\S]+TEST Garment\s+Olive · Size M[\s\S]+Video Produk/);
   assert.doesNotMatch(await text(), /Video finishing|Video tidak tersedia|DO NOT SHOW|Label dibuat|Simulasi|Masuk/);
   assert.equal(await js('Boolean(qrFixture.dashboardLoaded)'), false);
   assert.deepEqual(await videos(), []);
@@ -228,7 +228,7 @@ async function verify() {
     const shot = await cdp('Page.captureScreenshot', { format: 'png' });
     await writeFile(process.env.QR_CUSTOMER_SCREENSHOT, Buffer.from(shot.data, 'base64'));
   }
-  await click('Putar video selesai jahit');
+  await click('Putar video produk');
   const blob = await until(() => js(`document.querySelector('video')?.src`), 'media source');
   assert.match(blob, /^blob:/);
   await until(() => js(`document.querySelector('video')?.currentTime > 0`), 'browser plays fixture media');
@@ -245,15 +245,15 @@ async function verify() {
   await see('Video tidak tersedia.');
   assert.doesNotMatch(await text(), /DO NOT SHOW/);
   assert.equal(await js(`document.querySelector('video') === null`), true);
-  await click('Putar video selesai jahit');
+  await click('Putar video produk');
   const otherBlob = await until(() => js(`document.querySelector('video')?.src`), 'second media source');
   await js(`location.hash = ${JSON.stringify(`#t=${tailor}`)}`);
   await see('QR penjahit tidak menunjuk ke satu produk.');
   assert.deepEqual(await js('qrFixture.revoked'), [otherBlob]);
 
   await go(`${route}?hold#p=${product}`);
-  await see('Putar video selesai jahit');
-  await click('Putar video selesai jahit');
+  await see('Putar video produk');
+  await click('Putar video produk');
   await see('Memuat video…');
   await js('qrFixture.expire(); qrFixture.release()');
   await see('Video tidak tersedia.');

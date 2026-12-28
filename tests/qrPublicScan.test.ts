@@ -284,7 +284,7 @@ test('route wiring: main/App special-case /scan/, page is read-only, no login wa
   assert.match(page, /Kode Konveksi/);
   assert.match(page, /Kode Client/);
   assert.match(page, /Nomor label/);
-  assert.match(page, /Video Jahit/);
+  assert.match(page, /Video Produk/);
   assert.match(page, /Video Finishing/);
   const orderOf = (needle: string) => page.indexOf(needle);
   assert.ok(orderOf('product.brand') > -1);
@@ -293,7 +293,7 @@ test('route wiring: main/App special-case /scan/, page is read-only, no login wa
   // Video titles live in the map at the top; the RENDER order is videoStages
   // (sewing -> finishing) mapped after the product identity block.
   assert.ok(orderOf('videoStages.map') > orderOf('product.serialNo'), 'videos rendered after product identity');
-  assert.match(page, /videoTitles: Record<CustomerProofStage, string> = \{ sewing: 'Video Jahit', finishing: 'Video Finishing' \}/);
+  assert.match(page, /videoTitles: Record<CustomerProofStage, string> = \{ sewing: 'Video Produk', finishing: 'Video Finishing' \}/);
   assert.match(page, /videoStages: CustomerProofStage\[\] = \['sewing', 'finishing'\]/);
   // The /scan render target is the customer page, never the production dashboard.
   assert.doesNotMatch(page, /ProductionMonitoring/);

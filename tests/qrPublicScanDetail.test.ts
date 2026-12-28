@@ -136,7 +136,7 @@ test('resolvePublicScanDetail never calls RPC for a non-UUID token', async () =>
   await assert.rejects(service.resolvePublicScanDetail('PNJ-23'), /QR_SCAN_INVALID_INPUT/);
 });
 
-test('customer page order: header -> tailor -> product -> Video Jahit -> Video Finishing', () => {
+test('customer page order: header -> tailor -> product -> Video Produk -> Video Finishing', () => {
   const page = readFileSync(new URL('../src/pages/PublicScanPage.tsx', import.meta.url), 'utf8');
   const header = page.indexOf('product.brand');
   const tailor = page.indexOf('Dijahit oleh');
@@ -149,7 +149,7 @@ test('customer page order: header -> tailor -> product -> Video Jahit -> Video F
   assert.ok(product > tailor, 'product after tailor');
   assert.ok(videosMap > product, 'video sections rendered after product');
   assert.ok(sewingFirst >= 0 && sewingFirst < videosMap, 'sewing before finishing in stage order');
-  assert.match(page, /'Video Jahit'/);
+  assert.match(page, /'Video Produk'/);
   assert.match(page, /'Video Finishing'/);
   assert.match(page, /Penjahit belum tercatat\./);
   assert.match(page, /Video belum tersedia\./);

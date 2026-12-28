@@ -14,7 +14,7 @@ import { tailorLabelDisplayName } from '@/services/qrLabels';
 import { publicScanTokenFromPath } from './publicScanRoute';
 
 const customerVideoService = createQrCustomerService(import.meta.env.VITE_R2_SIGN_ENDPOINT ?? '');
-const videoTitles: Record<CustomerProofStage, string> = { sewing: 'Video Jahit', finishing: 'Video Finishing' };
+const videoTitles: Record<CustomerProofStage, string> = { sewing: 'Video Produk', finishing: 'Video Finishing' };
 const videoStages: CustomerProofStage[] = ['sewing', 'finishing'];
 const avatars: Record<CustomerAvatar, number> = { jingga: 0, hijau: 1, biru: 2, ungu: 3 };
 
