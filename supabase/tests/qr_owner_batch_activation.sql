@@ -167,7 +167,7 @@ begin
   if public.production_lifecycle_states()->>po is distinct from 'DELIVERY' then raise exception 'not delivery'; end if;
   perform public.delivery_create(jsonb_build_object('id',note_id,'date',today,'bookedBy','CLIENT','address','Dummy',
     'lines',jsonb_build_array(jsonb_build_object('woId',po,'qty',1))));
-  perform public.delivery_dispatch(note_id,'CLIENT',today,'Dummy',null,null);
+  perform public.delivery_handover(note_id,today,'Dummy',photo);
   perform public.delivery_close(po,null);
   if public.production_lifecycle_states()->>po is distinct from 'COMPLETED' then raise exception 'not completed'; end if;
   reset role;

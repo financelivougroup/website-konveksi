@@ -11,7 +11,7 @@ const receipt = z.object({ id:z.string(), date:z.string(), receiver:z.string(),
 const logistics = z.object({number:z.string(),reference:z.string(),amount:z.int().positive(),date:z.iso.date()});
 const shipment = z.object({
   bookedBy:z.enum(['KONVEKSI','CLIENT']).nullable(), dispatchedDate:z.iso.date().nullable(),
-  carrier:z.string().nullable(), tracking:z.string().nullable(), logistics:logistics.nullable(),
+  hasHandover:z.boolean().optional(), carrier:z.string().nullable(), tracking:z.string().nullable(), logistics:logistics.nullable(),
   id:z.uuid(),number:z.string(),client:z.string(),date:z.iso.date(),sender:z.string(),address:z.string(),
   receiver:z.string().nullable(),receivedDate:z.iso.date().nullable(),
   lines:z.array(z.object({...identity,qty:z.int().positive(),note:z.string(),received:qty.optional()})).min(1),
@@ -22,6 +22,7 @@ export type DeliveryReceipt=z.infer<typeof receipt>;
 export type Shipment=z.infer<typeof shipment>;
 export type DeliverySnapshot=z.infer<typeof snapshot>;
 const errors:Record<string,string>={
+  DELIVERY_PROOF:'Unggah bukti penyerahan barang.',
   DELIVERY_TRANSPORT:'Periksa pemesan, tanggal dan nama kurir atau pengambil.',
   DELIVERY_INVOICE:'Periksa nomor, nominal, dan lampiran invoice logistik.',
   DELIVERY_BALANCE:'Jumlah melebihi sisa Finishing. Muat ulang data.', DELIVERY_CLIENT:'Semua barang harus untuk client yang sama.',
@@ -75,7 +76,7 @@ export async function closeDelivery(input:{orderId:string;reason:string|null}):P
   if(await rpc('delivery_close',{p_order:input.orderId,p_reason:input.reason})!==true)throw new Error('Penutupan belum terkonfirmasi.');
   changed();
 }
-export async function deliveryEvidence(id:string,kind:'photo'|'signature'):Promise<string>{
+export async function deliveryEvidence(id:string,kind:'photo'|'signature'|'handover'):Promise<string>{
   const data=await rpc('delivery_evidence',{p_id:id,p_kind:kind});
   if(typeof data!=='string'||!/^data:image\/(png|jpeg|webp);base64,[a-zA-Z0-9+/]+=*$/u.test(data))throw new Error('Bukti tidak tersedia.');
   return data;
@@ -93,8 +94,13 @@ async function courierInput({reference,amount,file}:CourierInvoice){
   }) : await proof(file);
   return {reference:reference.trim(),amount,data};
 }
-export async function dispatchDelivery(input:{id:string;bookedBy:'KONVEKSI'|'CLIENT';date:string;carrier:string;tracking:string;invoice?:CourierInvoice}){
-  if(input.bookedBy==='CLIENT' && input.invoice) throw new Error(errors.DELIVERY_INVOICE);
+export async function handoverDelivery(input:{id:string;date:string;carrier:string;photo:string}):Promise<void>{
+  const ok=await rpc('delivery_handover',{p_id:input.id,p_date:input.date,p_carrier:input.carrier.trim(),p_photo:input.photo});
+  if(ok!==true)throw new Error('Penyerahan belum terkonfirmasi.');
+  changed();
+}
+export async function dispatchDelivery(input:{id:string;bookedBy:'KONVEKSI';date:string;carrier:string;tracking:string;invoice?:CourierInvoice}){
+  if(input.bookedBy!=='KONVEKSI') throw new Error(errors.DELIVERY_PROOF);
   const ok=await rpc('delivery_dispatch',{p_id:input.id,p_booking:input.bookedBy,p_date:input.date,p_carrier:input.carrier.trim(),
     p_tracking:input.tracking.trim()||null,p_invoice:input.invoice?await courierInput(input.invoice):null});
   if(ok!==true)throw new Error('Serah terima belum terkonfirmasi.');

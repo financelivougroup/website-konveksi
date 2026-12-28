@@ -53,6 +53,12 @@ function Workspace({ orderId, permissions }: { orderId?: string; permissions: Re
     return () => { active = false; };
   }, [revision, openNumber]);
 
+  function openDispatch(id: string) {
+    // Kartu Kanban hanya menampilkan baris order aktif. Kirim seluruh surat jalan.
+    const shipment = snapshot?.shipments.find(item => item.id === id);
+    if (shipment) setTask({ type: 'detail', shipment: { ...shipment, partialView: false } });
+  }
+
   function reload(message = '', number = '') {
     setOpenNumber(number);
     if (message) notify.success(message);
@@ -88,9 +94,17 @@ function Workspace({ orderId, permissions }: { orderId?: string; permissions: Re
               !s.partialView && s.logistics ? `Rp ${s.logistics.amount.toLocaleString('id-ID')}` : '—',
               s.receiver, s.receivedDate ? formatDisplayDate(s.receivedDate) : '—',
             ];
-            if (permissions.write) cells.push(s.dispatchedDate && shipmentReceipt(s).status !== 'full'
-              ? <Button key="receive" variant="outline" size="sm" className="h-7 px-2 text-xs" onClick={() => setTask({ type: 'receivePartial', shipment: s })}>Terima</Button>
-              : '—');
+            if (permissions.write) {
+              if (!s.dispatchedDate) {
+                cells.push(<Button key="dispatch" variant="outline" size="sm" className="h-7 px-2 text-xs" onClick={() => openDispatch(s.id)}>
+                  {s.bookedBy === 'CLIENT' ? 'Serahkan' : 'Kirim'}
+                </Button>);
+              } else {
+                cells.push(shipmentReceipt(s).status !== 'full'
+                  ? <Button key="receive" variant="outline" size="sm" className="h-7 px-2 text-xs" onClick={() => setTask({ type: 'receivePartial', shipment: s })}>Terima</Button>
+                  : '—');
+              }
+            }
             return cells;
           }} />
         </TabsContent>
