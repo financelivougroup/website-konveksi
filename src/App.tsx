@@ -28,6 +28,8 @@ import { RegisterMaterialPage } from '@/pages/RegisterMaterialPage';
 import { PancakeStockPage } from '@/pages/PancakeStockPage';
 import { KategoriBiayaPage } from '@/pages/KategoriBiayaPage';
 import { ExpensePage } from '@/pages/ExpensePage';
+import { PettyCashPage } from '@/pages/PettyCashPage';
+import { BankMutationsPage } from '@/pages/BankMutationsPage';
 import { ContactPage } from '@/pages/ContactPage';
 import { LaporanTargetJahitPage } from '@/pages/LaporanTargetJahitPage';
 import StockMonitoringPage from '@/pages/StockMonitoringPage';
@@ -821,10 +823,12 @@ function AuthenticatedApp({ access, qrUnresolved, setQrUnresolved }: {
                 {currentView === 'laporan-target-jahit' && <LaporanTargetJahitPage />}
                 {currentView === 'stock-monitoring' && <StockMonitoringPage />}
                 {currentView === 'receive-barang' && <ReceiveBarangPage key={receiveLimit} readOnly={receiveLimit === 'view'} initialOrderId={receiveTarget} />}
+                {currentView === 'kas-kecil' && <PettyCashPage key={`${profile.id}:${profile.role}:${moduleLimit(access, currentView)}`} access={moduleLimit(access, currentView)} />}
+                {(currentView === 'mutasi-bank' || currentView === 'rekonsiliasi') && <BankMutationsPage key={`${profile.id}:${profile.role}:${currentView}:${moduleLimit(access, currentView)}`} reconcile={currentView === 'rekonsiliasi'} access={moduleLimit(access, currentView)} />}
                 {currentView === 'profit-loss' && <ProfitLossPage />}
 
                 {/* DataTable pages with toolbar - only for views not listed above */}
-                {!['sewing-entry', 'finishing-entry', 'production-monitoring', 'invoicing', 'order-entry', 'planning-produksi', 'rekomendasi-jahit', 'complain-penalti', 'target-jahit', 'register-penjahit', 'register-client', 'register-harga', 'delivery', 'material-inventory', 'register-material', 'master-product', 'pancake', 'kategori-biaya', 'expense', 'vendor', 'contact', 'laporan-target-jahit', 'stock-monitoring', 'receive-barang', 'profit-loss'].includes(currentView) && (
+                {!['sewing-entry', 'finishing-entry', 'production-monitoring', 'invoicing', 'order-entry', 'planning-produksi', 'rekomendasi-jahit', 'complain-penalti', 'target-jahit', 'register-penjahit', 'register-client', 'register-harga', 'delivery', 'material-inventory', 'register-material', 'master-product', 'pancake', 'kategori-biaya', 'expense', 'kas-kecil', 'mutasi-bank', 'rekonsiliasi', 'vendor', 'contact', 'laporan-target-jahit', 'stock-monitoring', 'receive-barang', 'profit-loss'].includes(currentView) && (
                   <>
                     <TopBar onRefresh={handleRefresh} onAddNew={handleAddNew} />
                     <ViewTabs

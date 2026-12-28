@@ -26,9 +26,14 @@ export function routeView(path: string, fallback: string) {
   return fallback;
 }
 
+export function financeDeskOnly(view: string) {
+  return ['kas-kecil', 'mutasi-bank', 'rekonsiliasi'].includes(view);
+}
+
 // An additional ceiling, never a grant: existing role and row checks still apply.
 export function moduleLimit(access: Access, view: string): AccessLevel {
   if (access.role === 'owner') return 'full';
+  if (financeDeskOnly(view) && access.role !== 'finance') return 'none';
   if (view === 'target-jahit' && access.role === 'inventory') return 'none';
   if (view === 'delivery') {
     if (!['inventory','finance'].includes(access.role)) return 'none';

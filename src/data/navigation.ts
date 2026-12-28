@@ -69,6 +69,9 @@ export const sidebarModules: SidebarModule[] = [
     items: [
       { id: 'invoicing', label: 'Invoicing', icon: 'FileText' },
       { id: 'expense', label: 'Expense', icon: 'Receipt' },
+      { id: 'kas-kecil', label: 'Kas Kecil', icon: 'Wallet' },
+      { id: 'mutasi-bank', label: 'Import Mutasi Bank', icon: 'Landmark' },
+      { id: 'rekonsiliasi', label: 'Rekonsiliasi', icon: 'ListChecks' },
     ],
   },
   {

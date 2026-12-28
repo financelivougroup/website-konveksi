@@ -165,6 +165,8 @@ Dependency/script versions follow `package.json` and `package-lock.json`; exact 
 
 ## Latest Progress
 
+- **2026-12-26 — Dev: Kas Kecil, Import Mutasi Bank, Rekonsiliasi** di Keuangan setelah Expense. Migrasi lokal `20261226043018` dan `tests/financeDesk.rehearsal.sql` (uji rollback hak akses, saldo dan top up, impor kembar/PEND, pasangan, kunci, audit). UI dengan fixture desktop dan mobile; pembacaan RPC ke database lokal lewat browser terverifikasi. Belum rilis live. Detail: `docs/superpowers/specs/2026-12-26-kas-kecil-mutasi-rekonsiliasi.md`.
+
 - Penyedia di Costing dan Sumber material: Client biru, Konveksi hijau, termasuk label terpilih, opsi, dan tampilan baca saja.
 
 - `/scan/:token`: identitas tetap dari RPC publik; avatar publik atau inisial. Tombol putar hanya untuk tahap yang dinyatakan terbit, tersedia dan belum kedaluwarsa oleh `/qr-customer/lookup`. Metadata rekaman saja tidak mengizinkan pemutaran. Footer label dihapus.
