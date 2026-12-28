@@ -194,3 +194,222 @@ test('berkas yang tidak bisa diimpor memberi pesan singkat', () => {
   assert.throws(() => read([header, ...Array(5001).fill(row)]), { message: 'Maksimal 5.000 mutasi sekali impor. Pilih periode yang lebih pendek.' });
   assert.throws(() => read(['No. Rekening,0000000001', header, row, 'No. Rekening,0000000002', header, row]), { message: 'Berkas berisi lebih dari satu rekening.' });
 });
+
+function checkStatement(file: ReturnType<typeof read>, bank: 'BCA' | 'BRI', accountNo: string, opening: number, closing: number,
+  expected: [string | null, 'CREDIT' | 'DEBIT', number][]) {
+  assert.deepEqual(file.skipped, []);
+  assert.equal(file.bank, bank);
+  assert.equal(file.accountNo, accountNo);
+  assert.deepEqual(file.rows.map(row => [row.date, row.direction, row.amount]), expected);
+  let balance = opening;
+  for (const row of file.rows) {
+    balance += row.direction === 'CREDIT' ? row.amount : -row.amount;
+    assert.equal(row.balance, balance);
+  }
+  assert.equal(balance, closing);
+}
+
+// https://github.com/kankburhan/go-bankset/blob/main/banks/bca/bca_test.go
+test('KlikBCA Bisnis: sel berkutip, arah menyatu dengan jumlah dan hitungan mutasi di kaki tabel', () => {
+  const file = read([
+    '"Informasi Rekening - Mutasi Rekening"," "," "," "," ",', '',
+    '"No. rekening : 0000000541"', '"Nama : USAHA FIKTIF"', '"Periode : 16/09/2025 - 17/09/2025"', '"Kode Mata Uang : Rp"',
+    '"Tanggal Transaksi","Keterangan","Cabang","Jumlah","Saldo"',
+    '"16/09/2025","PELUNASAN, CONTOH","0114","1,273,489.25 CR","7,145,879.25"',
+    '"17/09/2025","BAYAR KAIN UJI","0225","512,680.00 DB","6,633,199.25"',
+    '"Saldo Awal : 5,872,390.00"', '"Mutasi Debet : 512,680.00","1"', '"Mutasi Kredit : 1,273,489.25","1"', '"Saldo Akhir : 6,633,199.25"',
+  ]);
+  checkStatement(file, 'BCA', '0000000541', 5872390, 6633199.25, [['2025-09-16', 'CREDIT', 1273489.25], ['2025-09-17', 'DEBIT', 512680]]);
+  assert.equal(file.rows[0].raw.Jumlah, '1,273,489.25 CR');
+});
+
+// https://github.com/kankburhan/go-bankset/blob/main/banks/bca/personal.go
+test('KlikBCA Individu Inggris: Starting Balance sampai Ending Balance adalah ringkasan', () => {
+  const file = read([
+    "Account No.,=,'0000000542", 'Name,=,TOKO FIKTIF', 'Currency,=,IDR', '', 'Date,Description,Branch,Amount,,Balance',
+    "'22/11/2026,TRSF CONTOH,'0451,418251.50,CR,2849435.75",
+    'Starting Balance,=,2431184.25', 'Credit,=,418251.50', 'Debet,=,', 'Ending Balance,=,2849435.75',
+  ]);
+  checkStatement(file, 'BCA', '0000000542', 2431184.25, 2849435.75, [['2026-11-22', 'CREDIT', 418251.50]]);
+  assert.equal(file.rows[0].raw['Kolom 5'], 'CR');
+});
+
+// https://github.com/studiomicro/montra/blob/main/src/lib/shared/statements/bca-csv.ts (KlikBCA / myBCA)
+// https://github.com/AldyLoing/Rapikas/blob/main/tests/csv.test.ts
+test('KlikBCA Individu Indonesia: koma tanpa kutip hanya menyambung keterangan', () => {
+  const file = read([
+    "No. Rekening,=,'0000000543", 'Nama,=,PABRIK FIKTIF', 'Mata Uang,=,IDR', '', 'Tanggal,Keterangan,Cabang,Jumlah,,Saldo',
+    "'19/07/2026,SETOR CONTOH, LOT A, B,'0145,33291.50,CR,7526412.25",
+    "'20/07/2026,BAYAR  KAIN,MERAH,'0410,981241.50,DB,6545170.75",
+    'Saldo Awal,=,7493120.75', 'Kredit,=,33291.50', 'Debet,=,981241.50', 'Saldo Akhir,=,6545170.75',
+  ]);
+  checkStatement(file, 'BCA', '0000000543', 7493120.75, 6545170.75, [['2026-07-19', 'CREDIT', 33291.50], ['2026-07-20', 'DEBIT', 981241.50]]);
+  assert.equal(file.rows[0].description, 'SETOR CONTOH, LOT A, B');
+  assert.equal(file.rows[1].branch, '0410');
+  assert.equal(file.rows[1].raw.Keterangan, 'BAYAR  KAIN,MERAH');
+});
+
+test('KlikBCA Individu: hanya pulihkan keterangan jika ujung baris tidak meragukan', () => {
+  const file = table('Date,Description,Branch,Amount,,Balance',
+    "'17/09/2026,LOT, HIJAU,'0810,9823.50,DB,91321.50",
+    "'31/09/2026,LOT, A,'0810,9823.50,DB,91321.50",
+    "'17/09/2026,LOT, B,xyz,9823.50,DB,91321.50",
+    "'17/09/2026,LOT,'0810,9,823.50,DB,91321.50",
+    "'17/09/2026,LOT,'0810,9823,50,DB,91321.50",
+    "'17/09/2026,LOT, C,'0810,9823.50,DR,91321.50",
+    "'17/09/2026,LOT, D,'0810,9823.50,DB,",
+    "'17/09/2026,LOT, E,'0810,9823.50,DB,tidak-ada",
+    "'17/09/2026,LOT, F,'0810,9823.50 DB,CR,91321.50");
+  assert.deepEqual(file.rows.map(row => row.description), ['LOT, HIJAU']);
+  assert.deepEqual(file.skipped.map(row => row.line), [3, 4, 5, 6, 7, 8, 9, 10]);
+  assert.ok(file.skipped.every(row => row.reason));
+  assert.equal(table('Date,Description,Branch,Amount,DB/CR,Balance', '17/09/2026,LOT, A,0810,9823.50,DB,91321.50').skipped.length, 1);
+});
+
+// https://www.k-net.co.id/assets/excel/BCA%20CSV.csv
+test('KlikBCA Bisnis yang dibungkus Excel dalam satu sel per baris: PEND dan tanda kutip ganda', () => {
+  const file = parseMutationCsv('\uFEFF' + [
+    '"Informasi Rekening - Mutasi Rekening,"" "","" "","" "","" "","', '',
+    'No. rekening : 0000000544', 'Nama : KIOS FIKTIF', 'Periode : 12/03/2026 - 13/03/2026', 'Kode Mata Uang : Rp',
+    '"Tanggal Transaksi,""Keterangan"",""Cabang"",""Jumlah"",""Saldo"""',
+    '"PEND,""LOT, HIJAU"",""0401"",""438,967.00 CR"",""8,703,677.00"""',
+    '"PEND,""LABEL UJI"",""0072"",""26,228.00 DB"",""8,677,449.00"""',
+    'Saldo Awal : 8,264,710.00', '"Mutasi Debet : 26,228.00,""1"""', '"Mutasi Kredit : 438,967.00,""1"""', 'Saldo Akhir : 8,677,449.00',
+  ].join('\r\n'), { today });
+  checkStatement(file, 'BCA', '0000000544', 8264710, 8677449, [[null, 'CREDIT', 438967], [null, 'DEBIT', 26228]]);
+  assert.ok(file.rows.every(row => row.pending && row.raw['Tanggal Transaksi'] === 'PEND'));
+  assert.equal(file.rows[0].description, 'LOT, HIJAU');
+  assert.throws(() => read(['"Tanggal,""Keterangan"",""Debet"",""Kredit"""', '"PEND,""UJI"",""4179"",""0"""']), /bukan CSV/);
+});
+
+// https://github.com/CRYPTPIKS/Kasku/blob/main/tests/fixtures/mutasi.ts (19 kolom CSV e-Statement BRImo)
+const briHeader = '"ID","NOREK","TGL_TRAN","TGL_EFEKTIF","JAM_TRAN","SEQ","DESK_TRAN","SALDO_AWAL_MUTASI","MUTASI_DEBET","MUTASI_KREDIT","SALDO_AKHIR_MUTASI","GLSIGN","TRUSER","KODE_TRAN","KODE_TRAN_TELLER","TRREMK","TLBDS1","TLBDS2","REMARK_CUSTOM"';
+
+test('BRI: tanggal transaksi bukan tanggal efektif, nol .00 dan saldo akhir bukan saldo awal', () => {
+  const file = table(briHeader,
+    '"1","000000000000545","2026-07-21 18:23:54","2026-07-22 00:00:00","182354","2931","SETOR CONTOH","928371.25",".00","218641.50","1147012.75","Cr","98","5","3123","CATATAN A","","","Setor, kios fiktif"',
+    '"2","000000000000545","2026-07-23 09:16:44","2026-07-23 00:00:00","091644","2932","BIAYA UJI","1147012.75","73108.25",".00","1073904.50","Db","98","6","3124","CATATAN B","","",""');
+  checkStatement(file, 'BRI', '000000000000545', 928371.25, 1073904.50, [['2026-07-21', 'CREDIT', 218641.50], ['2026-07-23', 'DEBIT', 73108.25]]);
+  assert.equal(file.rows[0].description, 'SETOR CONTOH');
+  assert.equal(file.rows[0].raw.REMARK_CUSTOM, 'Setor, kios fiktif');
+  assert.equal(file.rows[1].raw.SALDO_AWAL_MUTASI, '1147012.75');
+  assert.equal(Object.keys(file.rows[0].raw).length, 19);
+});
+
+// https://github.com/ImamWahyudiz/Bank-statement-converter/blob/main/src/js/bri-parser.js
+// Varian pemisah untuk uji kompatibilitas: https://github.com/ImamWahyudiz/Bank-statement-converter/blob/main/src/js/csv-utils.js
+test('BRI: judul khas, jam satu digit dan REMARK_CUSTOM untuk keterangan kosong', () => {
+  for (const sep of [';', '\t', '|']) {
+    const text = [
+      'NOREK;TGL_TRAN;TGL_EFEKTIF;JAM_TRAN;SEQ;KODE_TRAN;DESK_TRAN;SALDO_AWAL_MUTASI;MUTASI_DEBET;MUTASI_KREDIT;SALDO_AKHIR_MUTASI;REMARK_CUSTOM',
+      '000000000000546;18-04-26 4:09;18-04-26;040900;31;07;;534.210,25;0,00;4.233,75;538.444,00;PESANAN UJI, A',
+      '000000000000546;19/04/2026;20/04/2026;105920;32;04;ONGKIR UJI;538.444,00;15.215,00;0,00;523.229,00;',
+    ].join('\r\n').replaceAll(';', sep);
+    const file = parseMutationCsv('\uFEFF' + text, { today });
+    checkStatement(file, 'BRI', '000000000000546', 534210.25, 523229, [['2026-04-18', 'CREDIT', 4233.75], ['2026-04-19', 'DEBIT', 15215]]);
+    assert.deepEqual(file.rows.map(row => row.description), ['PESANAN UJI, A', 'ONGKIR UJI']);
+  }
+});
+
+// Tanggal BRI: https://apps.odoo.com/apps/modules/18.0/lm_bank_statement_import_id (susunan kolom ilustratif)
+test('BRI: DD-Mon-YYYY dengan nama bulan Indonesia dan Inggris, tetap periksa kalender', () => {
+  const header = 'Tanggal;Tgl Valuta;Branch;Uraian;Debet;Kredit;Saldo';
+  const file = read([
+    'Bank BRI', 'No. Rekening : 000000000000547', header,
+    '18-Mei-2026;19-Mei-2026;0070;KAIN UJI;0;24.827,50;837.439,00',
+    '27-Agt-2026;28-Agt-2026;0060;MESIN UJI;9.874,75;0;827.564,25',
+    '01-OKT-2026;01-OKT-2026;0050;KANCING UJI;0;17.321,00;844.885,25',
+    '21-des-2026;21-des-2026;0040;LOGISTIK UJI;4.137,00;0;840.748,25',
+  ]);
+  checkStatement(file, 'BRI', '000000000000547', 812611.50, 840748.25, [
+    ['2026-05-18', 'CREDIT', 24827.50], ['2026-08-27', 'DEBIT', 9874.75], ['2026-10-01', 'CREDIT', 17321], ['2026-12-21', 'DEBIT', 4137],
+  ]);
+  const invalid = table(header, ...['29-Feb-2025', '12-XYZ-2026', '17-Aug-2026', '16-Oct-2026', '22-Dec-2026'].map(d => `${d};;;CONTOH;0;4243;5912`));
+  assert.deepEqual(dates(invalid), ['2026-08-17', '2026-10-16', '2026-12-22']);
+  assert.deepEqual(invalid.skipped.map(row => row.line), [2, 3]);
+});
+
+test('BRI: tanda GLSIGN yang bertentangan dan nominal ganda tetap dilaporkan per baris', () => {
+  const file = table('NOREK|TGL_TRAN|DESK_TRAN|MUTASI_DEBET|MUTASI_KREDIT|SALDO_AKHIR_MUTASI|GLSIGN',
+    '000000000000548|2026-03-22|UJI A|33215.50|.00|45210.75|Cr',
+    '000000000000548|2026-03-23|UJI B|.00|41287.50|86498.25|Db',
+    '000000000000548|2026-03-24|UJI C|9822.50|12375.00|89050.75|Db',
+    '000000000000548|2026-03-25|UJI D|5216.00|.00|83834.75|Db');
+  assert.deepEqual(file.rows.map(row => row.description), ['UJI D']);
+  assert.deepEqual(file.skipped, [
+    { line: 2, reason: 'Arah DB/CR tidak jelas' }, { line: 3, reason: 'Arah DB/CR tidak jelas' }, { line: 4, reason: 'Debet dan Kredit sama-sama terisi' },
+  ]);
+});
+
+// https://github.com/akhdaniel/retail10/blob/master/BCA.CSV
+test('KlikBCA Individu: DD/MM, nominal ribuan berkutip dan sel kosong setelah metadata', () => {
+  const file = read([
+    'No. Rekening,=,0000000549,,,', 'Nama,=,UJI FIKTIF,,,', 'Mata Uang,=,IDR,,,', ',,,,,', 'Tanggal,Keterangan,Cabang, Jumlah ,, Saldo ',
+    `'14/09,CONTOH,'0015,"665,132",CR,"1,012,325"`, `'15/09,UJI,'0028,"92,571",DB,"919,754"`,
+    'Saldo Awal,=,"347,193",,,', 'Kredit,=,"665,132",,,', 'Debet,=,"92,571",,,', 'Saldo Akhir,=,"919,754",,,',
+  ]);
+  checkStatement(file, 'BCA', '0000000549', 347193, 919754, [['2026-09-14', 'CREDIT', 665132], ['2026-09-15', 'DEBIT', 92571]]);
+});
+
+// Alias dari https://github.com/ImamWahyudiz/Bank-statement-converter/blob/main/src/js/bri-parser.js
+test('BRI: gunakan TGL_EFEKTIF hanya jika tidak ada kolom TGL_TRAN', () => {
+  const file = table('NOREK|TGL_EFEKTIF|TRREMK|MUTASI_DEBET|MUTASI_KREDIT|SALDO_AKHIR_MUTASI',
+    '000000000000550|2026/7/22|CONTOH A|0.00|92749.50|377440.75',
+    '000000000000550|2026/7/23|CONTOH B|5278.25|0.00|372162.50');
+  checkStatement(file, 'BRI', '000000000000550', 284691.25, 372162.50, [['2026-07-22', 'CREDIT', 92749.50], ['2026-07-23', 'DEBIT', 5278.25]]);
+  assert.equal(file.rows[1].description, 'CONTOH B');
+  const invalid = table('TGL_EFEKTIF|TGL_TRAN|REMARK_CUSTOM|MUTASI_DEBET|MUTASI_KREDIT',
+    '2026/7/22|2026/7/31|UJI A|0.00|92749.50', '2026/7/22|2026/7/32|UJI B|5278.25|0.00');
+  assert.deepEqual(dates(invalid), ['2026-07-31']);
+  assert.deepEqual(invalid.skipped, [{ line: 3, reason: 'Tanggal tidak terbaca: 2026/7/32' }]);
+});
+
+test('nama pemilik dan keterangan transaksi bukan nama bank atau label ringkasan', () => {
+  const file = read([
+    "Account No.,=,'0000000551", 'Name,=,BRI CONTOH', 'Currency,=,IDR', '', 'Date,Description,Branch,Amount,,Balance',
+    "'21/01/2026,ENDING BALANCE LOT 7,'0205,8173.50,CR,115428.50",
+    "'22/01/2026,SALDO AWAL, 345,'0205,6532.25,DB,108896.25",
+  ]);
+  assert.equal(file.bank, 'BCA');
+  assert.deepEqual(file.rows.map(row => row.description), ['ENDING BALANCE LOT 7', 'SALDO AWAL, 345']);
+  assert.deepEqual(file.skipped, []);
+});
+
+test('KlikBCA: baris yang bertanggal bukan kepala atau ringkasan meski keterangannya mirip', () => {
+  const file = bca(null,
+    "'14/09,LOT,Tanggal,Keterangan,Cabang,Jumlah,'0444,6381.50,CR,7253.75",
+    "'15/09,SALDO AKHIR,'0256,3821.25,DB,3432.50");
+  assert.deepEqual(file.rows.map(row => row.description), ['LOT,Tanggal,Keterangan,Cabang,Jumlah', 'SALDO AKHIR']);
+  assert.deepEqual(file.skipped, []);
+});
+
+test('dua penanda arah yang bertentangan tidak boleh memilih salah satunya', () => {
+  const mixed = table('Tanggal,Keterangan,Jumlah,,DB/CR,Saldo', '22/07/2026,UJI,4321.00,CR,DB,12392.00');
+  const split = table('Tanggal,Keterangan,Debit,Kredit,DB/CR,Saldo', '22/07/2026,UJI,4321.00,0,CR,12392.00');
+  for (const file of [mixed, split]) {
+    assert.deepEqual(file.rows, []);
+    assert.deepEqual(file.skipped, [{ line: 2, reason: 'Arah DB/CR tidak jelas' }]);
+  }
+});
+
+// https://github.com/itsmaul/Selena-App/tree/main/ML/data — penanda hari tanpa transaksi.
+test('BRI: abaikan penanda tanpa transaksi hanya bila kedua nominal nol dan saldo tetap', () => {
+  const file = table(briHeader,
+    '"1","000000000000552","2026-08-19 00:00:00","2026-08-19 00:00:00","","","Transaksi tidak ditemukan","65321.75",".00",".00","65321.75","","","","","","","",""',
+    '"2","000000000000552","2026-08-20 00:00:00","2026-08-20 00:00:00","","","Transaksi tidak ditemukan","65321.75",".00",".00","99685.50","","","","","","","",""',
+    '"3","000000000000552","2026-08-21 11:30:55","2026-08-21 11:30:55","113055","1241","Transaksi tidak ditemukan","99685.50",".00","5132.25","104817.75","Cr","72","7","2811","","","",""');
+  assert.deepEqual(file.rows.map(row => row.amount), [5132.25]);
+  assert.deepEqual(file.skipped, [{ line: 3, reason: 'Nominal kosong' }]);
+});
+
+test('KlikBCA: angka di akhir keterangan bukan cabang bila cabang ditandai tanda petik', () => {
+  const file = bca(null, "'16/07/2026,PESANAN, 2026,'0741,8423.50,CR,123217.25");
+  assert.deepEqual(file.rows.map(row => [row.description, row.branch, row.amount]), [['PESANAN, 2026', '0741', 8423.50]]);
+});
+
+test('BRI: pasangan TGL_TRAN dan DESK_TRAN juga khas bila Debet dan Kredit tidak berawalan MUTASI', () => {
+  const file = table('NOREK;TGL_TRAN;DESK_TRAN;Debet;Kredit;Saldo',
+    '000000000000553;25-10-2026;SALDO AKHIR;0;92749.50;377440.75', '000000000000553;26-10-2026;UJI B;5278.25;0;372162.50');
+  checkStatement(file, 'BRI', '000000000000553', 284691.25, 372162.50, [['2026-10-25', 'CREDIT', 92749.50], ['2026-10-26', 'DEBIT', 5278.25]]);
+  assert.equal(table('Tanggal;Uraian;Mutasi Debet;Mutasi Kredit;Saldo', '25-10-2026;UJI C;0;92749.50;377440.75').bank, null);
+});
