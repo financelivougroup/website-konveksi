@@ -5,6 +5,8 @@ import '@/index.css';
 import { BrowserRouter, useNavigate } from 'react-router';
 import App from '@/App';
 import { QrOperatorStation } from '@/components/Production/QrOperatorStation';
+import { AuthProvider } from '@/contexts/AuthContext';
+import QrOperatorPage from '@/pages/QrOperatorPage';
 import { connectQrOperator } from '@/services/qrOperatorApp';
 import { qrLabelPayload } from '@/services/qrLabels';
 
@@ -164,8 +166,14 @@ document.documentElement.classList.add('dark');
 export function Shell() {
   const [session, restart] = React.useReducer(value => value + 1, 0);
   Object.assign(window, { fixtureNavigate: useNavigate(), restart });
-  if (location.search.startsWith('?station-test')) {
-    return <QrOperatorStation key={session} service={connectQrOperator(actorId)} scanOnly={location.search.endsWith('local')} onUnresolvedChange={() => {}} />;
+  if (location.search === '?station-test=local') {
+    return <QrOperatorStation key={session} service={connectQrOperator(actorId)} scanOnly onUnresolvedChange={() => {}} />;
+  }
+  if (location.search === '?station-test') {
+    const profile = { id: actorId, username: 'fixture', displayName: 'TEST Owner', role: 'owner', orangId: null } as const;
+    return <AuthProvider value={{ profile, signOut: async () => {} }}>
+      <QrOperatorPage key={session} onUnresolvedChange={() => {}} />
+    </AuthProvider>;
   }
   return <App />;
 }

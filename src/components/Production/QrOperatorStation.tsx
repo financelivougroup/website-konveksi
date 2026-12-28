@@ -7,7 +7,6 @@ import { openOperatorCamera, operatorRecorder, QR_MAX_RECORD_MS, qrFrameReader, 
 import { cn } from '@/lib/utils';
 import type { QrProductCheck, QrOperatorPic, QrOperatorFinalizeReceipt, QrOperatorDraft, QrOperatorService,
   QrOperatorStation as Station, QrVerifiedPair } from '@/services/qrOperator';
-import type { QrCustomerPublishResult } from '@/services/qrCustomerPublish';
 import { productLabelBottomText, tailorLabelDisplayName } from '@/services/qrLabels';
 
 const stages = { sewing: 'Selesai Jahit', finishing: 'Finishing' } as const;
@@ -62,14 +61,9 @@ const pairDeniedText: Record<Station, string> = {
 const stationErrorText = (error: unknown, fallback: string, st: Station) =>
   error instanceof Error && error.message === 'QR_PAIR_DENIED' ? pairDeniedText[st] : errorText(error, fallback);
 
-export function QrOperatorStation({ service, scanOnly = false, canPublish = false, publishCustomer, onUnresolvedChange }: {
+export function QrOperatorStation({ service, scanOnly = false, onUnresolvedChange }: {
   service: QrOperatorService;
   scanOnly?: boolean;
-  // Owner-only customer publish: the page passes the logged-in profile role
-  // (`profile.role === 'owner'` from AuthContext) and the bound publish call.
-  // Server-side the RPC re-checks the owner role regardless of this gate.
-  canPublish?: boolean;
-  publishCustomer?: (productToken: string) => Promise<QrCustomerPublishResult>;
   onUnresolvedChange: (unresolved: boolean) => void;
 }) {
   const [step, setStep] = useState<Step>('forms');
@@ -86,8 +80,6 @@ export function QrOperatorStation({ service, scanOnly = false, canPublish = fals
   const [attested, setAttested] = useState(false);
   const [receipt, setReceipt] = useState<QrOperatorFinalizeReceipt>();
   const [attempted, setAttempted] = useState(false);
-  const [publishStage, setPublishStage] = useState<'idle' | 'confirm' | 'publishing'>('idle');
-  const [publishResult, setPublishResult] = useState<QrCustomerPublishResult>();
   const inputId = useId();
   const video = useRef<HTMLVideoElement>(null);
   const stream = useRef<MediaStream | undefined>(undefined);
@@ -329,7 +321,6 @@ export function QrOperatorStation({ service, scanOnly = false, canPublish = fals
     previewUrl.current = undefined; draft.current = undefined; submitted.current = false;
     setScanning(false); reportIssue(''); setProduct(undefined); setPair(undefined);
     setPreview(undefined); setAttempted(false); setAttested(false); setReceipt(undefined);
-    setPublishStage('idle'); setPublishResult(undefined);
     onUnresolvedChange(false);
     if (next === 'forms') setPicId(null);
     go(next);
@@ -345,7 +336,6 @@ export function QrOperatorStation({ service, scanOnly = false, canPublish = fals
     previewUrl.current = undefined; draft.current = undefined; submitted.current = false;
     setScanning(false); reportIssue(''); setProduct(undefined); setPair(undefined);
     setPreview(undefined); setAttempted(false); setAttested(false); setReceipt(undefined);
-    setPublishStage('idle'); setPublishResult(undefined);
     onUnresolvedChange(false);
     go('product');
   }
@@ -353,24 +343,6 @@ export function QrOperatorStation({ service, scanOnly = false, canPublish = fals
   function sendDraft() {
     if (locked.current || !draft.current || receipt) return;
     locked.current = true; reportIssue(''); void send(draft.current);
-  }
-
-  // Customer publish for this finalized piece. Only the Finishing completion
-  // holds verified sewing + finishing evidence; the token comes from the
-  // scanned product state — never typed or fabricated. The RPC is idempotent
-  // for an active publication (replays true), so re-tapping after a lost
-  // response is safe and lands on the same "Sudah terbit" state.
-  async function publishCustomerPage() {
-    if (!canPublish || !publishCustomer || !product || publishStage === 'publishing') return;
-    setPublishStage('publishing');
-    setPublishResult(undefined);
-    try {
-      setPublishResult(await publishCustomer(product));
-    } catch {
-      setPublishResult({ status: 'error', message: 'Penerbitan belum terkonfirmasi. Coba lagi.' });
-    } finally {
-      setPublishStage('idle');
-    }
   }
 
   const isScan = step === 'product' || step === 'tailor';
@@ -407,12 +379,6 @@ export function QrOperatorStation({ service, scanOnly = false, canPublish = fals
     : `Penjahit · ${pair.target.tailorCode}`) : null;
   const productChipDone = step !== 'product' && (Boolean(product) || Boolean(pair));
   const tailorChipDone = step === 'ready' || step === 'recording' || step === 'clip' || step === 'saved';
-  // Publish is only meaningful once Finishing is finalized (verified sewing +
-  // finishing evidence), only for the owner, and never in scan-only mode.
-  const canPublishCustomer = canPublish && Boolean(publishCustomer) && !scanOnly
-    && station === 'finishing' && step === 'saved' && Boolean(receipt) && Boolean(product)
-    && publishResult?.status !== 'published';
-  const publishPublished = publishResult?.status === 'published';
   const showChips = isScan || step === 'ready' || step === 'recording';
   const chips = showChips && <div className="grid grid-cols-2 gap-2" aria-label="Status scan">
     <span className={cn('flex min-w-0 items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs', productChipDone ? chipDone : chipPending)}>
@@ -477,14 +443,6 @@ export function QrOperatorStation({ service, scanOnly = false, canPublish = fals
         <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200" role="progressbar" aria-valuenow={100} aria-valuemin={0} aria-valuemax={100} aria-label="Penyimpanan selesai">
           <div className="h-full w-full bg-slate-950" />
         </div>
-        {station === 'finishing' && publishPublished && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-center text-sm font-bold text-emerald-800">Sudah terbit — customer dapat memutar video.</p>}
-        {station === 'finishing' && publishResult && !publishPublished && <p role="alert" className="rounded-lg border border-red-600 bg-white p-2.5 text-sm text-red-800">{publishResult.message}</p>}
-        {canPublishCustomer && <Button variant="ghost" disabled={busy || publishStage !== 'idle'} className={cn(white, primary, 'border-slate-950 font-bold text-slate-950')} onClick={() => { setPublishResult(undefined); setPublishStage('confirm'); }}>Terbitkan halaman produk</Button>}
-        {canPublishCustomer && publishStage === 'confirm' && <div className="space-y-2" role="group" aria-label="Konfirmasi penerbitan">
-          <Button variant="ghost" disabled={busy} className={cn(white, primary)} onClick={() => void publishCustomerPage()}>Terbitkan ke customer</Button>
-          <Button variant="ghost" disabled={busy} className={cn(white, 'w-full')} onClick={() => setPublishStage('idle')}>Batal</Button>
-        </div>}
-        {canPublishCustomer && publishStage === 'publishing' && <p role="status" className="rounded-xl border border-slate-200 p-3 text-sm">Menerbitkan halaman produk…</p>}
         <Button variant="ghost" disabled={busy} className={cn(white, primary, 'border-slate-950 font-bold text-slate-950')} onClick={resetForNextProduct}>Scan produk berikutnya</Button>
         <Button variant="ghost" disabled={busy} className={cn(white, 'w-full')} onClick={() => reset('forms')}>Kembali ke pilih form</Button>
       </>}

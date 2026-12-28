@@ -8,8 +8,30 @@ END $$;
 \if :{?installed}
 \else
 \ir ../supabase/migrations/2026-12-08-qr-publication.sql
+\ir ../supabase/migrations/2026-12-14-qr-customer-publish-fix.sql
+-- Complete the minimal scan baseline before exercising the actual public RPCs.
+ALTER TABLE public.production_orders ADD COLUMN brand text, ADD COLUMN client_production_code text;
+ALTER TABLE public.work_orders ADD COLUMN brand text, ADD COLUMN client_production_code text,
+  ADD COLUMN product text, ADD COLUMN product_note text;
+\ir ../supabase/migrations/2026-12-13-qr-product-scan-resolve.sql
+\ir ../supabase/migrations/2026-12-16-qr-public-native-scan.sql
+\ir ../supabase/migrations/2026-12-16-qr-public-scan-detail.sql
+-- Match the live scan ACL; the evidence bootstrap grants service_role by default.
+REVOKE EXECUTE ON FUNCTION public.qr_public_scan_detail(uuid) FROM service_role;
+-- Mirror the live owner split and permissive default function grants.
+CREATE ROLE supabase_admin NOLOGIN SUPERUSER;
+ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO anon, authenticated, service_role;
+ALTER TABLE public.qr_customer_publications OWNER TO supabase_admin;
+ALTER FUNCTION public.qr_customer_publish(uuid) OWNER TO supabase_admin;
+GRANT EXECUTE ON FUNCTION public.qr_customer_publish(uuid) TO postgres;
 \endif
 BEGIN;
+CREATE TEMP TABLE api_before AS
+  SELECT oid, proowner, proacl, proconfig, prosecdef, provolatile FROM pg_proc
+   WHERE oid IN ('public.qr_customer_publish(uuid)'::regprocedure, 'public.qr_public_scan_detail(uuid)'::regprocedure);
+SET LOCAL ROLE supabase_admin;
+\ir ../supabase/migrations/20261228210000_qr_customer_auto_publish.sql
+RESET ROLE;
 CREATE FUNCTION pg_temp.assert(ok boolean, label text) RETURNS void LANGUAGE plpgsql AS $$ BEGIN
   IF ok IS NOT TRUE THEN RAISE EXCEPTION 'QR_PUBLICATION_FAIL: %',label; END IF;
 END $$;
@@ -24,7 +46,7 @@ RETURNS void LANGUAGE plpgsql AS $$ BEGIN
 END $$;
 CREATE FUNCTION pg_temp.actor(id uuid) RETURNS void LANGUAGE plpgsql AS $$ BEGIN
   PERFORM set_config('request.jwt.claim.sub',coalesce(id::text,''),true);
-  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',id,'role','authenticated')::text,true);
+  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',id,'role',CASE WHEN id IS NULL THEN 'anon' ELSE 'authenticated' END)::text,true);
 END $$;
 
 INSERT INTO auth.users(id) VALUES
@@ -68,9 +90,19 @@ DECLARE
   published jsonb; expected jsonb; exp_s timestamptz; exp_f timestamptz;
   role_name text; stmt text;
 BEGIN
+  PERFORM pg_temp.assert((SELECT count(*) = 2 FROM api_before b JOIN pg_proc p USING (oid)
+    WHERE p.proowner = b.proowner AND p.proacl = b.proacl AND p.proconfig = b.proconfig
+      AND p.prosecdef = b.prosecdef AND p.provolatile = b.provolatile), 'RPC owners, grants and function properties preserved');
+  PERFORM pg_temp.actor(finisher);
   FOREACH role_name IN ARRAY ARRAY['anon','authenticated','service_role'] LOOP
+    -- A held publisher also raises 42501; check grants independently of errors.
+    PERFORM pg_temp.assert(NOT has_function_privilege(role_name,'public.qr_customer_publish_piece(uuid,uuid)','EXECUTE')
+      AND NOT has_function_privilege(role_name,'public.qr_customer_publish_after_finishing()','EXECUTE'),
+      'no API role can invoke internal publishers');
     EXECUTE format('SET LOCAL ROLE %I',role_name);
     FOREACH stmt IN ARRAY ARRAY[
+      'SELECT public.qr_customer_publish_piece(NULL,NULL)',
+      'SELECT public.qr_customer_publish_after_finishing()',
       'SELECT * FROM public.qr_customer_publications',
       'UPDATE public.qr_customer_publications SET revoked_at=clock_timestamp()',
       'SELECT * FROM public.qr_customer_tailor_displays',
@@ -132,7 +164,45 @@ BEGIN
   PERFORM pg_temp.denied(format('SELECT public.qr_customer_publish(%L)',p1),'P0001','QR_PUBLICATION_PROOF_REQUIRED');
   PERFORM pg_temp.actor(tailor);
   PERFORM public.qr_operator_finalize(rs);
+  RESET ROLE;
+  PERFORM pg_temp.assert(NOT EXISTS (SELECT FROM public.qr_customer_publications), 'Sewing alone stays private');
+  PERFORM pg_temp.assert(NOT EXISTS (SELECT FROM public.qr_customer_tailor_displays), 'no consent fixture');
+  PERFORM pg_temp.actor(NULL);
+  SET LOCAL ROLE anon;
+  published := public.qr_public_scan_detail(p1);
+  PERFORM pg_temp.assert(published->>'avatarKey' = 'jingga' AND published->>'tailorId' = '2000000161'
+    AND published#>>'{videos,sewing,state}' = 'available'
+    AND published#>'{videos,sewing,expiresAt}' = 'null'::jsonb
+    AND published#>>'{videos,finishing,state}' = 'unavailable', 'anonymous scan: Contact avatar before publication');
+  PERFORM pg_temp.assert(public.qr_public_scan_detail(p2)->'avatarKey' = 'null'::jsonb,
+    'anonymous scan: no selected identity, null avatar');
+  RESET ROLE;
+  -- The avatar column is NOT NULL on issued identities. A detached identity
+  -- retains its stock token and avatar but no longer matches the recorded tailor.
+  UPDATE public.qr_tailor_identities SET tailor_id = NULL WHERE token = t1;
+  SET LOCAL ROLE authenticated;
   PERFORM pg_temp.actor(owner_id);
+  PERFORM pg_temp.assert(public.qr_tailor_label(2000000161,NULL,false)->'avatarKey' = 'null'::jsonb,
+    'the recorded tailor has no Contact avatar selected');
+  RESET ROLE;
+  PERFORM pg_temp.actor(NULL);
+  SET LOCAL ROLE anon;
+  PERFORM pg_temp.assert(public.qr_public_scan_detail(p1) = jsonb_set(published,'{avatarKey}','null'),
+    'matching token alone cannot disclose an avatar or change any other detail');
+  RESET ROLE;
+  UPDATE public.qr_tailor_identities SET tailor_id = 2000000161 WHERE token = t1;
+  SET LOCAL ROLE authenticated;
+  PERFORM pg_temp.actor(owner_id);
+  PERFORM public.qr_tailor_label(2000000161,'ungu',false);
+  RESET ROLE;
+  PERFORM pg_temp.actor(NULL);
+  SET LOCAL ROLE anon;
+  PERFORM pg_temp.assert(public.qr_public_scan_detail(p1) = jsonb_set(published,'{avatarKey}','"ungu"'),
+    'Contact change visible immediately, other metadata unchanged');
+  RESET ROLE;
+  RAISE NOTICE 'QR_SCAN_PASS anonymous Contact without consent, changed and missing avatar, Sewing alone private';
+  PERFORM pg_temp.actor(owner_id);
+  SET LOCAL ROLE authenticated;
   PERFORM pg_temp.denied(format('SELECT public.qr_customer_publish(%L)',p1),'P0001','QR_PUBLICATION_PROOF_REQUIRED');
   PERFORM pg_temp.actor(finisher);
   rf := (public.qr_operator_reserve_video('finishing',p1,t1,2000000163,'video/webm',3)->>'reservationId')::uuid;
@@ -144,17 +214,40 @@ BEGIN
   PERFORM pg_temp.actor(owner_id);
   PERFORM pg_temp.denied(format('SELECT public.qr_customer_publish(%L)',p1),'P0001','QR_PUBLICATION_PROOF_REQUIRED');
   PERFORM pg_temp.actor(finisher);
-  PERFORM public.qr_operator_finalize(rf);
+  -- Publication must also roll back if the later Finishing projection fails.
   RESET ROLE;
+  ALTER TABLE public.finishing_records ADD CONSTRAINT late_failure CHECK (source <> 'qr');
+  SET LOCAL ROLE authenticated;
+  PERFORM pg_temp.denied(format('SELECT public.qr_operator_finalize(%L)',rf),'23514');
+  RESET ROLE;
+  PERFORM pg_temp.assert(NOT EXISTS (SELECT FROM public.qr_customer_publications)
+    AND NOT EXISTS (SELECT FROM public.qr_piece_stage_events WHERE reservation_id = rf), 'late failure rolled back event and publication');
+  ALTER TABLE public.finishing_records DROP CONSTRAINT late_failure;
+  SET LOCAL ROLE authenticated;
+  published := public.qr_operator_finalize(rf);
+  PERFORM pg_temp.assert(public.qr_operator_finalize(rf) = published,'exact Finishing replay');
+  RESET ROLE;
+  PERFORM pg_temp.assert((SELECT count(*) = 1 AND bool_and(published_by = finisher)
+    FROM public.qr_customer_publications WHERE product_token = p1 AND revoked_at IS NULL)
+    AND (SELECT count(*) = 1 FROM public.qr_piece_stage_events WHERE reservation_id = rf)
+    AND (SELECT count(*) = 1 FROM public.finishing_records WHERE id = 'QR-' || rf),
+    'staff Finishing publishes exactly once as the recorder, without an Owner call');
   SET LOCAL ROLE service_role;
-  PERFORM pg_temp.assert(public.qr_customer_get(p1) IS NULL,'two verified finalized stages do not auto-publish');
+  PERFORM pg_temp.assert(public.qr_customer_get(p1) IS NOT NULL,'auto-published before manual retry');
   RESET ROLE;
   SELECT attested_at + interval '2184 hours' INTO exp_s FROM public.qr_operator_video_reservations WHERE reservation_id=rs;
   SELECT attested_at + interval '2184 hours' INTO exp_f FROM public.qr_operator_video_reservations WHERE reservation_id=rf;
   SET LOCAL ROLE authenticated;
   PERFORM pg_temp.actor(owner_id);
   PERFORM pg_temp.denied(format('SELECT public.qr_customer_publish(%L)',p2),'P0001','QR_PUBLICATION_PROOF_REQUIRED');
-  PERFORM pg_temp.assert(public.qr_customer_publish(p1) AND public.qr_customer_publish(p1),'explicit publish and exact retry');
+  PERFORM pg_temp.assert(public.qr_customer_publish(p1) AND public.qr_customer_publish(p1),'Owner retry of automatic publication');
+  RESET ROLE;
+  PERFORM pg_temp.assert((SELECT published_by = finisher FROM public.qr_customer_publications WHERE product_token = p1),
+    'Owner retry cannot reattribute a staff publication');
+  SET LOCAL ROLE anon;
+  PERFORM pg_temp.assert((public.qr_public_scan_detail(p1)#>>'{videos,sewing,expiresAt}')::timestamptz = exp_s
+    AND (public.qr_public_scan_detail(p1)#>>'{videos,finishing,expiresAt}')::timestamptz = exp_f,
+    'anonymous metadata follows real publication expiries');
   RESET ROLE;
   SET LOCAL ROLE service_role;
   published := public.qr_customer_get(p1);
@@ -175,6 +268,10 @@ BEGIN
   PERFORM pg_temp.assert(public.qr_customer_get(p1) = expected AND public.qr_customer_get(NULL,t1) =
     '{"kind":"tailor","requiresProductQr":true,"tailor":{"alias":"Needle Artist","avatarKey":"hijau"}}','optional consented display without a list');
   RESET ROLE;
+  SET LOCAL ROLE anon;
+  PERFORM pg_temp.assert(public.qr_public_scan_detail(p1)->>'avatarKey' = 'ungu',
+    'consented display does not override Contact on a product scan');
+  RESET ROLE;
   UPDATE public.register_penjahit SET status='Nonaktif' WHERE id=2000000161;
   SET LOCAL ROLE service_role;
   PERFORM pg_temp.assert(public.qr_customer_get(NULL,t1) IS NULL AND public.qr_customer_get(p1,t1) IS NULL
@@ -188,7 +285,7 @@ BEGIN
   SET LOCAL ROLE service_role;
   PERFORM pg_temp.assert(public.qr_customer_get(p1)->'tailor' = 'null','withdrawal persists after staff reactivation');
   RESET ROLE;
-  RAISE NOTICE 'QR_PUBLICATION_PASS staff/ACL, release hold, two verified finalized proofs, exact item/pair, consent and whitelist';
+  RAISE NOTICE 'QR_PUBLICATION_PASS ACL/owners, release hold, staff auto-publish, projection rollback, replay, exact item/pair, consent and whitelist';
 
   -- The real writer assigned expiresAt above; exercise read deadline with synthetic
   -- elapsed time fixtures at exactly statement time, and on either side.
@@ -212,13 +309,25 @@ BEGIN
   SET LOCAL ROLE service_role;
   PERFORM pg_temp.assert(public.qr_customer_get(p1) IS NULL AND public.qr_customer_get(p1,t1) IS NULL,'revoked item hidden through both modes');
   RESET ROLE;
+  SET LOCAL ROLE authenticated;
+  PERFORM pg_temp.actor(finisher);
+  PERFORM public.qr_operator_finalize(rf);
+  RESET ROLE;
+  PERFORM pg_temp.assert((SELECT revoked_at IS NOT NULL AND published_by = finisher
+    FROM public.qr_customer_publications WHERE product_token = p1), 'finalize retry cannot revive a revoked piece');
+  SET LOCAL ROLE anon;
+  PERFORM pg_temp.assert(public.qr_public_scan_detail(p1)#>'{videos,finishing,expiresAt}' = 'null'::jsonb,
+    'revoked deadline hidden on the public scan');
+  RESET ROLE;
   PERFORM pg_temp.assert((SELECT count(*)=2 FROM public.qr_operator_video_reservations WHERE product_token=p1 AND attested_at IS NOT NULL)
     AND (SELECT count(*)=2 FROM public.qr_piece_stage_events WHERE product_token=p1),'revocation leaves both attested reservations and production events intact');
   RAISE NOTICE 'QR_PUBLICATION_PASS >90 day deadline, independent exact expiry, terminal replay-safe revocation, evidence preserved';
 END $$;
 ROLLBACK;
 DO $$ BEGIN
-  IF EXISTS (SELECT FROM public.qr_customer_publications) OR EXISTS (SELECT FROM public.qr_customer_tailor_displays)
+  IF to_regprocedure('public.qr_customer_publish_piece(uuid,uuid)') IS NOT NULL
+     OR to_regprocedure('public.qr_customer_publish_after_finishing()') IS NOT NULL
+     OR EXISTS (SELECT FROM public.qr_customer_publications) OR EXISTS (SELECT FROM public.qr_customer_tailor_displays)
      OR EXISTS (SELECT FROM public.production_orders WHERE id='qr_pub_fixture')
      OR EXISTS (SELECT FROM auth.users WHERE id='f0900000-0000-4000-8000-000000000001')
      OR public.qr_operator_activation_ready() IS NOT FALSE
