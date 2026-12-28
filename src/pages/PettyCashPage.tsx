@@ -168,12 +168,12 @@ function CashDesk({ edit }: { edit: boolean }) {
               ]}
             />
           ) : (
-            <div className="flex min-h-48 gap-2 overflow-auto">
+            <div className="flex min-h-48 gap-2 overflow-auto max-sm:flex-col">
               {[...topupColumns, ...(requests.some((x) => x.status === 'REJECTED') ? ['REJECTED' as const] : [])].map(
                 (status) => {
                   const items = requests.filter((x) => x.status === status);
                   return (
-                    <section key={status} className="min-w-[210px] flex-1 space-y-2 rounded-lg bg-muted/60 p-2">
+                    <section key={status} className="min-w-[210px] flex-1 space-y-2 rounded-lg bg-muted/60 p-2 max-sm:flex-none">
                       <h3 className="flex justify-between font-medium">
                         {topupStages[status].label}
                         <span>{items.length}</span>

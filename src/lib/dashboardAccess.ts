@@ -21,12 +21,14 @@ export function effectiveRules(system: Rules, custom: Rules): Rules {
 export function routeView(path: string, fallback: string) {
   if (/^\/laporan(?:\/|$)/.test(path)) return 'laporan-target-jahit';
   if (/^\/terima\/?$/.test(path)) return 'receive-barang';
+  const desk = /^\/([^/]+)\/?$/.exec(path)?.[1];
+  if (desk && financeDeskOnly(desk)) return desk;
   if (path === '/approval-center') return path.slice(1);
   if (path === '/sampling' || path === '/qr-operator' || path === '/atur-akses') return path.slice(1);
   return fallback;
 }
 
-export function financeDeskOnly(view: string) {
+export function financeDeskOnly(view: string): view is 'kas-kecil' | 'mutasi-bank' | 'rekonsiliasi' {
   return ['kas-kecil', 'mutasi-bank', 'rekonsiliasi'].includes(view);
 }
 

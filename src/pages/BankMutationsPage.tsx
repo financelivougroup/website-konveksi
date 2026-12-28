@@ -95,6 +95,7 @@ function BankDesk({ edit, reconcile }: { edit: boolean; reconcile: boolean }) {
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
             <PillTabs
               size="sm"
+              className="max-sm:grid max-sm:h-auto max-sm:w-full max-sm:grid-cols-2 max-sm:[&>button]:h-9 max-sm:[&>button]:justify-center"
               active={status}
               onChange={setStatus}
               items={[

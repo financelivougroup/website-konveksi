@@ -4,7 +4,7 @@ import { PageActivity } from '@/components/Control/PageActivity';
 import { PageActivityContext } from '@/contexts/PageActivityContext';
 import { activityScope } from '@/lib/pageActivity';
 import { myAccess } from '@/services/dashboardAccess';
-import { allowed, moduleLimit, routeView, type Access } from '@/lib/dashboardAccess';
+import { allowed, financeDeskOnly, moduleLimit, routeView, type Access } from '@/lib/dashboardAccess';
 import { ApprovalPanel } from '@/components/Control/ApprovalPanel';
 import type { ApprovalRow } from '@/services/control';
 import { DashboardAccessPage } from '@/pages/DashboardAccessPage';
@@ -163,10 +163,12 @@ function AuthenticatedApp({ access, qrUnresolved, setQrUnresolved }: {
   const [viewMode, setViewMode] = useState<'app' | 'landing'>('app');
   const [currentViewState, setCurrentViewState] = useState<ModuleId>('production-monitoring');
   // Old team and personal bookmarks open the same guarded report as the sidebar.
-  const diLaporan = routeView(location.pathname, '') === 'laporan-target-jahit';
+  const route = routeView(location.pathname, '');
+  const diLaporan = route === 'laporan-target-jahit';
+  const diKeuangan = financeDeskOnly(route);
   const diSampling = location.pathname === '/sampling';
   const [samplingUnresolved, setSamplingUnresolved] = useState(false);
-  const currentView: ModuleId = qrContact ? 'contact' : diLaporan ? 'laporan-target-jahit' : currentViewState === 'order-entry' ? 'production-monitoring' : currentViewState;
+  const currentView: ModuleId = qrContact ? 'contact' : diKeuangan ? route : diLaporan ? 'laporan-target-jahit' : currentViewState === 'order-entry' ? 'production-monitoring' : currentViewState;
   const activeView = qrUnresolved ? 'qr-operator' : samplingUnresolved ? 'sampling'
     : location.pathname === QR_OPERATOR_PATH && !QrOperator ? currentView
     : routeView(location.pathname, qrActive ? 'qr-prototype' : currentView);
@@ -448,6 +450,7 @@ function AuthenticatedApp({ access, qrUnresolved, setQrUnresolved }: {
       return;
     }
     if (!canOpen(view)) { showToast('Tidak ada akses ke modul ini.', 'error'); return; }
+    if (financeDeskOnly(view)) { navigate(`/${view}${location.search === '?login=1' ? location.search : ''}`); return; }
     if (view === 'approval-center') { navigate(`/${view}`); return; }
     if (view === 'atur-akses') { navigate('/atur-akses'); return; }
     if (view === 'qr-operator') {
@@ -476,7 +479,7 @@ function AuthenticatedApp({ access, qrUnresolved, setQrUnresolved }: {
       if (!qrContact) navigate('/?prototype=qr&qr=contact');
     } else if (qrActive || qrContact) {
       navigate('/?prototype=qr&qr=closed');
-    } else if (accessPage || warehouse || diLaporan || diSampling || location.pathname === QR_OPERATOR_PATH) {
+    } else if (accessPage || warehouse || diLaporan || diKeuangan || diSampling || location.pathname === QR_OPERATOR_PATH) {
       navigate('/');
     }
     if (view === 'invoicing') {
@@ -503,7 +506,7 @@ function AuthenticatedApp({ access, qrUnresolved, setQrUnresolved }: {
     setDateField('');
     setPanelOpen(false);
     if (view === 'production-data') setActiveSubModule('register-jahit');
-  }, [canOpen, accessPage, warehouse, location.pathname, navigate, diLaporan, diSampling, samplingUnresolved, qrEnabled, qrActive, qrContact, qrOperatorRoute, qrUnresolved]);
+  }, [canOpen, accessPage, warehouse, location.pathname, location.search, navigate, diKeuangan, diLaporan, diSampling, samplingUnresolved, qrEnabled, qrActive, qrContact, qrOperatorRoute, qrUnresolved]);
 
   /**
    * Niat lompat dari nomor PO di Register Harga.

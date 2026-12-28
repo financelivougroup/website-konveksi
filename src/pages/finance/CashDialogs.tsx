@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import { AppSelect } from '@/components/AppSelect';
+import { compressPhoto } from '@/components/TailorDesign/photos';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useAuth } from '@/contexts/AuthContext';
@@ -25,6 +26,10 @@ import { day, rp, stamp, useAction, useRead, valueOfResult } from './desk';
 type DialogProps = { close: () => void; done: () => void };
 async function attachment(file?: File) {
   if (!file) return null;
+  // Pertahankan bukti asli yang muat. PDF tidak boleh diubah menjadi gambar.
+  if (file.size > 3 * 1024 * 1024 && file.type.startsWith('image/') && acceptedFiles.includes(file.type)) {
+    return { name: file.name.replace(/\.[^.]*$/, '') + '.jpg', dataUrl: await compressPhoto(file) };
+  }
   validateAttachment(file);
   const dataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();

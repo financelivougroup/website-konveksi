@@ -11,6 +11,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { payBenefit, voidBenefit } from '@/services/staffSettlement';
 import type { StaffSettlement } from '@/services/staffSettlement';
 import { randomUuid } from '@/lib/utils';
+import { friendlyError } from '@/lib/friendlyError';
 import type { AccessLevel } from '@/lib/dashboardAccess';
 
 type Props = { person: StaffSettlement | null; onClose: () => void; onChanged: () => Promise<void>; access?: AccessLevel };
@@ -93,7 +94,7 @@ function SettlementContent({ person, onClose, onChanged, access }: Omit<Props, '
       if (action) { await action(); mutated = true; setReloadNeeded(true); }
       await reload();
     } catch (cause) {
-      setError(`${mutated || reloadNeeded ? 'Transaksi sudah tersimpan. Muat ulang; jangan ulangi transaksi. ' : ''}${cause instanceof Error ? cause.message : 'Permintaan gagal.'}`);
+      setError(`${mutated || reloadNeeded ? 'Transaksi sudah tersimpan. Muat ulang; jangan ulangi transaksi. ' : ''}${friendlyError(cause, 'Permintaan gagal.')}`);
     } finally { guard.current = false; setBusy(false); }
   }
   function pay(event: FormEvent<HTMLFormElement>) {

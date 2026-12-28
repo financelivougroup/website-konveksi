@@ -219,7 +219,7 @@ function Candidates({
             rowKey={(x) => x.kind + x.refId}
             headers={['Transaksi', 'Tanggal', 'Nominal', 'Sisa setelah cocok', 'Aksi']}
             cells={(x) => [
-              <div className="w-44 whitespace-normal break-words">
+              <div className="whitespace-normal break-words sm:w-44">
                 {labels[x.kind]} · {x.title}
                 <p className="text-muted-foreground">{x.subtitle}</p>
               </div>,

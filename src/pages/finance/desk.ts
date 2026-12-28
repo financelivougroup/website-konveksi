@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { friendlyError } from '@/lib/friendlyError';
 
 type Result<T> = { data: T; error: null } | { data: null; error: { message: string } };
 export async function valueOfResult<T>(request: Promise<Result<T>>): Promise<T> {
@@ -7,7 +8,7 @@ export async function valueOfResult<T>(request: Promise<Result<T>>): Promise<T> 
   return result.data;
 }
 function message(error: unknown) {
-  return error instanceof Error ? error.message : 'Tidak dapat menghubungi server.';
+  return friendlyError(error, 'Tidak dapat menghubungi server.');
 }
 export function useRead<T>(load: () => Promise<T>) {
   const [version, setVersion] = useState(0);
