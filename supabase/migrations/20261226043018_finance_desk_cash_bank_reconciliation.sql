@@ -1,3 +1,12 @@
+-- Apply as one migration transaction (the runner owns BEGIN/COMMIT).
+-- Keep the existing owner, ACL and all previously installed modules. If a
+-- concurrent release has extended the registry, fail closed rather than erase it.
+do $access$
+declare
+ installed jsonb:=public.dashboard_access_levels();
+ replaced jsonb;
+ missing text[];
+begin
 CREATE OR REPLACE FUNCTION public.dashboard_access_levels()
  RETURNS jsonb
  LANGUAGE sql
@@ -27,19 +36,27 @@ AS $function$
     ('laporan-target-jahit')
   ) as choices(module)
 $function$;
+ replaced:=public.dashboard_access_levels();
+ select array_agg(k order by k) into missing from jsonb_object_keys(installed) as keys(k)
+ where replaced->k is distinct from installed->k;
+ if missing is not null then
+  raise exception 'dashboard_access_levels: missing or changed modules: %',missing;
+ end if;
+end $access$;
 
-create table public.cash_accounts (
+create table if not exists public.cash_accounts (
  id text primary key, name text not null, flow text not null unique, sort int not null, active boolean not null default true
 );
 insert into public.cash_accounts(id,name,flow,sort) values
- ('deposit-cash','Deposit Cash','DEPOSIT CASH',1), ('saldo-shopee','ShopeePay','SALDO SHOPEE',2), ('saldo-lalamove','Lalamove','SALDO LALAMOVE',3);
-create table public.cash_month_balances (
+ ('deposit-cash','Deposit Cash','DEPOSIT CASH',1), ('saldo-shopee','ShopeePay','SALDO SHOPEE',2), ('saldo-lalamove','Lalamove','SALDO LALAMOVE',3)
+on conflict do nothing;
+create table if not exists public.cash_month_balances (
  id uuid primary key default gen_random_uuid(), account_id text not null references public.cash_accounts,
  period text not null check(period ~ '^[0-9]{4}-(0[1-9]|1[012])$'), ending_balance bigint not null check(ending_balance>=0),
  proof jsonb not null, note text, revision int not null default 1, recorded_by uuid not null, recorded_by_name text not null,
  recorded_at timestamptz not null default clock_timestamp(), unique(account_id,period), unique(id,account_id)
 );
-create table public.cash_topups (
+create table if not exists public.cash_topups (
  id uuid primary key default gen_random_uuid(), request_no text not null unique, action_key uuid not null unique,
  account_id text not null references public.cash_accounts, period text not null check(period ~ '^[0-9]{4}-(0[1-9]|1[012])$'),
  amount bigint not null check(amount>0), note text, status text not null default 'SUBMITTED'
@@ -52,17 +69,17 @@ create table public.cash_topups (
  validated_by uuid, validated_by_name text, validated_at timestamptz,
  rejected_by uuid, rejected_by_name text, rejected_at timestamptz, rejection_reason text
 );
-create table public.cash_topup_comments (
+create table if not exists public.cash_topup_comments (
  id uuid primary key default gen_random_uuid(), topup_id uuid not null references public.cash_topups on delete cascade,
  body text not null check(length(trim(body)) between 1 and 2000), author uuid not null, author_name text not null, created_at timestamptz not null default clock_timestamp()
 );
-create index on public.cash_topup_comments(topup_id,created_at);
-create table public.bank_mutation_imports (
+create index if not exists cash_topup_comments_topup_id_created_at_idx on public.cash_topup_comments(topup_id,created_at);
+create table if not exists public.bank_mutation_imports (
  id uuid primary key default gen_random_uuid(), bank text not null check(bank in ('BCA','BRI')), account_no text not null,
  file_name text not null, total int not null, inserted int not null, duplicate int not null, settled int not null,
  imported_by uuid not null, imported_by_name text not null, imported_at timestamptz not null default clock_timestamp()
 );
-create table public.bank_mutations (
+create table if not exists public.bank_mutations (
  id uuid primary key default gen_random_uuid(), import_id uuid not null references public.bank_mutation_imports,
  fingerprint text not null unique, occurrence int not null check(occurrence>0), bank text not null check(bank in ('BCA','BRI')),
  account_no text not null default '', date date not null, pending boolean not null, description text not null, branch text,
@@ -71,15 +88,15 @@ create table public.bank_mutations (
  imported_by uuid not null, imported_by_name text not null, imported_at timestamptz not null default clock_timestamp(),
  ignored_by uuid, ignored_by_name text, ignored_at timestamptz
 );
-create index on public.bank_mutations(date desc,imported_at desc,id);
-create index on public.bank_mutations(bank,account_no,amount,direction,occurrence,date);
-create table public.bank_mutation_matches (
+create index if not exists bank_mutations_date_imported_at_id_idx on public.bank_mutations(date desc,imported_at desc,id);
+create index if not exists bank_mutations_bank_account_no_amount_direction_occurrence__idx on public.bank_mutations(bank,account_no,amount,direction,occurrence,date);
+create table if not exists public.bank_mutation_matches (
  id uuid primary key default gen_random_uuid(), mutation_id uuid not null references public.bank_mutations on delete restrict,
  expense_id bigint unique references public.expense_entries, topup_id uuid unique references public.cash_topups,
  invoice_payment_id uuid unique references public.invoice_payments, check(num_nonnulls(expense_id,topup_id,invoice_payment_id)=1),
  matched_by uuid not null, matched_by_name text not null, matched_at timestamptz not null default clock_timestamp()
 );
-create index on public.bank_mutation_matches(mutation_id);
+create index if not exists bank_mutation_matches_mutation_id_idx on public.bank_mutation_matches(mutation_id);
 alter table public.cash_accounts enable row level security;
 alter table public.cash_month_balances enable row level security;
 alter table public.cash_topups enable row level security;
@@ -88,13 +105,13 @@ alter table public.bank_mutation_imports enable row level security;
 alter table public.bank_mutations enable row level security;
 alter table public.bank_mutation_matches enable row level security;
 revoke all on public.cash_accounts, public.cash_month_balances, public.cash_topups, public.cash_topup_comments, public.bank_mutation_imports, public.bank_mutations, public.bank_mutation_matches from public, anon, authenticated, service_role;
-create trigger control_log after insert or update or delete on public.cash_month_balances for each row execute function public.control_capture('account_id,period,ending_balance,revision','id');
-create trigger control_log after insert or update or delete on public.cash_topups for each row execute function public.control_capture('request_no,account_id,period,amount,status,revision,rejection_reason','id');
-create trigger control_log after insert or update or delete on public.bank_mutation_imports for each row execute function public.control_capture('bank,total,inserted,duplicate,settled','id');
-create trigger control_log after insert or update or delete on public.bank_mutation_matches for each row execute function public.control_capture('mutation_id,expense_id,topup_id,invoice_payment_id','id');
+create or replace trigger control_log after insert or update or delete on public.cash_month_balances for each row execute function public.control_capture('account_id,period,ending_balance,revision','id');
+create or replace trigger control_log after insert or update or delete on public.cash_topups for each row execute function public.control_capture('request_no,account_id,period,amount,status,revision,rejection_reason','id');
+create or replace trigger control_log after insert or update or delete on public.bank_mutation_imports for each row execute function public.control_capture('bank,total,inserted,duplicate,settled','id');
+create or replace trigger control_log after insert or update or delete on public.bank_mutation_matches for each row execute function public.control_capture('mutation_id,expense_id,topup_id,invoice_payment_id','id');
 
 -- Private projections: the same source amounts and titles feed candidates and existing matches.
-create view public.finance_desk_sources as
+create or replace view public.finance_desk_sources as
  select 'EXPENSE'::text kind,e.id::text ref,'DEBIT'::text direction,e.entry_date dt,
   coalesce(nullif(e.nama_barang,''),e.item_name,'Expense') title,concat_ws(' · ',coalesce(nullif(e.vendor_name,''),staff.pic_penjahit),e.flow_transaction) subtitle,e.total_payment amount
  from public.expense_entries e left join public.register_penjahit staff on staff.id=e.staff_id where not exists(select from public.cash_accounts c where c.flow=e.flow_transaction) and e.entry_date is not null
@@ -104,12 +121,12 @@ create view public.finance_desk_sources as
  union all
  select 'INVOICE_PAYMENT',p.id::text,'CREDIT',p.payment_date,coalesce(i.invoice_code,'Invoice'),i.client_name,p.amount
  from public.invoice_payments p join public.invoices i on i.id=p.invoice_id;
-create view public.finance_desk_links as
+create or replace view public.finance_desk_links as
  select m.*,case when expense_id is not null then 'EXPENSE' when topup_id is not null then 'TOPUP' else 'INVOICE_PAYMENT' end kind,
   coalesce(expense_id::text,topup_id::text,invoice_payment_id::text) ref from public.bank_mutation_matches m;
 revoke all on public.finance_desk_sources, public.finance_desk_links from public, anon, authenticated, service_role;
 
-create function public.finance_desk_require(p_module text, p_write boolean) returns uuid
+create or replace function public.finance_desk_require(p_module text, p_write boolean) returns uuid
 language plpgsql security definer set search_path = public as $$
 declare a uuid:=auth.uid();
 begin
@@ -122,13 +139,13 @@ end
 $$;
 revoke all on function public.finance_desk_require(text,boolean) from public, anon, authenticated, service_role;
 
-create function public.finance_desk_name(a uuid) returns text
+create or replace function public.finance_desk_name(a uuid) returns text
 language sql security definer set search_path = public as $$
 select coalesce(nullif(display_name,''),username,id::text) from public.profiles where id=a
 $$;
 revoke all on function public.finance_desk_name(uuid) from public, anon, authenticated, service_role;
 
-create function public.finance_desk_keys(j jsonb, spec jsonb) returns void
+create or replace function public.finance_desk_keys(j jsonb, spec jsonb) returns void
 language plpgsql security definer set search_path = public as $$
 declare k text; typ text;
 begin
@@ -144,7 +161,7 @@ end
 $$;
 revoke all on function public.finance_desk_keys(jsonb,jsonb) from public, anon, authenticated, service_role;
 
-create function public.finance_desk_date(s text, field text) returns date
+create or replace function public.finance_desk_date(s text, field text) returns date
 language plpgsql security definer set search_path = public as $$
 begin
  if s !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then raise exception 'INVALID_INPUT: %',field; end if;
@@ -154,13 +171,13 @@ end
 $$;
 revoke all on function public.finance_desk_date(text,text) from public, anon, authenticated, service_role;
 
-create function public.finance_desk_uuid(s text, field text) returns uuid
+create or replace function public.finance_desk_uuid(s text, field text) returns uuid
 language plpgsql security definer set search_path = public as $$
 begin return s::uuid; exception when data_exception then raise exception 'INVALID_INPUT: %',field; end
 $$;
 revoke all on function public.finance_desk_uuid(text,text) from public, anon, authenticated, service_role;
 
-create function public.finance_desk_period(p text) returns void
+create or replace function public.finance_desk_period(p text) returns void
 language plpgsql security definer set search_path = public as $$
 begin
  if not pg_try_advisory_xact_lock_shared(626019,6) then raise exception 'Periode sedang diproses. Coba lagi.'; end if;
@@ -171,14 +188,14 @@ end
 $$;
 revoke all on function public.finance_desk_period(text) from public, anon, authenticated, service_role;
 
-create function public.finance_desk_balance(b public.cash_month_balances) returns jsonb
+create or replace function public.finance_desk_balance(b public.cash_month_balances) returns jsonb
 language sql security definer set search_path = public as $$
 select jsonb_build_object('id',b.id,'accountId',b.account_id,'period',b.period,'endingBalance',b.ending_balance,
  'note',b.note,'hasProof',b.proof is not null,'revision',b.revision,'recordedBy',b.recorded_by_name,'recordedAt',b.recorded_at)
 $$;
 revoke all on function public.finance_desk_balance(public.cash_month_balances) from public, anon, authenticated, service_role;
 
-create function public.finance_desk_topup(t public.cash_topups) returns jsonb
+create or replace function public.finance_desk_topup(t public.cash_topups) returns jsonb
 language sql security definer set search_path = public as $$
 select jsonb_build_object('id',t.id,'requestNo',t.request_no,'accountId',t.account_id,'period',t.period,'amount',t.amount,
  'note',t.note,'status',t.status,'revision',t.revision,'balanceId',t.balance_id,
@@ -190,7 +207,7 @@ select jsonb_build_object('id',t.id,'requestNo',t.request_no,'accountId',t.accou
 $$;
 revoke all on function public.finance_desk_topup(public.cash_topups) from public, anon, authenticated, service_role;
 
-create function public.cash_overview() returns jsonb
+create or replace function public.cash_overview() returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare a uuid:=public.finance_desk_require('kas-kecil',false);
 begin
@@ -204,9 +221,8 @@ begin
 end
 $$;
 revoke all on function public.cash_overview() from public, anon, authenticated, service_role;
-grant execute on function public.cash_overview() to authenticated;
 
-create function public.cash_movements(p_account text, p_period text) returns jsonb
+create or replace function public.cash_movements(p_account text, p_period text) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare a uuid:=public.finance_desk_require('kas-kecil',false);
 d date:=public.finance_desk_date(p_period||'-01','period');
@@ -217,9 +233,8 @@ begin
 end
 $$;
 revoke all on function public.cash_movements(text,text) from public, anon, authenticated, service_role;
-grant execute on function public.cash_movements(text,text) to authenticated;
 
-create function public.cash_month_close(p_input jsonb) returns jsonb
+create or replace function public.cash_month_close(p_input jsonb) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare a uuid:=public.finance_desk_require('kas-kecil',true);
 c text:=p_input->>'accountId'; p text:=p_input->>'period'; b public.cash_month_balances;
@@ -245,9 +260,8 @@ begin
 end
 $$;
 revoke all on function public.cash_month_close(jsonb) from public, anon, authenticated, service_role;
-grant execute on function public.cash_month_close(jsonb) to authenticated;
 
-create function public.cash_topup_submit(p_input jsonb) returns jsonb
+create or replace function public.cash_topup_submit(p_input jsonb) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare a uuid:=public.finance_desk_require('kas-kecil',true);
 c text:=p_input->>'accountId'; p text:=p_input->>'period'; k uuid; b uuid; t public.cash_topups; n numeric; prefix text; seq int;
@@ -273,9 +287,8 @@ begin
 end
 $$;
 revoke all on function public.cash_topup_submit(jsonb) from public, anon, authenticated, service_role;
-grant execute on function public.cash_topup_submit(jsonb) to authenticated;
 
-create function public.cash_topup_step(p_input jsonb) returns jsonb
+create or replace function public.cash_topup_step(p_input jsonb) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare a uuid:=public.finance_desk_require('kas-kecil',true);
 t public.cash_topups; who text:=public.finance_desk_name(a); r text; reject boolean; f jsonb:=nullif(p_input->'proof','null'); why text:=regexp_replace(p_input->>'reason','^[[:space:]]+|[[:space:]]+$','','g');
@@ -312,9 +325,8 @@ begin
 end
 $$;
 revoke all on function public.cash_topup_step(jsonb) from public, anon, authenticated, service_role;
-grant execute on function public.cash_topup_step(jsonb) to authenticated;
 
-create function public.cash_file(p_kind text, p_id uuid) returns text
+create or replace function public.cash_file(p_kind text, p_id uuid) returns text
 language plpgsql security definer set search_path = public as $$
 declare a uuid:=public.finance_desk_require('kas-kecil',false);
 begin
@@ -327,18 +339,16 @@ begin
 end
 $$;
 revoke all on function public.cash_file(text,uuid) from public, anon, authenticated, service_role;
-grant execute on function public.cash_file(text,uuid) to authenticated;
 
-create function public.cash_topup_comments(p_topup uuid) returns jsonb
+create or replace function public.cash_topup_comments(p_topup uuid) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare a uuid:=public.finance_desk_require('kas-kecil',false);
 begin return to_jsonb(array(select jsonb_build_object('id',id,'body',body,'author',author_name,'createdAt',created_at) from public.cash_topup_comments where topup_id=p_topup order by created_at,id));
 end
 $$;
 revoke all on function public.cash_topup_comments(uuid) from public, anon, authenticated, service_role;
-grant execute on function public.cash_topup_comments(uuid) to authenticated;
 
-create function public.cash_topup_comment_add(p_topup uuid, p_body text) returns jsonb
+create or replace function public.cash_topup_comment_add(p_topup uuid, p_body text) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare a uuid:=public.finance_desk_require('kas-kecil',true);
 j jsonb;
@@ -350,14 +360,16 @@ begin
 end
 $$;
 revoke all on function public.cash_topup_comment_add(uuid,text) from public, anon, authenticated, service_role;
-grant execute on function public.cash_topup_comment_add(uuid,text) to authenticated;
 
-create function public.bank_mutation_import(p_input jsonb) returns jsonb
-language plpgsql security definer set search_path = public as $$
+-- jsonb_to_recordset estimates 100 rows even for a 5,000-line file. Avoid
+-- quadratic nested scans of repeated amounts during PEND settlement, and
+-- avoid JIT startup on PG16. Both settings apply only to this bounded import.
+create or replace function public.bank_mutation_import(p_input jsonb) returns jsonb
+language plpgsql security definer set search_path = public set enable_nestloop = off set jit = off as $$
 declare a uuid:=public.finance_desk_require('mutasi-bank',true);
 bk text:=p_input->>'bank'; acct text:=trim(p_input->>'accountNo'); file text:=trim(p_input->>'fileName');
  who text:=public.finance_desk_name(a); batch uuid; total_rows int; added int:=0; booked int:=0;
- rec record; j jsonb; pend boolean; d date; amt numeric; bal numeric; fp text; target uuid;
+ j jsonb; pend boolean; amt numeric; bal numeric; chunk jsonb; n_added int; n_booked int;
 begin
  perform public.finance_desk_keys(p_input,'{"bank":"string","accountNo":"string","fileName":"string","rows":"array"}');
  if bk not in ('BCA','BRI') then raise exception 'INVALID_INPUT: bank'; end if;
@@ -368,58 +380,101 @@ begin
  perform pg_advisory_xact_lock(hashtextextended(bk||acct,0));
  insert into public.bank_mutation_imports(bank,account_no,file_name,total,inserted,duplicate,settled,imported_by,imported_by_name)
  values(bk,acct,file,total_rows,0,0,0,a,who) returning id into batch;
- -- Count identical lines within this file, independently of file name and the bank's running balance.
- for rec in select value, row_number() over(partition by value->'date',value->'description',value->'amount',value->'direction' order by ord) as nth
-  from jsonb_array_elements(p_input->'rows') with ordinality as lines(value,ord) order by ord loop
-  j:=rec.value;
+ -- Validate before casting or writing any rows; keep row-level error codes.
+ for j in select value from jsonb_array_elements(p_input->'rows') loop
   perform public.finance_desk_keys(j,'{"date":"string?","pending":"boolean","description":"string","branch":"string?","amount":"number","direction":"string","balance":"number?","raw":"object"}');
   if exists(select from jsonb_each(j->'raw') where jsonb_typeof(value)<>'string') then raise exception 'INVALID_INPUT: raw'; end if;
   pend:=(j->>'pending')::boolean;
   if pend is distinct from ((j->>'date') is null) then raise exception 'INVALID_INPUT: date'; end if;
-  d:=case when pend then (now() at time zone 'Asia/Jakarta')::date else public.finance_desk_date(j->>'date','date') end;
+  if not pend then perform public.finance_desk_date(j->>'date','date'); end if;
   amt:=(j->>'amount')::numeric; bal:=(j->>'balance')::numeric;
   if amt<=0 or round(amt,2)<>amt or amt>=1e14 then raise exception 'INVALID_INPUT: amount'; end if;
   if abs(bal)>=1e14 or round(bal,2)<>bal then raise exception 'INVALID_INPUT: balance'; end if;
   if j->>'direction' not in ('DEBIT','CREDIT') then raise exception 'INVALID_INPUT: direction'; end if;
   if trim(j->>'description')='' then raise exception 'INVALID_INPUT: description'; end if;
-  fp:=encode(sha256(convert_to(jsonb_build_array(bk,acct,d,pend,j->>'description',amt::numeric(16,2),j->>'direction',rec.nth)::text,'UTF8')),'hex');
-  if exists(select from public.bank_mutations where fingerprint=fp) then continue; end if;
-  select m.id into target from public.bank_mutations m where m.bank=bk and m.account_no=acct and m.direction=j->>'direction'
-    and m.amount=amt and m.description=j->>'description' and m.occurrence=rec.nth and m.date between d-7 and d+7 and (pend or m.pending)
-    order by abs(m.date-d),m.imported_at,m.id limit 1 for update;
-  if found then
-   if not pend then
-    -- Preserve original PEND evidence, importer, identity and matches.
-    update public.bank_mutations set pending=false,date=d,fingerprint=fp,branch=j->>'branch',balance=bal,settled_raw=j->'raw' where id=target;
-    booked:=booked+1;
-   end if;
-  else
+ end loop;
+
+ -- Dated lines outside any possible PEND window can all be written at once.
+ -- Inside a window, only lines sharing the same nth transfer can compete
+ -- for one PEND. Preserve file order for those lines: the next round sees
+ -- all inserts/settlements from the previous round.
+ for chunk in
+  with numbered as (
+   select value as line, ord, row_number() over (
+    partition by value->>'date',value->>'description',value->'amount',value->>'direction' order by ord) as nth
+   from jsonb_array_elements(p_input->'rows') with ordinality as lines(value,ord)
+  ), pending_windows as (
+   select range_agg(daterange(d-7,d+7,'[]')) as dates from (
+    select date as d from public.bank_mutations where bank=bk and account_no=acct and pending
+    union all
+    select (now() at time zone 'Asia/Jakarta')::date where exists(select from numbered where line->>'date' is null)
+   ) pend_dates
+  ), rounds as (
+   select *, case when line->>'date' is null or (line->>'date')::date <@ (select dates from pending_windows)
+    then row_number() over (
+    partition by line->>'description',line->'amount',line->>'direction',nth order by ord) else 1 end as pass
+   from numbered
+  )
+  select jsonb_agg(jsonb_build_object('line',line,'nth',nth,'ord',ord) order by ord) from rounds group by pass order by pass
+ loop
+  with incoming as (
+   select line,nth,ord,coalesce((line->>'date')::date,(now() at time zone 'Asia/Jakarta')::date) as d,
+    (line->>'pending')::boolean as pend_flag,(line->>'amount')::numeric(16,2) as amount,
+    line->>'description' as description,line->>'direction' as direction
+   from jsonb_to_recordset(chunk) as x(line jsonb,nth int,ord int)
+  ), keyed as materialized (
+   select *,encode(sha256(convert_to(jsonb_build_array(bk,acct,d,pend_flag,description,amount,direction,nth)::text,'UTF8')),'hex') as fp
+   from incoming
+  ), targets as materialized (
+   select distinct on (k.fp) k.*,m.id as target_id
+   from keyed k left join public.bank_mutations m on m.bank=bk and m.account_no=acct
+    and m.direction=k.direction and m.amount=k.amount and m.description=k.description and m.occurrence=k.nth
+    and m.date between k.d-7 and k.d+7 and (k.pend_flag or m.pending)
+   where not exists(select from public.bank_mutations exact where exact.fingerprint=k.fp)
+   order by k.fp,abs(m.date-k.d),m.imported_at,m.id
+  ), settled as (
+   -- Preserve original PEND evidence, importer, identity, ignore state and matches.
+   update public.bank_mutations m set pending=false,date=t.d,fingerprint=t.fp,branch=t.line->>'branch',
+    balance=(t.line->>'balance')::numeric,settled_raw=t.line->'raw'
+   from targets t where m.id=t.target_id and not t.pend_flag returning 1
+  ), inserted as (
    insert into public.bank_mutations(import_id,fingerprint,occurrence,bank,account_no,date,pending,description,branch,amount,direction,balance,raw,source_file,imported_by,imported_by_name)
-    values(batch,fp,rec.nth,bk,acct,d,pend,j->>'description',j->>'branch',amt,j->>'direction',bal,j->'raw',file,a,who);
-   added:=added+1;
-  end if;
+   select batch,fp,nth,bk,acct,d,pend_flag,description,line->>'branch',amount,direction,(line->>'balance')::numeric,line->'raw',file,a,who
+   from targets where target_id is null order by ord returning 1
+  )
+  select (select count(*) from inserted),(select count(*) from settled) into n_added,n_booked;
+  added:=added+n_added; booked:=booked+n_booked;
  end loop;
  update public.bank_mutation_imports set inserted=added,duplicate=total_rows-added-booked,settled=booked where id=batch;
  return jsonb_build_object('total',total_rows,'inserted',added,'duplicate',total_rows-added-booked,'settled',booked);
 end
 $$;
 revoke all on function public.bank_mutation_import(jsonb) from public, anon, authenticated, service_role;
-grant execute on function public.bank_mutation_import(jsonb) to authenticated;
 
-create function public.finance_desk_mutation(m public.bank_mutations) returns jsonb
-language sql security definer set search_path = public as $$
-select jsonb_build_object('id',m.id,'bank',m.bank,'accountNo',m.account_no,'date',m.date,'pending',m.pending,
+-- Aggregate once per mutation, not one scan of the entire ledger for every bank row.
+-- Detail and list RPCs share this exact projection (including the ordering of matches).
+create or replace view public.finance_desk_mutation_items as
+select m.id,m.date,m.imported_at,jsonb_build_object('id',m.id,'bank',m.bank,'accountNo',m.account_no,'date',m.date,'pending',m.pending,
  'description',m.description,'branch',m.branch,'amount',m.amount,'direction',m.direction,'balance',m.balance,
  'sourceFile',m.source_file,'importedBy',m.imported_by_name,'importedAt',m.imported_at,
- 'status',case when count(*)>0 then 'RECONCILED' when m.ignored_at is not null then 'IGNORED' else 'UNMATCHED' end,
+ 'status',case when links.items is not null then 'RECONCILED' when m.ignored_at is not null then 'IGNORED' else 'UNMATCHED' end,
  'ignoredBy',m.ignored_by_name,'ignoredAt',m.ignored_at,
- 'matches',coalesce(jsonb_agg(jsonb_build_object('id',l.id,'kind',s.kind,'refId',s.ref,'date',s.dt,'title',s.title,'subtitle',s.subtitle,
-  'amount',s.amount,'matchedBy',l.matched_by_name,'matchedAt',l.matched_at) order by l.matched_at,l.id),'[]'))
- from public.finance_desk_links l join public.finance_desk_sources s using(kind,ref) where l.mutation_id=m.id
+ 'matches',coalesce(links.items,'[]'::jsonb)) as item
+from public.bank_mutations m left join (
+ select l.mutation_id,jsonb_agg(jsonb_build_object('id',l.id,'kind',s.kind,'refId',s.ref,'date',s.dt,'title',s.title,'subtitle',s.subtitle,
+  'amount',s.amount,'matchedBy',l.matched_by_name,'matchedAt',l.matched_at) order by l.matched_at,l.id) as items
+ from public.finance_desk_links l join public.finance_desk_sources s using(kind,ref)
+ group by l.mutation_id
+) links on links.mutation_id=m.id;
+revoke all on public.finance_desk_mutation_items from public, anon, authenticated, service_role;
+
+create or replace function public.finance_desk_mutation(m public.bank_mutations) returns jsonb
+language sql security definer set search_path = public as $$
+select item from public.finance_desk_mutation_items where id=m.id
 $$;
 revoke all on function public.finance_desk_mutation(public.bank_mutations) from public, anon, authenticated, service_role;
 
-create function public.bank_mutation_list(p_input jsonb) returns jsonb
+create or replace function public.bank_mutation_list(p_input jsonb) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare
 lo date; hi date; result jsonb;
@@ -429,16 +484,20 @@ begin
  perform public.finance_desk_keys(p_input,'{"from":"string?","to":"string?"}');
  lo:=public.finance_desk_date(p_input->>'from','from'); hi:=public.finance_desk_date(p_input->>'to','to');
  if lo>hi then raise exception 'INVALID_INPUT: to'; end if;
- with page as materialized (select m as row_data,row_number() over(order by date desc,imported_at desc,id) rn from public.bank_mutations m
-  where (lo is null or date>=lo) and (hi is null or date<=hi) order by date desc,imported_at desc,id limit 5001)
- select jsonb_build_object('items',coalesce(jsonb_agg(public.finance_desk_mutation(row_data) order by rn) filter(where rn<=5000),'[]'),'truncated',count(*)>5000) into result from page;
+ with page as (
+  select item,row_number() over(order by date desc,imported_at desc,id) rn
+  from public.finance_desk_mutation_items
+  where (lo is null or date>=lo) and (hi is null or date<=hi)
+  order by date desc,imported_at desc,id limit 5001
+ )
+ select jsonb_build_object('items',coalesce(jsonb_agg(item order by rn) filter(where rn<=5000),'[]'),
+   'truncated',count(*)>5000) into result from page;
  return result;
 end
 $$;
 revoke all on function public.bank_mutation_list(jsonb) from public, anon, authenticated, service_role;
-grant execute on function public.bank_mutation_list(jsonb) to authenticated;
 
-create function public.bank_reconcile_candidates() returns jsonb
+create or replace function public.bank_reconcile_candidates() returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare a uuid:=public.finance_desk_require('rekonsiliasi',false);
 begin
@@ -451,9 +510,8 @@ begin
 end
 $$;
 revoke all on function public.bank_reconcile_candidates() from public, anon, authenticated, service_role;
-grant execute on function public.bank_reconcile_candidates() to authenticated;
 
-create function public.bank_mutation_match(p_mutation uuid, p_kind text, p_ref text) returns jsonb
+create or replace function public.bank_mutation_match(p_mutation uuid, p_kind text, p_ref text) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare a uuid:=public.finance_desk_require('rekonsiliasi',true);
 m public.bank_mutations; e bigint; t uuid; i uuid; dir text;
@@ -477,9 +535,8 @@ begin
 end
 $$;
 revoke all on function public.bank_mutation_match(uuid,text,text) from public, anon, authenticated, service_role;
-grant execute on function public.bank_mutation_match(uuid,text,text) to authenticated;
 
-create function public.bank_mutation_unmatch(p_match uuid) returns jsonb
+create or replace function public.bank_mutation_unmatch(p_match uuid) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare a uuid:=public.finance_desk_require('rekonsiliasi',true);
 m public.bank_mutations;
@@ -491,9 +548,8 @@ begin
 end
 $$;
 revoke all on function public.bank_mutation_unmatch(uuid) from public, anon, authenticated, service_role;
-grant execute on function public.bank_mutation_unmatch(uuid) to authenticated;
 
-create function public.bank_mutation_ignore(p_ids uuid[], p_ignored boolean) returns int
+create or replace function public.bank_mutation_ignore(p_ids uuid[], p_ignored boolean) returns int
 language plpgsql security definer set search_path = public as $$
 declare a uuid:=public.finance_desk_require('rekonsiliasi',true);
 n int;
@@ -510,16 +566,16 @@ begin
 end
 $$;
 revoke all on function public.bank_mutation_ignore(uuid[],boolean) from public, anon, authenticated, service_role;
-grant execute on function public.bank_mutation_ignore(uuid[],boolean) to authenticated;
 
-create function public.finance_desk_lock() returns trigger
+create or replace function public.finance_desk_lock() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
  if tg_table_name='expense_entries' then
   if exists(select from public.bank_mutation_matches where expense_id=old.id) and
    (tg_op='DELETE' or new.total_payment is distinct from old.total_payment or new.entry_date is null or exists(select from public.cash_accounts where flow=new.flow_transaction)) then raise exception 'RECONCILED_LOCKED'; end if;
  elsif tg_table_name='invoice_payments' then
-  if exists(select from public.bank_mutation_matches where invoice_payment_id=old.id) and (tg_op='DELETE' or new.amount is distinct from old.amount) then raise exception 'RECONCILED_LOCKED'; end if;
+  if exists(select from public.bank_mutation_matches where invoice_payment_id=old.id) and (tg_op='DELETE' or new.id is distinct from old.id or new.invoice_id is distinct from old.invoice_id
+   or new.amount is distinct from old.amount) then raise exception 'RECONCILED_LOCKED'; end if;
  elsif exists(select from public.bank_mutation_matches where topup_id=old.id) and
   (tg_op='DELETE' or new.amount is distinct from old.amount or new.status not in ('PAID','RECEIVED','VALIDATED')) then raise exception 'RECONCILED_LOCKED';
  end if;
@@ -529,8 +585,112 @@ end
 $$;
 revoke all on function public.finance_desk_lock() from public, anon, authenticated, service_role;
 
-create trigger a_reconciled_delete before delete on public.expense_entries for each row execute function public.finance_desk_lock();
-create trigger f_reconciled_amount before update on public.expense_entries for each row execute function public.finance_desk_lock();
-create trigger a_reconciled_guard before update or delete on public.invoice_payments for each row execute function public.finance_desk_lock();
-create trigger a_reconciled_guard before update or delete on public.cash_topups for each row execute function public.finance_desk_lock();
+create or replace trigger a_reconciled_delete before delete on public.expense_entries for each row execute function public.finance_desk_lock();
+create or replace trigger f_reconciled_amount before update on public.expense_entries for each row execute function public.finance_desk_lock();
+create or replace trigger a_reconciled_guard before update or delete on public.invoice_payments for each row execute function public.finance_desk_lock();
+create or replace trigger a_reconciled_guard before update or delete on public.cash_topups for each row execute function public.finance_desk_lock();
+
+-- These existing SECURITY DEFINER paths can reject *before* a row trigger runs
+-- (POSTED, Benefit with proof, paid invoice, delete graph blocker). Keep all
+-- upstream authorization, row/graph locks, preview checks and unmatched paths.
+-- Patch the installed bodies in place; never copy an older implementation over
+-- a newer one. A changed or ambiguous insertion point requires manual review.
+do $guards$
+declare
+ path record;
+ definition text;
+begin
+ for path in select * from (values
+  ('public.expense_approval_step_v2(integer,uuid,text,text,jsonb,date)'::regprocedure,
+   'if p_revision is distinct from jsonb_array_length(a.history)',
+   $guard$if a.expense_id is not null and exists (
+  select from public.bank_mutation_matches where expense_id=a.expense_id
+ ) then raise exception 'RECONCILED_LOCKED'; end if;$guard$),
+  ('public.staff_benefit_void(uuid,text)'::regprocedure,
+   'IF EXISTS(SELECT FROM public.expense_entries WHERE id=v.expense_id AND (proof_path IS NOT NULL OR proof_payment_path IS NOT NULL))',
+   $guard$IF EXISTS (SELECT FROM public.bank_mutation_matches WHERE expense_id=v.expense_id)
+ THEN RAISE EXCEPTION 'RECONCILED_LOCKED'; END IF;$guard$),
+  ('public.permanent_delete_execute(text,text[],text)'::regprocedure,
+   $anchor$IF jsonb_array_length(v_graph->'blocked')>0$anchor$,
+   $guard$IF EXISTS (
+  SELECT FROM jsonb_array_elements(v_graph->'rows'->'expense_entries') e
+  JOIN public.bank_mutation_matches m ON m.expense_id=(e->>'id')::bigint
+ ) OR EXISTS (
+  SELECT FROM jsonb_array_elements(v_graph->'rows'->'invoice_payments') p
+  JOIN public.bank_mutation_matches m ON m.invoice_payment_id=(p->>'id')::uuid
+ ) THEN RAISE EXCEPTION 'RECONCILED_LOCKED'; END IF;$guard$)
+ ) as paths(signature,anchor,guard) loop
+  definition:=pg_get_functiondef(path.signature);
+  if strpos(definition,path.guard)>0 then continue; end if;
+  if strpos(definition,'RECONCILED_LOCKED')>0 or array_length(string_to_array(definition,path.anchor),1)<>2 then
+   raise exception 'Unexpected reconciliation guard location in %',path.signature;
+  end if;
+  execute replace(definition,path.anchor,path.guard||E'\n '||path.anchor);
+ end loop;
+end $guards$;
+
+-- The migrator may be supabase_admin, whereas the ledger is owned by postgres.
+-- Never transfer pre-existing RPCs or unrelated objects sharing a name prefix.
+do $owners$
+declare
+ ledger_owner name:=(select pg_get_userbyid(relowner) from pg_class where oid='public.expense_entries'::regclass);
+ obj text;
+begin
+ foreach obj in array array[
+  'table public.cash_accounts',
+  'table public.cash_month_balances',
+  'table public.cash_topups',
+  'table public.cash_topup_comments',
+  'table public.bank_mutation_imports',
+  'table public.bank_mutations',
+  'table public.bank_mutation_matches',
+  'view public.finance_desk_sources',
+  'view public.finance_desk_links',
+  'view public.finance_desk_mutation_items',
+  'function public.finance_desk_require(text,boolean)',
+  'function public.finance_desk_name(uuid)',
+  'function public.finance_desk_keys(jsonb,jsonb)',
+  'function public.finance_desk_date(text,text)',
+  'function public.finance_desk_uuid(text,text)',
+  'function public.finance_desk_period(text)',
+  'function public.finance_desk_balance(public.cash_month_balances)',
+  'function public.finance_desk_topup(public.cash_topups)',
+  'function public.cash_overview()',
+  'function public.cash_movements(text,text)',
+  'function public.cash_month_close(jsonb)',
+  'function public.cash_topup_submit(jsonb)',
+  'function public.cash_topup_step(jsonb)',
+  'function public.cash_file(text,uuid)',
+  'function public.cash_topup_comments(uuid)',
+  'function public.cash_topup_comment_add(uuid,text)',
+  'function public.bank_mutation_import(jsonb)',
+  'function public.finance_desk_mutation(public.bank_mutations)',
+  'function public.bank_mutation_list(jsonb)',
+  'function public.bank_reconcile_candidates()',
+  'function public.bank_mutation_match(uuid,text,text)',
+  'function public.bank_mutation_unmatch(uuid)',
+  'function public.bank_mutation_ignore(uuid[],boolean)',
+  'function public.finance_desk_lock()'
+ ] loop
+  execute format('alter %s owner to %I',obj,ledger_owner);
+ end loop;
+end $owners$;
+
+-- Revoke default API grants at creation; grant authenticated RPCs only after
+-- owner transfer. Helpers, trigger functions, tables and views remain private.
+grant execute on function public.cash_overview() to authenticated;
+grant execute on function public.cash_movements(text,text) to authenticated;
+grant execute on function public.cash_month_close(jsonb) to authenticated;
+grant execute on function public.cash_topup_submit(jsonb) to authenticated;
+grant execute on function public.cash_topup_step(jsonb) to authenticated;
+grant execute on function public.cash_file(text,uuid) to authenticated;
+grant execute on function public.cash_topup_comments(uuid) to authenticated;
+grant execute on function public.cash_topup_comment_add(uuid,text) to authenticated;
+grant execute on function public.bank_mutation_import(jsonb) to authenticated;
+grant execute on function public.bank_mutation_list(jsonb) to authenticated;
+grant execute on function public.bank_reconcile_candidates() to authenticated;
+grant execute on function public.bank_mutation_match(uuid,text,text) to authenticated;
+grant execute on function public.bank_mutation_unmatch(uuid) to authenticated;
+grant execute on function public.bank_mutation_ignore(uuid[],boolean) to authenticated;
+
 notify pgrst, 'reload schema';
