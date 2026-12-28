@@ -165,6 +165,12 @@ Dependency/script versions follow `package.json` and `package-lock.json`; exact 
 
 ## Latest Progress
 
+- Penyedia di Costing dan Sumber material: Client biru, Konveksi hijau, termasuk label terpilih, opsi, dan tampilan baca saja.
+
+- `/scan/:token`: identitas tetap dari RPC publik; avatar publik atau inisial. Tombol putar hanya untuk tahap yang dinyatakan terbit, tersedia dan belum kedaluwarsa oleh `/qr-customer/lookup`. Metadata rekaman saja tidak mengizinkan pemutaran. Footer label dihapus.
+  - Hasil scan produk memakai desain B putih yang disetujui user (28 Des 2026): brand dinamis, avatar penjahit, tanpa foto produk, **Video Jahit** lalu **Video Finishing** (18px bold, di luar kotak) dengan thumbnail frame awal rekaman asli, kode di **Detail kode**. Gaya di `src/pages/PublicScanPage.css`. Hasil scan label penjahit tidak diubah.
+  - Butuh migrasi `20261228190000_qr_history_publication.sql`. Penerbitan video per pcs dan khusus Owner, dari Riwayat Laporan → baris Finishing → Video. Avatar produk masih `null` tanpa persetujuan penjahit (`qr_customer_tailor_displays`), padahal scan label penjahit sudah menampilkan avatar Contact; aturan ini menunggu keputusan user.
+
 - QR: hanya Selesai Jahit → Finishing. Cek per pcs sebelum scan penjahit; pertahankan PIC dan kamera setelah penolakan. Pada instalasi dengan bukti historis gunakan migrasi 20261226230000 (bukan 20261223024256) lalu 20261226231000. Riwayat Laporan: pemutaran privat butuh 20261226220000 dan deploy Worker GET /qr-evidence/video/ secara terpisah.
 
 - 2026-12-26 — QR `20261226170000_qr_owner_batch_activation.sql`: batch baru yang diterbitkan Owner saat Cutting diproses untuk aktivasi setelah Submit Cutting ke Progress, atau langsung jika diterbitkan saat Progress. Reprint tidak mengubah status aktivasi. Enrollment resmi mengunci input manual.

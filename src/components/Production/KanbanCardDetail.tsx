@@ -238,7 +238,7 @@ export function KanbanCardDetail({
         key: 'bukti', label: 'Bukti', width: '80px', align: 'center' as const,
         render: (row: Record<string, unknown>) => {
           const videoId = historyVideoId(row);
-          if (videoId) return <QrHistoryVideo key={videoId} id={videoId} />;
+          if (videoId) return <QrHistoryVideo key={videoId} id={videoId} finishing={row.stage === 'finishing'} />;
           if (!row.bukti) return <span className="text-muted-foreground">{EM_DASH}</span>;
           const bukti = String(row.bukti);
           return (

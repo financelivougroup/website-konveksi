@@ -5,7 +5,7 @@ const calls: { path: string; body: Record<string, string>; method?: string; cred
 const revoked: string[] = [];
 const revokeUrl = URL.revokeObjectURL;
 URL.revokeObjectURL = (url: string) => { revoked.push(url); revokeUrl(url); };
-const recorded = (async () => {
+async function recordFrame(color: string) {
   const canvas = document.createElement('canvas');
   canvas.width = 160;
   canvas.height = 90;
@@ -15,12 +15,14 @@ const recorded = (async () => {
   const blob = new Promise<Blob>(resolve => { recorder.ondataavailable = event => resolve(event.data); });
   recorder.start();
   const interval = setInterval(() => {
-    context.fillStyle = '#527a5a';
+    context.fillStyle = color;
     context.fillRect(0, 0, 160, 90);
   }, 100);
   setTimeout(() => { recorder.stop(); clearInterval(interval); stream.getTracks().forEach(track => track.stop()); }, 750);
   return blob;
-})();
+}
+const recorded = recordFrame('#527a5a');
+const finishing = location.pathname.startsWith('/scan/') ? recordFrame('#915836') : null;
 const opts = new URLSearchParams(location.search);
 const clock = Date.now.bind(Date);
 let offset = 0;
@@ -46,6 +48,7 @@ window.fetch = async (input, init) => {
   }
   if (url.pathname !== '/qr-customer/video' || body.productToken !== productToken) throw new Error('Unexpected fixture request');
   if (opts.has('hold')) await new Promise<void>(resolve => { releaseVideo = resolve; });
+  if (body.stage === 'finishing' && finishing) return new Response(await finishing, { headers: { 'Content-Type': 'video/webm' } });
   if (body.stage === 'finishing') return new Response('DO NOT SHOW', { status: 404 });
   return new Response(await recorded, { headers: { 'Content-Type': 'video/webm' } });
 };

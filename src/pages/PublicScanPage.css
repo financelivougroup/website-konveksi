@@ -1,0 +1,68 @@
+.public-scan {
+  min-height: 100dvh;
+  color-scheme: light;
+  background: white;
+  color: #282136;
+  font: 15px/1.4 -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+  overflow-wrap: anywhere;
+}
+.scan-sheet { max-width: 476px; margin: auto; padding: 0 16px 30px; }
+.scan-sheet header { text-align: center; font-weight: 700; letter-spacing: .34em; padding: 18px 0; text-transform: uppercase; }
+.scan-glass {
+  background: linear-gradient(145deg, #fff, #fdfcffda);
+  border: 1px solid #ece9f1;
+  border-radius: 24px;
+  box-shadow: 0 7px 22px #412c630c, 0 2px 5px #34234f08, inset 0 2px white;
+  backdrop-filter: blur(20px);
+}
+.scan-maker { text-align: center; padding: 22px 10px; }
+.scan-maker > span {
+  display: inline-flex;
+  width: 108px;
+  height: 108px;
+  vertical-align: baseline;
+  box-shadow: 0 0 0 4px white, 0 5px 18px #5e356633;
+}
+.scan-maker > span > span { background: #f3eff8; font-size: 32px; }
+.scan-label { margin-top: 10px; font-size: 13px; color: #785689; }
+.public-scan :is(h1, h2, h3) { font-family: inherit; line-height: inherit; font-weight: 700; }
+.public-scan :is(h1, h2) { letter-spacing: -.04em; }
+.scan-maker h2 { font-size: 29px; }
+.public-scan :is(small, dt, [role=status]), .scan-spec { color: #61586e; font-size: 14px; }
+.scan-product { padding: 16px 20px; margin-top: 14px; }
+.scan-product h1 { font-size: 23px; }
+.scan-product h1, .scan-spec { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.scan-product h1 span { background: #f3eff8; color: #674a85; border-radius: 14px; padding: 3px 11px; font-size: 16px; white-space: nowrap; }
+.scan-spec { margin-top: 6px; }
+.scan-spec span { margin-left: auto; }
+.scan-clips { margin: 24px 0 14px; display: grid; gap: 15px; grid-template-columns: minmax(0, 1fr); }
+.scan-row { display: flex; align-items: center; justify-content: space-between; padding: 0 2px; margin-bottom: 8px; font-size: 18px; font-weight: 700; }
+.scan-row h3 { font-size: 18px; letter-spacing: normal; }
+.scan-clip { position: relative; overflow: hidden; }
+.scan-clip video { width: 100%; aspect-ratio: 600 / 325; object-fit: cover; }
+.scan-clip video[controls] { object-fit: contain; background: black; }
+.scan-clip [role=status], .scan-clip .scan-play {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  border-radius: inherit;
+}
+.scan-clip .scan-play:focus-visible { outline: 3px solid #674a85; outline-offset: -4px; }
+.scan-play::after, .scan-play::before { content: ''; position: absolute; }
+.scan-play::after {
+  box-sizing: content-box;
+  width: 51px;
+  height: 51px;
+  border-radius: 50%;
+  background: #20162c88;
+  border: 1px solid #fff9;
+  box-shadow: 0 2px 12px #25132b30;
+}
+.scan-play::before { z-index: 1; transform: translateX(12%); border: 10px solid transparent; border-left: 16px solid white; border-right: 0; }
+.scan-sheet summary { cursor: pointer; padding: 15px 18px; font-weight: bold; }
+.scan-sheet dl { padding: 0 18px 18px; }
+.scan-sheet dd { margin: 2px 0 9px; }

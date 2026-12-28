@@ -67,3 +67,27 @@ export function createQrCustomerPublishService(rpc: QrCustomerPublishRpc) {
 }
 
 export type QrCustomerPublishService = ReturnType<typeof createQrCustomerPublishService>;
+
+export type HistoryPublication = { reservationId: string; serial: number } & (
+  | { status: 'pending'; productToken: string }
+  | { status: 'published' | 'expired' | 'revoked'; productToken: null }
+);
+
+export async function readHistoryPublication(id: string, rpc: (
+  name: 'qr_history_publication', args: { p_reservation_id: string },
+) => PromiseLike<{ data: unknown; error: unknown }>): Promise<HistoryPublication | null> {
+  if (!UUID_SHAPE.test(id)) return null;
+  try {
+    const { data, error } = await rpc('qr_history_publication', { p_reservation_id: id });
+    if (error || !data || typeof data !== 'object') return null;
+    const { reservationId, serial, status, productToken } = data as Record<string, unknown>;
+    if (reservationId !== id || typeof serial !== 'number' || !Number.isSafeInteger(serial) || serial < 1) return null;
+    if (status === 'pending' && typeof productToken === 'string' && UUID_SHAPE.test(productToken)) {
+      return { reservationId, serial, status, productToken };
+    }
+    if (productToken === null && (status === 'published' || status === 'expired' || status === 'revoked')) {
+      return { reservationId, serial, status, productToken };
+    }
+  } catch { /* Never expose raw RPC errors or tokens in the dialog. */ }
+  return null;
+}

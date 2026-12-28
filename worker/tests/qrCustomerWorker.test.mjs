@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { build } from 'esbuild';
 import { Miniflare } from 'miniflare';
+import { createQrCustomerService } from '../../src/services/qrCustomer.ts';
 
 const app = 'https://customer.example';
 const productToken = '11111111-1111-4111-8111-111111111111';
@@ -56,12 +57,13 @@ async function usingRuntime(run, enabled = true) {
   } finally { await mf.dispose(); }
 }
 
-async function store(bucket, metadata = { actorId, reservationId }) {
+async function store(bucket, metadata = { actorId, reservationId }, id = reservationId) {
+  const objectKey = `qr-evidence-video/v1/${id}.mp4`;
   const digest = await crypto.subtle.digest('SHA-256', bytes);
   const object = await bucket.put(objectKey, bytes, {
     sha256: digest, httpMetadata: { contentType: 'video/mp4', cacheControl: 'private, no-store' }, customMetadata: metadata,
   });
-  return { actorId, reservationId, objectKey, contentType: 'video/mp4', sizeBytes: bytes.length, state: 'attested',
+  return { actorId, reservationId: id, objectKey, contentType: 'video/mp4', sizeBytes: bytes.length, state: 'attested',
     etag: object.etag, sha256: Buffer.from(digest).toString('hex'), expiresAt };
 }
 
@@ -110,6 +112,38 @@ test('customer routes default off without contacting the database', () => usingR
   assert.equal(res.status, 404);
   privateResponse(res);
 }, false));
+
+test('legacy product-only scan plays both published stages without login and stops on revocation', () => usingRuntime(async ({ mf, rpc, bucket }) => {
+  const finishingId = crypto.randomUUID();
+  const media = {
+    sewing: await store(bucket),
+    finishing: await store(bucket, { actorId, reservationId: finishingId }, finishingId),
+  };
+  const client = createQrCustomerService('https://worker.example', (url, init) => {
+    assert.equal(init.credentials, 'omit');
+    assert.equal(init.referrerPolicy, 'no-referrer');
+    const headers = new Headers(init.headers);
+    assert.equal(headers.has('authorization'), false);
+    headers.set('Origin', app);
+    return mf.dispatchFetch(url, { ...init, headers });
+  });
+  const { signal } = new AbortController();
+  const args = { p_product_token: productToken, p_tailor_token: null };
+  rpc('qr_customer_lookup_private', args, null);
+  assert.equal(await client.lookup({ productToken }, signal), null);
+  rpc('qr_customer_lookup_private', args, { projection, media });
+  const result = await client.lookup({ productToken }, signal);
+  assert.deepEqual(result, { ...projection, proofs: projection.proofs.map(proof => ({ ...proof, playback: 'available' })) });
+  for (const { stage } of result.proofs) {
+    const video = { p_product_token: productToken, p_stage: stage };
+    rpc('qr_customer_video_private', video, media[stage]);
+    const clip = await client.video(productToken, stage, signal);
+    assert.equal(clip?.type, 'video/mp4');
+    assert.equal(clip.size, bytes.length);
+    rpc('qr_customer_video_private', video, null);
+    assert.equal(await client.video(productToken, stage, signal), null);
+  }
+}));
 
 test('lookup maps live private metadata to playback and returns only approved projection', () => usingRuntime(async ({ rpc, post, bucket }) => {
   const stored = await store(bucket);

@@ -266,25 +266,34 @@ test('route wiring: main/App special-case /scan/, page is read-only, no login wa
   assert.match(page, /Memeriksa label/);
   assert.match(page, /Label tidak ditemukan/);
   assert.match(page, /Scan publik sedang tidak aktif/);
-  assert.match(page, /Pencatatan produksi dilakukan di aplikasi/);
+  assert.doesNotMatch(page, /Label produksi Konveksi|Pencatatan produksi dilakukan di aplikasi/);
+  assert.match(page, /<PublicAvatar name=\{tailor.name\}/);
+  assert.match(page, /<PublicAvatar name=\{product.tailorName/);
+  assert.doesNotMatch(page, /AbortSignal\.(any|timeout)/);
+  assert.match(page, /muted playsInline preload="auto"/);
+  assert.doesNotMatch(page, /autoPlay|Video proses|<footer|<img|LIVOU|Gena Pants/);
+  assert.match(page, /product.avatarKey/);
+  assert.match(page, /<details[\s\S]+<summary>Detail kode/);
+  assert.match(page, /<h3>\{title\}<\/h3>[\s\S]+<video/);
+  assert.match(page, /#t=0\.001/);
   assert.match(page, /qrPublicScan\.(resolvePublicScanAny|resolvePublicScanDetail)/);
-  // Customer-page composition + order: header Konveksi -> tailor -> product -> both videos.
-  assert.match(page, /Dicek dan dijahit dengan teliti/);
+  // Customer-page composition + order: brand header -> tailor -> product -> both videos.
+  assert.match(page, /product.brand/);
   assert.match(page, /Dijahit oleh/);
   assert.match(page, /Penjahit belum tercatat\./);
   assert.match(page, /Kode Konveksi/);
   assert.match(page, /Kode Client/);
   assert.match(page, /Nomor label/);
-  assert.match(page, /Video selesai jahit/);
-  assert.match(page, /Video finishing/);
+  assert.match(page, /Video Jahit/);
+  assert.match(page, /Video Finishing/);
   const orderOf = (needle: string) => page.indexOf(needle);
-  assert.ok(orderOf('Dicek dan dijahit dengan teliti') > -1);
-  assert.ok(orderOf('Dijahit oleh') > orderOf('Dicek dan dijahit dengan teliti'), 'tailor identity after header');
-  assert.ok(orderOf('Nomor label') > orderOf('Dijahit oleh'), 'product identity after tailor identity');
+  assert.ok(orderOf('product.brand') > -1);
+  assert.ok(orderOf('Dijahit oleh') > orderOf('product.brand'), 'tailor identity after header');
+  assert.ok(orderOf('product.serialNo') > orderOf('Dijahit oleh'), 'product identity after tailor identity');
   // Video titles live in the map at the top; the RENDER order is videoStages
   // (sewing -> finishing) mapped after the product identity block.
-  assert.ok(orderOf('videoStages.map') > orderOf('Nomor label'), 'videos rendered after product identity');
-  assert.match(page, /videoTitles: Record<CustomerProofStage, string> = \{ sewing: 'Video selesai jahit', finishing: 'Video finishing' \}/);
+  assert.ok(orderOf('videoStages.map') > orderOf('product.serialNo'), 'videos rendered after product identity');
+  assert.match(page, /videoTitles: Record<CustomerProofStage, string> = \{ sewing: 'Video Jahit', finishing: 'Video Finishing' \}/);
   assert.match(page, /videoStages: CustomerProofStage\[\] = \['sewing', 'finishing'\]/);
   // The /scan render target is the customer page, never the production dashboard.
   assert.doesNotMatch(page, /ProductionMonitoring/);

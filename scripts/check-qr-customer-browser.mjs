@@ -13,6 +13,7 @@ const browser = spawn(process.env.CHROME_PATH || 'chromium', [
   '--headless=new', '--no-sandbox', '--disable-gpu', '--disable-background-networking',
   '--remote-debugging-port=0', `--user-data-dir=${scratch}`, 'about:blank',
 ], { stdio: 'ignore' });
+const cache = await mkdtemp(path.resolve('qr-check-cache-'));
 let browserError;
 browser.on('error', error => { browserError = error; });
 const servers = [];
@@ -27,9 +28,22 @@ async function until(fn, label) {
 }
 
 try {
+  await verify();
+} finally {
+  socket?.close();
+  await Promise.all(servers.map(server => server.close()));
+  if (browser.exitCode === null && browser.pid) {
+    const exited = new Promise(resolve => browser.once('exit', resolve));
+    browser.kill();
+    await exited;
+  }
+  await rm(cache, { recursive: true, force: true });
+  await rm(scratch, { recursive: true, force: true, maxRetries: 3 });
+}
+async function verify() {
   async function origin(ready) {
     const vite = await createServer({
-      configFile: false, envFile: false, cacheDir: path.join(scratch, ready ? 'vite-on' : 'vite-off'),
+      configFile: false, envFile: false, cacheDir: path.join(cache, ready ? 'vite-on' : 'vite-off'),
       optimizeDeps: { entries: ['scripts/qr-customer-browser-fixture.ts'] },
       plugins: [react(), {
         name: 'customer-fixture', enforce: 'pre',
@@ -38,6 +52,13 @@ try {
             import { createClient } from '@supabase/supabase-js';
             window.qrFixture.dashboardLoaded = true;
             export const supabase = createClient('https://supabase.invalid', 'fixture-only', {auth:{persistSession:false, autoRefreshToken:false, detectSessionInUrl:false}});
+            if (location.pathname.startsWith('/scan/')) supabase.rpc = async (name, {p_token}) => {
+              if (name !== 'qr_public_scan_detail' || p_token !== '11111111-1111-4111-8111-111111111111') throw Error('Unexpected lookup');
+              return {error:null, data:{workOrderId:'test',orderId:'test',variationId:p_token,serialNo:1,
+                productName:'Gena Pants',kodeKonveksi:'TEST-PO',kodeClient:'TEST-PDFF',warna:'Smoked Espresso',size:'L',
+                brand:location.search.includes('both') ? 'Livou' : 'Cassca',tailorId:2,tailorName:'Contoh',
+                avatarKey:'ungu',joinDate:'2026-01-05',videos:{finishing:{state:'available'}}}};
+            };
             supabase.auth.getSession = async () => ({data:{session:null},error:null});
           `;
           if (ready && id === path.resolve('src/components/Auth/AuthGate.tsx')) return `
@@ -58,7 +79,7 @@ try {
           });
         },
       }],
-      resolve: { alias: { '@': path.resolve('src') } }, server: { host: '127.0.0.1', port: 0, hmr: false },
+      resolve: { preserveSymlinks: true, alias: { '@': path.resolve('src') } }, server: { host: '127.0.0.1', port: 0, hmr: false },
       define: { 'import.meta.env.VITE_R2_SIGN_ENDPOINT': '"https://worker.invalid"', ...(ready ? { 'import.meta.env.VITE_QR_CUSTOMER_READY': '"true"' } : {}) },
     });
     servers.push(vite);
@@ -106,6 +127,45 @@ try {
   await cdp('Network.enable');
   await cdp('Network.setBlockedURLs', { urls: ['https://*'] });
   await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+
+  const scan = `${on}/scan/${product}`;
+  await go(`${scan}?both&no-consent`);
+  await see('Video Finishing');
+  await until(() => js(`document.querySelectorAll('.scan-play').length === 2 && [...document.querySelectorAll('video')].every(v => v.readyState >= 2)`), 'two decoded public previews');
+  assert.match(await text(), /LIVOU[\s\S]+Bu Contoh[\s\S]+5 Januari 2026[\s\S]+Gena Pants[\s\S]+Ukuran L/);
+  assert.doesNotMatch(await text(), /Video proses|TEST-PO|Simulasi|DO NOT SHOW/);
+  assert.deepEqual(await js(`Array.from(document.querySelectorAll('h3'), h => [h.textContent, getComputedStyle(h).fontSize, getComputedStyle(h).fontWeight, h.getBoundingClientRect().bottom < h.closest('section').querySelector('video').getBoundingClientRect().top])`),
+    [['Video Jahit','18px','700',true],['Video Finishing','18px','700',true]]);
+  assert.equal(await js(`document.images.length === 1 && document.images[0].width === 108 && !document.querySelector('footer') && document.documentElement.scrollWidth <= innerWidth`), true);
+  const urls = await js(`Array.from(document.querySelectorAll('video'), v => v.paused && v.playsInline && v.readyState >= 2 && v.src.split('#')[0])`);
+  assert.equal(urls.length, 2);
+  urls.forEach(url => assert.match(url, /^blob:/));
+  assert.equal((await videos()).length, 2);
+  if (process.env.QR_SCAN_SCREENSHOT) {
+    const shot = await cdp('Page.captureScreenshot', { format: 'png', captureBeyondViewport:true,
+      clip:{ x:0, y:0, width:390, height:await js('document.documentElement.scrollHeight'), scale:1 } });
+    await writeFile(process.env.QR_SCAN_SCREENSHOT, Buffer.from(shot.data, 'base64'));
+  }
+  await js(`document.querySelector('summary').click(); document.querySelector('[aria-label="Putar Video Jahit"]').click()`, true);
+  await see('TEST-PO');
+  await until(() => js(`document.querySelector('video').currentTime > 0.05 && document.querySelector('video').controls`), 'inline scan playback');
+  await js('qrFixture.expire()');
+  await until(() => js(`!document.querySelector('video') && qrFixture.revoked.length === 2`), 'scan previews expire');
+  assert.deepEqual((await js('qrFixture.revoked')).sort(), urls.sort());
+  await go(scan);
+  await see('CASSCA');
+  await see('Video belum tersedia.');
+  await until(() => js(`!!document.querySelector('.scan-play')`), 'single published video');
+  assert.deepEqual((await videos()).map(call => call.body.stage), ['sewing']);
+  await js(`window.dispatchEvent(new PageTransitionEvent('pagehide'))`);
+  await until(() => js(`!document.querySelector('video') && qrFixture.revoked.length === 1`), 'pagehide releases scan blob');
+
+  console.log('Public scan previews, expiry, playback, pagehide passed');
+  if (process.argv.includes('--scan-only')) {
+    assert.deepEqual(external, []);
+    assert.ok(logged.every(message => !message.includes(product)));
+    return;
+  }
 
   await go(`${off}/qr-customer#p=${product}`);
   await see('Masuk');
@@ -181,13 +241,4 @@ try {
   assert.deepEqual(external, []);
   assert.ok(logged.every(message => ![product, tailor, missing].some(token => message.includes(token))));
   console.log('QR customer browser fixture passed: default-off auth, fragment-only lookup, public projection, dark-host mobile layout, opt-in playback, expiry, navigation, and unchanged demo.');
-} finally {
-  socket?.close();
-  await Promise.all(servers.map(server => server.close()));
-  if (browser.exitCode === null && browser.pid) {
-    const exited = new Promise(resolve => browser.once('exit', resolve));
-    browser.kill();
-    await exited;
-  }
-  await rm(scratch, { recursive: true, force: true, maxRetries: 3 });
 }

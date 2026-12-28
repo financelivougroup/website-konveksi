@@ -197,7 +197,7 @@ export function CostingPanel({ orderId, onSaved, onSubmitted, onApprove, stage =
                 <TableCell><span className="font-medium">{name}{material.variationColor && ` · ${material.variationColor}`}{rate.size && ` · ${rate.size}`}</span>
                   {variant.length > 0 && <span className="block text-[11px] text-muted-foreground">{variant.join(' | ')}</span>}
                 </TableCell>
-                <TableCell ><span className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">{provider}</span></TableCell>
+                <TableCell><span className={`rounded-md px-1.5 py-0.5 text-[11px] ${material.providedBy === 'CLIENT' ? 'bg-blue-100 text-blue-800' : material.providedBy === 'KONVEKSI' ? 'bg-green-100 text-green-800' : 'bg-muted text-muted-foreground'}`}>{provider}</span></TableCell>
                 <TableCell className="text-right tabular-nums">{rate.qtyPerPiece == null ? '—' : rate.qtyPerPiece.toLocaleString('id-ID', { maximumFractionDigits: 15 })}</TableCell>
                 <TableCell className="text-[12px]">{material.unit}</TableCell>
                 <TableCell className="text-right tabular-nums">
