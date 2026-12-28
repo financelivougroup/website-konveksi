@@ -175,6 +175,7 @@ function ScanResult({ product, token }: { product: PublicScannedProduct; token: 
     <div className="scan-clips">
       {publication === undefined ? <p role="status">Memeriksa video…</p> : videoStages.map(stage => {
         const proof = publication?.proofs.find(item => item.stage === stage);
+        if (stage === 'finishing' && !proof) return null;
         return <PublicScanVideo key={stage} stage={stage} proof={proof} productToken={token} />;
       })}
     </div>

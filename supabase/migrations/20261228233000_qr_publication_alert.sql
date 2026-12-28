@@ -10,9 +10,9 @@ BEGIN
   -- Revocations are permanent: any publication row excludes this piece.
   RETURN (
     SELECT coalesce(jsonb_agg(jsonb_build_object(
-      'reservationId', e.reservation_id, 'orderCode', o.product_note, 'product', b.product,
+      'recordId', e.finalize_receipt->>'projectionId', 'orderCode', o.product_note, 'product', b.product,
       'color', v.color, 'size', v.size, 'serial', p.serial_no, 'finishedAt', e.recorded_at
-    ) ORDER BY e.recorded_at DESC, e.reservation_id), '[]'::jsonb)
+    ) ORDER BY e.recorded_at DESC, e.finalize_receipt->>'projectionId'), '[]'::jsonb)
     FROM public.qr_piece_stage_events e
     JOIN public.qr_product_pieces p ON p.token = e.product_token
     JOIN public.qr_product_batches b ON b.order_id = p.order_id
@@ -39,9 +39,10 @@ BEGIN
   -- Reuse the exact queue and resolve tokens on the server only. The existing
   -- publisher locks the piece, rechecks proof and never reopens revocations.
   FOR piece IN
-    SELECT e.reservation_id, e.product_token
+    SELECT q.item->>'recordId' AS record_id, e.product_token
     FROM jsonb_array_elements(public.qr_customer_unpublished()) WITH ORDINALITY AS q(item, position)
-    JOIN public.qr_piece_stage_events e ON e.reservation_id = (q.item->>'reservationId')::uuid
+    JOIN public.qr_piece_stage_events e ON e.stage = 'finishing'
+      AND e.finalize_receipt->>'projectionId' = q.item->>'recordId'
     ORDER BY q.position
   LOOP
     BEGIN
@@ -49,7 +50,7 @@ BEGIN
       published := published + 1;
     EXCEPTION WHEN OTHERS THEN
       failed := array_append(failed, jsonb_build_object(
-        'reservationId', piece.reservation_id,
+        'recordId', piece.record_id,
         'reason', CASE SQLERRM
           WHEN 'QR_PUBLICATION_HELD' THEN 'QR_PUBLICATION_HELD'
           WHEN 'QR_PUBLICATION_PROOF_REQUIRED' THEN 'QR_PUBLICATION_PROOF_REQUIRED'

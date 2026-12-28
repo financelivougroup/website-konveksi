@@ -14,12 +14,10 @@ const productToken = '00000000-0000-4000-8000-000000000001';
 const tailorToken = '00000000-0000-4000-8000-000000000002';
 const actorId = '00000000-0000-4000-8000-000000000003';
 const sewingReservation = '00000000-0000-4000-8000-000000000004';
-const finishingReservation = '00000000-0000-4000-8000-000000000005';
-const stationData = {
-  sewing: { reservation: sewingReservation, pics: [null] },
-  finishing: { reservation: finishingReservation, pics: [7] },
-} as const;
-type Station = keyof typeof stationData;
+const duplicateToken = '00000000-0000-4000-8000-000000000005';
+const nextSewnToken = '00000000-0000-4000-8000-000000000006';
+type Station = 'sewing' | 'finishing';
+const finishingId = (token: string) => `QR-FINISHING-${token}`;
 const trackSets: MediaStreamTrack[][] = [];
 const concurrentCameras: number[] = [];
 const pairs: unknown[] = [];
@@ -29,13 +27,22 @@ let presented = productToken;
 const reservations: unknown[] = [];
 const requests: { url: string; body: BodyInit | null | undefined }[] = [];
 const finalizations: unknown[] = [];
+const finishes: unknown[] = [];
+let releaseFinish: (() => void) | undefined;
 const committed = new Map<string, object>();
 const backendCalls: { path: string; method: string; select: string | null }[] = [];
 let finishFirst: (() => void) | undefined;
-const target = (stage: unknown, pic: unknown) => ({ stage, orderId: 'PO-fixture', workOrderId: 'WO-fixture',
-  variationId: productToken, serial: 'G0005-007', tailorId: 1, tailorCode: 'PNJ-01', finishingPicId: pic });
+const target = (stage: Station, pic: unknown, token: string) => ({ stage, orderId: 'PO-fixture', workOrderId: 'WO-fixture',
+  variationId: productToken, serial: token === nextSewnToken ? 'G0005-008' : 'G0005-007', tailorId: 1, tailorCode: 'PNJ-01', finishingPicId: pic });
 const isLive = () => trackSets.map(tracks => tracks.some(track => track.readyState === 'live'));
 let cameraDenied = false;
+let recorders = 0;
+window.MediaRecorder = class extends MediaRecorder {
+  constructor(...args: ConstructorParameters<typeof MediaRecorder>) {
+    super(...args);
+    recorders++;
+  }
+};
 let nextCamera: 'product' | 'tailor' | 'video' = 'product';
 // Disable the optional native decoder to exercise actual QR pixels through jsQR.
 Object.defineProperty(window, 'BarcodeDetector', { value: undefined });
@@ -94,43 +101,56 @@ window.fetch = async (input, request) => {
   if (url.origin !== 'https://supabase.invalid') throw new Error(`Non-fixture origin: ${url.origin}`);
   const args = typeof request?.body === 'string' ? JSON.parse(request.body) : {};
   const station = args.p_station as Station;
-  const entry = stationData[station];
+  const token = args.p_product_token;
+  const sewn = token === nextSewnToken || (token === productToken && committed.has(sewingReservation));
+  const done = (stage: Station) => stage === 'sewing' ? sewn : committed.has(finishingId(token));
   const denied = () => Response.json({ message: 'QR_PAIR_DENIED', code: '42501' }, { status: 403 });
-  function allowed() {
-    const prerequisite = { sewing: null, finishing: sewingReservation }[station];
-    return entry && (entry.pics as readonly unknown[]).includes(args.p_finishing_pic_id)
-      && !committed.has(entry.reservation) && (!prerequisite || committed.has(prerequisite));
+  function allowed(stage: Station) {
+    if (args.p_tailor_token !== tailorToken) return false;
+    return stage === 'sewing' ? token === productToken && args.p_finishing_pic_id === null
+      : stage === 'finishing' && sewn && args.p_finishing_pic_id === 7;
   }
   switch (url.pathname) {
     case '/rest/v1/rpc/qr_operator_product_check': {
       checks.push(args);
       if (args.p_product_token === actorId) return Response.json({ status: 'unavailable' });
       if (args.p_product_token === sewingReservation) await new Promise<void>(resolve => { releaseCheck = resolve; });
-      if (args.p_product_token === finishingReservation || committed.has(entry.reservation)) {
+      if (token === duplicateToken || done(station)) {
         return Response.json({ status: 'already_recorded', picName: 'TEST PIC', recordedAt: '2026-12-08T19:01:02+00:00' });
       }
-      if (station === 'finishing' && !committed.has(sewingReservation) && args.p_product_token === productToken) {
+      if (station === 'finishing' && !sewn && token === productToken) {
         return Response.json({ status: 'sewing_required' });
       }
       return Response.json({ status: 'ready' });
     }
     case '/rest/v1/rpc/qr_operator_pair':
       pairs.push(args);
-      if (!allowed()) return denied();
-      return Response.json(target(station, args.p_finishing_pic_id));
+      if (!allowed(station) || done(station)) return denied();
+      return Response.json({ ...target(station, args.p_finishing_pic_id, token),
+        productName: 'Luna', productColor: 'Biru', productSize: 'M', tailorName: 'Contoh' });
+    case '/rest/v1/rpc/qr_operator_finish': {
+      finishes.push(args);
+      if (!allowed('finishing')) return denied();
+      const projectionId = finishingId(token);
+      if (!committed.has(projectionId)) committed.set(projectionId, { ...target('finishing', args.p_finishing_pic_id, token),
+        actorId, quantity: 1, recordedAt: '2026-12-08T12:05:02.123456+00:00', projectionId });
+      if (finishes.length === 1) {
+        await new Promise<void>(resolve => { releaseFinish = resolve; });
+        throw new TypeError('fixture committed but dropped Finishing response');
+      }
+      return Response.json(committed.get(projectionId));
+    }
     case '/rest/v1/rpc/qr_operator_reserve_video':
       reservations.push(args);
-      if (!allowed()) return denied();
-      return Response.json({ reservationId: entry.reservation,
+      if (station !== 'sewing' || !allowed(station) || done(station)) return denied();
+      return Response.json({ reservationId: sewingReservation,
         contentType: args.p_content_type, sizeBytes: args.p_size_bytes, expiresAt: '2026-12-08T12:15:00+00:00', state: 'pending' });
     case '/rest/v1/rpc/qr_operator_finalize': {
       finalizations.push(args);
       const reservationId = args.p_reservation_id;
-      const stage = Object.keys(stationData).find(key => stationData[key as Station].reservation === reservationId) as Station;
-      const reserved = reservations.findLast(row => (row as { p_station: Station }).p_station === stage) as { p_finishing_pic_id: number | null } | undefined;
-      if (!stage || !reserved) throw new Error('Fixture: unknown reservation');
+      if (reservationId !== sewingReservation || !reservations.length) throw new Error('Fixture: unknown reservation');
       if (!requests.some((row, i) => i > 0 && row.url.endsWith(reservationId))) throw new Error('Fixture: missing video attestation');
-      if (!committed.has(reservationId)) committed.set(reservationId, { ...target(stage, reserved.p_finishing_pic_id),
+      if (!committed.has(reservationId)) committed.set(reservationId, { ...target('sewing', null, productToken),
         actorId, reservationId, quantity: 1, recordedAt: '2026-12-08T12:01:02.123456+00:00', projectionId: `QR-${reservationId}` });
       if (finalizations.length === 1) {
         await new Promise<void>(resolve => { finishFirst = resolve; });
@@ -153,9 +173,10 @@ window.fetch = async (input, request) => {
 Object.assign(window, { fixture: {
   chooseCamera: (kind: typeof nextCamera) => { nextCamera = kind; }, denyCamera: () => { cameraDenied = true; }, allowCamera: () => { cameraDenied = false; },
   releaseFinalize: () => finishFirst?.(),
+  releaseFinish: () => releaseFinish?.(),
   present: (token: string) => { presented = token; },
   releaseCheck: () => releaseCheck?.(),
-  snapshots: () => ({ checks, live: isLive(), concurrentCameras, pairs, reservations, finalizations,
+  snapshots: () => ({ checks, live: isLive(), concurrentCameras, recorders, pairs, reservations, finalizations, finishes,
     committed: [...committed.keys()], urls: requests.map(row => row.url),
     retrySameBlob: requests.length >= 2 && requests[0].body === requests[1].body, bytes: (requests[0]?.body as Blob | undefined)?.size }),
   backendCalls: () => backendCalls,

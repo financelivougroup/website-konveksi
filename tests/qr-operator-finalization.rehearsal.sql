@@ -5,6 +5,8 @@
 --   psql -X -v ON_ERROR_STOP=1 -d qr_operator_fixture -f tests/qr-publication.rehearsal.sql
 --   psql -X -v ON_ERROR_STOP=1 -d qr_operator_fixture -f tests/qr-publication-playback.rehearsal.sql
 --   psql -X -v ON_ERROR_STOP=1 -d qr_operator_fixture -v installed=true -v history=true -v history_publication=true -f tests/qr-operator-finalization.rehearsal.sql
+-- The last pass also runs qr-finishing-without-video.rehearsal.sql. Run psql
+-- from the repo root inside the fixture container (read-only tests/ and supabase/).
 -- Minimal synthetic baseline, not a full parity clone.
 -- Fixture data, helpers, constraint injection, and gate override roll back.
 -- Pass -v installed=true to repeat the assertions on an already-installed fixture.
@@ -71,6 +73,7 @@ INSERT INTO public.production_order_price_components(id,order_price_id,component
  WITH ORDINALITY AS k(key,n);
 INSERT INTO public.qr_operator_station_grants(actor_id,station) VALUES
  ('f0800000-0000-4000-8000-000000000002','sewing'),('f0800000-0000-4000-8000-000000000003','finishing');
+SAVEPOINT before_issuance;
 
 DO $$
 DECLARE
@@ -242,6 +245,8 @@ END $$;
 \ir qr-history-video.rehearsal.sql
 \if :{?history_publication}
 \ir qr-history-publication.rehearsal.sql
+ROLLBACK TO before_issuance;
+\ir qr-finishing-without-video.rehearsal.sql
 \endif
 \endif
 ROLLBACK;
@@ -263,3 +268,14 @@ DO $$ BEGIN
   THEN RAISE EXCEPTION 'Fixture rollback did not restore initial state'; END IF;
   RAISE NOTICE 'QR_FINALIZE_PASS real rollback; release hold restored and no fixture records remain';
 END $$;
+\if :{?history_publication}
+DO $$ BEGIN
+  IF to_regprocedure('public.qr_operator_finish(uuid,uuid,integer)') IS NOT NULL
+    OR EXISTS (SELECT FROM public.qr_customer_publications)
+    OR (SELECT count(*) FROM pg_attribute WHERE attnotnull AND (
+      (attrelid='public.qr_piece_stage_events'::regclass AND attname='reservation_id') OR
+      (attrelid='public.qr_customer_publications'::regclass AND attname IN ('finishing_reservation_id','finishing_expires_at')))) <> 3
+  THEN RAISE EXCEPTION 'Finishing rehearsal escaped rollback'; END IF;
+  RAISE NOTICE 'QR_FINISH_PASS rollback removed new RPC, restored NOT NULL and left no publications';
+END $$;
+\endif

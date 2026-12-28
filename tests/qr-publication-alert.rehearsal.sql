@@ -13,21 +13,23 @@ RESET ROLE;
 
 DO $$
 DECLARE
-  pending uuid; eligible uuid; rows jsonb;
+  pending text; eligible text; rows jsonb; finished_at timestamptz;
 BEGIN
-  SELECT e.reservation_id INTO STRICT pending FROM public.qr_piece_stage_events e
+  SELECT f.id, e.recorded_at INTO STRICT pending, finished_at FROM public.qr_piece_stage_events e
+    JOIN public.finishing_records f ON f.id='QR-'||e.reservation_id
     JOIN public.qr_product_pieces p ON p.token=e.product_token WHERE e.stage='finishing' AND p.serial_no=2;
-  SELECT e.reservation_id INTO STRICT eligible FROM public.qr_piece_stage_events e
+  SELECT f.id INTO STRICT eligible FROM public.qr_piece_stage_events e
+    JOIN public.finishing_records f ON f.id='QR-'||e.reservation_id
     JOIN public.qr_product_pieces p ON p.token=e.product_token WHERE e.stage='finishing' AND p.serial_no=1;
   PERFORM pg_temp.actor('f0800000-0000-4000-8000-000000000001');
   SET LOCAL ROLE authenticated;
   rows := public.qr_customer_unpublished();
   RESET ROLE;
   IF jsonb_array_length(rows) IS DISTINCT FROM 2
-     OR rows->0 IS DISTINCT FROM jsonb_build_object('reservationId',pending,'serial',2,
+     OR rows->0 IS DISTINCT FROM jsonb_build_object('recordId',pending,'serial',2,
        'product','Synthetic order','orderCode','PO/FIXTURE/2612/P02/B01/G0002','color','Mint','size','S',
-       'finishedAt',(SELECT recorded_at FROM public.qr_piece_stage_events WHERE reservation_id=pending))
-     OR rows#>>'{1,reservationId}' IS DISTINCT FROM eligible::text
+       'finishedAt',finished_at)
+     OR rows#>>'{1,recordId}' IS DISTINCT FROM eligible
      OR EXISTS (SELECT FROM public.qr_product_pieces WHERE strpos(rows::text,token::text)>0)
   THEN RAISE EXCEPTION 'Wrong queue, order, fields or token disclosed'; END IF;
   RAISE NOTICE 'QR_ALERT_PASS migration twice; failed auto-publication listed first; exact fields, no product tokens';
@@ -89,7 +91,7 @@ BEGIN
   INSERT INTO public.qr_piece_stage_events(product_token,stage,recorder_id,finishing_pic_id,recorded_at,
       reservation_id,sewing_tailor_id,sewing_tailor_code,finalize_receipt)
     VALUES (stale.product_token,'finishing',stale.actor_id,stale.finishing_pic_id,stale.attested_at,
-      stale.reservation_id,stale.tailor_id,stale.tailor_code,'{}');
+      stale.reservation_id,stale.tailor_id,stale.tailor_code,jsonb_build_object('projectionId','QR-'||stale.reservation_id));
   RESET ROLE;
   SET LOCAL ROLE authenticated;
   rows := public.qr_customer_unpublished();
@@ -97,8 +99,8 @@ BEGIN
   RESET ROLE;
   IF jsonb_array_length(rows) IS DISTINCT FROM 2 OR rows::text LIKE '%'||stale.reservation_id||'%'
      OR result IS DISTINCT FROM jsonb_build_object('published',0,'failed',jsonb_build_array(
-       jsonb_build_object('reservationId',rows#>>'{0,reservationId}','reason','QR_PUBLICATION_HELD'),
-       jsonb_build_object('reservationId',rows#>>'{1,reservationId}','reason','QR_PUBLICATION_HELD')))
+       jsonb_build_object('recordId',rows#>>'{0,recordId}','reason','QR_PUBLICATION_HELD'),
+       jsonb_build_object('recordId',rows#>>'{1,recordId}','reason','QR_PUBLICATION_HELD')))
      OR EXISTS (SELECT FROM public.qr_customer_publications)
   THEN RAISE EXCEPTION 'Activation hold or retention window not respected'; END IF;
   RAISE NOTICE 'QR_ALERT_PASS list available while held, two HELD failures, expired event excluded from both calls';
@@ -117,8 +119,8 @@ SET LOCAL ROLE authenticated;
 DO $$
 DECLARE result jsonb := public.qr_customer_publish_unpublished();
 BEGIN
-  IF result#>'{failed,1}' IS DISTINCT FROM jsonb_build_object('reservationId',
-      public.qr_customer_unpublished()#>>'{1,reservationId}', 'reason','ERROR')
+  IF result#>'{failed,1}' IS DISTINCT FROM jsonb_build_object('recordId',
+      public.qr_customer_unpublished()#>>'{1,recordId}', 'reason','ERROR')
   THEN RAISE EXCEPTION 'Unexpected error not redacted'; END IF;
   RAISE NOTICE 'QR_ALERT_PASS unknown exception reduced to ERROR';
 END $$;
@@ -132,7 +134,7 @@ BEGIN
   SELECT token INTO STRICT first_token FROM public.qr_product_pieces WHERE serial_no=1;
   SET LOCAL ROLE authenticated;
   rows := public.qr_customer_unpublished();
-  pending := jsonb_build_array(jsonb_build_object('reservationId',rows#>>'{0,reservationId}',
+  pending := jsonb_build_array(jsonb_build_object('recordId',rows#>>'{0,recordId}',
                                                  'reason','QR_PUBLICATION_PROOF_REQUIRED'));
   result := public.qr_customer_publish_unpublished();
   IF result IS DISTINCT FROM jsonb_build_object('published',1,'failed',pending)
@@ -146,8 +148,9 @@ BEGIN
   IF NOT EXISTS (SELECT FROM public.qr_customer_publications WHERE product_token=first_token
       AND published_by=owner_id AND revoked_at IS NOT NULL) THEN RAISE EXCEPTION 'Wrong publisher'; END IF;
   UPDATE public.qr_operator_video_reservations s SET approval_id = f.approval_id
-    FROM public.qr_operator_video_reservations f WHERE f.reservation_id = (rows#>>'{0,reservationId}')::uuid
-      AND s.product_token=f.product_token AND s.station='sewing';
+    FROM public.qr_operator_video_reservations f JOIN public.qr_piece_stage_events e USING (reservation_id)
+   WHERE e.stage='finishing' AND e.finalize_receipt->>'projectionId' = rows#>>'{0,recordId}'
+     AND s.product_token=f.product_token AND s.station='sewing';
   SET LOCAL ROLE authenticated;
   -- A STABLE getter must run in its own statement after each write.
   result := public.qr_customer_publish_unpublished();

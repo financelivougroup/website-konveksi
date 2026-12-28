@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { createQrCustomerService } from '../src/services/qrCustomer.ts';
 import { createQrPublicScanService, publicPlaybackDeadline } from '../src/services/qrPublicScan.ts';
 
 const token = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
@@ -29,6 +30,27 @@ test('only the Worker publication grants playback, never scan metadata', () => {
   assert.equal(publicPlaybackDeadline({ ...proof, playback: 'unavailable' }, now), null);
   assert.equal(publicPlaybackDeadline({ ...proof, expiresAt: 'invalid' }, now), null);
   assert.equal(publicPlaybackDeadline(undefined, now), null);
+});
+
+test('playback follows the Worker projection even if scan metadata reports an old Finishing video', async () => {
+  const product = await createQrPublicScanService(async () => ({ data: {
+    ...identity, videos: { finishing: { state: 'available' } },
+  }, error: null })).resolvePublicScanDetail(token);
+  assert.equal(product.videos?.finishing?.state, 'available');
+  const now = Date.parse('2026-01-20T10:30:00Z');
+  const expiresAt = '2026-02-20T10:30:00Z';
+  const sewing = { stage: 'sewing', state: 'published', playback: 'available', expiresAt };
+  for (const playback of ['unavailable', 'available']) {
+    const service = createQrCustomerService('https://worker.invalid', async () => Response.json({
+      kind: 'product', product: product.productName, color: product.warna, size: product.size, tailor: null,
+      proofs: [{ ...sewing, stage: 'finishing', playback }, sewing],
+    }));
+    const publication = await service.lookup({ productToken: token }, new AbortController().signal);
+    assert.equal(publication?.kind, 'product');
+    const stages = publication.proofs.map(proof => [proof.stage, publicPlaybackDeadline(proof, now)]);
+    const deadline = Date.parse(expiresAt);
+    assert.deepEqual(stages, playback === 'available' ? [['sewing', deadline], ['finishing', deadline]] : [['sewing', deadline]]);
+  }
 });
 
 test('detail schema parses the new RPC shape (tailor + video metadata)', async () => {

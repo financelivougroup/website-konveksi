@@ -3,7 +3,7 @@ import test, { type TestContext } from 'node:test';
 import { button, click, createHarness, elements, text } from './renderHarness.ts';
 
 const rows = [1, 2, 3].map(serial => ({
-  reservationId: `aa000000-0000-4000-8000-00000000000${serial}`,
+  recordId: `QR-${serial === 1 ? '' : 'FINISHING-'}aa000000-0000-4000-8000-00000000000${serial}`,
   product: 'Kemeja Contoh', serial, orderCode: 'PO/CONTOH', color: 'Biru', size: 'S',
   finishedAt: '2026-12-27T19:30:00Z',
 }));
@@ -129,13 +129,13 @@ test('dialog menampilkan identitas, waktu WIB dan satu aksi; kunci sampai hasil 
   assert.equal(env.rpc.mock.calls[1].arguments[0], 'qr_customer_publish_unpublished');
   assert.equal(button(await env.settle(), action)?.props.disabled, true);
   env.rpc.mock.mockImplementationOnce(() => reload.promise);
-  save.resolve({ data: { published: 2, failed: [{ reservationId: rows[1].reservationId, reason: 'QR_PUBLICATION_PROOF_REQUIRED' }] }, error: null });
+  save.resolve({ data: { published: 2, failed: [{ recordId: rows[1].recordId, reason: 'QR_PUBLICATION_PROOF_REQUIRED' }] }, error: null });
   assert.equal(button(await env.settle(), action)?.props.disabled, true);
   assert.equal(env.rpc.mock.calls[2].arguments[0], 'qr_customer_unpublished');
   reload.resolve({ data: [rows[1]], error: null });
   const partial = await env.settle();
   assert.equal(dialogRows(partial).length, 1);
-  assert.match(text(dialogRows(partial)[0]), /Kemeja Contoh #2.*Video Jahit atau Finishing belum terverifikasi\./);
+  assert.match(text(dialogRows(partial)[0]), /Kemeja Contoh #2.*Video Jahit belum terverifikasi\./);
   assert.ok(button(partial, label(1)));
   assert.deepEqual(env.success, []);
   env.rpc.mock.mockImplementationOnce(async () => ({ data: { published: 1, failed: [] }, error: null }));
@@ -148,7 +148,7 @@ test('dialog menampilkan identitas, waktu WIB dan satu aksi; kunci sampai hasil 
 test('daftar terbaru mengalahkan hasil tombol, termasuk saat balasan gagal atau muncul pcs baru', async t => {
   const env = mountNotice(t);
   click(button(await env.mount(), label(3)));
-  const next = { ...rows[0], serial: 4, reservationId: 'aa000000-0000-4000-8000-000000000004' };
+  const next = { ...rows[0], serial: 4, recordId: 'QR-FINISHING-aa000000-0000-4000-8000-000000000004' };
   env.rpc.mock.mockImplementationOnce(async () => ({ data: { published: 3, failed: [] }, error: null }));
   click(button(await env.settle(), action));
   env.rpc.mock.mockImplementationOnce(async () => ({ data: [next, rows[2]], error: null }));
@@ -174,12 +174,12 @@ test('daftar terbaru mengalahkan hasil tombol, termasuk saat balasan gagal atau 
   assert.equal(env.errors.length, 1);
 });
 
-test('alasan per reservasi tetap tepat saat urutan berubah dan respons lama tiba sesudah Owner keluar', async t => {
+test('alasan per catatan tetap tepat saat urutan berubah dan respons lama tiba sesudah Owner keluar', async t => {
   const env = mountNotice(t);
   click(button(await env.mount(), label(3)));
   const failed = [
-    { reservationId: rows[0].reservationId, reason: 'QR_PUBLICATION_HELD' },
-    { reservationId: rows[1].reservationId, reason: 'QR_PUBLICATION_REVOKED' },
+    { recordId: rows[0].recordId, reason: 'QR_PUBLICATION_HELD' },
+    { recordId: rows[1].recordId, reason: 'QR_PUBLICATION_REVOKED' },
   ];
   env.rpc.mock.mockImplementationOnce(async () => ({ data: { published: 1, failed }, error: null }));
   click(button(await env.settle(), action));

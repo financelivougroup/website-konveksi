@@ -68,13 +68,13 @@ function OwnerVideoNotice() {
         setOpen(false);
         notify.success('Semua video sudah tampil ke customer.');
       }
-      const reasons = new Map(receipt?.failed.map(item => [item.reservationId, item.reason]));
-      const attempted = new Set(rows.map(row => row.reservationId));
+      const reasons = new Map(receipt?.failed.map(item => [item.recordId, item.reason]));
+      const attempted = new Set(rows.map(row => row.recordId));
       const failures = new Map<string, string>();
-      for (const { reservationId } of next) {
-        const reason = reasons.get(reservationId);
-        if (reason || attempted.has(reservationId)) {
-          failures.set(reservationId, publicationFailureMessage(reason ?? 'ERROR'));
+      for (const { recordId } of next) {
+        const reason = reasons.get(recordId);
+        if (reason || attempted.has(recordId)) {
+          failures.set(recordId, publicationFailureMessage(reason ?? 'ERROR'));
         }
       }
       setMessages(failures);
@@ -109,10 +109,10 @@ function OwnerVideoNotice() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.map(row => <TableRow key={row.reservationId}>
+              {rows.map(row => <TableRow key={row.recordId}>
                 <TableCell>
                   {row.product} #{row.serial}
-                  {messages.has(row.reservationId) && <div className="text-destructive">{messages.get(row.reservationId)}</div>}
+                  {messages.has(row.recordId) && <div className="text-destructive">{messages.get(row.recordId)}</div>}
                 </TableCell>
                 <TableCell>{row.color || '—'} / {row.size || '—'}</TableCell>
                 <TableCell className="tabular-nums">

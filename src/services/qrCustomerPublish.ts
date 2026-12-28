@@ -2,9 +2,8 @@
  * Owner-only publication of one finished piece to the customer page.
  * Calls `qr_customer_publish(p_product_token uuid)`; the RPC enforces the
  * owner role (`profiles.role = 'owner'`), the operator activation gate, and
- * verified sewing + finishing evidence server-side. This module only maps
- * the outcome onto honest UI states — it never invents a token and never
- * reports success unless the RPC returned boolean true.
+ * a saved Finishing backed by a verified Sewing video. This module never
+ * invents a token or reports success unless the RPC returned boolean true.
  */
 const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -25,7 +24,7 @@ export type QrCustomerPublishRpc = (
 
 const ERROR_MESSAGES: Record<Exclude<QrCustomerPublishStatus, 'published' | 'error'>, string> = {
   forbidden: 'Hanya owner yang dapat menerbitkan halaman produk.',
-  'proof-required': 'Belum ada video Jahit dan Finishing terverifikasi untuk pcs ini.',
+  'proof-required': 'Belum ada video Jahit terverifikasi untuk pcs ini.',
   held: 'Penerbitan belum aktif.',
   revoked: 'Halaman produk pcs ini sudah dicabut.',
 };

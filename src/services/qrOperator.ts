@@ -17,8 +17,9 @@ const productCheck = z.strictObject({
   picName: displayText, recordedAt: z.iso.datetime({ offset: true }).nullish(),
 });
 export type QrProductCheck = z.infer<typeof productCheck>;
-const pairTarget = z.strictObject({ stage: station, orderId: nonblank, workOrderId: nonblank,
-  variationId: uuid, serial: nonblank, tailorId: positiveId, tailorCode: nonblank, finishingPicId: picId,
+const identity = z.strictObject({ stage: station, orderId: nonblank, workOrderId: nonblank,
+  variationId: uuid, serial: nonblank, tailorId: positiveId, tailorCode: nonblank, finishingPicId: picId });
+const pairTarget = identity.extend({
   productName: displayText, productColor: displayText, productSize: displayText, tailorName: displayText });
 export const QR_MAX_VIDEO_BYTES = 20_971_520;
 const sizeBytes = z.int().min(1).max(QR_MAX_VIDEO_BYTES);
@@ -26,8 +27,11 @@ const contentType = z.enum(['video/mp4', 'video/webm']);
 const reservationSchema = z.strictObject({ reservationId: uuid, contentType, sizeBytes,
   expiresAt: z.iso.datetime({ offset: true }), state: z.enum(['pending', 'attested']) });
 const attestation = z.strictObject({ reservationId: uuid, verified: z.literal(true), contentType, sizeBytes });
-const finalizeReceipt = pairTarget.extend({ reservationId: uuid, actorId: uuid,
-  recordedAt: z.iso.datetime({ offset: true }), projectionId: nonblank, quantity: z.literal(1) });
+const receiptFields = { actorId: uuid, recordedAt: z.iso.datetime({ offset: true }), quantity: z.literal(1) };
+const finalizeReceipt = pairTarget.extend({ ...receiptFields, reservationId: uuid, projectionId: nonblank });
+const finishReceipt = z.strictObject({ ...identity.shape, ...receiptFields, stage: z.literal('finishing'),
+  finishingPicId: positiveId, projectionId: z.string().startsWith('QR-').min(4) });
+export type QrOperatorFinishReceipt = z.infer<typeof finishReceipt>;
 export type QrOperatorFinalizeReceipt = z.infer<typeof finalizeReceipt>;
 export type QrOperatorStation = z.infer<typeof station>;
 export type QrOperatorInput = z.infer<typeof pairInput>;
@@ -36,7 +40,7 @@ export type QrVideoAttestation = z.infer<typeof attestation>;
 export type QrOperatorPic = { id: number; name: string };
 type PicStage = Exclude<QrOperatorStation, 'sewing'>;
 type Reservation = z.infer<typeof reservationSchema>;
-type RpcName = 'qr_operator_product_check' | 'qr_operator_pair' | 'qr_operator_reserve_video' | 'qr_operator_finalize';
+type RpcName = 'qr_operator_product_check' | 'qr_operator_pair' | 'qr_operator_reserve_video' | 'qr_operator_finalize' | 'qr_operator_finish';
 
 type Dependencies = {
   enabled: boolean;
@@ -79,8 +83,9 @@ function argsFor(input: QrOperatorInput) {
 }
 
 export function createQrOperatorService(deps: Dependencies) {
-  // Only a pair verified by this actor-bound service can start a draft.
+  // Only pairs verified by this actor-bound service can be saved.
   const verifiedPairs = new WeakMap<object, QrOperatorInput>();
+  const finishing = new WeakMap<object, Promise<QrOperatorFinishReceipt>>();
   async function sessionToken() {
     if (!deps.enabled) throw new Error('QR_OPERATOR_NOT_READY');
     const session = await deps.session();
@@ -104,10 +109,37 @@ export function createQrOperatorService(deps: Dependencies) {
     verifiedPairs.set(result, requested);
     return result;
   }
-  function prepare(pairResult: Awaited<ReturnType<typeof pair>>, blob: Blob) {
+  function verifyReceipt(result: QrOperatorTarget & { actorId: string }, target: QrOperatorTarget) {
+    if (result.actorId !== deps.actorId || result.stage !== target.stage
+      || result.orderId !== target.orderId || result.workOrderId !== target.workOrderId
+      || result.variationId !== target.variationId || result.serial !== target.serial
+      || result.tailorId !== target.tailorId || result.tailorCode !== target.tailorCode
+      || result.finishingPicId !== target.finishingPicId
+      || displayMismatch(result.productName, target.productName)
+      || displayMismatch(result.productColor, target.productColor)
+      || displayMismatch(result.productSize, target.productSize)
+      || displayMismatch(result.tailorName, target.tailorName)) throw new Error('QR_INVALID_RESPONSE');
+  }
+  type VerifiedPair = Awaited<ReturnType<typeof pair>>;
+  function finish(pairResult: VerifiedPair) {
+    const verified = verifiedPairs.get(pairResult);
+    if (verified?.station !== 'finishing') return Promise.reject(new Error('QR_PAIR_INPUT'));
+    const pending = finishing.get(pairResult);
+    if (pending) return pending;
+    const request = rpc('qr_operator_finish', {
+      p_product_token: verified.productToken, p_tailor_token: verified.tailorToken, p_finishing_pic_id: verified.finishingPicId,
+    }).then(data => {
+      const result = parseResponse(finishReceipt, data);
+      verifyReceipt(result, pairResult.target);
+      return Object.freeze(result);
+    }).finally(() => finishing.delete(pairResult));
+    finishing.set(pairResult, request);
+    return request;
+  }
+  function prepare(pairResult: VerifiedPair, blob: Blob) {
     if (!deps.enabled) throw new Error('QR_OPERATOR_NOT_READY');
     const verified = verifiedPairs.get(pairResult);
-    if (!verified) throw new Error('QR_PAIR_INPUT');
+    if (verified?.station !== 'sewing') throw new Error('QR_PAIR_INPUT');
     const pairArgs = argsFor(verified);
     const mime = contentType.safeParse(blob.type.split(';', 1)[0].trim().toLowerCase());
     const size = blob.size;
@@ -155,19 +187,8 @@ export function createQrOperatorService(deps: Dependencies) {
       const { reservationId } = confirmed;
       const result = parseResponse(finalizeReceipt, await rpc('qr_operator_finalize', { p_reservation_id: reservationId }));
       const target = pairResult.target;
-      if (result.reservationId !== reservationId || result.actorId !== deps.actorId
-        || result.projectionId !== `QR-${reservationId}` || result.stage !== target.stage
-        || result.orderId !== target.orderId || result.workOrderId !== target.workOrderId
-        || result.variationId !== target.variationId || result.serial !== target.serial
-        || result.tailorId !== target.tailorId || result.tailorCode !== target.tailorCode
-        || result.finishingPicId !== target.finishingPicId
-        // Display fields never decide identity: finalize receipts carry
-        // none of them, so absent/null on either side passes; only two
-        // present-but-different strings conflict (see displayMismatch).
-        || displayMismatch(result.productName, target.productName)
-        || displayMismatch(result.productColor, target.productColor)
-        || displayMismatch(result.productSize, target.productSize)
-        || displayMismatch(result.tailorName, target.tailorName)) throw new Error('QR_INVALID_RESPONSE');
+      if (result.reservationId !== reservationId || result.projectionId !== `QR-${reservationId}`) throw new Error('QR_INVALID_RESPONSE');
+      verifyReceipt(result, target);
       const accepted = { ...result };
       // Enrich absent/null display values from the pair target (same
       // identity) so the saved screen keeps the human-readable labels.
@@ -191,7 +212,7 @@ export function createQrOperatorService(deps: Dependencies) {
         p_station: stage, p_product_token: productToken,
       }));
     },
-    pair, prepare, async requireSession() { await sessionToken(); },
+    pair, finish, prepare, async requireSession() { await sessionToken(); },
     async stagePics(station: PicStage) {
       const token = await sessionToken();
       return deps.stagePics?.(station, token) ?? [];

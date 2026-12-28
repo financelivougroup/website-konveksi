@@ -275,41 +275,78 @@ test('station: pair denied names the missing predecessor per stage (finishing ne
   assert.equal((stationSrc.match(/Pasangan QR tidak diizinkan untuk stasiun ini\. Periksa label produk/g) ?? []).length, 1);
 });
 
-test('finishing: valid finishing receipt accepted; wrong finishingPicId/serial still rejected', async () => {
-  const finishing = { ...input, station: 'finishing', finishingPicId: 9 } as const;
-  const finishingTarget = { ...target, stage: 'finishing', finishingPicId: 9 };
-  const accepted = { ...finalized, ...finishingTarget };
-  const argsForPair = { p_station: 'finishing', p_product_token: productToken, p_tailor_token: tailorToken, p_finishing_pic_id: 9 };
-  let result: unknown = accepted;
+const finishing = { ...input, station: 'finishing', finishingPicId: 9 } as const;
+const finishingTarget = { ...target, stage: 'finishing', finishingPicId: 9 };
+const finished = { ...finishingTarget, actorId, recordedAt: '2026-12-08T19:12:02.123456+07:00',
+  projectionId: `QR-FINISHING-${productToken}`, quantity: 1 };
+
+test('only a verified Finishing pair can finish, never prepare a video; retries reuse the same tokens and PIC', async () => {
+  const calls: unknown[] = [];
   const service = createQrOperatorService({
-    enabled: true, actorId, workerOrigin: 'https://worker.example',
+    enabled: true, actorId, workerOrigin: '',
     session: async () => ({ actorId, token: 'fixture-token' }),
-    rpc: async (name, args) => {
-      if (name === 'qr_operator_pair') { assert.deepEqual(args, argsForPair); return { data: finishingTarget, error: null }; }
-      if (name === 'qr_operator_reserve_video') { assert.deepEqual(args, { ...argsForPair, p_content_type: 'video/webm', p_size_bytes: 3 }); return { data: reservation, error: null }; }
-      assert.deepEqual(args, { p_reservation_id: reservationId });
-      return { data: result, error: null };
+    rpc: async (name, args, token) => {
+      if (name === 'qr_operator_pair') {
+        if (args.p_station === 'sewing') return { data: target, error: null };
+        assert.deepEqual(args, { p_station: 'finishing', p_product_token: productToken, p_tailor_token: tailorToken, p_finishing_pic_id: 9 });
+        return { data: { ...finishingTarget, productName: 'TEST Top', tailorName: 'TEST Penjahit' }, error: null };
+      }
+      calls.push([name, args, token]);
+      if (calls.length === 1) throw new Error('lost response');
+      return { data: finished, error: null };
     },
-    upload: async (path) => { assert.equal(path, `https://worker.example/qr-evidence/video/${reservationId}`); return Response.json(receipt); },
+    upload: async () => assert.fail('no video for Finishing'),
   });
-  // Sewing must carry a null PIC; finishing must carry one (QR_PAIR_INPUT
-  // before any RPC — the wire `finishingPicId` is the station PIC here).
   await assert.rejects(service.pair({ ...finishing, finishingPicId: null }), /QR_PAIR_INPUT/);
-  const draft = service.prepare(await service.pair(finishing), new Blob(['abc'], { type: 'video/webm' }));
-  await draft.send();
-  // Wrong PIC or wrong serial on an otherwise valid receipt still rejects.
-  // (Fresh drafts on the same instance: finalize caches its accepted
-  // receipt per draft, and prepare() only accepts pairs it verified.)
-  result = { ...accepted, finishingPicId: 8 };
-  const wrongPicDraft = service.prepare(await service.pair(finishing), new Blob(['abc'], { type: 'video/webm' }));
-  await wrongPicDraft.send();
-  await assert.rejects(wrongPicDraft.finalize(), /QR_INVALID_RESPONSE/);
-  result = { ...accepted, serial: 'PDFF_LAIN-999' };
-  const wrongSerialDraft = service.prepare(await service.pair(finishing), new Blob(['abc'], { type: 'video/webm' }));
-  await wrongSerialDraft.send();
-  await assert.rejects(wrongSerialDraft.finalize(), /QR_INVALID_RESPONSE/);
-  result = accepted;
-  assert.deepEqual(await draft.finalize(), accepted);
+  const request = { ...finishing };
+  const pair = await service.pair(request);
+  assert.throws(() => service.prepare(pair, new Blob(['abc'], { type: 'video/webm' })), /QR_PAIR_INPUT/);
+  await assert.rejects(service.finish(await service.pair(input)), /QR_PAIR_INPUT/);
+  await assert.rejects(service.finish({ ...pair }), /QR_PAIR_INPUT/);
+  const first = service.finish(pair);
+  assert.equal(service.finish(pair), first);
+  await assert.rejects(first, /lost response/);
+  request.productToken = tailorToken;
+  assert.deepEqual(await service.finish(pair), finished);
+  const expected = ['qr_operator_finish', { p_product_token: productToken, p_tailor_token: tailorToken, p_finishing_pic_id: 9 }, 'fixture-token'];
+  assert.deepEqual(calls, [expected, expected]);
+});
+
+test('Finishing requires the same actor and verified target, a strict receipt, and reports server denials', async () => {
+  let sessionActor = actorId;
+  let data: unknown = finished;
+  let error: { message: string } | null = null;
+  let writes = 0;
+  const service = createQrOperatorService({
+    enabled: true, actorId, workerOrigin: '',
+    session: async () => ({ actorId: sessionActor, token: 'fixture-token' }),
+    rpc: async name => {
+      if (name === 'qr_operator_pair') return { data: finishingTarget, error: null };
+      assert.equal(name, 'qr_operator_finish');
+      writes++;
+      return { data, error };
+    },
+    upload: async () => assert.fail('unexpected upload'),
+  });
+  const pair = await service.pair(finishing);
+  sessionActor = tailorToken;
+  await assert.rejects(service.finish(pair), /QR_SESSION_REQUIRED/);
+  assert.equal(writes, 0);
+  sessionActor = actorId;
+  for (const message of ['QR_PAIR_DENIED', 'QR_BATCH_APPROVAL_REQUIRED']) {
+    error = { message };
+    await assert.rejects(service.finish(pair), new RegExp(message));
+  }
+  error = null;
+  const wrong = { actorId: tailorToken, serial: 'other', stage: 'sewing', orderId: 'PO-2', workOrderId: 'WO-2',
+    variationId: tailorToken, tailorId: 2, tailorCode: 'PNJ-02', finishingPicId: 8, quantity: 2,
+    projectionId: `OTHER-${productToken}`, recordedAt: '2026-12-08T19:12:02', reservationId, productName: 'TEST Top' };
+  for (const [key, value] of Object.entries(wrong)) {
+    data = { ...finished, [key]: value };
+    await assert.rejects(service.finish(pair), /QR_INVALID_RESPONSE/, key);
+  }
+  data = finished;
+  assert.deepEqual(await service.finish(pair), finished);
 });
 
 test('station: in-scan guidance gone, section shrink-0, empty frame tap starts scan', () => {

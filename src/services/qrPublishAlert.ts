@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import { supabase } from '@/lib/supabase';
 
+const recordId = z.string().trim().min(1);
 const video = z.strictObject({
-  reservationId: z.uuid(),
+  recordId,
   orderCode: z.string().nullable(),
   product: z.string().trim().min(1),
   color: z.string().nullable(),
@@ -12,10 +13,10 @@ const video = z.strictObject({
 });
 export type UnpublishedVideo = z.infer<typeof video>;
 
-function uniqueReservations(rows: { reservationId: string }[]) {
-  return new Set(rows.map(row => row.reservationId)).size === rows.length;
+function uniqueRecords(rows: { recordId: string }[]) {
+  return new Set(rows.map(row => row.recordId)).size === rows.length;
 }
-const queue = z.array(video).refine(uniqueReservations);
+const queue = z.array(video).refine(uniqueRecords);
 
 export async function readUnpublishedVideos(): Promise<UnpublishedVideo[]> {
   try {
@@ -26,17 +27,17 @@ export async function readUnpublishedVideos(): Promise<UnpublishedVideo[]> {
 }
 
 const failure = z.strictObject({
-  reservationId: z.uuid(),
+  recordId,
   reason: z.enum(['QR_PUBLICATION_HELD', 'QR_PUBLICATION_PROOF_REQUIRED', 'QR_PUBLICATION_REVOKED', 'ERROR']),
 });
 const receipt = z.strictObject({
   published: z.int().nonnegative(),
-  failed: z.array(failure).refine(uniqueReservations),
+  failed: z.array(failure).refine(uniqueRecords),
 });
 
 export function publicationFailureMessage(reason: z.infer<typeof failure>['reason']) {
   if (reason === 'QR_PUBLICATION_HELD') return 'Penerbitan belum aktif.';
-  if (reason === 'QR_PUBLICATION_PROOF_REQUIRED') return 'Video Jahit atau Finishing belum terverifikasi.';
+  if (reason === 'QR_PUBLICATION_PROOF_REQUIRED') return 'Video Jahit belum terverifikasi.';
   return 'Gagal. Coba lagi.';
 }
 
