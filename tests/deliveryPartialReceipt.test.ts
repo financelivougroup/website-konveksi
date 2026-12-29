@@ -44,11 +44,26 @@ function loadService() {
   } };
   const exports: Record<string, (...args: unknown[]) => unknown> = {};
   new Function('exports', 'require', 'window', 'Event', outputText)(exports,
-    (id: string) => id === '@/lib/supabase' ? { supabase } : require(id),
+    (id: string) => id === '@/lib/supabase' ? { supabase } : id === '@/lib/warehouseNumber' ? require('../src/lib/warehouseNumber.ts') : require(id),
     { dispatchEvent: (event: Event) => { events.push(event.type); } },
     class { type: string; constructor(type: string) { this.type = type; } });
   return { exports, calls, handlers, events };
 }
+
+test('create and reload preserve new SJ numbers and accept legacy confirmations', async () => {
+  const { exports: service, handlers } = loadService();
+  for (const number of ['SJ/01-LVU/261226/001', 'SJ/02-CSC/011226/1000', 'SJ/202612/00001']) {
+    handlers.delivery_create = () => number;
+    assert.equal(await service.createDelivery({}), number);
+    handlers.delivery_read = () => ({ lines: [deliveryLine()], shipments: [shipment({ number })] });
+    const snapshot = await service.readDelivery() as { shipments: { number: string }[] };
+    assert.equal(snapshot.shipments[0].number, number);
+  }
+  for (const invalid of ['IN/01-LVU/261226/001', 'SJ/01-LVU/261226/01', 'SJ/01-LVU/261226/001x']) {
+    handlers.delivery_create = () => invalid;
+    await assert.rejects(async () => service.createDelivery({}), /Nomor surat jalan/);
+  }
+});
 
 class FakeFileReader {
   result: string | null = null;
