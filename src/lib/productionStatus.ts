@@ -31,21 +31,15 @@ export const STATUS_ORDER: ProductionStatus[] = [
  * Work Order yang baru dijahit 1 pcs langsung berstatus FINISHED, padahal
  * targetnya belum diketahui sama sekali. Karena itu FINISHED MUSTAHIL saat
  * qty belum ada; WO-nya berhenti di PROGRESS (aman: lebih baik tertahan
- * daripada salah dianggap selesai dan terlanjur diinvoice 0 pcs).
+ * daripada salah dianggap selesai).
  *
  * ---------------------------------------------------------------------------
  * FINISHED MENUNGGU FINISHING
  * ---------------------------------------------------------------------------
- * Dulu FINISHED cukup dengan cutting & jahit mencapai qty. Akibatnya WO yang
- * jahitnya penuh tapi finishingnya belum jalan sudah FINISHED — dan karena
- * FINISHED yang memicu auto-invoice, invoice bisa terbit untuk pekerjaan yang
- * belum selesai. Tahap Kancing sudah dihapus dari lini produksi: Sewing
- * langsung ke Finishing.
- *
  * User memilih **"Ya, tunggu finishing"**: FINISHED baru saat KETIGA tahap
- * mencapai qty. **Konsekuensi yang disengaja: auto-invoice ikut tertunda**
- * sampai finishing penuh — itu memang yang diminta, tetapi perlu diketahui
- * karena ia mengubah kapan uang boleh ditagih.
+ * mencapai qty. Tahap Kancing sudah dihapus dari lini produksi: Sewing
+ * langsung ke Finishing. Status ini tidak menentukan kapan invoice boleh
+ * terbit; aturannya ada di `invoiceGrouping.ts`.
  *
  * Tahap yang belum dilaporkan tidak membuktikan selesai. Setiap tahap
  * juga dibatasi oleh jumlah pcs dari tahap sebelumnya.

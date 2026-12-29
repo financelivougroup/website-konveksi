@@ -30,7 +30,10 @@ export function OrderLifecycleResult({ group, invoiced, canViewFinance }: { grou
     }).catch(error => { if (!cancelled) setResult({ invoice: null, priceReady: false, error: String(error) }); });
     return () => { cancelled = true; };
   }, [canViewFinance, orderId, revision]);
-  const readiness = checkGroupInvoiceReadiness(group.workOrders.map(wo => ({ status: wo.derivedStatus, quantity: wo.quantity })));
+  const readiness = checkGroupInvoiceReadiness(group.workOrders.map(wo => ({
+    variationId: wo.sourceVariationId ?? null, workOrderId: wo.id,
+    cutting: wo.cuttingTotal ?? 0, sewing: wo.sewingTotal ?? 0, finishing: wo.finishingTotal ?? 0,
+  })));
   return <section className="space-y-4 p-5 text-[13px]">
     <h2 className="font-semibold">{canViewFinance && invoiced ? 'Invoice & pembayaran' : 'Hasil akhir produksi'}</h2>
     <p>{readiness.totalPcs.toLocaleString('id-ID')} pcs · {readiness.variationCount} variasi</p>

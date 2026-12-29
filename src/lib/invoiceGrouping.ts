@@ -1,118 +1,87 @@
-import type { ProductionStatus } from '@/types/pipeline.ts';
-
 // ===== Invoice per Kode Produksi Konveksi =====
 // Helper murni: tidak fetch, tidak mengimpor Supabase, tidak menulis data —
 // sama seperti src/lib/logDashboard.ts, supaya aturan invoicing bisa diuji
 // tanpa database.
 //
-// ATURAN (permintaan user): satu invoice dibuat untuk satu **Kode Produksi
-// Konveksi** (`product_note`), dan hanya ketika **SEMUA** variasi kode itu
-// sudah selesai. Sebelumnya invoice dibuat per work order (satu variasi) dan
-// dipicu begitu variasi pertama selesai — akibatnya kode produksi dengan 4
-// variasi menerbitkan invoice 100 pcs padahal totalnya 400 pcs, dan varasi
-// yang masih dikerjakan tidak tertagih.
+// Satu invoice menagih satu **Kode Produksi Konveksi** penuh, dihitung dari
+// catatan tahap: qty POS tidak pernah terisi untuk order baru, dan prod_status
+// bisa tertinggal dari catatannya. Trigger `production_invoice_guard` memeriksa
+// aturan dan angka yang sama saat INSERT, jadi ubah keduanya bersamaan.
 
-/**
- * Status satu variasi (work order) yang dianggap "sudah selesai" untuk
- * keperluan invoicing.
- *
- * `INVOICED` ikut dihitung selesai karena halaman Invoicing menurunkan status
- * ini saat kode produksinya diinvoice; kalau tidak dihitung, kode yang sudah
- * diinvoice akan dianggap belum selesai dan invoice-nya dibuat ulang.
- */
-const DONE_STATUSES: ReadonlySet<ProductionStatus> = new Set<ProductionStatus>(['FINISHED', 'INVOICED']);
+/** Sisa jahit terbanyak yang masih boleh ditagih lewat Generate Invoice. */
+export const INVOICE_MAX_REMAINING_SEWING = 30;
 
+/** Batch sampai jumlah ini harus selesai dijahit semua, supaya tidak tertagih sebelum dijahit. */
+export const INVOICE_SMALL_BATCH_MAX_PCS = 60;
+
+/** Satu variasi order beserta total catatan tahap Work Order-nya. */
 export interface ProductionCodeVariation {
-  /** Status produksi variasi ini. */
-  status: ProductionStatus;
-  /** Qty variasi; nilai tak valid dihitung 0 supaya penjumlahan tidak NaN. */
-  quantity: number;
+  /** null = Work Order tidak tertaut ke variasi mana pun di order ini. */
+  variationId: string | null;
+  /** null = variasi belum punya Work Order. */
+  workOrderId: string | null;
+  cutting: number;
+  sewing: number;
+  finishing: number;
 }
 
 export interface GroupInvoiceReadiness {
-  /** true hanya bila ada minimal satu variasi DAN semuanya selesai DAN ber-qty. */
   ready: boolean;
-  /** Jumlah seluruh variasi (bukan hanya yang selesai). */
+  /** Total cutting seluruh variasi: pcs yang ditagih, termasuk yang belum dijahit. */
   totalPcs: number;
+  /** Total cutting dikurangi total selesai jahit. */
+  remainingPcs: number;
   variationCount: number;
-  /** Variasi yang belum selesai — dipakai menjelaskan kenapa belum siap. */
-  pendingCount: number;
-  /** Variasi yang qty-nya belum diterima dari POS client (qty <= 0). */
-  missingQtyCount: number;
+  /** Syarat pertama yang belum terpenuhi. */
+  blockedBy: 'links' | 'cutting' | 'stages' | 'small-batch' | 'remaining' | null;
 }
+
+/** Catatan kosong atau tak valid dihitung 0 supaya penjumlahan tidak NaN. */
+const pcs = (value: number): number => (Number.isFinite(value) ? value : 0);
 
 /**
  * Apakah satu Kode Produksi Konveksi sudah layak diinvoice, dan berapa pcs-nya.
  *
- * **Kode produksi tanpa variasi TIDAK siap** — bukan "siap dengan 0 pcs".
- * Ini penting: keputusan user adalah menghapus invoice lama lalu membiarkan
- * yang baru dibuat otomatis, jadi `ready` harus berarti "invoice bisa dibuat",
- * bukan sekadar "tidak ada yang belum selesai". Tanpa gerbang ini, kode
- * produksi kosong akan lolos dan menghasilkan invoice 0 pcs.
+ * Sisa jahit dijumlah se-Kode Produksi, tetapi urutan tahap diperiksa **per
+ * variasi**: kelebihan satu variasi tidak boleh menutupi kekurangan variasi
+ * lain. Finishing bukan syarat, hanya tidak boleh melebihi selesai jahit.
  *
- * **Setiap variasi harus ber-qty > 0** — gerbang kedua dengan alasan yang sama,
- * ditambahkan setelah input qty manual dihapus dari Order Entry: setiap order
- * baru ber-qty 0 sampai POS client mengisinya, dan invoice bernilai 0 pcs
- * adalah dokumen tagihan yang salah.
- *
- * Gerbangnya adalah **setiap** variasi, bukan "total pcs > 0". Bentuk yang
- * salah itu pernah ditulis di sini dan berbahaya: grup 2 variasi yang satu
- * ber-qty 100 dan satu ber-qty 0 akan lolos dengan `totalPcs = 100`, lalu
- * `ensureInvoiceForProductionOrder` menerbitkan invoice **100 pcs untuk kode
- * produksi 200 pcs** — persis regresi tagihan-sebagian yang membuat aturan
- * "invoice per kode produksi" ini dibuat. Lebih buruk lagi, variasi dihitung
- * `INVOICED` sehingga invoice yang kurang itu tidak akan pernah dibuat ulang.
- * Satu variasi tanpa qty menahan seluruh grup.
- *
- * Ini jaring pengaman terakhir — status FINISHED sendiri sudah mustahil
- * dicapai saat qty 0 (lihat penjaga `orderQty > 0` di `deriveStatus` dan
- * `validateStatusTransition`), tetapi invoice adalah jalur uang, jadi ia
- * diperiksa ulang di sini alih-alih dipercayakan pada satu penjaga di hulu.
+ * `allowRemaining` hanya untuk tombol Generate Invoice. Tanpa itu sisanya harus 0.
  */
 export function checkGroupInvoiceReadiness(
-  variations: ProductionCodeVariation[],
+  variations: readonly ProductionCodeVariation[],
+  { allowRemaining = false }: { allowRemaining?: boolean } = {},
 ): GroupInvoiceReadiness {
-  let totalPcs = 0;
-  let pendingCount = 0;
-  let missingQtyCount = 0;
+  const totalPcs = variations.reduce((total, row) => total + pcs(row.cutting), 0);
+  const remainingPcs = totalPcs - variations.reduce((total, row) => total + pcs(row.sewing), 0);
+  const variationIds = new Set(variations.map((row) => row.variationId));
 
-  for (const variation of variations) {
-    const qty = Number(variation.quantity);
-    const safeQty = Number.isFinite(qty) ? qty : 0;
-    totalPcs += safeQty;
-    if (safeQty <= 0) missingQtyCount += 1;
-    if (!DONE_STATUSES.has(variation.status)) pendingCount += 1;
+  let blockedBy: GroupInvoiceReadiness['blockedBy'] = null;
+  if (variationIds.has(null) || variationIds.size !== variations.length) {
+    blockedBy = 'links';
+  } else if (variations.length === 0 || variations.some((row) => !row.workOrderId || pcs(row.cutting) <= 0)) {
+    blockedBy = 'cutting';
+  } else if (variations.some((row) => pcs(row.sewing) > pcs(row.cutting) || pcs(row.finishing) > pcs(row.sewing))) {
+    blockedBy = 'stages';
+  } else if (remainingPcs > 0 && totalPcs <= INVOICE_SMALL_BATCH_MAX_PCS) {
+    blockedBy = 'small-batch';
+  } else if (remainingPcs > (allowRemaining ? INVOICE_MAX_REMAINING_SEWING : 0)) {
+    blockedBy = 'remaining';
   }
 
-  return {
-    ready: variations.length > 0 && pendingCount === 0 && missingQtyCount === 0,
-    totalPcs,
-    variationCount: variations.length,
-    pendingCount,
-    missingQtyCount,
-  };
+  return { ready: blockedBy === null, totalPcs, remainingPcs, variationCount: variations.length, blockedBy };
 }
 
-/**
- * Kenapa invoice satu kode produksi belum bisa dibuat — kalimat siap tampil.
- *
- * Dipakai agar halaman Invoicing bisa menjelaskan keadaan, bukan sekadar
- * menyembunyikan baris yang belum siap.
- */
-export function invoiceBlockedReason(readiness: GroupInvoiceReadiness): string | null {
-  if (readiness.ready) return null;
-  if (readiness.variationCount === 0) {
-    return 'Kode produksi ini belum punya variasi, jadi tidak ada yang bisa ditagih.';
+/** Kenapa invoice satu kode produksi belum bisa dibuat, untuk notifikasi Generate Invoice. */
+export function invoiceBlockedReason({ blockedBy, remainingPcs }: GroupInvoiceReadiness): string | null {
+  switch (blockedBy) {
+    case 'links': return 'Work Order tidak cocok dengan variasi order.';
+    case 'cutting': return 'belum semua variasi dicutting.';
+    case 'stages': return 'jumlah jahit atau finishing melebihi tahap sebelumnya.';
+    case 'small-batch': return `batch ${INVOICE_SMALL_BATCH_MAX_PCS} pcs ke bawah harus selesai dijahit semua.`;
+    case 'remaining': return `sisa jahit ${remainingPcs} pcs, maksimal ${INVOICE_MAX_REMAINING_SEWING}.`;
+    default: return null;
   }
-  // Qty yang belum masuk dari POS client diperiksa lebih dulu: itu penyebab
-  // yang paling sering menahan (setiap order baru ber-qty 0), dan pesan
-  // "Masih ada 0 dari 4 variasi yang belum selesai" akan membingungkan.
-  if (readiness.missingQtyCount > 0) {
-    return readiness.missingQtyCount === readiness.variationCount
-      ? 'Qty order belum diterima dari POS client, jadi belum ada yang bisa ditagih.'
-      : `Qty ${readiness.missingQtyCount} dari ${readiness.variationCount} variasi belum diterima dari POS client, jadi total tagihan belum utuh.`;
-  }
-  return `Masih ada ${readiness.pendingCount} dari ${readiness.variationCount} variasi yang belum selesai.`;
 }
 
 /**
