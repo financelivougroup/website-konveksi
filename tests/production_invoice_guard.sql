@@ -7,16 +7,16 @@ CREATE FUNCTION pg_temp.batch(po text, c int[], s int[], f int[] DEFAULT NULL) R
 DECLARE i int; v uuid; price uuid;
 BEGIN
   SET LOCAL session_replication_role = replica;
-  INSERT INTO public.production_orders(id,brand,product,product_note,client_production_code,lifecycle_stage,status)
-    VALUES (po,'Client Uji','Baju Uji','PO/'||po,'KLIEN-'||po,'PROGRESS','PULLED');
+  INSERT INTO public.production_orders(id,brand,product,product_id,product_note,client_production_code,lifecycle_stage,status)
+    VALUES (po,'Client Uji','Baju Uji','UJI-'||po,'PO/'||po,'KLIEN-'||po,'PROGRESS','PULLED');
   INSERT INTO public.production_order_prices(production_order_id,total_per_piece) VALUES (po,800) RETURNING id INTO price;
   INSERT INTO public.production_order_price_components(order_price_id,component_key,label,amount_per_piece)
     SELECT price,x,x,100 FROM unnest(ARRAY['potong','jahit','obras','finishing','operational','material_basic','margin','jasa_pasang_kancing']) x;
   FOR i IN 1..cardinality(c) LOOP
     v := gen_random_uuid();
     INSERT INTO public.production_order_variations(id,production_order_id,color,size,quantity,planned_quantity) VALUES (v,po,'Hitam',i::text,0,c[i]);
-    INSERT INTO public.work_orders(id,source_order_id,source_variation_id,product_note,quantity,prod_status,invoice_status)
-      VALUES (po||'-'||i,po,v,'PO/'||po,0,'PROGRESS','NONE');
+    INSERT INTO public.work_orders(id,source_order_id,source_variation_id,work_code,product_note,quantity,prod_status,invoice_status)
+      VALUES (po||'-'||i,po,v,'WO-'||po||'-'||i,'PO/'||po,0,'PROGRESS','NONE');
     -- Nol berarti belum ada catatannya sama sekali.
     INSERT INTO public.cutting_records(id,work_order_id,total_cutting) SELECT po||'-'||i,po||'-'||i,c[i] WHERE c[i]>0;
     INSERT INTO public.sewing_records(id,work_order_id,qty_selesai) SELECT po||'-'||i,po||'-'||i,s[i] WHERE s[i]>0;
@@ -58,6 +58,9 @@ DECLARE
   belum constant text := 'INVOICE_PRODUCTION_INCOMPLETE';
   beda constant text := 'INVOICE_ORDER_MISMATCH';
   terkunci constant text := 'Cutting sudah ditagih dan tidak bisa diubah.';
+  jahit constant text := 'INSERT INTO public.sewing_records(id,work_order_id,work_code,pic_penjahit,qty_selesai,tgl_laporan)
+    SELECT id||''-sisa'',id,work_code,''Penjahit Manual Uji'',%2$s,(clock_timestamp() AT TIME ZONE ''Asia/Jakarta'')::date FROM public.work_orders WHERE id=%1$L';
+  finishing constant text := 'INSERT INTO public.finishing_records(id,work_order_id,qty_finishing) VALUES (%1$L||''-sisa'',%1$L,%2$s)';
   k record; po text;
 BEGIN
   SET LOCAL session_replication_role = replica;
@@ -103,6 +106,26 @@ BEGIN
   PERFORM pg_temp.cek('tautan invoice tidak bisa dipindah',
     pg_temp.coba(format('UPDATE public.invoices SET work_order_id=%L WHERE production_order_id=%L',po||'-2',po)),'INVOICE_LINK_IMMUTABLE');
 
+  -- Order non-QR yang sudah lunas: sisa 30 pcs di WO ke-4 masih bisa dicatat manual, sebatas cutting dan jahitnya.
+  UPDATE public.work_orders SET invoice_status='PAID',prod_status='INVOICED' WHERE source_order_id=po;
+  SET LOCAL session_replication_role = replica;
+  INSERT INTO public.register_penjahit(id,pic_penjahit,status,posisi) VALUES (2000000103,'Penjahit Manual Uji','Aktif','Penjahit');
+  INSERT INTO public.tailor_design_tests(id,tailor_id,tailor,design_key,product,brand,version,test_date,qty,note,submitted_by,status,photos)
+    SELECT gen_random_uuid(),2000000103,'Penjahit Manual Uji',d.keys[1],'Baju Uji','Client Uji',1,current_date,1,'',owner,'approved',ARRAY['uji/tes.jpg']
+      FROM public.tailor_design_order_keys d WHERE d.oid=po;
+  INSERT INTO public.planning_produksi(nama_penjahit,product,qty,bulan_target,status,approved_tailor_id,approved_order_id,approved_design_key)
+    SELECT 'Penjahit Manual Uji','Baju Uji',30,to_char(clock_timestamp() AT TIME ZONE 'Asia/Jakarta','YYYY-MM'),'approved',2000000103,po,d.keys[1]
+      FROM public.tailor_design_order_keys d WHERE d.oid=po;
+  SET LOCAL session_replication_role = origin;
+  FOR k IN SELECT * FROM (VALUES
+    ('jahit manual 31 pcs melebihi cutting ditolak',jahit,31,'PRODUCTION_QTY_EXCEEDED'),
+    ('jahit manual sisa 30 pcs sesudah lunas',jahit,30,NULL),
+    ('finishing manual 52 pcs melebihi jahit ditolak',finishing,52,'PRODUCTION_QTY_EXCEEDED'),
+    ('finishing manual 51 pcs sesudah lunas',finishing,51,NULL)
+  ) AS t(kasus,perintah,qty,harapan) LOOP
+    PERFORM pg_temp.cek(k.kasus,pg_temp.coba(format(k.perintah,po||'-4',k.qty)),k.harapan);
+  END LOOP;
+
   -- Cutting terkunci sejak invoice terbit, termasuk catatan baru untuk variasi tambahan.
   PERFORM pg_temp.cek('ubah cutting sesudah invoice ditolak',
     pg_temp.coba(format('UPDATE public.cutting_records SET total_cutting=99 WHERE id=%L',po||'-1')),terkunci);
@@ -132,7 +155,9 @@ BEGIN
   PERFORM pg_temp.cek('harga belum lengkap ditolak',pg_temp.tagih(po,100),beda);
 
   po := pg_temp.batch(gen_random_uuid()::text,'{50,50}','{50,50}');
+  SET LOCAL session_replication_role = replica;
   INSERT INTO public.invoices(work_code,client_production_code,invoice_code) VALUES ('KLIEN-'||po,'PO/'||po,'LAMA-'||po);
+  SET LOCAL session_replication_role = origin;
   PERFORM pg_temp.cek('invoice lama tanpa tautan tetap dikenali',pg_temp.tagih(po,100),'INVOICE_ALREADY_EXISTS');
 
   RAISE EXCEPTION USING ERRCODE='ZX001';
