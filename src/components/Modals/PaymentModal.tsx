@@ -43,7 +43,8 @@ import {
 import { updateInvoice, updateWorkOrderInvoiceStatus } from '@/services/invoices';
 import { computeFinanceValidation, computeOutstanding } from '@/lib/invoiceCompute';
 import { friendlyError } from '@/lib/friendlyError';
-import { formatCurrency } from '@/lib/utils';
+import { SamplingMediaPreview } from '@/components/Sampling/SamplingMediaField';
+import { formatCurrency, randomUuid } from '@/lib/utils';
 import type { InvoicePaymentFileRow, InvoiceRow } from '@/types/pipeline';
 import { useAuth } from '@/contexts/AuthContext';
 import { canPermanentlyDelete } from '@/lib/permissions';
@@ -70,7 +71,7 @@ interface DraftRow {
   amount: string;
   existingProofs: InvoicePaymentFileRow[];
   removedProofIds: string[];
-  newProofs: File[];
+  newProofs: { id: string; file: File }[];
 }
 
 const newDraftRow = (): DraftRow => ({
@@ -300,6 +301,10 @@ export function PaymentModal({ open, invoice, onClose, onSaved, onError, onSucce
       if (Object.keys(validation.rowErrors).length === 0) onError(validation.blockers[0]);
       return;
     }
+    if (!canDelete && rows.some(row => row.removedProofIds.length > 0)) {
+      onError('Tidak memiliki akses hapus bukti. Buka ulang pembayaran.');
+      return;
+    }
     const targetInvoice: InvoiceRow = invoice;
 
     const snapshot = rows.map((r) => ({ ...r }));
@@ -349,7 +354,7 @@ export function PaymentModal({ open, invoice, onClose, onSaved, onError, onSucce
       // ===== Fase 2: upload bukti baru. Upload gagal menghapus row baru, bukan row lama. =====
       for (const r of snapshot) {
         const paymentId = r.paymentId as string;
-        for (const file of r.newProofs) {
+        for (const { id, file } of r.newProofs) {
           const upload = await uploadPaymentProof({ invoiceId, paymentId, file });
           if (upload.error) {
             await abortSave(`Upload gagal (${file.name}): ${upload.error.message}`, true);
@@ -377,7 +382,7 @@ export function PaymentModal({ open, invoice, onClose, onSaved, onError, onSucce
               ? {
                   ...candidate,
                   existingProofs: [...candidate.existingProofs, createdFile],
-                  newProofs: candidate.newProofs.filter((candidateFile) => candidateFile !== file),
+                  newProofs: candidate.newProofs.filter((candidateFile) => candidateFile.id !== id),
                 }
               : candidate
           )));
@@ -568,80 +573,38 @@ export function PaymentModal({ open, invoice, onClose, onSaved, onError, onSucce
                             id={`proof-${row.localId}`}
                             multiple
                             accept="image/*,application/pdf"
-                            onPick={(picked) => updateRow(row.localId, { newProofs: [...row.newProofs, ...picked] })}
+                            onPick={picked => updateRow(row.localId, {
+                              newProofs: [...row.newProofs, ...picked.map(file => ({ id: randomUuid(), file }))],
+                            })}
                             disabled={locked}
                           >
                             {proofCount(row) > 0 ? 'Tambah bukti' : 'Pilih bukti'}
                           </FileButton>
                         </div>
 
-                        {(kept.length > 0 || row.newProofs.length > 0) && (
-                          <ul className="mt-1.5 space-y-1">
-                            {kept.map((f) => (
-                              <li key={f.id} className="flex items-center gap-2 text-[11px]">
-                                <Paperclip className="w-3 h-3 text-muted-foreground shrink-0" />
-                                <a
-                                  href={f.fileUrl}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="text-blue-600 hover:underline truncate"
-                                >
-                                  {f.fileName}
-                                </a>
-                                {canDelete && (
-                                  <Button
-                                    type="button"
-                                    variant="link"
-                                    size="sm"
-                                    onClick={() =>
-                                      updateRow(row.localId, {
-                                        removedProofIds: [...row.removedProofIds, f.id],
-                                      })
-                                    }
-                                    className="h-auto p-0 text-[11px] text-red-500 shrink-0"
-                                    disabled={submitting || deleteTarget !== null}
-                                  >
-                                    Hapus
-                                  </Button>
-                                )}
-                              </li>
-                            ))}
-                            {row.removedProofIds.length > 0 && (
-                              <li>
-                                <Button
-                                  type="button"
-                                  variant="link"
-                                  size="sm"
-                                  onClick={() => updateRow(row.localId, { removedProofIds: [] })}
-                                  className="h-auto p-0 gap-1 text-[11px] text-slate-500"
-                                  disabled={submitting || deleteTarget !== null}
-                                >
-                                  <Undo2 className="w-3 h-3" /> Batalkan {row.removedProofIds.length} penghapusan bukti
-                                </Button>
-                              </li>
-                            )}
-                            {row.newProofs.map((f, i) => (
-                              <li key={`new-${i}`} className="flex items-center gap-2 text-[11px]">
-                                <Paperclip className="w-3 h-3 text-blue-500 shrink-0" />
-                                <span className="text-slate-700 truncate">{f.name}</span>
-                                <Button
-                                  type="button"
-                                  variant="link"
-                                  size="sm"
-                                  onClick={() =>
-                                    updateRow(row.localId, {
-                                      newProofs: row.newProofs.filter((_, idx2) => idx2 !== i),
-                                    })
-                                  }
-                                  className="h-auto p-0 text-[11px] text-red-500 shrink-0"
-                                  disabled={submitting || deleteTarget !== null}
-                                >
-                                  Batal
-                                </Button>
-                              </li>
-                            ))}
-                          </ul>
-                        )}
+                        <ul className="space-y-2">
+                          {kept.map(proof => (
+                            <PaymentProof key={proof.id} proof={proof}
+                              onRemove={canDelete && !locked ? () => updateRow(row.localId, {
+                                removedProofIds: [...row.removedProofIds, proof.id],
+                              }) : undefined} />
+                          ))}
+                          {row.removedProofIds.length > 0 && (
+                            <li>
+                              <Button type="button" variant="link" size="sm" disabled={!canDelete || locked}
+                                onClick={() => updateRow(row.localId, { removedProofIds: [] })}
+                                className="h-auto p-0 gap-1 text-[11px] text-slate-500">
+                                <Undo2 className="w-3 h-3" /> Batalkan {row.removedProofIds.length} penghapusan bukti
+                              </Button>
+                            </li>
+                          )}
+                          {row.newProofs.map(({ id, file }) => (
+                            <PaymentProof key={id} proof={file}
+                              onRemove={locked ? undefined : () => updateRow(row.localId, {
+                                newProofs: row.newProofs.filter(item => item.id !== id),
+                              })} />
+                          ))}
+                        </ul>
 
                         <FieldError>{errors.proof}</FieldError>
                       </div>
@@ -713,6 +676,55 @@ export function PaymentModal({ open, invoice, onClose, onSaved, onError, onSucce
         </AlertDialogContent>
       </AlertDialog>
     </>
+  );
+}
+
+function PaymentProof({ proof, onRemove }: { proof: File | InvoicePaymentFileRow; onRemove?: () => void }) {
+  const [confirm, setConfirm] = useState(false);
+  const [preview, setPreview] = useState('');
+  const saved = 'fileUrl' in proof;
+  const name = saved ? proof.fileName : proof.name;
+  const photo = !saved && proof.type ? proof.type.startsWith('image/') : /\.(avif|bmp|gif|heic|heif|jpe?g|png|svg|webp)$/i.test(name);
+  useEffect(() => {
+    if (saved || !photo) return;
+    const url = URL.createObjectURL(proof);
+    let active = true;
+    queueMicrotask(() => { if (active) setPreview(url); });
+    return () => {
+      active = false;
+      URL.revokeObjectURL(url);
+    };
+  }, [proof, saved, photo]);
+  const url = saved ? proof.fileUrl : preview;
+  return (
+    <li className="mt-1.5 space-y-1">
+      {photo && url && <SamplingMediaPreview wholePhoto src={url} alt={`bukti ${name}`}
+        onRemove={onRemove ? () => setConfirm(true) : undefined} />}
+      <div className="flex items-center gap-2 text-[11px]">
+        <Paperclip className="size-3 shrink-0 text-muted-foreground" />
+        {saved && url ? (
+          <a href={url} target="_blank" rel="noreferrer" className="truncate text-blue-600 hover:underline">{name}</a>
+        ) : <span className="truncate">{name}</span>}
+        {onRemove && !(photo && url) && (
+          <Button type="button" variant="link" size="sm" className="h-auto shrink-0 p-0 text-[11px] text-red-500"
+            onClick={() => setConfirm(true)}>Hapus</Button>
+        )}
+      </div>
+      {onRemove && <AlertDialog open={confirm} onOpenChange={setConfirm}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Hapus bukti pembayaran?</AlertDialogTitle>
+            <AlertDialogDescription className="break-all">
+              {name}{saved ? ' akan dihapus saat pembayaran disimpan.' : ' akan dihapus dari pilihan.'}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Batal</AlertDialogCancel>
+            <AlertDialogAction onClick={onRemove}>Hapus</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>}
+    </li>
   );
 }
 

@@ -13,6 +13,7 @@ interface Preview {
   src: string;
   alt: string;
   video?: boolean;
+  wholePhoto?: boolean;
   onRemove?: () => void;
   removeLabel?: string;
 }
@@ -40,12 +41,14 @@ interface Props {
   preview?: Preview | null;
 }
 
-export function SamplingMediaPreview({ src, alt, video, onRemove, removeLabel }: Preview) {
+export function SamplingMediaPreview({ src, alt, video, wholePhoto, onRemove, removeLabel }: Preview) {
   const fullSize = 'h-[min(75dvh,50rem)] w-full object-contain';
-  return <div className="sampling-media-tile relative aspect-[3/4] w-32 max-w-full overflow-hidden rounded-xl bg-muted">
+  return <div className={wholePhoto
+    ? 'relative flex max-w-full justify-center rounded-xl bg-muted pt-12 pb-2'
+    : 'sampling-media-tile relative aspect-[3/4] w-32 max-w-full overflow-hidden rounded-xl bg-muted'}>
     {video
       ? <video src={src} controls playsInline preload="metadata" aria-label={alt} className="size-full object-cover" />
-      : <img src={src} alt={alt} className="size-full object-cover" />}
+      : <img src={src} alt={alt} className={wholePhoto ? 'h-auto max-h-[70dvh] max-w-full object-contain' : 'size-full object-cover'} />}
     <Dialog>
       <DialogTrigger asChild>
         <Button type="button" size="icon" className="absolute left-2 top-2 bg-black/75 text-white hover:bg-black" aria-label={`Perbesar ${alt}`}>
