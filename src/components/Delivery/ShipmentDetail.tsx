@@ -1,79 +1,64 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { formatDisplayDate } from '@/lib/typedDate';
 import { deliveryEvidence, type Shipment } from '@/services/delivery';
 import type { ShipmentView } from './model';
 
-// Eight body rows reproduce the tall blank table of the printed form. Longer
-// shipments simply grow the table and continue on the next A4 page.
-const MIN_ROWS = 8;
+const shipmentDate = new Intl.DateTimeFormat('id-ID', { dateStyle: 'long', timeZone: 'UTC' });
 
 const DOCUMENT_STYLES = `
 .sj-frame{width:100%;max-width:210mm;margin-inline:auto;container-type:inline-size}
-.sj-paper{box-sizing:border-box;width:100%;min-height:calc(100cqw * 1.4142857);padding:4.76cqw 2.86cqw 3.81cqw;
-  background:#fff;color:#000;border:1px solid #e4e4e7;box-shadow:0 1px 2px rgba(0,0,0,.08),0 12px 32px rgba(0,0,0,.10);
-  font-family:Arial,Helvetica,"Liberation Sans",sans-serif;font-size:clamp(9.5px,1.85cqw,11pt);line-height:1.5;
-  overflow-wrap:break-word;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.sj-paper{box-sizing:border-box;width:100%;min-height:calc(100cqw * 1.4142857);padding:12mm;
+  background:#fff;color:#000;box-shadow:0 2px 5px #102b2410,0 9px 26px #102b2410;
+  font:16px/1.3 Arial,"Liberation Sans",sans-serif;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .sj-paper *{box-sizing:border-box}
-.sj-head{display:grid;grid-template-columns:minmax(0,1fr) 17.3em;column-gap:2em;align-items:start;padding-right:.45em}
-.sj-identity{min-width:0;padding-top:6.3em}
-.sj-title{margin:0;font-family:"Times New Roman",Times,"Liberation Serif",serif;font-size:1.55em;font-weight:700;line-height:1.05;letter-spacing:.005em}
-.sj-row{display:flex;align-items:flex-end;gap:.45em;min-width:0}
-.sj-title + .sj-row{margin-top:.15em}
-.sj-row + .sj-row{margin-top:.55em}
-.sj-label{flex:none;line-height:1.2;white-space:nowrap}
-.sj-value{flex:1;min-width:0;line-height:1.2;padding-bottom:.12em;border-bottom:.2mm solid #000;overflow-wrap:anywhere}
-.sj-row--no .sj-value{flex:0 0 7.3em;white-space:nowrap}
-.sj-to{min-width:0}
-.sj-date{min-width:12.2em;max-width:100%;padding-bottom:.15em;border-bottom:.2mm solid #000;line-height:1.15;white-space:nowrap}
-.sj-to-label{margin-top:.85em;line-height:1.5}
-.sj-client{line-height:1.5;overflow-wrap:anywhere}
-.sj-address{min-height:4.6em;line-height:1.5;white-space:pre-line;overflow-wrap:anywhere}
-.sj-greeting{margin:3.8em 0 0}
-.sj-greeting p{margin:0}
-.sj-greeting p + p{margin-top:.85em}
-.sj-items{width:100%;margin-top:2.3em;border-collapse:collapse;table-layout:fixed;border:.2mm solid #000}
-.sj-items col:nth-child(1){width:6.3%}
-.sj-items col:nth-child(2){width:49.4%}
-.sj-items col:nth-child(3){width:20%}
-.sj-items col:nth-child(4){width:24.3%}
-.sj-items th,.sj-items td{border-left:.2mm solid #000;border-right:.2mm solid #000;border-top:0}
-.sj-items th{height:2.95em;padding:.55em .6em;border-bottom:.7mm solid #000;font-size:1em;font-weight:700;line-height:1.2;text-align:center;vertical-align:middle}
-.sj-items td{height:3.1em;padding:.7em .65em;border-bottom:.2mm solid #000;font-size:1em;line-height:1.5;vertical-align:middle}
-.sj-items tr:last-child td{border-bottom:0}
-.sj-items .sj-center{text-align:center}
-.sj-items .sj-empty td{height:3.1em;padding:0;border-bottom:0}
-.sj-sign{display:flex;justify-content:space-between;align-items:flex-start;margin-top:4.3em;padding:0 3.8em;break-inside:avoid;page-break-inside:avoid}
-.sj-sign > div{width:14.5em;text-align:center}
-.sj-sign-label{line-height:1.5}
-.sj-sign-name{margin-top:7.7em;line-height:1.5;white-space:nowrap}
-.sj-dotted{display:inline-block;width:13.7em;height:1.1em;border-bottom:.2mm dotted #000;vertical-align:baseline}
-.sj-solid{display:inline-block;min-width:13.5em;padding:0 .25em;border-bottom:.2mm solid #000;line-height:1.35;white-space:nowrap}
-@container (max-width:520px){
-  .sj-head{grid-template-columns:minmax(0,1fr);row-gap:1.4em;padding-right:0}
-  .sj-identity{padding-top:0}
-  .sj-title{font-size:1.8em}
-  .sj-row--no .sj-value{flex:1}
-  .sj-items col:nth-child(1){width:11%}
-  .sj-items col:nth-child(2){width:42%}
-  .sj-items col:nth-child(3){width:15%}
-  .sj-items col:nth-child(4){width:32%}
-  .sj-items th,.sj-items td{padding-left:.3em;padding-right:.3em}
-  .sj-sign{padding:0;gap:1em}
-  .sj-sign > div{flex:1;width:auto}
-  .sj-dotted{width:100%;max-width:12.2em}
-  .sj-solid{min-width:0;width:100%;max-width:13.5em}
+.sj-title,.sj-sign{display:flex;justify-content:space-between;gap:8px}
+.sj-title{align-items:baseline;border-bottom:2px solid;padding-bottom:.5em}
+.sj-title h1{font-family:inherit;font-size:1.8em;line-height:inherit;font-weight:700;letter-spacing:.025em;margin:0}
+.sj-info{display:grid;grid-template-columns:1.1fr 1fr;gap:1em;margin:1em 0}
+.sj-info span,.sj-info strong{display:block}
+.sj-info strong{font-size:1.06em;margin:.16em 0;font-weight:700}
+.sj-ref strong{margin-bottom:.7em}
+.sj-address{white-space:pre-line}
+.sj-greeting{margin:1.2em 0 .7em}
+.sj-items{width:100%;border-collapse:collapse;table-layout:fixed;font:inherit}
+.sj-items col:first-child{width:9%}
+.sj-items col:nth-child(3){width:14%}
+.sj-items col:last-child{width:16%}
+.sj-items th,.sj-items td{padding:.21em .45em;text-align:center;border-bottom:1px solid #aaa}
+.sj-items th{border-block:1.5px solid #000;padding-block:.35em;font-weight:700}
+.sj-items th:nth-child(2),.sj-items tbody td:nth-child(2){text-align:left}
+.sj-items tfoot td{font-weight:700;border-top:2px solid;border-bottom:0;padding-block:.4em}
+.sj-items tfoot td:first-child{text-align:right}
+.sj-sign{align-items:center;margin:2em 3% .5em;text-align:center}
+.sj-sign > div{width:37%}
+.sj-sign-name{display:flex;align-items:baseline;gap:.4em;margin-top:4.5em}
+.sj-dotted{flex:1;border-bottom:2px dotted}
+@container (max-width:775px){
+  .sj-paper{min-height:0;padding:5%;font-size:clamp(12px,2.05cqw,16px)}
+}
+@container (max-width:580px){
+  .sj-paper{padding:5% 3.5%;font-size:12px}
+  .sj-title{flex-wrap:wrap}
+  .sj-title h1{font-size:1.35em}
+  .sj-info{grid-template-columns:1fr;gap:.6em}
+  .sj-info strong,.sj-ref span{display:inline}
+  .sj-ref strong:first-of-type::after{content:'';display:block;height:3px}
+  .sj-items th,.sj-items td{padding:.3em .16em}
+  .sj-items col:last-child{width:18%}
+  .sj-items col:nth-child(3){width:12%}
+  .sj-sign > div{width:45%}
 }
 @media print{
-  @page{size:A4 portrait;margin:10mm 6mm 8mm}
+  @page{size:A4 portrait;margin:12mm}
   html:has([data-delivery-print]),body:has([data-delivery-print]){height:auto !important;min-height:0 !important;margin:0 !important;padding:0 !important;overflow:visible !important;background:#fff !important}
   body:has(> [data-delivery-print]) > :not([data-delivery-print]){display:none !important}
   [data-delivery-print]{display:block !important;position:static !important;margin:0 !important;padding:0 !important;background:#fff !important;color:#000 !important}
   [data-delivery-print] .sj-frame{width:auto !important;max-width:none !important;margin:0 !important;container-type:normal !important}
-  [data-delivery-print] .sj-paper{width:auto !important;min-height:0 !important;margin:0 !important;padding:0 !important;border:0 !important;box-shadow:none !important;font-size:11pt !important}
+  [data-delivery-print] .sj-paper{width:auto !important;min-height:0 !important;margin:0 !important;padding:0 !important;border:0 !important;box-shadow:none !important;font-size:12pt !important}
   [data-delivery-print] .sj-head{break-inside:avoid;break-after:avoid;page-break-inside:avoid;page-break-after:avoid}
   [data-delivery-print] .sj-items{break-inside:auto;page-break-inside:auto}
   [data-delivery-print] .sj-items thead{display:table-header-group}
+  [data-delivery-print] .sj-items tfoot{display:table-row-group;break-before:avoid;break-after:avoid}
   [data-delivery-print] .sj-items tr{break-inside:avoid;page-break-inside:avoid}
   [data-delivery-print] .sj-sign{break-inside:avoid;page-break-inside:avoid}
 }
@@ -86,64 +71,57 @@ function itemName(line: ShipmentView['lines'][number]) {
 
 export function DeliveryDocument({ shipment: s }: { shipment: ShipmentView }) {
   const codes = [...new Set(s.lines.map(line => line.code).filter(Boolean))];
-  const emptyRows = Math.max(0, MIN_ROWS - s.lines.length);
-  const date = formatDisplayDate(s.date);
+  const total = s.lines.reduce((sum, line) => sum + line.qty, 0);
   return <div className="sj-frame">
     <style>{DOCUMENT_STYLES}</style>
     <article className="sj-paper" aria-label={`Surat Jalan ${s.number}`}>
       <header className="sj-head">
-        <div className="sj-identity">
-          <h1 className="sj-title">SURAT JALAN</h1>
-          <div className="sj-row sj-row--no">
-            <span className="sj-label">No.</span>
-            <span className="sj-value">{s.number}</span>
-          </div>
-          <div className="sj-row sj-row--codes">
-            <span className="sj-label">Kode Produksi Konveksi :</span>
-            <span className="sj-value">{codes.join(', ')}</span>
-          </div>
+        <div className="sj-title">
+          <h1>SURAT JALAN</h1>
+          <time className="sj-date" dateTime={s.date}>{shipmentDate.format(new Date(s.date))}</time>
         </div>
-        <div className="sj-to">
-          <div className="sj-date">{date}</div>
-          <div className="sj-to-label">Kepada Yth :</div>
-          <div className="sj-client">{s.client}</div>
-          <div className="sj-address">{s.address}</div>
+        <div className="sj-info">
+          <div>
+            Kepada Yth : <strong>{s.client}</strong>
+            <span className="sj-address">{s.address}</span>
+          </div>
+          <div className="sj-ref">
+            No. <strong>{s.number}</strong>
+            <span>Kode Produksi Konveksi :</span> <strong>{codes.join(', ')}</strong>
+          </div>
         </div>
       </header>
 
-      <div className="sj-greeting">
-        <p>Dengan hormat,</p>
-        <p>Mohon diterima barang tersebut di bawah ini.</p>
-      </div>
+      <p className="sj-greeting">Dengan hormat,<br />Mohon diterima barang tersebut di bawah ini.</p>
 
       <table className="sj-items">
         <colgroup>
           <col /><col /><col /><col />
         </colgroup>
         <thead>
-          <tr><th>No.</th><th>Nama Barang</th><th>Qty</th><th>Keterangan</th></tr>
+          <tr><th>No</th><th>Nama Barang</th><th>Qty</th><th>Satuan</th></tr>
         </thead>
         <tbody>
           {s.lines.map((line, index) => <tr key={line.woId}>
-            <td className="sj-center">{index + 1}</td>
+            <td>{index + 1}</td>
             <td>{itemName(line)}</td>
-            <td className="sj-center">{line.qty}</td>
-            <td>{line.note}</td>
-          </tr>)}
-          {Array.from({ length: emptyRows }, (_, index) => <tr key={`empty-${index}`} className="sj-empty" aria-hidden="true">
-            <td /><td /><td /><td />
+            <td>{line.qty}</td>
+            <td>Pcs</td>
           </tr>)}
         </tbody>
+        <tfoot>
+          <tr><td colSpan={2}>Total</td><td>{total}</td><td>Pcs</td></tr>
+        </tfoot>
       </table>
 
       <footer className="sj-sign">
         <div>
-          <div className="sj-sign-label">Yang Menerima,</div>
+          <div>Yang Menerima,</div>
           <div className="sj-sign-name">( <span className="sj-dotted" /> )</div>
         </div>
         <div>
-          <div className="sj-sign-label">Yang Menyerahkan,</div>
-          <div className="sj-sign-name">( <span className="sj-solid">{s.sender}</span> )</div>
+          <div>Yang Menyerahkan,</div>
+          <div className="sj-sign-name">( <span className="sj-dotted" /> )</div>
         </div>
       </footer>
     </article>

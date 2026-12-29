@@ -21,10 +21,6 @@ function load() {
     react: { useEffect() {}, useState: (value: unknown) => [value, () => {}] },
     'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: FRAGMENT },
     'react-dom': { createPortal: (node: VNode) => { portals.push(node); return node; } },
-    '@/lib/typedDate': { formatDisplayDate: (iso: string) => {
-      const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
-      return match ? `${match[3]}/${match[2]}/${match[1]}` : '';
-    } },
     '@/services/delivery': { deliveryEvidence: async () => '' },
   };
   const exports = {} as Record<string, (props: Record<string, unknown>) => VNode>;
@@ -74,29 +70,31 @@ test('DeliveryDocument renders the reference surat jalan structure with unique p
 
   assert.equal(nodes(tree).filter(node => node.type === 'h1').length, 1);
   assert.match(all, /SURAT JALAN/);
-  assert.match(all, /No\.SJ-2026-0012/);
-  assert.match(all, /Kode Produksi Konveksi :KPK-001, KPK-002/);
-  assert.match(all, /Kepada Yth :PT Contoh Sejahtera/);
+  assert.match(all, /No\. SJ-2026-0012/);
+  assert.match(all, /Kode Produksi Konveksi : KPK-001, KPK-002/);
+  assert.match(all, /Kepada Yth : PT Contoh Sejahtera/);
   assert.match(all, /Jl\. Merdeka No\. 10\nKec\. Tangerang, Banten/);
-  assert.equal(text(nodes(tree).find(node => node.props.className === 'sj-date')), '21/12/2026');
+  assert.equal(text(nodes(tree).find(node => node.props.className === 'sj-date')), '21 Desember 2026');
   assert.match(all, /Dengan hormat,/);
   assert.match(all, /Mohon diterima barang tersebut di bawah ini\./);
 
   const headers = nodes(tree).filter(node => node.type === 'th').map(node => text(node));
-  assert.deepEqual(headers, ['No.', 'Nama Barang', 'Qty', 'Keterangan']);
+  assert.deepEqual(headers, ['No', 'Nama Barang', 'Qty', 'Satuan']);
 
-  const rows = nodes(tree).filter(node => node.type === 'tr' && node.props.className === undefined);
-  assert.equal(rows.length, 4, 'header plus three data rows');
-  assert.equal(nodes(tree).filter(node => node.props.className === 'sj-empty').length, 5);
+  const rows = nodes(tree).filter(node => node.type === 'tr');
+  assert.equal(rows.length, 5, 'header, three items and total without padding rows');
+  assert.equal(text(rows[4]), 'Total44Pcs');
   assert.match(text(rows[1]), /1Kemeja Batik \(Navy \/ M\)12/);
-  assert.match(text(rows[2]), /2Dress Casual \(Hitam \/ L\)8Packing rapi/);
+  assert.match(text(rows[2]), /2Dress Casual \(Hitam \/ L\)8Pcs$/);
   assert.match(text(rows[3]), /3Kaos Polos \(Putih \/ XL\)24/);
-  assert.ok(rows.every(row => row.props.className === undefined));
+  for (const row of rows.slice(1, -1)) {
+    assert.equal(text(nodes(row).filter(node => node.type === 'td')[3]), 'Pcs');
+  }
 
   assert.match(all, /Yang Menerima,/);
   assert.match(all, /Yang Menyerahkan,/);
-  assert.match(all, /Konveksi Livou/);
-  assert.equal(nodes(tree).filter(node => node.props.className === 'sj-dotted').length, 1);
+  assert.doesNotMatch(all, /Konveksi Livou|Keterangan|Packing rapi/);
+  assert.equal(nodes(tree).filter(node => node.props.className === 'sj-dotted').length, 2);
   assert.doesNotMatch(all, /Paket|packages|Order No\.|Total pcs|Surat Jalan ·/i);
 });
 
@@ -107,14 +105,15 @@ test('DeliveryDocument keeps a single empty address and long lists without a fix
   const many = load().exports.DeliveryDocument({
     shipment: { ...shipment, lines: Array.from({ length: 30 }, (_, index) => ({ ...lines[0], woId: `w${index}`, qty: index + 1 })) },
   });
-  assert.equal(nodes(many).filter(node => node.type === 'tr' && node.props.className === undefined).length, 31);
-  assert.equal(nodes(many).filter(node => node.props.className === 'sj-empty').length, 0);
+  assert.equal(nodes(many).filter(node => node.type === 'tr').length, 32);
+  assert.equal(text(nodes(many).find(node => node.type === 'tfoot')), 'Total465Pcs');
 });
 
 test('the print stylesheet is A4, hides app chrome, and repeats table headers safely across pages', () => {
   const css = cssOf(documentNode());
 
-  assert.match(css, /@page\{size:A4 portrait;margin:10mm 6mm 8mm\}/);
+  assert.match(css, /\.sj-items tfoot\{display:table-row-group/);
+  assert.match(css, /@page\{size:A4 portrait;margin:12mm\}/);
   assert.match(css, /body:has\(> \[data-delivery-print\]\) > :not\(\[data-delivery-print\]\)\{display:none !important\}/);
   assert.match(css, /\[data-delivery-print\]\{display:block !important/);
   assert.match(css, /\[data-delivery-print\] \.sj-paper\{[^}]*min-height:0 !important[^}]*padding:0 !important/);
@@ -130,8 +129,9 @@ test('the preview is responsive and monochrome while remaining an A4 sheet', () 
   const css = cssOf(documentNode());
   assert.match(css, /\.sj-frame\{width:100%;max-width:210mm;margin-inline:auto;container-type:inline-size\}/);
   assert.match(css, /\.sj-paper\{[^}]*min-height:calc\(100cqw \* 1\.4142857\)/);
-  assert.match(css, /font-size:clamp\(9\.5px,1\.85cqw,11pt\)/);
-  assert.match(css, /@container \(max-width:520px\)/);
+  assert.match(css, /font-size:clamp\(12px,2\.05cqw,16px\)/);
+  assert.match(css, /\.sj-items td\{padding:\.21em \.45em/);
+  assert.match(css, /@container \(max-width:580px\)/);
   assert.match(css, /\.sj-paper\{[^}]*background:#fff;color:#000/);
 });
 
@@ -142,6 +142,7 @@ test('ShipmentDetail keeps the screen preview, print portal and receipt evidence
   assert.ok(print, 'complete shipments print through the body portal');
   assert.match(String(print!.props.className), /\bhidden\b/);
   assert.equal(complete.portals.length, 1);
+  assert.equal(text(print), text(documentNode()));
   assert.match(text(print), /SURAT JALAN/);
   assert.match(text(print), /KPK-001, KPK-002/);
   assert.doesNotMatch(text(print), /Foto penerimaan|Tanda tangan penerima|APP CHROME/);

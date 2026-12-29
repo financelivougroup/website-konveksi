@@ -165,6 +165,9 @@ Dependency/script versions follow `package.json` and `package-lock.json`; exact 
 
 ## Latest Progress
 
+- **2026-12-29 — Surat Jalan B (Ringkas Modern).** Pratinjau dan cetak A4 mengikuti opsi B: tanggal Indonesia, penerima dan referensi berdampingan (bertumpuk di ponsel), semua kode produksi unik, baris barang tanpa pengisi, total Pcs sekali di akhir dan dua tanda tangan kosong. Tanpa perubahan formulir atau basis data. Lulus 55 tes Delivery dan ESLint terarah. Uji komponen Chromium dengan data contoh: tampilan dibandingkan dengan B, lebar 360 px, PDF 6 baris satu halaman dan 100 baris empat halaman dengan kepala tabel berulang. Bukan verifikasi live.
+- **2026-12-29 — Surat Jalan (pratinjau dan cetak).** Kedua tanda tangan memakai garis titik kosong tanpa nama pengirim. Kolom Satuan menampilkan Pcs per barang, tanpa mengubah catatan atau formulir. Pada contoh Chromium A4, tinggi baris standar turun dari 45,45 menjadi 31,81 px; nama panjang tetap utuh. Lulus 54 tes Delivery dan ESLint terarah. Verifikasi memakai data contoh, bukan data live.
+
 - Galeri Create dan Request memakai `order_entry_clients()` untuk ID dan nama saja, dengan akses Production Order dan Sampling. Contact tetap terpisah.
 
 - **2026-12-29 — Bukti pembayaran Cash/Termin.** `PaymentModal` memakai `SamplingMediaPreview` dengan opsi `wholePhoto` untuk foto pilihan dan tersimpan. Foto bisa diperbesar, dihapus setelah konfirmasi, dan dipilih ulang. PDF dan banyak lampiran tetap didukung. Hapus bukti tersimpan hanya untuk Owner/Finance dengan akses penuh, bisa dibatalkan sebelum Simpan, dan dijalankan setelah unggahan pengganti. `scripts/check-payment-proofs.cjs` lulus di Chromium desktop dan emulasi sentuh dengan layanan fixture offline, termasuk simpan dan buka ulang. Build, lint TSX terkait, dan 2480 tes Node lulus. Tidak menguji DB, storage, atau akses live.
