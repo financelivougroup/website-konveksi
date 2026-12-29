@@ -18,6 +18,7 @@ const scopes: Record<string,string[]> = {
   'daftar-libur':['daftar_libur'], 'register-harga':prices, 'master-product':['master_products'],
   pancake:['pancake_stock_items','pancake_products'],'stock-monitoring':['pancake_stock_items','master_products'],
   'kategori-biaya':['expense_categories'], contact:clients,'register-penjahit':['register_penjahit'],'register-client':['register_client'],vendor:['vendors'],
+  'kas-kecil':['cash_month_balances','cash_topups'], 'mutasi-bank':['bank_mutation_imports'], rekonsiliasi:['bank_mutation_matches'],
   invoicing:payments, expense:['expense_entries','expense_approvals'],'profit-loss':[...payments,'expense_entries'],
   'complain-penalti':['complain_penalti'],sampling:['sampling_requests','sampling_attempts','sampling_bom_revisions','sampling_invoices'],
   'approval-center':['control_requests','material_counts','expense_approvals','production_orders'],

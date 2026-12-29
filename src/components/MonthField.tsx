@@ -12,6 +12,8 @@ interface MonthFieldProps {
   /** `YYYY-MM`, atau string kosong bila belum dipilih. */
   value: string;
   onChange: (value: string) => void;
+  /** Bulan terakhir yang bisa dipilih, `YYYY-MM`. */
+  max?: string;
   disabled?: boolean;
   className?: string;
 }
@@ -24,7 +26,7 @@ function yearOf(value: string) {
  * Pemilih bulan pengganti `<input type="month">`, yang tulisannya mengikuti
  * bahasa browser dan tampilannya berbeda di tiap perangkat.
  */
-export function MonthField({ id, value, onChange, disabled, className }: MonthFieldProps) {
+export function MonthField({ id, value, onChange, max, disabled, className }: MonthFieldProps) {
   const [open, setOpen] = useState(false);
   const [year, setYear] = useState(() => yearOf(value));
 
@@ -66,6 +68,7 @@ export function MonthField({ id, value, onChange, disabled, className }: MonthFi
                 variant={selected ? 'default' : 'ghost'}
                 aria-pressed={selected}
                 aria-label={label}
+                disabled={max !== undefined && ym > max}
                 className="h-9 px-0 text-[12px] font-normal"
                 onClick={() => { onChange(ym); setOpen(false); }}
               >

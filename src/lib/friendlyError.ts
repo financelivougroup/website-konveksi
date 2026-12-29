@@ -2,7 +2,7 @@
  * Ubah error apa pun menjadi satu kalimat yang bisa dimengerti.
  *
  * Pesan dari server biasanya sudah kalimat bahasa Indonesia, jadi diteruskan
- * apa adanya. Yang diterjemahkan hanya pesan teknis dari browser.
+ * apa adanya. Terjemahkan kode bisnis dan galat teknis yang dikenali.
  */
 const OFFLINE = /failed to fetch|fetch failed|networkerror|network request failed|load failed|err_internet|err_network|err_connection/i;
 const EXPIRED = /jwt expired|invalid jwt|refresh token/i;
@@ -19,6 +19,9 @@ export function friendlyError(error: unknown, fallback = 'Terjadi kesalahan. Cob
       : '';
   const message = raw.trim();
   if (!message) return fallback;
+  if (/\bRECONCILED_LOCKED\b/.test(message)) {
+    return 'Transaksi ini sudah direkonsiliasi. Lepas pasangannya dulu di Rekonsiliasi.';
+  }
   if (OFFLINE.test(message)) return OFFLINE_MESSAGE;
   if (EXPIRED.test(message)) return EXPIRED_MESSAGE;
   if (TECHNICAL.test(message) || (error instanceof Error && /^(Type|Reference|Syntax|Range)Error$/.test(error.name))) return fallback;

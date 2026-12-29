@@ -21,14 +21,21 @@ export function effectiveRules(system: Rules, custom: Rules): Rules {
 export function routeView(path: string, fallback: string) {
   if (/^\/laporan(?:\/|$)/.test(path)) return 'laporan-target-jahit';
   if (/^\/terima\/?$/.test(path)) return 'receive-barang';
+  const desk = /^\/([^/]+)\/?$/.exec(path)?.[1];
+  if (desk && financeDeskOnly(desk)) return desk;
   if (path === '/approval-center') return path.slice(1);
   if (path === '/sampling' || path === '/qr-operator' || path === '/atur-akses') return path.slice(1);
   return fallback;
 }
 
+export function financeDeskOnly(view: string): view is 'kas-kecil' | 'mutasi-bank' | 'rekonsiliasi' {
+  return ['kas-kecil', 'mutasi-bank', 'rekonsiliasi'].includes(view);
+}
+
 // An additional ceiling, never a grant: existing role and row checks still apply.
 export function moduleLimit(access: Access, view: string): AccessLevel {
   if (access.role === 'owner') return 'full';
+  if (financeDeskOnly(view) && access.role !== 'finance') return 'none';
   if (view === 'target-jahit' && access.role === 'inventory') return 'none';
   if (view === 'delivery') {
     if (!['inventory','finance'].includes(access.role)) return 'none';

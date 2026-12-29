@@ -177,6 +177,9 @@ export const viewConfig: Record<ModuleId, ViewConfig> = {
     sync: false,
     columns: [],
   },
+  'kas-kecil': { title: 'Kas Kecil', editable: false, sync: false, columns: [] },
+  'mutasi-bank': { title: 'Import Mutasi Bank', editable: false, sync: false, columns: [] },
+  rekonsiliasi: { title: 'Rekonsiliasi', editable: false, sync: false, columns: [] },
   // Expense dibaca langsung dari Supabase lewat ExpensePage.
   expense: {
     title: 'Expense',
@@ -335,6 +338,9 @@ export const mockData: Record<ModuleId, Record<string, unknown>[]> = {
   // Live data: Expense dibaca langsung dari Supabase lewat
   // src/services/expenseEntries.ts di ExpensePage.
   expense: [],
+  'kas-kecil': [],
+  'mutasi-bank': [],
+  rekonsiliasi: [],
   // Live data: Vendor dibaca langsung dari Supabase lewat
   // src/services/vendors.ts di VendorPage.
   vendor: [],

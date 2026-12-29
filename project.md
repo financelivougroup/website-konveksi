@@ -165,6 +165,8 @@ Dependency/script versions follow `package.json` and `package-lock.json`; exact 
 
 ## Latest Progress
 
+- **2026-12-29 — Rilis: Kas Kecil, Import Mutasi Bank, Rekonsiliasi** di Keuangan setelah Expense (PR #24, migrasi `20261226043018`). Hanya Owner dan Finance. Transaksi yang sudah dicocokkan terkunci sampai pasangannya dilepas. Baris CSV yang meragukan dilewati dengan alasan, dan nomor rekening wajib diisi sebelum impor. Uji: `scripts/check-finance-desk.cjs` (fixture), `scripts/check-finance-desk-db.cjs` (menyimpan ke dev lalu membersihkan), `tests/financeDesk*.rehearsal.sql`. Belum dicoba dengan CSV asli pengguna. Aturan: `docs/superpowers/specs/2026-12-26-kas-kecil-mutasi-rekonsiliasi.md`.
+
 - Penyedia di Costing dan Sumber material: Client biru, Konveksi hijau, termasuk label terpilih, opsi, dan tampilan baca saja.
 
 - `/scan/:token`: identitas tetap dari RPC publik; avatar publik atau inisial. Tombol putar hanya untuk tahap yang dinyatakan terbit, tersedia dan belum kedaluwarsa oleh `/qr-customer/lookup`. Metadata rekaman saja tidak mengizinkan pemutaran. Footer label dihapus.

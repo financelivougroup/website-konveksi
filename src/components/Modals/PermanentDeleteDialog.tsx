@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import * as deletion from '@/services/permanentDeletion'
+import { friendlyError } from '@/lib/friendlyError'
 import type {
   PermanentDeleteCleanupJob, PermanentDeletePreview, PermanentDeleteResult,
   PermanentDeletionModule,
@@ -60,7 +61,7 @@ function PermanentDeleteSession({ module, ids, onOpenChange, onDeleted, title }:
     const result = await deletion.preview(snapshot.module, snapshot.ids)
     if (request !== generation.current) return
     setPreview(result.data)
-    setError(result.error?.message ?? null)
+    setError(result.error ? friendlyError(result.error) : null)
     setLoading(false)
   }, [snapshot])
 
@@ -93,7 +94,7 @@ function PermanentDeleteSession({ module, ids, onOpenChange, onDeleted, title }:
       // Includes DELETE_PREVIEW_STALE: never silently accept a changed cascade.
       setPreview(null)
       setConfirmation('')
-      setError(`${result.error.message} Muat ulang pratinjau dan konfirmasi kembali.`)
+      setError(friendlyError(`${result.error.message} Muat ulang pratinjau dan konfirmasi kembali.`))
       operation.current = false
       setBusy(false)
       return
@@ -141,7 +142,7 @@ function PermanentDeleteSession({ module, ids, onOpenChange, onDeleted, title }:
               {preview.blocked.length > 0 && (
                 <div role="alert" className="space-y-2 text-destructive">
                   <p className="font-medium">Penghapusan diblokir</p>
-                  <ul className="list-inside list-disc space-y-1">{preview.blocked.map((reason, index) => <li key={index} className="break-words">{reason}</li>)}</ul>
+                  <ul className="list-inside list-disc space-y-1">{preview.blocked.map((reason, index) => <li key={index} className="break-words">{friendlyError(reason)}</li>)}</ul>
                 </div>
               )}
               <div className="space-y-2">
@@ -200,7 +201,7 @@ function CleanupSession({ onOpenChange }: { onOpenChange: (open: boolean) => voi
   const load = useCallback(async () => {
     const result = await deletion.fetchPendingCleanup()
     setJobs(result.data ?? [])
-    setError(result.error?.message ?? null)
+    setError(result.error ? friendlyError(result.error) : null)
     setLoading(false)
   }, [])
 

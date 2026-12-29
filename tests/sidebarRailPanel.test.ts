@@ -75,14 +75,14 @@ test('Produksi owns Production Order, Sampling, Planning, Rekomendasi, Target, S
   assert.ok(!moduleById('laporan').items.some((item) => item.id === 'receive-barang'));
 });
 
-test('Laporan owns Stock Monitoring and Profit & Loss; Keuangan only has Invoicing and Expense', () => {
+test('Keuangan places cash and bank after Expense; reporting stays separate', () => {
   assert.deepEqual(
     plain(moduleById('laporan').items.map((item) => item.label)),
     ['Laporan Target Jahit', 'Stock Monitoring', 'Profit & Loss'],
   );
   assert.deepEqual(
     plain(moduleById('keuangan').items.map((item) => item.label)),
-    ['Invoicing', 'Expense'],
+    ['Invoicing', 'Expense', 'Kas Kecil', 'Import Mutasi Bank', 'Rekonsiliasi'],
   );
 });
 
