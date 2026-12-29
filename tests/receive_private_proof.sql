@@ -17,7 +17,7 @@ BEGIN
  IF (public.receive_form_public_get(t)->>'complete')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'incomplete';END IF;
  RESET ROLE;
  PERFORM set_config('request.jwt.claim.sub',u::text,true);PERFORM set_config('request.jwt.claims',json_build_object('sub',u,'role','authenticated')::text,true); SET LOCAL ROLE authenticated;
- IF NOT (public.receive_warehouse_history() @> jsonb_build_array(jsonb_build_object('receiptNo','IN/'||o||'/1','qty',2))) THEN RAISE EXCEPTION 'inbound missing';END IF;
+ IF NOT EXISTS (SELECT FROM jsonb_array_elements(public.receive_warehouse_history()) e WHERE e->>'orderId'=o AND e->>'qty'='2' AND e->>'receiptNo' ~ ('^IN/[^/]+/'||to_char(current_date,'DDMMYY')||'/[0-9]{3,}$')) THEN RAISE EXCEPTION 'inbound missing';END IF;
  IF public.receive_proof_read(f) IS DISTINCT FROM 'data:image/png;base64,'||b THEN RAISE EXCEPTION 'proof mismatch';END IF;
  RESET ROLE;
  IF (SELECT count(*) FROM public.receive_deliveries WHERE order_id=o)<>1 THEN RAISE EXCEPTION 'duplicate';END IF;
