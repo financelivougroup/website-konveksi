@@ -165,6 +165,8 @@ Dependency/script versions follow `package.json` and `package-lock.json`; exact 
 
 ## Latest Progress
 
+- **2026-12-29 — Nama dan logo: Konveksi Livou.** Logo K dari lipatan kain menggantikan ikon dolar dan pabrik di tab browser, rail, dan login. Halaman `Landing` ikut diganti, tetapi saat ini tidak punya jalan masuk di aplikasi. `public/logo.svg` untuk 32 px ke bawah, `public/logo-besar.svg` untuk ukuran lebih besar, `public/apple-touch-icon.png` untuk layar utama HP. Alamat web tetap karena stiker QR mengarah ke sana.
+
 - **2026-12-29 — Rilis: Kas Kecil, Import Mutasi Bank, Rekonsiliasi** di Keuangan setelah Expense (PR #24, migrasi `20261226043018`). Hanya Owner dan Finance. Transaksi yang sudah dicocokkan terkunci sampai pasangannya dilepas. Baris CSV yang meragukan dilewati dengan alasan, dan nomor rekening wajib diisi sebelum impor. Uji: `scripts/check-finance-desk.cjs` (fixture), `scripts/check-finance-desk-db.cjs` (menyimpan ke dev lalu membersihkan), `tests/financeDesk*.rehearsal.sql`. Belum dicoba dengan CSV asli pengguna. Aturan: `docs/superpowers/specs/2026-12-26-kas-kecil-mutasi-rekonsiliasi.md`.
 
 - Penyedia di Costing dan Sumber material: Client biru, Konveksi hijau, termasuk label terpilih, opsi, dan tampilan baca saja.

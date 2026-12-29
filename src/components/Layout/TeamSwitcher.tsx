@@ -1,5 +1,5 @@
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '@/components/ui/sidebar';
-import { ChevronsUpDown, DollarSign } from 'lucide-react';
+import { ChevronsUpDown } from 'lucide-react';
 
 interface TeamSwitcherProps {
   isCollapsed: boolean;
@@ -8,7 +8,7 @@ interface TeamSwitcherProps {
 
 export function TeamSwitcher({ isCollapsed, subtitle = 'Production Order' }: TeamSwitcherProps) {
   const team = {
-    name: 'Konveksi',
+    name: 'Konveksi Livou',
     subtitle,
   };
 
@@ -17,9 +17,7 @@ export function TeamSwitcher({ isCollapsed, subtitle = 'Production Order' }: Tea
       <SidebarMenuItem>
         <SidebarMenuButton size="lg" asChild className="h-10 px-1.5 py-1">
           <a href="#" aria-label={isCollapsed ? team.name : undefined}>
-            <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-neutral-900 text-white">
-              <DollarSign className="size-4" aria-hidden="true" />
-            </div>
+            <img src="/logo.svg" alt="" className="size-8 shrink-0" />
             {!isCollapsed && (
               <>
                 <div className="grid min-w-0 flex-1 text-left leading-tight">

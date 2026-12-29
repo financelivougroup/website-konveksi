@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { DollarSign, Loader2 } from 'lucide-react'
+import { Loader2 } from 'lucide-react'
 import { signIn } from '@/lib/auth'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -39,10 +39,8 @@ export default function LoginPage() {
     <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center px-4 font-sans">
       <Card className="w-full max-w-[360px] shadow-sm">
         <CardHeader className="flex flex-col items-center text-center gap-2">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-slate-700 to-slate-900 flex items-center justify-center shadow-sm shadow-slate-300">
-            <DollarSign className="w-5 h-5 text-white" />
-          </div>
-          <CardTitle className="text-[17px] font-semibold text-slate-800">Konveksi Pro</CardTitle>
+          <img src="/logo-besar.svg" alt="" className="size-14" />
+          <CardTitle className="text-[17px] font-semibold text-slate-800">Konveksi Livou</CardTitle>
           <CardDescription className="text-[12px] text-slate-500">
             Masuk untuk melanjutkan
           </CardDescription>
