@@ -10,13 +10,13 @@ const widths: Record<string, number> = {
   'Surat Jalan': 156, 'Tanggal SJ': 120, 'Kurir / Pengambil': 170, 'Tagihan Logistik': 190, 'Pemesanan': 125, 'Resi': 150, 'Ongkir': 130, 'Tanggal Kirim': 132, 'Tanggal Terima': 140, Pengirim: 160, Penerima: 160,
   Paket: 84, Qty: 72, Status: 136, Penutupan: 182, Pembayaran: 148, Invoice: 160,
   'Invoice − Diterima': 155, 'Qty Invoice': 115, 'Selesai Jahit': 120, 'Siap Kirim': 110,
-  Order: 256, Dipesan: 84, Dikirim: 84, 'Belum Kirim': 104, 'Dalam Perjalanan': 134, 'Kurang ke Client': 128, Material: 180, Lot: 212, Satuan: 92, 'Stok gudang': 118, 'Dalam produksi': 144,
+  Order: 256, Dipesan: 84, Dikirim: 84, 'Belum Kirim': 104, 'Dalam Perjalanan': 134, Material: 180, Lot: 212, Satuan: 92, 'Stok gudang': 118, 'Dalam produksi': 144,
   'Aktual − kebutuhan': 166, Aksi: 232, Keputusan: 182, Catatan: 212, Alasan: 212, Waktu: 180, Mutasi: 175,
 };
 /** Kolom jumlah: rata kanan, lebar digit sama, titik ribuan. */
 const NUMERIC = new Set([
   'Paket', 'Qty', 'Qty Invoice', 'Invoice − Diterima', 'Selesai Jahit', 'Siap Kirim', 'Dipesan', 'Dikirim', 'Diterima', 'Belum Kirim',
-  'Dalam Perjalanan', 'Kurang ke Client', 'Terpakai', 'Sisa', 'Stok gudang', 'Dalam produksi', 'Aktual − kebutuhan', 'Ongkir',
+  'Dalam Perjalanan', 'Terpakai', 'Sisa', 'Stok gudang', 'Dalam produksi', 'Aktual − kebutuhan', 'Ongkir',
 ]);
 
 interface Props<T> {

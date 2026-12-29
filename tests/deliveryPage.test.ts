@@ -108,15 +108,29 @@ test('shipment receipt status distinguishes partial, full and legacy receipts', 
   assert.equal(shipmentReceipt(none).status, 'none');
 });
 
-test('tracking PO sums shortages per variation and counts only dispatched shipments as sent', () => {
-  const first = { ...line, ordered: 10, delivered: 0, received: 0, plan: 10 };
-  const second = { ...first, woId: 'b', size: 'L', ordered: 5 };
-  const empty = { ...other, ordered: null, delivered: 0, received: 0 };
+function totals(row: { ordered: number; sent: number; received: number; unsent: number; inTransit: number }) {
+  return [row.ordered, row.sent, row.received, row.unsent, row.inTransit];
+}
+
+test('tracking PO uses actual Cutting and counts an SJ once before and after dispatch', () => {
+  const wo = { ...line, cutting: 351, ordered: null, delivered: 0, received: 0 };
+  for (const dispatchedDate of [null, '2026-12-01']) {
+    const sj = { ...shipment, dispatchedDate, receivedDate: null, lines: [{ ...wo, note: '', qty: 1 }] };
+    const [po] = trackingView({ lines: [wo], shipments: [sj] }).orders;
+    assert.deepEqual(totals(po), [351, 1, 0, 350, 1]);
+    assert.deepEqual(totals(po.variations[0]), totals(po));
+  }
+});
+
+test('tracking PO counts each SJ line once across variations and partial receipts', () => {
+  const first = { ...line, ordered: 10, cutting: 12, delivered: 0, received: 0, plan: 10 };
+  const second = { ...first, woId: 'b', size: 'L', ordered: 5, cutting: 8 };
+  const empty = { ...other, ordered: null, cutting: 0, delivered: 0, received: 0 };
   const sent = {
     ...shipment, id: 's1', number: 'SJ/202612/00009', date: '2026-12-01', dispatchedDate: '2026-12-01',
     receiver: 'Ina', receivedDate: null,
-    lines: [{ ...first, note: '', qty: 8, received: 8 }, { ...second, note: '', qty: 7, received: 7 }],
-    receipts: [{ id: 'r1', date: '2026-12-03', receiver: 'Ina', lines: [{ woId: 'a', qty: 8 }, { woId: 'b', qty: 7 }] }],
+    lines: [{ ...first, note: '', qty: 8, received: 3 }, { ...second, note: '', qty: 7, received: 7 }],
+    receipts: [{ id: 'r1', date: '2026-12-03', receiver: 'Ina', lines: [{ woId: 'a', qty: 3 }, { woId: 'b', qty: 7 }] }],
   };
   const waiting = {
     ...shipment, id: 's2', number: 'SJ/202612/00010', date: '2026-12-02', dispatchedDate: null,
@@ -126,12 +140,9 @@ test('tracking PO sums shortages per variation and counts only dispatched shipme
   const { orders } = trackingView(tracking);
   assert.equal(orders.length, 2);
   const po1 = orders.find(order => order.orderId === '1')!;
-  assert.equal(po1.ordered, 15);
-  assert.equal(po1.dispatched, 15);
-  assert.equal(po1.received, 15);
-  assert.equal(po1.notDispatched, 2);
-  assert.equal(po1.inTransit, 0);
-  assert.equal(po1.shortToClient, 2); // surplus on size L never offsets shortage on size S
+  assert.deepEqual(totals(po1), [20, 17, 10, 3, 7]);
+  assert.deepEqual(po1.variations.map(totals), [[12, 10, 3, 2, 7], [8, 7, 7, 1, 0]]);
+  assert.equal(po1.shipments, 2);
   const a = po1.variations.find(variation => variation.woId === 'a')!;
   assert.equal(a.shipments.length, 2);
   assert.equal(a.shipments[0].number, 'SJ/202612/00010');
@@ -139,9 +150,7 @@ test('tracking PO sums shortages per variation and counts only dispatched shipme
   assert.equal(a.shipments[1].qty, 8);
   assert.equal(a.shipments[1].receipts[0].date, '2026-12-03');
   const po2 = orders.find(order => order.orderId === '2')!;
-  assert.equal(po2.ordered, null);
-  assert.equal(po2.notDispatched, null);
-  assert.equal(po2.shortToClient, null);
+  assert.deepEqual(totals(po2), [0, 0, 0, 0, 0]);
   assert.equal(po2.shipments, 0);
   assert.equal(po2.variations.length, 1);
 });
