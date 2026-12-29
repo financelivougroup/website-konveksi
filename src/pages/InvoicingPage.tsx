@@ -411,13 +411,13 @@ export function InvoicingPage({ poJump, onClearPoJump, access = 'full' }: { poJu
       const createdCount = await backfillMissingInvoices((issue) => issues.push(issue));
       if (createdCount > 0) {
         const summary = issues.length > 0
-          ? ` Sebagian order gagal: ${issues.slice(0, 2).join('; ')}${issues.length > 2 ? ` (+${issues.length - 2} lainnya)` : ''}`
+          ? ` Sebagian order gagal: ${issues.slice(0, 2).join(' ')}${issues.length > 2 ? ` (+${issues.length - 2} lainnya)` : ''}`
           : '';
         notify.success(`${createdCount} invoice baru dibuat.${summary}`);
       } else if (issues.length > 0) {
-        notify.error(`Tidak ada invoice yang dibuat. ${issues.slice(0, 2).join('; ')}${issues.length > 2 ? ` (+${issues.length - 2} lainnya)` : ''}`);
+        notify.error(`Tidak ada invoice yang dibuat. ${issues.slice(0, 2).join(' ')}${issues.length > 2 ? ` (+${issues.length - 2} lainnya)` : ''}`);
       } else {
-        notify.info('Belum ada invoice baru. Order harus selesai semua variasinya dan harganya lengkap.');
+        notify.info('Belum ada invoice baru.');
       }
       await refresh();
     } catch (error) {

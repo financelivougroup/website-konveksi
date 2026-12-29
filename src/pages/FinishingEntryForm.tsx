@@ -142,10 +142,6 @@ export default function FinishingEntryForm({ onBack, workOrders: externalWorkOrd
     }
 
     // Status diturunkan dari seluruh laporan lewat `syncWorkOrderStatus`.
-    // Form ini adalah tahap terakhir, jadi di sinilah WO paling sering mencapai
-    // FINISHED — dan FINISHED itulah yang memicu invoice. Lihat catatan di
-    // `autoInvoice.ts`: FINISHED menunggu finishing — Sewing langsung ke
-    // Finishing, tanpa tahap perantara.
     try {
       await syncWorkOrderStatus(woId);
     } catch (e) {
