@@ -212,7 +212,7 @@ export function OrderEntryDialog({
 
   // ===== Create New Order V2: produk eligible lintas client =====
   const [galleryProducts, setGalleryProducts] = useState<OrderEntryProduct[]>([]);
-  const [galleryClients, setGalleryClients] = useState<registerClientSvc.RegisterClientRow[]>([]);
+  const [galleryClients, setGalleryClients] = useState<registerClientSvc.OrderClient[]>([]);
   const [galleryLoading, setGalleryLoading] = useState(false);
   const [galleryError, setGalleryError] = useState<string | null>(null);
   // Harga katalog material (unitPrice) untuk prefill penyedia Konveksi.
@@ -377,7 +377,7 @@ export function OrderEntryDialog({
           }
           return collected;
         })(),
-        registerClientSvc.fetchAll(),
+        registerClientSvc.forOrderEntry(),
         clientProductsSvc.listForOrderEntry(),
         // Tanpa daftar ini server tetap memeriksa; form hanya tidak bisa memilihkan otomatis dan memakai nama Sampling.
         designLinkSvc.list().catch((): DesignLink[] => []),
@@ -711,7 +711,7 @@ export function OrderEntryDialog({
             if (data.status === 'DRAFT' && stage === 'REQUEST' && !data.preparation?.snapshot && mode === 'edit') {
               const generation = ++sampleGenerationRef.current;
               setSampleLoading(true);
-              void registerClientSvc.fetchAll().then(result => {
+              void registerClientSvc.forOrderEntry().then(result => {
                 if (cancelled || generation !== sampleGenerationRef.current) return;
                 const client = result.data?.find(row => row.namaClient.trim().toLowerCase() === data.brand.trim().toLowerCase());
                 if (!client || !Number.isSafeInteger(client.id)) {
