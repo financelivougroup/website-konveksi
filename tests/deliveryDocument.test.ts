@@ -83,20 +83,25 @@ test('DeliveryDocument renders the reference surat jalan structure with unique p
   assert.match(all, /Mohon diterima barang tersebut di bawah ini\./);
 
   const headers = nodes(tree).filter(node => node.type === 'th').map(node => text(node));
-  assert.deepEqual(headers, ['No.', 'Nama Barang', 'Qty', 'Keterangan']);
+  assert.deepEqual(headers, ['No.', 'Nama Barang', 'Qty', 'Satuan']);
 
   const rows = nodes(tree).filter(node => node.type === 'tr' && node.props.className === undefined);
   assert.equal(rows.length, 4, 'header plus three data rows');
   assert.equal(nodes(tree).filter(node => node.props.className === 'sj-empty').length, 5);
   assert.match(text(rows[1]), /1Kemeja Batik \(Navy \/ M\)12/);
-  assert.match(text(rows[2]), /2Dress Casual \(Hitam \/ L\)8Packing rapi/);
+  assert.match(text(rows[2]), /2Dress Casual \(Hitam \/ L\)8Pcs$/);
   assert.match(text(rows[3]), /3Kaos Polos \(Putih \/ XL\)24/);
-  assert.ok(rows.every(row => row.props.className === undefined));
+  for (const row of rows.slice(1)) {
+    assert.equal(text(nodes(row).filter(node => node.type === 'td')[3]), 'Pcs');
+  }
+  for (const row of nodes(tree).filter(node => node.props.className === 'sj-empty')) {
+    assert.equal(text(row), '');
+  }
 
   assert.match(all, /Yang Menerima,/);
   assert.match(all, /Yang Menyerahkan,/);
-  assert.match(all, /Konveksi Livou/);
-  assert.equal(nodes(tree).filter(node => node.props.className === 'sj-dotted').length, 1);
+  assert.doesNotMatch(all, /Konveksi Livou|Keterangan|Packing rapi/);
+  assert.equal(nodes(tree).filter(node => node.props.className === 'sj-dotted').length, 2);
   assert.doesNotMatch(all, /Paket|packages|Order No\.|Total pcs|Surat Jalan ·/i);
 });
 
@@ -131,6 +136,8 @@ test('the preview is responsive and monochrome while remaining an A4 sheet', () 
   assert.match(css, /\.sj-frame\{width:100%;max-width:210mm;margin-inline:auto;container-type:inline-size\}/);
   assert.match(css, /\.sj-paper\{[^}]*min-height:calc\(100cqw \* 1\.4142857\)/);
   assert.match(css, /font-size:clamp\(9\.5px,1\.85cqw,11pt\)/);
+  assert.match(css, /\.sj-items th\{height:2\.07em;padding:\.25em/);
+  assert.match(css, /\.sj-items td\{height:2\.17em;padding:\.25em[^}]*overflow-wrap:anywhere/);
   assert.match(css, /@container \(max-width:520px\)/);
   assert.match(css, /\.sj-paper\{[^}]*background:#fff;color:#000/);
 });
@@ -142,6 +149,7 @@ test('ShipmentDetail keeps the screen preview, print portal and receipt evidence
   assert.ok(print, 'complete shipments print through the body portal');
   assert.match(String(print!.props.className), /\bhidden\b/);
   assert.equal(complete.portals.length, 1);
+  assert.equal(text(print), text(documentNode()));
   assert.match(text(print), /SURAT JALAN/);
   assert.match(text(print), /KPK-001, KPK-002/);
   assert.doesNotMatch(text(print), /Foto penerimaan|Tanda tangan penerima|APP CHROME/);

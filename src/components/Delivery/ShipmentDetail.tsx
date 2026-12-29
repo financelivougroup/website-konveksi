@@ -38,17 +38,16 @@ const DOCUMENT_STYLES = `
 .sj-items col:nth-child(3){width:20%}
 .sj-items col:nth-child(4){width:24.3%}
 .sj-items th,.sj-items td{border-left:.2mm solid #000;border-right:.2mm solid #000;border-top:0}
-.sj-items th{height:2.95em;padding:.55em .6em;border-bottom:.7mm solid #000;font-size:1em;font-weight:700;line-height:1.2;text-align:center;vertical-align:middle}
-.sj-items td{height:3.1em;padding:.7em .65em;border-bottom:.2mm solid #000;font-size:1em;line-height:1.5;vertical-align:middle}
+.sj-items th{height:2.07em;padding:.25em .45em;border-bottom:.7mm solid #000;font-size:1em;font-weight:700;line-height:1.2;text-align:center;vertical-align:middle}
+.sj-items td{height:2.17em;padding:.25em .45em;overflow-wrap:anywhere;border-bottom:.2mm solid #000;font-size:1em;line-height:1.5;vertical-align:middle}
 .sj-items tr:last-child td{border-bottom:0}
 .sj-items .sj-center{text-align:center}
-.sj-items .sj-empty td{height:3.1em;padding:0;border-bottom:0}
+.sj-items .sj-empty td{padding:0;border-bottom:0}
 .sj-sign{display:flex;justify-content:space-between;align-items:flex-start;margin-top:4.3em;padding:0 3.8em;break-inside:avoid;page-break-inside:avoid}
 .sj-sign > div{width:14.5em;text-align:center}
 .sj-sign-label{line-height:1.5}
 .sj-sign-name{margin-top:7.7em;line-height:1.5;white-space:nowrap}
 .sj-dotted{display:inline-block;width:13.7em;height:1.1em;border-bottom:.2mm dotted #000;vertical-align:baseline}
-.sj-solid{display:inline-block;min-width:13.5em;padding:0 .25em;border-bottom:.2mm solid #000;line-height:1.35;white-space:nowrap}
 @container (max-width:520px){
   .sj-head{grid-template-columns:minmax(0,1fr);row-gap:1.4em;padding-right:0}
   .sj-identity{padding-top:0}
@@ -62,7 +61,6 @@ const DOCUMENT_STYLES = `
   .sj-sign{padding:0;gap:1em}
   .sj-sign > div{flex:1;width:auto}
   .sj-dotted{width:100%;max-width:12.2em}
-  .sj-solid{min-width:0;width:100%;max-width:13.5em}
 }
 @media print{
   @page{size:A4 portrait;margin:10mm 6mm 8mm}
@@ -121,14 +119,14 @@ export function DeliveryDocument({ shipment: s }: { shipment: ShipmentView }) {
           <col /><col /><col /><col />
         </colgroup>
         <thead>
-          <tr><th>No.</th><th>Nama Barang</th><th>Qty</th><th>Keterangan</th></tr>
+          <tr><th>No.</th><th>Nama Barang</th><th>Qty</th><th>Satuan</th></tr>
         </thead>
         <tbody>
           {s.lines.map((line, index) => <tr key={line.woId}>
             <td className="sj-center">{index + 1}</td>
             <td>{itemName(line)}</td>
             <td className="sj-center">{line.qty}</td>
-            <td>{line.note}</td>
+            <td className="sj-center">Pcs</td>
           </tr>)}
           {Array.from({ length: emptyRows }, (_, index) => <tr key={`empty-${index}`} className="sj-empty" aria-hidden="true">
             <td /><td /><td /><td />
@@ -143,7 +141,7 @@ export function DeliveryDocument({ shipment: s }: { shipment: ShipmentView }) {
         </div>
         <div>
           <div className="sj-sign-label">Yang Menyerahkan,</div>
-          <div className="sj-sign-name">( <span className="sj-solid">{s.sender}</span> )</div>
+          <div className="sj-sign-name">( <span className="sj-dotted" /> )</div>
         </div>
       </footer>
     </article>
