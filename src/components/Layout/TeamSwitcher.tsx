@@ -1,3 +1,4 @@
+import { cn } from '@/lib/utils';
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '@/components/ui/sidebar';
 import { ChevronsUpDown } from 'lucide-react';
 
@@ -15,7 +16,7 @@ export function TeamSwitcher({ isCollapsed, subtitle = 'Production Order' }: Tea
   return (
     <SidebarMenu>
       <SidebarMenuItem>
-        <SidebarMenuButton size="lg" asChild className="h-10 px-1.5 py-1">
+        <SidebarMenuButton size="lg" asChild className={cn('h-10 py-1', isCollapsed ? 'justify-center px-0' : 'px-1.5')}>
           <a href="#" aria-label={isCollapsed ? team.name : undefined}>
             <img src="/logo.svg" alt="" className="size-8 shrink-0" />
             {!isCollapsed && (
