@@ -31,7 +31,7 @@ BEGIN
  END LOOP;
 END $$;
 CREATE UNIQUE INDEX IF NOT EXISTS warehouse_receipt_serial ON public.receive_deliveries ((split_part(receipt_no,'/',4)::bigint)) WHERE receipt_no IS NOT NULL;
-CREATE UNIQUE INDEX IF NOT EXISTS warehouse_delivery_serial ON public.delivery_notes ((split_part(number,'/',4)::bigint));
+CREATE UNIQUE INDEX IF NOT EXISTS warehouse_delivery_serial ON public.delivery_notes ((nullif(split_part(number,'/',4),'')::bigint));
 CREATE OR REPLACE FUNCTION public.warehouse_doc_guard() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 BEGIN
  IF TG_TABLE_NAME='delivery_notes' THEN
