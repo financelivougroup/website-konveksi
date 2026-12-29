@@ -7,12 +7,13 @@ BEGIN
  INSERT INTO public.production_code_counters(scope,brand,product_key,next_value) VALUES('P','Livou',o,2);
  INSERT INTO public.production_orders(id,product_id,brand,product,lifecycle_stage,material_sourcing) VALUES(o,o,'Livou','QA','RECEIVE','[{"materialId":"QA","qtyPerPiece":1,"providedBy":"CLIENT","unit":"Meter","shippedUnit":"Roll","shippedQty":2}]');
  INSERT INTO public.receive_form_links(order_id,created_at,token_hash) VALUES(o,now(),encode(sha256(convert_to(t,'UTF8')),'hex'));
+ INSERT INTO public.register_penjahit(id,pic_penjahit,status,posisi) VALUES(98230001,o,'Aktif','Penjahit');
  SET LOCAL ROLE anon;
  v:=public.receive_form_public_get(t);
  IF v#>>'{materials,0,unit}' IS DISTINCT FROM 'Roll' THEN RAISE EXCEPTION 'wrong unit';END IF;
  BEGIN PERFORM public.receive_proof_part(f,t||'bad',0,1,'image/png',b); RAISE EXCEPTION 'bad token accepted';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
  PERFORM public.receive_proof_part(f,t,0,1,'image/png',b);
- j:=jsonb_build_object('orderId',o,'actionKey',a,'revision',v->'revision','lines',jsonb_build_array(jsonb_build_object('material','QA','qty',2,'unit','Roll','photoPath',f)),'picId','QA','date',current_date,'final',true);
+ j:=jsonb_build_object('orderId',o,'actionKey',a,'revision',v->'revision','lines',jsonb_build_array(jsonb_build_object('material','QA','qty',2,'unit','Roll','photoPath',f)),'picId','98230001','date',current_date,'final',true);
  PERFORM public.receive_form_public_save(t,j); PERFORM public.receive_form_public_save(t,j);
  IF (public.receive_form_public_get(t)->>'complete')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'incomplete';END IF;
  RESET ROLE;
