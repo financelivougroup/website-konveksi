@@ -56,10 +56,8 @@ export function Landing({ onEnterApp }: LandingProps) {
       <header className="sticky top-0 z-30 px-4 sm:px-6 pt-4">
         <nav className="max-w-7xl mx-auto flex items-center justify-between gap-4 px-4 sm:px-5 py-2.5 rounded-2xl glass">
           <a href="#" className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-sky-400 to-sky-500 flex items-center justify-center shadow-md shadow-sky-200/60">
-              <Factory className="w-4 h-4 text-white" />
-            </div>
-            <span className="text-[15px] font-semibold text-slate-800 tracking-tight">Konveksi Pro</span>
+            <img src="/logo.svg" alt="" className="size-8" />
+            <span className="text-[15px] font-semibold text-slate-800 tracking-tight">Konveksi Livou</span>
           </a>
           <div className="hidden md:flex items-center gap-7 text-[13px] font-medium text-slate-600">
             <a href="#services" className="hover:text-slate-900 transition-colors">Services</a>
@@ -367,10 +365,8 @@ export function Landing({ onEnterApp }: LandingProps) {
       <footer className="relative px-4 sm:px-6 py-10 sm:py-12">
         <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-4 text-[12px] text-slate-500">
           <div className="flex items-center gap-2.5">
-            <div className="w-6 h-6 rounded-md bg-gradient-to-br from-sky-400 to-sky-500 flex items-center justify-center">
-              <Factory className="w-3 h-3 text-white" />
-            </div>
-            <span className="font-semibold text-slate-700">Konveksi Pro</span>
+            <img src="/logo.svg" alt="" className="size-6" />
+            <span className="font-semibold text-slate-700">Konveksi Livou</span>
             <span>© 2026</span>
           </div>
           <div className="flex items-center gap-5">
