@@ -167,6 +167,8 @@ Dependency/script versions follow `package.json` and `package-lock.json`; exact 
 
 - **2026-12-29 — Tracking PO.** Per PO dan variasi, Dipesan = aktual Cutting, Dikirim = jumlah pcs seluruh SJ sejak dibuat (dispatch tidak menambah lagi), Diterima = penerimaan aktual termasuk parsial. Belum Kirim = Dipesan − Dikirim; Dalam Perjalanan = Dikirim − Diterima. Kolom Kurang ke Client dihapus dari tabel dan registry. Tetap memakai `delivery_read` tanpa perubahan alur operasional, DB atau izin. Lokal: `node --test tests/delivery*.test.ts` lulus 55/55 termasuk 351/1/0/350/1 dan parsial; belum diverifikasi live.
 
+- **2026-12-29 — Label produk dicetak untuk stiker thermal 50 × 20 mm.** QR 16,9 mm di kiri, nama dan variasi di kanan, satu label per stiker. Label penjahit tidak berubah.
+
 - **2026-12-29 — Invoice dihitung dari catatan tahap** (migrasi `20261229050000_invoice_remaining_sewing.sql`). Generate Invoice menagih satu Kode Produksi penuh (pcs = total cutting) bila sisa jahitnya 0, atau paling banyak 30 pcs dari cutting di atas 60. Jalur otomatis dari form entri tetap menunggu sisa 0. Finishing, qty POS, dan `prod_status` bukan syarat. Sisa pcs tetap bisa dicatat sesudah ditagih atau lunas, dan cutting terkunci sejak invoice terbit. Batas 30/60 ada di `src/lib/invoiceGrouping.ts` dan `production_invoice_guard`: ubah keduanya bersamaan. Uji SQL: `tests/production_invoice_guard.sql`, `tests/invoice_qr_remaining.sql`.
 
 - **2026-12-29 — Akses publik live ditutup** (migrasi `20261229040000`, khusus live). Tabel tanpa RLS tidak lagi terbuka lewat API, `profiles` hanya terbaca sesudah login, dan akun baru hanya bisa lahir dari Atur Akses. Akun yang dibuat lewat Studio atau pendaftaran umum ditolak dengan `SIGNUP_DISABLED`.
