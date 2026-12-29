@@ -90,7 +90,7 @@ export default function QrCuttingAdmin({ orderId, currentCutting = false }: { or
             <Button variant="outline" size="sm" type="button" disabled={page === 0} onClick={() => setPage(page - 1)}>Sebelumnya</Button>
             <Button variant="outline" size="sm" type="button" disabled={(page + 1) * PAGE_SIZE >= batch.quantity} onClick={() => setPage(page + 1)}>Berikutnya</Button>
           </div>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" aria-label="Pratinjau label produk">
+          <div className="flex flex-wrap gap-2" aria-label="Pratinjau label produk">
             {batch.labels.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map(piece => <QrPrintableLabel key={piece.serial} item={printable(batch, piece)} />)}
           </div>
         </>}

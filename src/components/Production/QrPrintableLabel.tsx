@@ -33,20 +33,41 @@ function QrOnlyGraphic({ item, matrix }: { item: PrintableQrLabel; matrix: QrMat
   </div>;
 }
 
+// Tiga titik printer thermal 203 dpi per modul, supaya tepi modul tidak jatuh di tengah titik.
+const THERMAL_MODULE_MM = 0.375;
+
+/** Stiker produk 50 × 20 mm: QR di kiri, nama dan variasi di kanan. */
+function ThermalProductLabel({ item, matrix }: { item: PrintableQrLabel; matrix: QrMatrix }) {
+  const [product, variation] = (item.bottom ?? item.code).split(' | ');
+  const side = `${matrix.extent * THERMAL_MODULE_MM}mm`;
+  return <div data-barcode-label className="flex h-[20mm] w-[50mm] items-center gap-[1mm] overflow-hidden bg-white pl-[1mm] pr-[2mm] text-[8.5pt] font-bold leading-[1.15] text-black">
+    <svg data-label-qr role="img" aria-label={`QR ${item.code}`} viewBox={`0 0 ${matrix.extent} ${matrix.extent}`} shapeRendering="crispEdges" className="shrink-0" style={{ width: side, height: side }}>
+      <rect width="100%" height="100%" fill="white" />
+      <path d={matrix.path} fill="black" />
+    </svg>
+    <div className="min-w-0 flex-1 break-words">
+      <p className="line-clamp-3">{product}</p>
+      {variation && <p className="mt-[0.8mm] line-clamp-2">{variation}</p>}
+    </div>
+  </div>;
+}
+
 function LabelGraphic({ item }: { item: PrintableQrLabel }) {
   // QR-only in every environment: browser renders the runtime-origin /scan URL;
   // without window (tests/SSR) the internal KONVEKSI payload is QR-encoded
   // instead — the label never renders a bar/strip graphic.
   const origin = runtimeOrigin();
+  const Graphic = item.kind === 'product' ? ThermalProductLabel : QrOnlyGraphic;
   if (origin) {
     const url = printedLabelEncoding(item.kind, item.token, origin);
-    if (url.graphic === 'qr') return <QrOnlyGraphic item={item} matrix={url.matrix} />;
+    if (url.graphic === 'qr') return <Graphic item={item} matrix={url.matrix} />;
   }
-  return <QrOnlyGraphic item={item} matrix={encodeQrMatrix(qrLabelPayload(item.kind, item.token))} />;
+  return <Graphic item={item} matrix={encodeQrMatrix(qrLabelPayload(item.kind, item.token))} />;
 }
 
 export function QrPrintableLabel({ item }: { item: PrintableQrLabel }) {
-  return <LabelGraphic item={item} />;
+  if (item.kind !== 'product') return <LabelGraphic item={item} />;
+  return <div className="w-fit overflow-hidden rounded-md border border-slate-200"><LabelGraphic item={item} /></div>;
 }
 
 export function QrPrintButton({ children, prepare, disabled = false, onError }: {
@@ -92,9 +113,9 @@ export function QrPrintButton({ children, prepare, disabled = false, onError }: 
       <Printer aria-hidden="true" />{loading ? 'Menyiapkan cetak…' : children}
     </Button>
     {sheet && createPortal(<div data-qr-admin-print>
-      <style>{`[data-qr-admin-print] { display: none; } @media print { body:has(> [data-qr-admin-print]) > :not([data-qr-admin-print]) { display: none !important; } body:has(> [data-qr-admin-print]) { overflow: visible !important; padding: 0 !important; } [data-qr-admin-print] { display: block !important; } [data-qr-admin-print] svg[data-label-qr] { width: auto !important; max-width: none !important; height: 12mm !important; aspect-ratio: 1 / 1; } }`}</style>
+      <style>{`[data-qr-admin-print] { display: none; } @media print { body:has(> [data-qr-admin-print]) > :not([data-qr-admin-print]) { display: none !important; } body:has(> [data-qr-admin-print]) { overflow: visible !important; padding: 0 !important; } [data-qr-admin-print] { display: block !important; } [data-qr-admin-print] svg.size-20[data-label-qr] { width: auto !important; max-width: none !important; height: 12mm !important; aspect-ratio: 1 / 1; } }`}</style>
       {sheet.every(item => item.kind === 'product') && <style media="print">{`
-        @page { margin: 0; }
+        @page { size: 50mm 20mm; margin: 0; }
         [data-qr-admin-print] > div { display: block; }
         [data-qr-admin-print] [data-barcode-label] + [data-barcode-label] { break-before: page; }
       `}</style>}
