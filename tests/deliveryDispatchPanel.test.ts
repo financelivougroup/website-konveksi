@@ -126,6 +126,32 @@ function shipment(overrides: Record<string, unknown> = {}) {
   };
 }
 
+for (const bookedBy of ['CLIENT', 'KONVEKSI']) {
+  test(`${bookedBy}: tanggal kirim boleh mendahului SJ, tetapi tidak melewati hari ini WIB`, async () => {
+    const panel = loadPanel();
+    const slip = shipment({ bookedBy, date: '2020-01-03' });
+    const render = () => panel.render(slip);
+    const date = byId(render(), 'AppDatePicker', 'dispatch-date')!.props;
+    assert.equal(date.value, today);
+    assert.deepEqual(date.maxDate, new Date(today));
+    assert.equal(date.minDate, undefined);
+    byId(render(), 'Input', 'dispatch-carrier')!.props.onChange({ target: { value: 'JNE' } });
+    if (bookedBy === 'CLIENT') {
+      byId(render(), 'FileField', 'dispatch-handover')!.props.onChange(new File(['qa'], 'qa.jpg', { type: 'image/jpeg' }));
+      await flush();
+    }
+    date.onChange('2099-01-01');
+    assert.equal(button(render())!.props.disabled, true);
+    date.onChange('2020-01-01');
+    const save = button(render())!;
+    assert.equal(save.props.disabled, false);
+    save.props.onClick();
+    await flush();
+    const calls = bookedBy === 'CLIENT' ? panel.handovers : panel.calls;
+    assert.deepEqual(calls.map(call => call.date), ['2020-01-01']);
+  });
+}
+
 test('legacy: isian dan aksi mengikuti Dipesan oleh, tanpa membawa resi ke penyerahan Client', async () => {
   const panel = loadPanel();
   let tree = panel.render(shipment());

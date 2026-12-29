@@ -94,7 +94,7 @@ test('delivery_read accepts ordered, per-line received and receipt history while
   const snapshot = {
     lines: [deliveryLine({ ordered: 12 }), deliveryLine({ woId: 'wo-b', ordered: null })],
     shipments: [
-      shipment({ hasHandover: true, receipts: [{ id: RECEIPT_ID, date: '2026-12-21', receiver: 'Budi', lines: [{ woId: 'wo-a', qty: 2 }], hasPhoto: true, hasSignature: false }] }),
+      shipment({ date: '2026-12-22', dispatchedDate: '2026-12-20', hasHandover: true, receipts: [{ id: RECEIPT_ID, date: '2026-12-21', receiver: 'Budi', lines: [{ woId: 'wo-a', qty: 2 }], hasPhoto: true, hasSignature: false }] }),
       shipment({ id: '44444444-4444-4444-8444-444444444444', receivedDate: '2026-12-21', lines: [
         { woId: 'wo-a', orderId: 'order-a', code: 'KPK-001', product: 'Kemeja', color: 'Navy', size: 'M', qty: 10, note: '' },
       ] }),
@@ -103,10 +103,12 @@ test('delivery_read accepts ordered, per-line received and receipt history while
   service.handlers.delivery_read = () => snapshot;
   const read = await service.exports.readDelivery() as {
     lines: { ordered?: number | null }[];
-    shipments: { hasHandover?: boolean; lines: { received?: number }[]; receipts?: { id: string }[] }[];
+    shipments: { date: string; dispatchedDate: string | null; hasHandover?: boolean; lines: { received?: number }[]; receipts?: { id: string }[] }[];
   };
   assert.equal(read.lines[0].ordered, 12);
   assert.equal(read.lines[1].ordered, null);
+  assert.equal(read.shipments[0].date, '2026-12-22');
+  assert.equal(read.shipments[0].dispatchedDate, '2026-12-20');
   assert.equal(read.shipments[0].hasHandover, true);
   assert.equal(read.shipments[1].hasHandover, undefined);
   assert.equal(read.shipments[0].lines[0].received, 2);
