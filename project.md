@@ -165,7 +165,7 @@ Dependency/script versions follow `package.json` and `package-lock.json`; exact 
 
 ## Latest Progress
 
-- **2026-12-26 — Dev: Kas Kecil, Import Mutasi Bank, Rekonsiliasi** di Keuangan setelah Expense. Migrasi lokal `20261226043018` dan `tests/financeDesk.rehearsal.sql` (uji rollback hak akses, saldo dan top up, impor kembar/PEND, pasangan, kunci, audit). UI dengan fixture desktop dan mobile; pembacaan RPC ke database lokal lewat browser terverifikasi. Belum rilis live. Detail: `docs/superpowers/specs/2026-12-26-kas-kecil-mutasi-rekonsiliasi.md`.
+- **2026-12-29 — Rilis: Kas Kecil, Import Mutasi Bank, Rekonsiliasi** di Keuangan setelah Expense (PR #24, migrasi `20261226043018`). Hanya Owner dan Finance. Transaksi yang sudah dicocokkan terkunci sampai pasangannya dilepas. Baris CSV yang meragukan dilewati dengan alasan, dan nomor rekening wajib diisi sebelum impor. Uji: `scripts/check-finance-desk.cjs` (fixture), `scripts/check-finance-desk-db.cjs` (menyimpan ke dev lalu membersihkan), `tests/financeDesk*.rehearsal.sql`. Belum dicoba dengan CSV asli pengguna. Aturan: `docs/superpowers/specs/2026-12-26-kas-kecil-mutasi-rekonsiliasi.md`.
 
 - Penyedia di Costing dan Sumber material: Client biru, Konveksi hijau, termasuk label terpilih, opsi, dan tampilan baca saja.
 
