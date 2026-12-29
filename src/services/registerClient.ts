@@ -6,7 +6,20 @@ import {
   type ResolvedClient,
 } from '@/lib/clientCode'
 
+import { z } from 'zod'
+
 const TABLE = 'register_client'
+
+const orderClients = z.array(z.strictObject({ id: z.number().int().positive(), namaClient: z.string().trim().min(1) }))
+export type OrderClient = z.infer<typeof orderClients>[number]
+
+export async function forOrderEntry(): Promise<{ data: OrderClient[] | null; error: Error | null }> {
+  const { data, error } = await supabase.rpc('order_entry_clients')
+  if (error) return { data: null, error }
+  const parsed = orderClients.safeParse(data)
+  return parsed.success ? { data: parsed.data, error: null }
+    : { data: null, error: new Error('Daftar client order tidak dapat dibaca.') }
+}
 
 // Row shape used by the UI (camelCase, matches viewConfig keys).
 export interface RegisterClientRow {

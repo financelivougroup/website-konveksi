@@ -165,6 +165,8 @@ Dependency/script versions follow `package.json` and `package-lock.json`; exact 
 
 ## Latest Progress
 
+- Galeri Create dan Request memakai `order_entry_clients()` untuk ID dan nama saja, dengan akses Production Order dan Sampling. Contact tetap terpisah.
+
 - **2026-12-29 — Bukti pembayaran Cash/Termin.** `PaymentModal` memakai `SamplingMediaPreview` dengan opsi `wholePhoto` untuk foto pilihan dan tersimpan. Foto bisa diperbesar, dihapus setelah konfirmasi, dan dipilih ulang. PDF dan banyak lampiran tetap didukung. Hapus bukti tersimpan hanya untuk Owner/Finance dengan akses penuh, bisa dibatalkan sebelum Simpan, dan dijalankan setelah unggahan pengganti. `scripts/check-payment-proofs.cjs` lulus di Chromium desktop dan emulasi sentuh dengan layanan fixture offline, termasuk simpan dan buka ulang. Build, lint TSX terkait, dan 2480 tes Node lulus. Tidak menguji DB, storage, atau akses live.
 
 - **2026-12-29 — Tracking PO.** Per PO dan variasi, Dipesan = aktual Cutting, Dikirim = jumlah pcs seluruh SJ sejak dibuat (dispatch tidak menambah lagi), Diterima = penerimaan aktual termasuk parsial. Belum Kirim = Dipesan − Dikirim; Dalam Perjalanan = Dikirim − Diterima. Kolom Kurang ke Client dihapus dari tabel dan registry. Tetap memakai `delivery_read` tanpa perubahan alur operasional, DB atau izin. Lokal: `node --test tests/delivery*.test.ts` lulus 55/55 termasuk 351/1/0/350/1 dan parsial; belum diverifikasi live.
