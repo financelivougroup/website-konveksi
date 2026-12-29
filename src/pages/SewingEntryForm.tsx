@@ -164,7 +164,7 @@ export default function SewingEntryForm({ onBack, workOrders: externalWorkOrders
         await syncWorkOrderStatus(woId);
       } catch (e) {
         // Harga order belum lengkap / gagal lain: WO dibiarkan pada statusnya
-        // sekarang, dan backfill akan menyusulkannya. Perilaku lama.
+        // sekarang, dan invoicenya menyusul lewat Generate Invoice.
         console.warn('Sync status failed (will be backfilled):', e);
       }
     }

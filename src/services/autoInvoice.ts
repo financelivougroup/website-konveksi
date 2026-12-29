@@ -329,6 +329,8 @@ export async function backfillMissingInvoices(report?: (reason: string) => void)
       });
       if (invoice) created += 1;
     } catch (err) {
+      // Invoice lama tanpa tautan order hanya dikenali penjaga database.
+      if ((err as { message?: string } | null)?.message === 'INVOICE_ALREADY_EXISTS') continue;
       // Satu kode produksi bermasalah tidak boleh menghentikan sisanya.
       report?.(`${code}: gagal memproses invoice. Coba lagi.`);
       console.error('[backfill] gagal untuk', poId, err);

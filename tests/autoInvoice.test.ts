@@ -295,3 +295,13 @@ test('Generate stays silent about orders that are uncut or already invoiced', as
   assert.deepEqual(await generate(), { created: 0, issues: [] });
   assert.deepEqual(state.created, []);
 });
+
+test('Generate treats an unlinked legacy invoice the database refuses as already billed', async t => {
+  const state = fixture();
+  const log = t.mock.method(console, 'error', () => {});
+  state.insert = () => ({ data: null, error: Object.assign(new Error('INVOICE_ALREADY_EXISTS'), { code: '23505' }) });
+  assert.deepEqual(await generate(), { created: 0, issues: [] });
+  assert.equal(log.mock.callCount(), 0);
+  state.insert = () => ({ data: null, error: conflict });
+  assert.deepEqual(await generate(), { created: 0, issues: ['PO: gagal memproses invoice. Coba lagi.'] });
+});
