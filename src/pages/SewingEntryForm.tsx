@@ -155,17 +155,9 @@ export default function SewingEntryForm({ onBack, workOrders: externalWorkOrders
       return;
     }
 
-    // Status diturunkan dari SELURUH laporan (cutting/jahit/finishing)
-    // oleh `syncWorkOrderStatus`, bukan dihitung di sini.
-    //
-    // Sebelumnya form ini memanggil `transitionToFinishingComplete` yang
-    // menghardcode FINISHED begitu jahit mencapai qty. FINISHED menunggu
-    // finishing, jadi keputusan itu tidak boleh lagi diambil dari sini — kalau
-    // tetap, WO akan FINISHED padahal finishing belum jalan.
-    // `syncWorkOrderStatus` yang memutuskan, dan ia juga yang menerbitkan
-    // invoice saat WO benar-benar FINISHED.
-    //
-    // Aman dipanggil walau qty order masih 0: statusnya berhenti di PROGRESS.
+    // Status diturunkan dari SELURUH laporan (cutting/jahit/finishing) oleh
+    // `syncWorkOrderStatus`, bukan dihitung di sini. Ia juga yang menerbitkan
+    // invoice begitu seluruh variasi selesai dijahit tanpa sisa.
     const newTotal = sudahTerjahit + Number(qty);
     if (newTotal > 0) {
       try {

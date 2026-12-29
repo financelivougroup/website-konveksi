@@ -8,146 +8,148 @@ import {
 } from '../src/lib/invoiceGrouping.ts';
 
 // ===== Pabrik data uji =====
-function v(status: ProductionCodeVariation['status'], quantity = 100): ProductionCodeVariation {
-  return { status, quantity };
+let nextId = 0;
+/** Satu variasi. Tanpa angka jahit berarti cuttingnya sudah dijahit semua. */
+function v(cutting: number, sewing = cutting, finishing = 0): ProductionCodeVariation {
+  nextId += 1;
+  return { variationId: `v${nextId}`, workOrderId: `wo${nextId}`, cutting, sewing, finishing };
 }
+const generate = (variations: ProductionCodeVariation[]) =>
+  checkGroupInvoiceReadiness(variations, { allowRemaining: true });
+const reason = (variations: ProductionCodeVariation[]) => invoiceBlockedReason(generate(variations));
 
-/** Bentuk data nyata PO/001-LVU/09/2026/002 (Gena Pants): 4 variasi. */
-const GENA_PANTS: ProductionCodeVariation[] = [
-  v('PROGRESS', 100), // Black M
-  v('PROGRESS', 100), // Black XL
-  v('PROGRESS', 100), // Ivory M
-  v('FINISHED', 100), // Ivory XL
-];
+/** Batch 351 pcs dalam 4 variasi; sisa jahitnya diletakkan di variasi terakhir. */
+const batch351 = (remaining: number) => [v(100), v(100), v(100), v(51, 51 - remaining)];
 
-// ===== Aturan inti: invoice hanya saat SEMUA variasi selesai =====
-// Permintaan user: "invoicing itu akan kebuat otomatis ketika Kode Produksi
-// Konveksi sudah status Finished SEMUA."
+// ===== Aturan inti: sisa jahit terhadap total cutting =====
 
-test('3 PROGRESS + 1 FINISHED → BELUM siap (kasus data nyata)', () => {
-  // Regresi yang diperbaiki: dulu invoice 100 pcs terbit begitu satu variasi
-  // FINISHED, padahal 3 variasi lain masih dikerjakan.
-  const r = checkGroupInvoiceReadiness(GENA_PANTS);
+test('3 variasi masih dijahit + 1 selesai → BELUM siap', () => {
+  // Invoice pernah terbit 100 pcs begitu satu variasi selesai, padahal 3
+  // variasi lain masih dikerjakan.
+  const r = generate([v(100, 60), v(100, 70), v(100, 80), v(100)]);
   assert.equal(r.ready, false);
-  assert.equal(r.pendingCount, 3);
+  assert.equal(r.remainingPcs, 90);
 });
 
-test('semua FINISHED → siap, dan totalPcs = jumlah SEMUA variasi', () => {
-  const r = checkGroupInvoiceReadiness(GENA_PANTS.map((x) => ({ ...x, status: 'FINISHED' as const })));
+test('semua selesai dijahit → siap, dan totalPcs = cutting SEMUA variasi', () => {
+  const r = checkGroupInvoiceReadiness([v(100), v(100), v(100), v(100)]);
   assert.equal(r.ready, true);
   assert.equal(r.totalPcs, 400);
   assert.equal(r.variationCount, 4);
-  assert.equal(r.pendingCount, 0);
+  assert.equal(r.remainingPcs, 0);
 });
 
-test('satu variasi belum digarap (NEW) menahan invoice', () => {
-  const r = checkGroupInvoiceReadiness([v('FINISHED'), v('NEW'), v('FINISHED')]);
-  assert.equal(r.ready, false);
-  assert.equal(r.pendingCount, 1);
-});
-
-test('INVOICED dihitung selesai — kode yang sudah diinvoice tidak dibuat ulang', () => {
-  // Kalau INVOICED tidak dihitung selesai, kode yang sudah diinvoice akan
-  // dianggap belum selesai dan invoice kedua bisa terbit.
-  const r = checkGroupInvoiceReadiness([v('INVOICED'), v('FINISHED')]);
+test('sisa 30 dari 351 pcs boleh ditagih penuh, sisa 31 dan 51 belum', () => {
+  const r = generate(batch351(30));
   assert.equal(r.ready, true);
+  assert.equal(r.totalPcs, 351, 'yang ditagih batch penuh, bukan 321 pcs yang sudah dijahit');
+  assert.equal(generate(batch351(31)).ready, false);
+  assert.equal(generate(batch351(51)).ready, false);
 });
 
-test('satu variasi saja yang FINISHED sudah cukup bila hanya ada satu variasi', () => {
-  const r = checkGroupInvoiceReadiness([v('FINISHED', 50)]);
+test('sisa dijumlah dari semua variasi, bukan diperiksa satu per satu', () => {
+  assert.equal(generate([v(100, 85), v(100, 85)]).ready, true);
+  assert.equal(generate([v(100, 85), v(100, 84)]).ready, false);
+});
+
+test('tanpa allowRemaining, satu pcs yang belum dijahit menahan invoice', () => {
+  assert.equal(checkGroupInvoiceReadiness(batch351(1)).ready, false);
+  assert.equal(checkGroupInvoiceReadiness(batch351(0)).ready, true);
+});
+
+test('batch 60 pcs harus selesai dijahit semua, 61 pcs sudah boleh bersisa 30', () => {
+  assert.equal(generate([v(60, 30)]).ready, false);
+  assert.equal(generate([v(60, 59)]).ready, false);
+  assert.equal(generate([v(60)]).ready, true);
+  assert.equal(generate([v(61, 31)]).ready, true);
+});
+
+test('satu variasi saja sudah cukup bila hanya ada satu variasi', () => {
+  const r = checkGroupInvoiceReadiness([v(50)]);
   assert.equal(r.ready, true);
   assert.equal(r.totalPcs, 50);
 });
 
-// ===== Qty 0: belum diterima dari POS client =====
-// Input qty manual sudah dihapus dari Order Entry, jadi setiap order baru
-// ber-qty 0 sampai POS client mengisinya. Invoice 0 pcs adalah dokumen tagihan
-// yang salah, jadi variasi yang "selesai" tapi ber-qty 0 tidak boleh lolos.
+// ===== Urutan tahap per variasi =====
 
-test('semua FINISHED tapi qty 0 → BELUM siap (qty belum dari POS)', () => {
-  const r = checkGroupInvoiceReadiness([v('FINISHED', 0), v('FINISHED', 0)]);
-  assert.equal(r.ready, false);
-  assert.equal(r.totalPcs, 0);
-  assert.equal(r.pendingCount, 0, 'yang menahan bukan pekerjaan tertinggal, melainkan qty kosong');
+test('finishing yang belum jalan tidak menahan invoice', () => {
+  assert.equal(checkGroupInvoiceReadiness([v(100, 100, 0), v(100, 100, 40)]).ready, true);
 });
 
-test('qty 0 pada satu variasi menahan seluruh grup — bukan invoice sebagian', () => {
-  // Bentuk yang salah (dan pernah ditulis): `totalPcs > 0` membuat grup ini
-  // lolos dengan totalPcs 100, lalu invoice 100 pcs terbit untuk kode
-  // produksi 200 pcs — dan variasi dihitung INVOICED sehingga kekurangannya
-  // tidak pernah dibuat ulang.
-  const r = checkGroupInvoiceReadiness([v('FINISHED', 100), v('FINISHED', 0)]);
+test('kelebihan jahit satu variasi tidak menutupi kekurangan variasi lain', () => {
+  const r = generate([v(100, 130), v(100, 70)]);
+  assert.equal(r.remainingPcs, 0, 'jumlahnya tampak lunas');
+  assert.equal(r.ready, false);
+});
+
+test('finishing melebihi selesai jahit menahan invoice', () => {
+  assert.equal(generate([v(100, 90, 91), v(100)]).ready, false);
+});
+
+// ===== Variasi tanpa cutting atau tanpa Work Order =====
+
+test('semua variasi tanpa cutting → BELUM siap', () => {
+  const r = generate([v(0), v(0)]);
+  assert.equal(r.ready, false);
+  assert.equal(r.totalPcs, 0);
+});
+
+test('satu variasi tanpa cutting menahan seluruh grup — bukan invoice sebagian', () => {
+  // Memeriksa `totalPcs > 0` saja akan meloloskan grup ini sebagai 100 pcs.
+  const r = generate([v(100), v(0)]);
   assert.equal(r.ready, false);
   assert.equal(r.totalPcs, 100);
-  assert.equal(r.missingQtyCount, 1);
-  assert.equal(r.pendingCount, 0);
 });
 
-test('qty negatif tidak dianggap siap', () => {
-  const r = checkGroupInvoiceReadiness([v('FINISHED', -5)]);
-  assert.equal(r.ready, false);
-  assert.equal(r.missingQtyCount, 1);
+test('cutting negatif tidak dianggap siap', () => {
+  assert.equal(generate([v(-5)]).ready, false);
 });
-
-test('alasan blokir qty 0 menyebut POS, bukan "0 dari 2 variasi"', () => {
-  const reason = invoiceBlockedReason(checkGroupInvoiceReadiness([v('FINISHED', 0), v('FINISHED', 0)]));
-  assert.ok(reason && reason.includes('POS client'), `dapat: ${reason}`);
-  assert.ok(!reason.includes('0 dari'), 'tidak boleh berbunyi "Masih ada 0 dari ... variasi"');
-});
-
-test('alasan blokir qty sebagian menyebut berapa variasi yang belum ber-qty', () => {
-  const reason = invoiceBlockedReason(
-    checkGroupInvoiceReadiness([v('FINISHED', 100), v('FINISHED', 0)]),
-  );
-  assert.ok(reason && reason.includes('1 dari 2'), `dapat: ${reason}`);
-  assert.ok(reason.includes('POS client'), `dapat: ${reason}`);
-});
-
-test('alasan blokir tetap soal variasi bila qty sudah lengkap', () => {
-  // qty lengkap, ada yang belum selesai → pesannya harus soal pekerjaan,
-  // bukan soal POS.
-  const reason = invoiceBlockedReason(checkGroupInvoiceReadiness(GENA_PANTS));
-  assert.equal(reason, 'Masih ada 3 dari 4 variasi yang belum selesai.');
-});
-
-// ===== Kode produksi tanpa variasi =====
-// Penting karena keputusan user adalah menghapus invoice lama lalu membiarkan
-// yang baru terbit otomatis: `ready` harus berarti "invoice bisa dibuat".
 
 test('tanpa variasi TIDAK siap — bukan "siap dengan 0 pcs"', () => {
-  const r = checkGroupInvoiceReadiness([]);
+  const r = generate([]);
   assert.equal(r.ready, false);
   assert.equal(r.totalPcs, 0);
 });
 
-test('alasan blokir tanpa variasi menjelaskan sebabnya, bukan angka menyesatkan', () => {
-  const reason = invoiceBlockedReason(checkGroupInvoiceReadiness([]));
-  assert.ok(reason && reason.includes('belum punya variasi'), `dapat: ${reason}`);
+test('setiap variasi harus punya tepat satu Work Order', () => {
+  const first = v(100);
+  const second = v(100);
+  assert.equal(generate([first, { ...second, workOrderId: null, cutting: 0, sewing: 0 }]).ready, false);
+  assert.equal(generate([first, { ...second, variationId: null }]).ready, false);
+  assert.equal(generate([first, { ...second, variationId: first.variationId }]).ready, false);
+  assert.equal(generate([first, second]).ready, true);
 });
 
 // ===== totalPcs =====
-test('totalPcs menjumlah seluruh variasi, termasuk yang belum selesai', () => {
-  const r = checkGroupInvoiceReadiness([v('FINISHED', 100), v('NEW', 25), v('PROGRESS', 75)]);
-  assert.equal(r.totalPcs, 200);
+test('totalPcs menjumlah cutting seluruh variasi, termasuk yang belum selesai', () => {
+  assert.equal(generate([v(100), v(25, 0), v(75, 10)]).totalPcs, 200);
 });
 
-test('qty tidak valid dihitung 0, tidak membuat totalPcs NaN', () => {
-  const r = checkGroupInvoiceReadiness([
-    v('FINISHED', 100),
-    { status: 'FINISHED', quantity: Number.NaN },
-  ]);
+test('catatan tidak valid dihitung 0, tidak membuat totalPcs NaN', () => {
+  const r = generate([v(100), v(Number.NaN)]);
   assert.equal(r.totalPcs, 100);
-  assert.ok(Number.isFinite(r.totalPcs));
+  assert.equal(r.remainingPcs, 0);
+  assert.equal(r.ready, false);
 });
 
 // ===== Alasan blokir =====
-test('alasan blokir menyebut berapa dari berapa variasi yang belum selesai', () => {
-  const reason = invoiceBlockedReason(checkGroupInvoiceReadiness(GENA_PANTS));
-  assert.equal(reason, 'Masih ada 3 dari 4 variasi yang belum selesai.');
+test('alasan blokir singkat dan menyebut syarat yang belum terpenuhi', () => {
+  assert.equal(reason(batch351(51)), 'sisa jahit 51 pcs, maksimal 30.');
+  assert.equal(reason([v(60, 30)]), 'batch 60 pcs ke bawah harus selesai dijahit semua.');
+  assert.equal(reason([v(100), v(0)]), 'belum semua variasi dicutting.');
+  assert.equal(reason([]), 'belum semua variasi dicutting.');
+  assert.equal(reason([v(100, 130), v(100, 70)]), 'jumlah jahit atau finishing melebihi tahap sebelumnya.');
+  assert.equal(reason([v(100), { ...v(100), variationId: null }]), 'Work Order tidak cocok dengan variasi order.');
+});
+
+test('batch kecil dengan sisa di atas 30 dijelaskan lewat aturan batch kecil', () => {
+  // "maksimal 30" menyesatkan di sini: turun ke 30 pun tetap ditahan.
+  assert.equal(reason([v(50, 10)]), 'batch 60 pcs ke bawah harus selesai dijahit semua.');
 });
 
 test('tidak ada alasan blokir saat sudah siap', () => {
-  assert.equal(invoiceBlockedReason(checkGroupInvoiceReadiness([v('FINISHED')])), null);
+  assert.equal(reason([v(100)]), null);
+  assert.equal(reason(batch351(30)), null);
 });
 
 // ===== Jenis tagihan dari TOTAL grup =====
@@ -180,8 +182,8 @@ test('total 0 dihitung Sample Production, bukan crash', () => {
 
 // ===== Tidak memutasi input =====
 test('input tidak dimutasi', () => {
-  const input = [v('PROGRESS', 100)];
-  checkGroupInvoiceReadiness(input);
-  assert.equal(input[0].status, 'PROGRESS');
-  assert.equal(input[0].quantity, 100);
+  const input = [v(100, 80, 60)];
+  const before = structuredClone(input);
+  generate(input);
+  assert.deepEqual(input, before);
 });

@@ -26,12 +26,45 @@ const hooks = registerHooks({
 const { backfillMissingInvoices, ensureInvoiceForProductionOrder, syncWorkOrderStatus } = await import('../src/services/autoInvoice.ts');
 hooks.deregister();
 
-const fallback = { id: 'a', brand: 'Alpha', productNote: 'PO', clientProductionCode: null } as import('../src/types/pipeline.ts').WorkOrder;
+type Row = Record<string, unknown>;
+
+/** Enough of the query builder to filter, update and read the fixture rows. */
+function query(rows: Row[]) {
+  const filters: ((row: Row) => boolean)[] = [];
+  let values: Row | null = null;
+  const run = () => {
+    const found = rows.filter(row => filters.every(matches => matches(row)));
+    if (values) found.forEach(row => Object.assign(row, values));
+    return found;
+  };
+  const builder = {
+    select: () => builder,
+    order: () => builder,
+    update(next: Row) { values = next; return builder; },
+    eq(key: string, value: unknown) { filters.push(row => row[key] === value); return builder; },
+    gt(key: string, value: number) { filters.push(row => Number(row[key]) > value); return builder; },
+    not(key: string, _operator: string, value: unknown) { filters.push(row => row[key] !== value); return builder; },
+    single: () => ({ data: run()[0] ?? null }),
+    then: (resolve: (result: { data: Row[] }) => unknown) => resolve({ data: run() }),
+  };
+  return builder;
+}
+
+/** One order of 2 x 40 pcs, fully sewn and not finished. POS quantity never arrives. */
 function fixture() {
-  const rows = ['a', 'b'].map(id => ({ id, brand: 'Alpha', product_note: 'PO', quantity: 10, prod_status: 'FINISHED', invoice_status: 'NONE', source_order_id: 'po' }));
-  const stages: Record<string, number> = { cutting_records: 12, sewing_records: 11, finishing_records: 10 };
+  const rows = ['a', 'b'].map(id => ({
+    id, brand: 'Alpha', product_note: 'PO', client_production_code: null, quantity: 0,
+    prod_status: 'PROGRESS', invoice_status: 'NONE', source_order_id: 'po', source_variation_id: `v${id}` as string | null,
+  }));
+  const stages: Record<string, { a: number; b: number }> = {
+    cutting: { a: 40, b: 40 }, sewing: { a: 40, b: 40 }, finishing: { a: 0, b: 0 },
+  };
+  const records = (stage: string, column: string) =>
+    Object.entries(stages[stage]).map(([id, qty]) => ({ work_order_id: id, [column]: qty }));
   const state = {
-    rows, stages, created: [] as { pcsLinked: number }[], existing: null as object | null,
+    rows, stages, variations: ['va', 'vb'],
+    created: [] as { pcsLinked: number; totalAmount?: number; workOrderId?: string; workCode?: string }[],
+    existing: null as object | null,
     insert(data: { pcsLinked: number }): { data: object | null; error?: Error } {
       this.created.push(data);
       return { data };
@@ -44,37 +77,25 @@ function fixture() {
     },
     price: { id: 'price', complete: true, totalPerPiece: 100 },
     from(table: string) {
-      return {
-        update(values: { prod_status: string }) {
-          assert.equal(table, 'work_orders');
-          const filters: Record<string, unknown> = {};
-          return {
-            eq(key: string, value: unknown) { filters[key] = value; return this; },
-            select() {
-              const found = rows.filter(row => Object.entries(filters).every(([key, value]) => Reflect.get(row, key) === value));
-              found.forEach(row => Object.assign(row, values));
-              return { data: found };
-            },
-          };
-        },
-        select(column: string) {
-          if (column.startsWith('source_order_id')) return { in: () => ({ not: () => ({ data: rows }) }) };
-          return { eq(key: string, value: string) {
-            if (table === 'work_orders') {
-              if (key === 'id') return { single: () => ({ data: rows.find(row => row.id === value) }) };
-              if (column.includes('brand')) return { limit: () => ({ data: rows }) };
-              return { data: rows };
-            }
-            assert.equal(key, 'work_order_id');
-            assert.ok(value === 'a' || value === 'b');
-            return { data: [{ [column]: value === 'a' ? 10 : stages[table] }] };
-          } };
-        },
-      };
+      switch (table) {
+        case 'work_orders': return query(rows);
+        case 'production_order_variations': return query(this.variations.map(id => ({ id, production_order_id: 'po' })));
+        case 'cutting_records': return query(records('cutting', 'total_cutting'));
+        case 'sewing_records': return query(records('sewing', 'qty_selesai'));
+        case 'finishing_records': return query(records('finishing', 'qty_finishing'));
+        default: return assert.fail(`unexpected table ${table}`);
+      }
     },
   };
   Object.assign(globalThis, { invoiceFixture: state });
   return state;
+}
+
+/** Press Generate Invoice and return what it created and reported. */
+async function generate() {
+  const issues: string[] = [];
+  const created = await backfillMissingInvoices(reason => issues.push(reason));
+  return { created, issues };
 }
 
 test('sync leaves historical invoiced work orders alone even with stale production status', async () => {
@@ -85,7 +106,7 @@ test('sync leaves historical invoiced work orders alone even with stale producti
     assert.equal((await syncWorkOrderStatus('a')).invoiceCreated, false);
   }
   state.existing = { id: 'issued' };
-  state.stages.cutting_records = 1;
+  state.stages.cutting.b = 1;
   assert.equal(await ensureInvoiceForProductionOrder('po'), state.existing);
   assert.deepEqual(state.created, []);
 });
@@ -94,13 +115,13 @@ test('failed invoice lookup stops issuance before any further reads or writes', 
   const state = fixture();
   state.lookupError = new Error('invoice lookup failed');
   state.from = () => assert.fail('unexpected read');
-  await assert.rejects(ensureInvoiceForProductionOrder('po', fallback), (err: unknown) => err === state.lookupError);
+  await assert.rejects(ensureInvoiceForProductionOrder('po'), (err: unknown) => err === state.lookupError);
   assert.deepEqual(state.created, []);
 });
 
 const conflict = Object.assign(new Error('duplicate key'), { code: '23505' });
 
-test('concurrent inserts for sibling work orders return the same verified invoice', async () => {
+test('concurrent inserts for the same order return the same verified invoice', async () => {
   const state = fixture();
   const winner = { id: 'issued', productionOrderId: 'po', workOrderId: 'a' };
   state.insert = data => {
@@ -109,7 +130,7 @@ test('concurrent inserts for sibling work orders return the same verified invoic
     state.existing = winner;
     return { data: winner };
   };
-  const invoices = await Promise.all(['a', 'b'].map(id => ensureInvoiceForProductionOrder('po', { ...fallback, id })));
+  const invoices = await Promise.all([ensureInvoiceForProductionOrder('po'), ensureInvoiceForProductionOrder('po')]);
   assert.deepEqual(invoices, [winner, winner]);
   assert.equal(state.created.length, 2);
   assert.deepEqual(state.lookups, ['po', 'po', 'po']);
@@ -122,7 +143,7 @@ test('a unique conflict without a verified match preserves the insert error', as
       state.existing = row;
       return { data: null, error: conflict };
     };
-    await assert.rejects(ensureInvoiceForProductionOrder('po', fallback), (err: unknown) => err === conflict);
+    await assert.rejects(ensureInvoiceForProductionOrder('po'), (err: unknown) => err === conflict);
     assert.deepEqual(state.lookups, ['po', 'po']);
   }
 });
@@ -143,7 +164,7 @@ test('a legacy winner must belong to the order through its representative work o
     state.existing = legacy;
     return { data: null, error: conflict };
   };
-  assert.equal(await ensureInvoiceForProductionOrder('po', fallback), legacy);
+  assert.equal(await ensureInvoiceForProductionOrder('po'), legacy);
 });
 
 test('failed verification after a conflict propagates the lookup error', async () => {
@@ -153,7 +174,7 @@ test('failed verification after a conflict propagates the lookup error', async (
     state.lookupError = failure;
     return { data: null, error: conflict };
   };
-  await assert.rejects(ensureInvoiceForProductionOrder('po', fallback), (err: unknown) => err === failure);
+  await assert.rejects(ensureInvoiceForProductionOrder('po'), (err: unknown) => err === failure);
   assert.deepEqual(state.lookups, ['po', 'po']);
 });
 
@@ -161,53 +182,116 @@ test('other insert errors propagate without a second lookup', async () => {
   const state = fixture();
   const failure = Object.assign(new Error('denied'), { code: '42501' });
   state.insert = () => ({ data: null, error: failure });
-  await assert.rejects(ensureInvoiceForProductionOrder('po', fallback), (err: unknown) => err === failure);
+  await assert.rejects(ensureInvoiceForProductionOrder('po'), (err: unknown) => err === failure);
   assert.deepEqual(state.lookups, ['po']);
 });
 
 test('sync checks pricing before writing FINISHED', async () => {
   const state = fixture();
-  state.rows[0].prod_status = 'PROGRESS';
+  state.rows[0].quantity = 40;
+  state.stages.finishing.a = 40;
   state.price.complete = false;
   await assert.rejects(syncWorkOrderStatus('a'), /Harga Order Entry belum lengkap/);
+  assert.equal(state.rows[0].prod_status, 'PROGRESS');
+  state.price.complete = true;
+  await syncWorkOrderStatus('a');
+  assert.equal(state.rows[0].prod_status, 'FINISHED');
 });
 
-test('a stale FINISHED sibling cannot trigger an invoice when finishing exceeds sewing', async () => {
+test('a surplus or an out-of-order stage on one variation blocks the whole order', async () => {
   const state = fixture();
-  state.stages.finishing_records = 12;
-  assert.equal(await ensureInvoiceForProductionOrder('po', fallback), null);
+  state.stages.finishing.b = 41;
+  assert.equal(await ensureInvoiceForProductionOrder('po', { allowRemaining: true }), null);
+  state.stages.finishing.b = 0;
+  state.stages.sewing = { a: 45, b: 35 };
+  assert.equal(await ensureInvoiceForProductionOrder('po', { allowRemaining: true }), null);
   assert.deepEqual(state.created, []);
 });
 
-test('consistent siblings retain ordered pcs and incomplete pricing blocks issuance', async () => {
+test('the invoice bills all cut pcs at the order rate and incomplete pricing blocks issuance', async () => {
   const state = fixture();
+  state.stages.cutting.b = 45;
+  state.stages.sewing.b = 45;
   state.price.complete = false;
-  assert.equal(await ensureInvoiceForProductionOrder('po', fallback), null);
+  assert.equal(await ensureInvoiceForProductionOrder('po'), null);
   state.price.complete = true;
-  await ensureInvoiceForProductionOrder('po', fallback);
-  assert.deepEqual(state.created.map(row => row.pcsLinked), [20]);
+  await ensureInvoiceForProductionOrder('po');
+  assert.deepEqual(state.created.map(({ pcsLinked, totalAmount, workOrderId, workCode }) =>
+    ({ pcsLinked, totalAmount, workOrderId, workCode })), [{ pcsLinked: 85, totalAmount: 8500, workOrderId: 'a', workCode: 'PO' }]);
 });
-test('Generate explains missing POS without billing the finished or planned quantity', async () => {
+
+test('every ordered variation needs exactly one work order of this order', async () => {
   const state = fixture();
-  state.rows[0].quantity = 0;
-  state.rows[0].prod_status = 'PROGRESS';
-  const issues: string[] = [];
-  assert.equal(await backfillMissingInvoices(reason => issues.push(reason)), 0);
-  assert.match(issues.join(' '), /Qty POS/);
-  assert.equal(state.created.length, 0);
+  state.variations.push('vc');
+  assert.equal(await ensureInvoiceForProductionOrder('po'), null);
+  state.variations.pop();
+  state.rows[1].source_variation_id = null;
+  assert.equal(await ensureInvoiceForProductionOrder('po'), null);
+  state.rows[1].source_variation_id = 'va';
+  assert.equal(await ensureInvoiceForProductionOrder('po'), null);
+  assert.deepEqual(state.created, []);
 });
-test('Generate rechecks stale PROGRESS only after POS and reports agree', async () => {
+
+test('sync issues the invoice once every variation is sewn, without waiting for finishing', async () => {
   const state = fixture();
-  state.rows[1].prod_status = 'PROGRESS';
-  state.stages.finishing_records = 9;
-  assert.equal(await backfillMissingInvoices(), 0);
-  assert.equal(state.rows[1].prod_status, 'PROGRESS');
-  state.stages.finishing_records = 10;
-  state.price.complete = false;
-  assert.equal(await backfillMissingInvoices(), 0);
-  assert.equal(state.rows[1].prod_status, 'PROGRESS');
-  state.price.complete = true;
-  assert.equal(await backfillMissingInvoices(), 1);
-  assert.equal(state.rows[1].prod_status, 'FINISHED');
-  assert.deepEqual(state.created.map(row => row.pcsLinked), [20]);
+  state.stages.sewing.b = 39;
+  assert.equal((await syncWorkOrderStatus('b')).invoiceCreated, false);
+  state.stages.sewing.b = 40;
+  assert.equal((await syncWorkOrderStatus('b')).invoiceCreated, true);
+  assert.deepEqual(state.created.map(row => row.pcsLinked), [80]);
+});
+
+test('sync still issues when the last sewing report lands on a FINISHED work order', async () => {
+  const state = fixture();
+  state.rows[0].prod_status = 'FINISHED';
+  assert.equal((await syncWorkOrderStatus('a')).invoiceCreated, true);
+  assert.equal(state.rows[0].prod_status, 'FINISHED');
+});
+
+test('only Generate tolerates unsewn pcs, and it never marks them FINISHED', async () => {
+  const state = fixture();
+  state.stages.sewing.b = 10;
+  assert.equal((await syncWorkOrderStatus('b')).invoiceCreated, false);
+  assert.deepEqual(state.created, []);
+  assert.deepEqual(await generate(), { created: 1, issues: [] });
+  assert.deepEqual(state.created.map(row => row.pcsLinked), [80]);
+  assert.deepEqual(state.rows.map(row => [row.prod_status, row.invoice_status]), [['PROGRESS', 'NONE'], ['PROGRESS', 'NONE']]);
+});
+
+test('Generate reads stage records, not POS quantity or a stale status', async () => {
+  const state = fixture();
+  state.rows[0].prod_status = 'NEW';
+  state.rows[1].quantity = 500;
+  assert.deepEqual(await generate(), { created: 1, issues: [] });
+  assert.deepEqual(state.created.map(row => row.pcsLinked), [80]);
+});
+
+test('Generate names the order and the first unmet condition', async () => {
+  const cases: [string, (state: ReturnType<typeof fixture>) => void][] = [
+    ['PO: sisa jahit 31 pcs, maksimal 30.', state => { state.stages.sewing.b = 9; }],
+    ['PO: batch 60 pcs ke bawah harus selesai dijahit semua.', state => {
+      state.stages.cutting = { a: 40, b: 20 };
+      state.stages.sewing = { a: 40, b: 19 };
+    }],
+    ['PO: harga belum lengkap.', state => { state.price.complete = false; }],
+    ['PO: harga belum lengkap.', state => { state.price.totalPerPiece = 0; }],
+    ['PO: belum semua variasi dicutting.', state => { state.stages.cutting.b = 0; state.stages.sewing.b = 0; }],
+  ];
+  for (const [issue, arrange] of cases) {
+    const state = fixture();
+    arrange(state);
+    assert.deepEqual(await generate(), { created: 0, issues: [issue] });
+    assert.deepEqual(state.created, []);
+  }
+});
+
+test('Generate stays silent about orders that are uncut or already invoiced', async () => {
+  const state = fixture();
+  state.stages.cutting = { a: 0, b: 0 };
+  assert.deepEqual(await generate(), { created: 0, issues: [] });
+  assert.deepEqual(state.lookups, []);
+  state.stages.cutting = { a: 40, b: 40 };
+  state.existing = { id: 'issued' };
+  assert.deepEqual(await generate(), { created: 0, issues: [] });
+  assert.deepEqual(state.created, []);
 });
