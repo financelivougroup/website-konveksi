@@ -112,11 +112,11 @@ function linkedReceipts(shipment: TrackingShipment, line: TrackingShipmentLine) 
     : [];
 }
 
-/**
- * PO tracking per variation. Ordered/received shortages are summed per variation so
- * a surplus on one color/size never hides a shortage on another. Only dispatched
- * shipments count as sent.
- */
+function trackingTotals(ordered: number, sent: number, received: number) {
+  return { ordered, sent, received, unsent: ordered - sent, inTransit: sent - received };
+}
+
+/** Tracking counts each SJ line on creation; dispatch changes its status, not its quantity. */
 export function trackingView(data: DeliverySnapshot, orderId?: string, search = '') {
   const inScope = (line: { orderId: string }) => orderId === undefined || line.orderId === orderId;
   const lines = data.lines.filter(inScope);
@@ -148,29 +148,20 @@ export function trackingView(data: DeliverySnapshot, orderId?: string, search = 
           qty: item.qty, received: lineReceived(shipment, item), receipts: linkedReceipts(shipment, item),
         }];
       }).sort((a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number, 'id', { numeric: true }));
-      const dispatched = links.reduce((n, link) => n + (link.dispatchedDate ? link.qty : 0), 0);
+      const sent = links.reduce((n, link) => n + link.qty, 0);
       const received = links.reduce((n, link) => n + link.received, 0);
-      const ordered = typeof line.ordered === 'number' ? line.ordered : null;
       return {
         woId: line.woId, code: line.code, product: line.product, color: line.color, size: line.size,
-        ordered, dispatched, received,
-        notDispatched: ordered === null ? null : Math.max(ordered - dispatched, 0),
-        inTransit: Math.max(dispatched - received, 0),
-        shortToClient: ordered === null ? null : Math.max(ordered - received, 0),
+        ...trackingTotals(line.cutting, sent, received),
         shipments: links,
       };
     });
-    const ordered = variations.every(variation => variation.ordered !== null)
-      ? variations.reduce((n, variation) => n + (variation.ordered ?? 0), 0)
-      : null;
-    const dispatched = variations.reduce((n, variation) => n + variation.dispatched, 0);
+    const ordered = variations.reduce((n, variation) => n + variation.ordered, 0);
+    const sent = variations.reduce((n, variation) => n + variation.sent, 0);
     const received = variations.reduce((n, variation) => n + variation.received, 0);
     return {
       orderId: first.orderId, code: first.code, client: first.client, product: first.product,
-      ordered, dispatched, received,
-      notDispatched: ordered === null ? null : variations.reduce((n, variation) => n + (variation.notDispatched ?? 0), 0),
-      inTransit: variations.reduce((n, variation) => n + variation.inTransit, 0),
-      shortToClient: ordered === null ? null : variations.reduce((n, variation) => n + (variation.shortToClient ?? 0), 0),
+      ...trackingTotals(ordered, sent, received),
       shipments: orderShipments.length,
       variations,
     };
