@@ -1,3 +1,4 @@
+import { warehouseSerial } from '@/lib/warehouseNumber';
 import { z } from 'zod';
 import { supabase } from '@/lib/supabase';
 
@@ -44,7 +45,7 @@ export async function readDelivery():Promise<DeliverySnapshot>{
 }
 export async function createDelivery(input:{id:string; date:string;bookedBy:'KONVEKSI'|'CLIENT';address:string;lines:{woId:string;qty:number;note:string}[]}):Promise<string>{
   const data=await rpc('delivery_create',{p_input:input});
-  if(typeof data!=='string'||!/^SJ\/\d{6}\/\d{5,}$/.test(data)) throw new Error('Nomor surat jalan tidak terkonfirmasi.');
+  if(typeof data!=='string'||(warehouseSerial('SJ', data) === null && !/^SJ\/\d{6}\/\d{5,}$/.test(data))) throw new Error('Nomor surat jalan tidak terkonfirmasi.');
   changed();return data;
 }
 async function proof(file:File){

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
+import * as warehouseNumber from '../src/lib/warehouseNumber.ts';
 import ts from 'typescript';
 
 function compile(path: string) {
@@ -16,6 +17,7 @@ function harness(results: unknown[], local = false) {
   const calls: [string, Record<string, unknown>][] = [];
   const exports = {} as typeof import('../src/services/receiveForm.ts');
   vm.runInNewContext(source, { exports, URL, Blob, Uint8Array, atob, btoa, require(name: string) {
+    if (name === '@/lib/warehouseNumber') return warehouseNumber;
     if (name === '@/lib/utils') return { randomUuid: () => id };
     if (name === '@/services/localProductionMedia') return {
       localProductionMediaEnabled: () => local,

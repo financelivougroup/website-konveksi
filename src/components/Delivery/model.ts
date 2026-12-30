@@ -1,6 +1,12 @@
 import type { DeliveryLine, DeliverySnapshot, Shipment } from '@/services/delivery';
 import type { AppRole } from '@/types/pipeline';
 import type { AccessLevel } from '@/lib/dashboardAccess';
+import { compareWarehouseNumbers } from '../../lib/warehouseNumber.ts';
+
+function compareShipments(a: Shipment, b: Shipment) {
+  return compareWarehouseNumbers('SJ', a.number, b.number) ||
+    b.date.localeCompare(a.date) || b.number.localeCompare(a.number, 'id', { numeric: true });
+}
 
 export type ShipmentView = Shipment & { partialView: boolean };
 
@@ -11,7 +17,7 @@ export function deliveryView(data: DeliverySnapshot, orderId?: string, search = 
   const shipments = data.shipments.flatMap(shipment => {
     const items = shipment.lines.filter(inScope);
     return items.length ? [{ ...shipment, lines: items, partialView: items.length !== shipment.lines.length }] : [];
-  }).sort((a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number, 'id', { numeric: true }));
+  }).sort(compareShipments);
   const sent = new Set<string>();
   const pending = new Set<string>();
   for (const shipment of shipments) for (const item of shipment.lines) {
@@ -120,7 +126,7 @@ function trackingTotals(ordered: number, sent: number, received: number) {
 export function trackingView(data: DeliverySnapshot, orderId?: string, search = '') {
   const inScope = (line: { orderId: string }) => orderId === undefined || line.orderId === orderId;
   const lines = data.lines.filter(inScope);
-  const shipments = data.shipments.filter(shipment => shipment.lines.some(inScope));
+  const shipments = data.shipments.filter(shipment => shipment.lines.some(inScope)).sort(compareShipments);
   const groups = new Map<string, TrackingLine[]>();
   for (const line of lines) {
     const group = groups.get(line.orderId);
@@ -147,7 +153,7 @@ export function trackingView(data: DeliverySnapshot, orderId?: string, search = 
           id: shipment.id, number: shipment.number, date: shipment.date, dispatchedDate: shipment.dispatchedDate,
           qty: item.qty, received: lineReceived(shipment, item), receipts: linkedReceipts(shipment, item),
         }];
-      }).sort((a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number, 'id', { numeric: true }));
+      });
       const sent = links.reduce((n, link) => n + link.qty, 0);
       const received = links.reduce((n, link) => n + link.received, 0);
       return {

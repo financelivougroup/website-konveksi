@@ -44,11 +44,26 @@ function loadService() {
   } };
   const exports: Record<string, (...args: unknown[]) => unknown> = {};
   new Function('exports', 'require', 'window', 'Event', outputText)(exports,
-    (id: string) => id === '@/lib/supabase' ? { supabase } : require(id),
+    (id: string) => id === '@/lib/supabase' ? { supabase } : id === '@/lib/warehouseNumber' ? require('../src/lib/warehouseNumber.ts') : require(id),
     { dispatchEvent: (event: Event) => { events.push(event.type); } },
     class { type: string; constructor(type: string) { this.type = type; } });
   return { exports, calls, handlers, events };
 }
+
+test('create and reload preserve new SJ numbers and accept legacy confirmations', async () => {
+  const { exports: service, handlers } = loadService();
+  for (const number of ['SJ/01-LVU/261226/001', 'SJ/02-CSC/011226/1000', 'SJ/202612/00001']) {
+    handlers.delivery_create = () => number;
+    assert.equal(await service.createDelivery({}), number);
+    handlers.delivery_read = () => ({ lines: [deliveryLine()], shipments: [shipment({ number })] });
+    const snapshot = await service.readDelivery() as { shipments: { number: string }[] };
+    assert.equal(snapshot.shipments[0].number, number);
+  }
+  for (const invalid of ['IN/01-LVU/261226/001', 'SJ/01-LVU/261226/01', 'SJ/01-LVU/261226/001x']) {
+    handlers.delivery_create = () => invalid;
+    await assert.rejects(async () => service.createDelivery({}), /Nomor surat jalan/);
+  }
+});
 
 class FakeFileReader {
   result: string | null = null;
@@ -94,7 +109,7 @@ test('delivery_read accepts ordered, per-line received and receipt history while
   const snapshot = {
     lines: [deliveryLine({ ordered: 12 }), deliveryLine({ woId: 'wo-b', ordered: null })],
     shipments: [
-      shipment({ hasHandover: true, receipts: [{ id: RECEIPT_ID, date: '2026-12-21', receiver: 'Budi', lines: [{ woId: 'wo-a', qty: 2 }], hasPhoto: true, hasSignature: false }] }),
+      shipment({ date: '2026-12-22', dispatchedDate: '2026-12-20', hasHandover: true, receipts: [{ id: RECEIPT_ID, date: '2026-12-21', receiver: 'Budi', lines: [{ woId: 'wo-a', qty: 2 }], hasPhoto: true, hasSignature: false }] }),
       shipment({ id: '44444444-4444-4444-8444-444444444444', receivedDate: '2026-12-21', lines: [
         { woId: 'wo-a', orderId: 'order-a', code: 'KPK-001', product: 'Kemeja', color: 'Navy', size: 'M', qty: 10, note: '' },
       ] }),
@@ -103,10 +118,12 @@ test('delivery_read accepts ordered, per-line received and receipt history while
   service.handlers.delivery_read = () => snapshot;
   const read = await service.exports.readDelivery() as {
     lines: { ordered?: number | null }[];
-    shipments: { hasHandover?: boolean; lines: { received?: number }[]; receipts?: { id: string }[] }[];
+    shipments: { date: string; dispatchedDate: string | null; hasHandover?: boolean; lines: { received?: number }[]; receipts?: { id: string }[] }[];
   };
   assert.equal(read.lines[0].ordered, 12);
   assert.equal(read.lines[1].ordered, null);
+  assert.equal(read.shipments[0].date, '2026-12-22');
+  assert.equal(read.shipments[0].dispatchedDate, '2026-12-20');
   assert.equal(read.shipments[0].hasHandover, true);
   assert.equal(read.shipments[1].hasHandover, undefined);
   assert.equal(read.shipments[0].lines[0].received, 2);

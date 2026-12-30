@@ -53,7 +53,7 @@ export function DispatchPanel({ shipment, write, saved }: {
   const client = booking === 'CLIENT';
   const photo = handover?.source ?? '';
   const processing = !!handover && !photo;
-  const validDate = !!date && date <= today && date >= shipment.date;
+  const validDate = !!date && date <= today;
   const wholeAmount = /^[1-9]\d{0,14}$/.test(amount.trim()) && Number.isSafeInteger(Number(amount)) ? Number(amount) : null;
   const wantsInvoice = booking === 'KONVEKSI' && (!!reference.trim() || !!amount.trim() || !!invoice);
   let invoiceError = '';
@@ -151,7 +151,7 @@ export function DispatchPanel({ shipment, write, saved }: {
             setError('');
           }} />}
       <div className="grid gap-2"><Label htmlFor="dispatch-date">Tanggal Kirim</Label>
-        <AppDatePicker id="dispatch-date" value={date} onChange={setDate} required disabled={busy} maxDate={parseISO(today)} minDate={parseISO(shipment.date)} /></div>
+        <AppDatePicker id="dispatch-date" value={date} onChange={setDate} required disabled={busy} maxDate={parseISO(today)} /></div>
       <div className="grid gap-2"><Label htmlFor="dispatch-carrier">{client ? 'Kurir / Nama Pengambil' : 'Kurir / Ekspedisi atau Nama Pengambil'}</Label>
         <Input id="dispatch-carrier" maxLength={160} value={carrier} required disabled={busy} onChange={e => setCarrier(e.target.value)} /></div>
       {client ? <div className="grid min-w-0 gap-2">

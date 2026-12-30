@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { Printer } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { encodeQrMatrix, printedLabelEncoding, QR_QUIET_MODULES, type QrMatrix } from '@/services/qrLabelGraphic';
+import { encodeQrMatrix, printedLabelEncoding, type QrMatrix } from '@/services/qrLabelGraphic';
 import { qrLabelPayload, type QrLabelKind } from '@/services/qrLabels';
 
 export type PrintableQrLabel = {
@@ -17,7 +17,7 @@ function runtimeOrigin(): string | null {
   return typeof window !== 'undefined' && window.location?.origin ? window.location.origin : null;
 }
 
-export function encodeQrLabel(item: PrintableQrLabel): QrMatrix {
+function encodeQrLabel(item: PrintableQrLabel): QrMatrix {
   const url = printedLabelEncoding(item.kind, item.token, runtimeOrigin());
   return url.graphic === 'qr' ? url.matrix : encodeQrMatrix(qrLabelPayload(item.kind, item.token));
 }
@@ -33,36 +33,25 @@ function QrOnlyGraphic({ item, matrix }: { item: PrintableQrLabel; matrix: QrMat
   </div>;
 }
 
-// Tiga titik printer thermal 203 dpi per modul, supaya tepi modul tidak jatuh di tengah titik.
-const THERMAL_MODULE_MM = 0.375;
-
-/** Stiker produk 50 × 20 mm: QR di kiri, nama dan variasi di kanan. */
+/** 400 × 160 dots. Keep the four-module white border and one caption below. */
 function ThermalProductLabel({ item, matrix }: { item: PrintableQrLabel; matrix: QrMatrix }) {
-  const [product, variation] = (item.bottom ?? item.code).split(' | ');
-  const side = `${matrix.extent * THERMAL_MODULE_MM}mm`;
-  return <div data-barcode-label className="flex h-[20mm] w-[50mm] items-center gap-[1mm] overflow-hidden bg-white pl-[1mm] pr-[2mm] text-[8.5pt] font-bold leading-[1.15] text-black">
-    <svg data-label-qr role="img" aria-label={`QR ${item.code}`} viewBox={`0 0 ${matrix.extent} ${matrix.extent}`} shapeRendering="crispEdges" className="shrink-0" style={{ width: side, height: side }}>
-      <rect width="100%" height="100%" fill="white" />
-      <path d={matrix.path} fill="black" />
+  const bottom = item.bottom ?? item.code;
+  const side = Math.min(135, matrix.extent * 3);
+  const fit = bottom.length > 29 ? { textLength: 370, lengthAdjust: 'spacingAndGlyphs' } : {};
+  return <div data-barcode-label className="flex h-[20mm] w-[50mm] items-center justify-center overflow-hidden bg-white text-black">
+    <svg viewBox="0 0 400 160" className="size-full shrink-0" role="img" aria-label={`QR ${item.code}`}>
+      <svg data-label-qr x={(400 - side) / 2} y="0" width={side} height={side} viewBox={`0 0 ${matrix.extent} ${matrix.extent}`} shapeRendering="crispEdges">
+        <rect width="100%" height="100%" fill="white" />
+        <path d={matrix.path} fill="black" />
+      </svg>
+      <text x="200" y="150" textAnchor="middle" fontFamily="Arial, sans-serif" fontSize="19" fontWeight="700" fill="black" {...fit}>{bottom}</text>
     </svg>
-    <div className="min-w-0 flex-1 break-words">
-      <p className="line-clamp-3">{product}</p>
-      {variation && <p className="mt-[0.8mm] line-clamp-2">{variation}</p>}
-    </div>
   </div>;
 }
 
 function LabelGraphic({ item }: { item: PrintableQrLabel }) {
-  // QR-only in every environment: browser renders the runtime-origin /scan URL;
-  // without window (tests/SSR) the internal KONVEKSI payload is QR-encoded
-  // instead — the label never renders a bar/strip graphic.
-  const origin = runtimeOrigin();
   const Graphic = item.kind === 'product' ? ThermalProductLabel : QrOnlyGraphic;
-  if (origin) {
-    const url = printedLabelEncoding(item.kind, item.token, origin);
-    if (url.graphic === 'qr') return <Graphic item={item} matrix={url.matrix} />;
-  }
-  return <Graphic item={item} matrix={encodeQrMatrix(qrLabelPayload(item.kind, item.token))} />;
+  return <Graphic item={item} matrix={encodeQrLabel(item)} />;
 }
 
 export function QrPrintableLabel({ item }: { item: PrintableQrLabel }) {
@@ -125,5 +114,3 @@ export function QrPrintButton({ children, prepare, disabled = false, onError }: 
     </div>, document.body)}
   </>;
 }
-
-export { QR_QUIET_MODULES };

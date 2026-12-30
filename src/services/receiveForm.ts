@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase';
+import { compareWarehouseNumbers } from '@/lib/warehouseNumber';
 import { randomUuid } from '@/lib/utils';
 import { isLocalProductionMedia, loadLocalProductionMedia, localProductionMediaEnabled, uploadLocalProductionMedia } from '@/services/localProductionMedia';
 
@@ -92,7 +93,7 @@ export async function fetchReceiveQueue() {
 export async function fetchReceiptHistory() {
   const { data, error } = await supabase.rpc('receive_warehouse_history');
   if (error || !Array.isArray(data)) throw new Error('Riwayat penerimaan tidak dapat dimuat.');
-  return data as ReceiptHistoryLine[];
+  return (data as ReceiptHistoryLine[]).sort((a, b) => compareWarehouseNumbers('IN', a.receiptNo, b.receiptNo));
 }
 
 export async function fetchReceiveForm(token: string) {

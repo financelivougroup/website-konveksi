@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
+import * as warehouseNumber from '../src/lib/warehouseNumber.ts';
 import ts from 'typescript';
 
 function compile(path: string) {
@@ -15,6 +16,7 @@ function harness(results: unknown[], browser = {}) {
   const calls: [string, Record<string, unknown>][] = [];
   const exports = {} as typeof import('../src/services/receiveForm.ts');
   vm.runInNewContext(source, { ...browser, exports, URL, Blob, Uint8Array, atob, btoa, require(name: string) {
+    if (name === '@/lib/warehouseNumber') return warehouseNumber;
     if (name === '@/lib/utils') return { randomUuid: () => '11111111-1111-4111-8111-111111111111' };
     if (name === '@/services/localProductionMedia') return {
       localProductionMediaEnabled: () => false,
@@ -31,6 +33,20 @@ function harness(results: unknown[], browser = {}) {
   } });
   return { ...exports, calls };
 }
+
+test('Inbound keeps receipt materials in RPC order while sorting global serials across clients', async () => {
+  const high = { receiptNo: 'IN/01-LVU/011226/1000', date: '2026-12-01' };
+  const service = harness([[
+    { receiptNo: null, material: 'Legacy' },
+    { receiptNo: 'IN/02-CSC/261226/999', date: '2026-12-26', material: 'Kain' },
+    { ...high, material: 'Resleting' },
+    { receiptNo: 'IN/01-LVU/261226/001', material: 'Pita' },
+    { ...high, material: 'Benang' },
+  ]]);
+  const rows = await service.fetchReceiptHistory();
+  assert.deepEqual(rows.map(row => row.material), ['Resleting', 'Benang', 'Kain', 'Pita', 'Legacy']);
+  assert.equal(rows[0].receiptNo, high.receiptNo);
+});
 
 const input = {
   orderId: 'order-1', revision: 2, actionKey: '11111111-1111-4111-8111-111111111111',
