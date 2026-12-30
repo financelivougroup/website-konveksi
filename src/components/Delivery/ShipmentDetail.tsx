@@ -20,23 +20,26 @@ const DOCUMENT_STYLES = `
 .sj-paper strong{font-weight:700;margin-bottom:.15em}
 .sj-address{white-space:pre-line}
 .sj-info div:last-child,.sj-meta div:last-child{text-align:right}
-.sj-items{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;font:inherit}
-.sj-items + .sj-items{margin-top:2.5em}
-.sj-meta{display:grid;grid-template-columns:24% 40% 36%;border-top:1px solid #d9d9d9;padding:1.9em .28em 2.4em;text-align:left}
+.sj-meta{break-inside:avoid;display:grid;grid-template-columns:24% 40% 36%;border-top:1px solid #d9d9d9;padding:1.9em .28em 2.4em;text-align:left}
 .sj-meta div:not(:last-child){padding-right:.7em}
 .sj-meta strong{margin-bottom:.4em}
 .sj-meta em{font-weight:400;font-size:.93em}
-.sj-items th,.sj-items td{padding:.25em .28em;text-align:center}
-.sj-items thead td{padding:0}
-.sj-items th{border-block:1px solid #000;padding-block:.45em;font-weight:700}
-.sj-items th:first-child,.sj-items tbody td:first-child{text-align:left}
-.sj-items th:last-child,.sj-items tbody td:last-child{text-align:right}
-.sj-items tbody td{border-bottom:1px solid #ddd}
+.sj-table{margin-inline:-1mm;font-size:16px;line-height:1.3}
+.sj-items{width:100%;border-collapse:collapse;table-layout:fixed;font:inherit}
+.sj-items col:first-child{width:9%}
+.sj-items col:nth-child(3){width:14%}
+.sj-items col:last-child{width:16%}
+.sj-items th,.sj-items td{padding:.21em .45em;text-align:center;border-bottom:1px solid #888}
+.sj-items th{border-block:1px solid #888;padding-block:.35em;font-weight:700}
+.sj-items th:nth-child(2),.sj-items tbody td:nth-child(2){text-align:left}
+.sj-items tfoot td{font-weight:700;border-top:1px solid #888;border-bottom:0;padding-block:.4em}
+.sj-items tfoot td:first-child{text-align:right}
 .sj-sign{align-items:center;margin:3em 3% .5em;text-align:center}
 .sj-sign > div{width:37%}
 .sj-sign-name{display:flex;align-items:baseline;gap:.4em;margin-top:5.5em}
 .sj-dotted{flex:1;border-bottom:1px dotted #555}
 @container (max-width:775px){
+  .sj-table{margin-inline:-1.2cqw;font-size:clamp(12px,2.05cqw,16px)}
   .sj-paper{min-height:0;padding:4.3% 6.2%;font-size:clamp(12px,1.76cqw,14px)}
 }
 @container (max-width:580px){
@@ -46,6 +49,10 @@ const DOCUMENT_STYLES = `
   .sj-meta{grid-template-columns:1fr;gap:.75em;padding-block:1.25em}
   .sj-meta div:last-child{text-align:left}
   .sj-meta strong{margin-bottom:0}
+  .sj-table{margin-inline:0;font-size:12px}
+  .sj-items th,.sj-items td{padding:.3em .16em}
+  .sj-items col:last-child{width:18%}
+  .sj-items col:nth-child(3){width:12%}
   .sj-sign > div{width:45%}
 }
 @media print{
@@ -58,10 +65,16 @@ const DOCUMENT_STYLES = `
   [data-delivery-print] .sj-head{break-inside:avoid;break-after:avoid;page-break-inside:avoid;page-break-after:avoid}
   [data-delivery-print] .sj-items{break-inside:auto;page-break-inside:auto}
   [data-delivery-print] .sj-items thead{display:table-header-group}
+  [data-delivery-print] .sj-items tfoot{display:table-row-group;break-before:avoid;break-after:avoid}
   [data-delivery-print] .sj-items tr{break-inside:avoid;page-break-inside:avoid}
   [data-delivery-print] .sj-sign{break-inside:avoid;break-before:avoid;page-break-inside:avoid}
 }
 `;
+
+function itemName(line: ShipmentView['lines'][number]) {
+  const variant = [line.color, line.size].filter(Boolean).join(' / ');
+  return variant ? `${line.product} (${variant})` : line.product;
+}
 
 interface DocumentProps {
   shipment: ShipmentView;
@@ -69,12 +82,11 @@ interface DocumentProps {
 }
 
 export function DeliveryDocument({ shipment: s, details }: DocumentProps) {
-  const orders = new Map<string, ShipmentView['lines']>();
+  const orders = new Map<string, ShipmentView['lines'][number]>();
   for (const line of s.lines) {
-    const rows = orders.get(line.orderId);
-    if (rows) rows.push(line);
-    else orders.set(line.orderId, [line]);
+    if (!orders.has(line.orderId)) orders.set(line.orderId, line);
   }
+  const total = s.lines.reduce((sum, line) => sum + line.qty, 0);
   return <div className="sj-frame">
     <style>{DOCUMENT_STYLES}</style>
     <article className="sj-paper" aria-label={`Surat Jalan ${s.number}`}>
@@ -98,23 +110,33 @@ export function DeliveryDocument({ shipment: s, details }: DocumentProps) {
         </div>
       </header>
 
-      {[...orders].map(([orderId, lines]) => <table className="sj-items" key={orderId} aria-label={lines[0].code}>
-        <thead>
-          <tr><td colSpan={3}>
-            <div className="sj-meta">
-              <div><strong>PRODUCT NAME</strong>{lines[0].product}</div>
-              <div><strong>CLIENT REF. NO <em>(if any)</em></strong>{details?.references.get(orderId) || '—'}</div>
-              <div><strong>PRODUCTION NO</strong>{lines[0].code}</div>
-            </div>
-          </td></tr>
-          <tr><th>Colour</th><th>Size</th><th>Quantity</th></tr>
-        </thead>
-        <tbody>
-          {lines.map(line => <tr key={line.woId}>
-            <td>{line.color}</td><td>{line.size}</td><td>{line.qty} Pcs</td>
-          </tr>)}
-        </tbody>
-      </table>)}
+      {[...orders.values()].map(line => <div className="sj-meta" key={line.orderId}>
+        <div><strong>PRODUCT NAME</strong>{line.product}</div>
+        <div><strong>CLIENT REF. NO <em>(if any)</em></strong>{details?.references.get(line.orderId) || '—'}</div>
+        <div><strong>PRODUCTION NO</strong>{line.code}</div>
+      </div>)}
+
+      <div className="sj-table">
+        <table className="sj-items">
+          <colgroup>
+            <col /><col /><col /><col />
+          </colgroup>
+          <thead>
+            <tr><th>No</th><th>Nama Barang</th><th>Qty</th><th>Satuan</th></tr>
+          </thead>
+          <tbody>
+            {s.lines.map((line, index) => <tr key={line.woId}>
+              <td>{index + 1}</td>
+              <td>{itemName(line)}</td>
+              <td>{line.qty}</td>
+              <td>Pcs</td>
+            </tr>)}
+          </tbody>
+          <tfoot>
+            <tr><td colSpan={2}>Total</td><td>{total}</td><td>Pcs</td></tr>
+          </tfoot>
+        </table>
+      </div>
 
       <footer className="sj-sign">
         <div>

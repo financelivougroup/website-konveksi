@@ -64,7 +64,7 @@ const shipment = {
 const documentNode = () => load().exports.DeliveryDocument({ shipment });
 const cssOf = (tree: VNode) => String(nodes(tree).find(node => node.type === 'style')?.props.children ?? '');
 
-test('Delivery note groups by order ID, not display code, without prices or totals', () => {
+test('Delivery note keeps metadata per order ID and one combined table in shipment order', () => {
   const tree = load().exports.DeliveryDocument({ shipment: { ...shipment, lines: [...lines, { ...lines[0], woId: 'd', qty: 2 }] },
     details: { phone: 'TEST-HP', references: new Map([['1', 'REF-TEST']]) } });
   const all = text(tree);
@@ -73,15 +73,21 @@ test('Delivery note groups by order ID, not display code, without prices or tota
   assert.ok(all.includes(`SHIP TO${shipment.client}TEST-HP${shipment.address}`));
   assert.ok(all.includes(`DELIVERY NO${shipment.number}21 December 2026`));
   const tables = nodes(tree).filter(n => n.type === 'table');
-  assert.equal(tables.length, 3);
-  for (const [index, table] of tables.entries()) {
-    assert.deepEqual(nodes(table).filter(n => n.type === 'th').map(text), ['Colour', 'Size', 'Quantity']);
-    assert.ok(text(table).includes(`PRODUCT NAME${lines[index].product}CLIENT REF. NO (if any)${index ? '—' : 'REF-TEST'}PRODUCTION NO${lines[index].code}`));
+  assert.equal(tables.length, 1);
+  const metadata = nodes(tree).filter(n => n.props.className === 'sj-meta');
+  assert.equal(metadata.length, 3);
+  for (const [index, row] of metadata.entries()) {
+    assert.equal(text(row), `PRODUCT NAME${lines[index].product}CLIENT REF. NO (if any)${index ? '—' : 'REF-TEST'}PRODUCTION NO${lines[index].code}`);
   }
-  assert.deepEqual(nodes(tree).filter(n => n.type === 'tbody').map(text), ['NavyM12 PcsNavyM2 Pcs','HitamL8 Pcs','PutihXL24 Pcs']);
+  const table = nodes(tables[0]);
+  assert.deepEqual(table.filter(n => n.type === 'th').map(text), ['No', 'Nama Barang', 'Qty', 'Satuan']);
+  assert.deepEqual(nodes(table.find(n => n.type === 'tbody')).filter(n => n.type === 'tr').map(text), [
+    '1Kemeja Batik (Navy / M)12Pcs', '2Dress Casual (Hitam / L)8Pcs', '3Kaos Polos (Putih / XL)24Pcs', '4Kemeja Batik (Navy / M)2Pcs',
+  ]);
+  assert.deepEqual(table.filter(n => n.type === 'tfoot').map(text), ['Total46Pcs']);
   assert.match(all, /Yang Menerima,.*Yang Menyerahkan,/);
   assert.equal(nodes(tree).filter(n => n.props.className === 'sj-dotted').length, 2);
-  assert.doesNotMatch(all, /Total|Unit Price|Rp|Konveksi Livou|Keterangan|Packing rapi|Paket|packages|Invoice/i);
+  assert.doesNotMatch(all, /Unit Price|Rp|Konveksi Livou|Keterangan|Packing rapi|Paket|packages|Invoice/i);
 });
 
 test('DeliveryDocument keeps a single empty address and long lists without a fixed page height', () => {
@@ -92,8 +98,8 @@ test('DeliveryDocument keeps a single empty address and long lists without a fix
     shipment: { ...shipment, lines: Array.from({ length: 30 }, (_, index) => ({ ...lines[0], woId: `w${index}`, qty: index + 1 })) },
   });
   assert.equal(nodes(many).filter(node => node.type === 'tr').length, 32);
-  assert.equal(text(many).match(/ Pcs/g)?.length, 30);
-  assert.equal(nodes(many).some(n => n.type === 'tfoot'), false);
+  assert.equal(text(many).match(/Pcs/g)?.length, 31);
+  assert.deepEqual(nodes(many).filter(n => n.type === 'tfoot').map(text), ['Total465Pcs']);
 });
 
 test('the print stylesheet is A4, hides app chrome, and repeats table headers safely across pages', () => {
@@ -101,7 +107,8 @@ test('the print stylesheet is A4, hides app chrome, and repeats table headers sa
 
 
   assert.match(css, /@page\{size:A4 portrait;margin:0\}/);
-  assert.match(css, /border-block:1px solid #000/);
+  assert.match(css, /border-block:1px solid #888/);
+  assert.match(css, /tfoot\{display:table-row-group/);
   assert.doesNotMatch(css, /2px solid|1\.5px solid/);
   assert.match(css, /body:has\(> \[data-delivery-print\]\) > :not\(\[data-delivery-print\]\)\{display:none !important\}/);
   assert.match(css, /\[data-delivery-print\]\{display:block !important/);
@@ -119,7 +126,7 @@ test('the preview is responsive and monochrome while remaining an A4 sheet', () 
   assert.match(css, /\.sj-frame\{width:100%;max-width:210mm;margin-inline:auto;container-type:inline-size\}/);
   assert.match(css, /\.sj-paper\{[^}]*min-height:calc\(100cqw \* 1\.4142857\)/);
   assert.match(css, /font-size:clamp\(12px,1\.76cqw,14px\)/);
-  assert.match(css, /\.sj-items td\{padding:\.25em \.28em/);
+  assert.match(css, /\.sj-items td\{padding:\.21em \.45em/);
   assert.match(css, /@container \(max-width:580px\)/);
   assert.match(css, /\.sj-paper\{[^}]*background:#fff;color:#000/);
 });
@@ -135,7 +142,7 @@ test('ShipmentDetail keeps the screen preview, print portal and receipt evidence
   assert.match(text(print), /DELIVERY NOTE/);
   assert.match(text(print), /KPK-001.*KPK-002/);
   assert.doesNotMatch(text(print), /Foto penerimaan|Tanda tangan penerima|APP CHROME/);
-  assert.equal(nodes(tree).filter(node => node.type === 'table').length, 6, 'each PO in preview and print');
+  assert.equal(nodes(tree).filter(node => node.type === 'table').length, 2, 'one combined table per preview and print');
 
   const received = load();
   const receivedTree = received.exports.ShipmentDetail({ shipment: { ...shipment, receiver: 'Ina', receivedDate: '2026-12-22' } });
