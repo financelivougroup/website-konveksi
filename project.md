@@ -165,6 +165,8 @@ Dependency/script versions follow `package.json` and `package-lock.json`; exact 
 
 ## Latest Progress
 
+- Surat Jalan: `SJ/<kode client>/YYMM/<serial>` dari `ship_date`, tanpa reset nomor. Format lama enam digit masih terbaca. IN dan invoice tidak berubah.
+
 - Surat Jalan B2: garis tipis dan margin cetak internal. Invoice diurutkan berdasarkan serial kecuali pengguna memilih sort. QR produk 50 × 20 mm di atas keterangan; Zebra ZD230 203 dpi via Browser Print lokal, uji stiker nonproduksi dahulu. Jangan ulangi batch saat status printer belum pasti.
 
 - Nomor dokumen IN dan SJ memakai kode Register Client, tanggal transaksi DDMMYY dan urutan global terpisah per jenis, minimal tiga digit tanpa reset. Migrasi `20261229100000_warehouse_document_numbers` menyimpan nomor lama, tidak mengubah ID atau rincian. Rilis parser kompatibel sebelum DB.

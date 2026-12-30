@@ -52,14 +52,14 @@ function loadService() {
 
 test('create and reload preserve new SJ numbers and accept legacy confirmations', async () => {
   const { exports: service, handlers } = loadService();
-  for (const number of ['SJ/01-LVU/261226/001', 'SJ/02-CSC/011226/1000', 'SJ/202612/00001']) {
+  for (const number of ['SJ/01-LVU/2612/001', 'SJ/02-CSC/2701/1000', 'SJ/01-LVU/261226/001', 'SJ/02-CSC/011226/1000', 'SJ/202612/00001']) {
     handlers.delivery_create = () => number;
     assert.equal(await service.createDelivery({}), number);
     handlers.delivery_read = () => ({ lines: [deliveryLine()], shipments: [shipment({ number })] });
     const snapshot = await service.readDelivery() as { shipments: { number: string }[] };
     assert.equal(snapshot.shipments[0].number, number);
   }
-  for (const invalid of ['IN/01-LVU/261226/001', 'SJ/01-LVU/261226/01', 'SJ/01-LVU/261226/001x']) {
+  for (const invalid of ['SJ/01-LVU/2613/002', 'SJ/01-LVU/2600/001', 'IN/01-LVU/261226/001', 'SJ/01-LVU/261226/01', 'SJ/01-LVU/261226/001x']) {
     handlers.delivery_create = () => invalid;
     await assert.rejects(async () => service.createDelivery({}), /Nomor surat jalan/);
   }
