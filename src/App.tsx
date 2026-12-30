@@ -9,7 +9,7 @@ import { ApprovalPanel } from '@/components/Control/ApprovalPanel';
 import type { ApprovalRow } from '@/services/control';
 import { DashboardAccessPage } from '@/pages/DashboardAccessPage';
 import { lazy, Suspense, useState, useEffect, useMemo, useCallback } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+import { Navigate, useLocation, useNavigate } from 'react-router';
 import PublicReceiveForm from '@/pages/PublicReceiveForm';
 import { cn, computeCutVsUpload, computeStatusStock } from '@/lib/utils';
 import { clampPage, paginate } from '@/lib/pagination';
@@ -98,6 +98,8 @@ function makeDefaultSettings(moduleId: ModuleId): ViewTabSettings {
   };
 }
 
+const GudangPage = lazy(() => import('@/pages/GudangPage'));
+
 export default function App() {
   // Form penerimaan barang bertoken: dibuka dari HP gudang tanpa login.
   const { pathname } = useLocation();
@@ -116,6 +118,7 @@ export default function App() {
 
 function AccessGate(props: { qrUnresolved: boolean; setQrUnresolved: (value:boolean) => void }) {
   const { profile, signOut } = useAuth();
+  const { pathname } = useLocation();
   const [snapshot, setSnapshot] = useState<Awaited<ReturnType<typeof myAccess>> | null>();
   useEffect(() => {
     let request = 0;
@@ -135,6 +138,10 @@ function AccessGate(props: { qrUnresolved: boolean; setQrUnresolved: (value:bool
       <Button onClick={() => window.location.reload()}>Muat ulang</Button> <Button variant="outline" onClick={signOut}>Keluar</Button>
     </div>
   );
+  if ((snapshot.isGudang || !props.qrUnresolved) && /^\/gudang\/?$/.test(pathname)) {
+    return <Suspense fallback={null}><GudangPage key={profile.id} access={snapshot} /></Suspense>;
+  }
+  if (snapshot.isGudang) return <Navigate to="/gudang" replace />;
   return <AuthenticatedApp key={profile.id} access={snapshot} {...props} />;
 }
 

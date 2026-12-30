@@ -76,8 +76,8 @@ function renderAdmin(initial: unknown) {
   return renderToStaticMarkup(createElement(api.DashboardAccessPage));
 }
 
-function permission(html: string, role: string, level: string) {
-  const cell = html.split('data-module="sampling"')[1]?.split('data-module=')[0]
+function permission(html: string, role: string, level: string, moduleId = 'sampling') {
+  const cell = html.split(`data-module="${moduleId}"`)[1]?.split('data-module=')[0]
     .split(`data-role="${role}"`)[1]?.split('data-role=')[0];
   const button = cell?.match(new RegExp(`<[^>]*data-level="${level}"[^>]*>`))?.[0];
   assert.ok(button, `${role} sampling ${level}`);
@@ -114,4 +114,19 @@ test('matrix has one column per role including Leader and no preview or sidebar'
   for (const label of ['Staff','Role','Hide','View','Edit']) assert.ok(html.includes(label));
   const modules = sidebarModules.filter(group => group.id !== 'sistem').flatMap(group => group.items);
   for (const item of modules) assert.equal(html.split(`data-module="${item.id}"`).length, 2);
+});
+
+test('Gudang uses its own two ceilings, not Staff limits or a display label', async () => {
+  const gudang = { ...row, name: 'Gudang', builtin: true, roleKey: 'gudang', rules: { delivery: 'edit', 'receive-barang': 'view' } };
+  const system = { ...row, id: userId, name: 'Staff', system: true, rules: { delivery: 'none' } };
+  const { roles } = await service({ ...config, roles: [system, gudang] }).api.readAccess();
+  const html = renderAdmin({ ...config, roles });
+  assert.match(permission(html,roleId,'edit','delivery'), /aria-pressed="true"/);
+  assert.match(permission(html,roleId,'view','receive-barang'), /aria-pressed="true"/);
+  for (const choice of ['none','view','edit']) {
+    assert.doesNotMatch(permission(html,roleId,choice,'delivery'), / disabled=""/);
+    assert.match(permission(html,roleId,choice,'sampling'), / disabled=""/);
+  }
+  const mine = await service({ id: userId, role: 'staff', title: 'Gudang', rules: gudang.rules, isGudang: true }).api.myAccess();
+  assert.equal(mine.isGudang, true);
 });

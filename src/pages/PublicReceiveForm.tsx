@@ -37,7 +37,7 @@ function ProofPicker({ material, file, change }: { material: string; file?: File
   </div>;
 }
 
-export default function PublicReceiveForm({ token, entry, onBack }: { token?: string; entry?: ReceiveFormData; onBack?: () => void }) {
+export default function PublicReceiveForm({ token, entry, onBack, onSaved, onBusy }: { onSaved?: (complete: boolean) => void; onBusy?: (busy: boolean) => void; token?: string; entry?: ReceiveFormData; onBack?: () => void }) {
   const [data, setData] = useState(entry);
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
@@ -75,6 +75,7 @@ export default function PublicReceiveForm({ token, entry, onBack }: { token?: st
     if (!canSave || pending.current || !data) return;
     pending.current = true;
     setBusy(true);
+    onBusy?.(true);
     setError('');
     try {
       const lines = [];
@@ -88,8 +89,9 @@ export default function PublicReceiveForm({ token, entry, onBack }: { token?: st
       setData({ ...data, revision: Number(result.revision), final: result.final, complete: result.complete, order: { ...data.order, stage: result.stage } });
       setCompleted(result.complete);
       setSaved(true);
+      onSaved?.(result.complete);
     } catch (e) { setError(e instanceof Error ? e.message : 'Penerimaan belum tersimpan.'); }
-    finally { pending.current = false; setBusy(false); }
+    finally { pending.current = false; setBusy(false); onBusy?.(false); }
   }
 
   return <main className="mx-auto w-full max-w-2xl space-y-4 px-4 py-5 text-foreground">

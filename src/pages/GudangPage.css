@@ -1,0 +1,121 @@
+.gudang {
+  &{min-height:100dvh;background:white;margin:0;font:14px/1.45 'Helvetica Neue',Arial,sans-serif;color:#142336;--m:#586879;--b:#dce2e9;--a:#163e71;--p:#edf4fd;font-variant-numeric:tabular-nums}
+  header{border-bottom:1px solid var(--b)}
+  main,.bar{width:min(92%,980px);margin:auto}
+  .bar,.line,button,nav,.find,.flex{display:flex;align-items:center;gap:9px}
+  .bar{height:70px}
+  .bar img{width:127px}
+  .brand{border-left:1px solid var(--b);padding-left:15px;margin-left:6px;font-weight:bold;letter-spacing:-.35px}
+  .meta,.find{color:var(--m);font-size:12px}
+  .push{margin-left:auto}
+  svg{width:19px;height:19px;flex:none}
+  button,input{font:inherit;color:inherit;border:1px solid var(--b);background:white;border-radius:9px;min-height:44px;padding:0 13px;min-width:0}
+  button{cursor:pointer;font-size:13px;font-weight:600;justify-content:center;letter-spacing:-.2px}
+  button:hover{background:#f4f7fa}
+  button:active{transform:translateY(1px)}
+  button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #4273ab;outline-offset:1px}
+  .plain{border:0;padding:0 5px;color:var(--a)}
+  .avatar{border-radius:50%;width:36px;height:36px;display:grid;place-items:center;background:var(--p);font-size:12px}
+  .bar button{gap:3px;padding:0}
+  .bar svg{width:15px}
+  nav{background:#f1f4f7;border-radius:13px;padding:4px;margin:24px 0 28px;gap:4px}
+  nav button{flex:1;border:none;background:none;color:var(--m);font-size:15px;min-height:48px}
+  nav svg{width:22px;height:22px}
+  .primary,nav [aria-pressed=true]{background:var(--a);border-color:var(--a);color:white}
+  .primary:hover,nav [aria-pressed=true]:hover{background:#102f56}
+  h1,.name{margin:0;font-weight:bold}
+  h1{font-size:24px;letter-spacing:-.85px}
+  .name{display:block;font-size:16px;letter-spacing:-.4px}
+  .line{justify-content:space-between}
+  .find{border-radius:10px;border:1px solid var(--b);padding:0 12px;width:350px}
+  .find input{width:100%;border:0;padding:0;outline:none;font-size:14px}
+  .find:focus-within{border-color:var(--a)}
+  .statuses{display:flex;gap:24px;margin-top:14px;border-bottom:1px solid var(--b)}
+  .statuses button{border-radius:0;border:0;border-bottom:2px solid transparent;padding:10px 3px 13px;color:var(--m);background:none}
+  .statuses [aria-pressed=true]{color:var(--a);border-color:currentColor}
+  .statuses b{font-size:12px;min-width:23px;line-height:21px;border-radius:7px;background:#f0f2f5}
+  .statuses [aria-pressed=true] b{background:var(--a);color:white}
+  .sort{font-size:12px;color:var(--m);margin:18px 0 5px}
+  .sort svg{width:15px}
+  .sort .flex{gap:5px}
+  article{display:grid;grid-template-columns:1.25fr 1fr auto;align-items:center;gap:12px;padding:19px 0;border-bottom:1px solid var(--b)}
+  .product{text-align:left;justify-content:start;border:0;padding:0;gap:14px}
+  .art{width:58px;height:66px;background:#f3f4f5;border-radius:9px}
+  .meta{display:block;font-weight:400;letter-spacing:0;margin-top:3px}
+  .ref{font-size:13px;font-weight:600;letter-spacing:.1px}
+  .actions{display:flex;gap:8px}
+  .actions .primary{min-width:195px}
+  .actions svg{width:16px}
+   .meta.mobile{display:none}
+  .art{padding:8px;color:#526479}
+  .product,.ref{min-width:0;overflow-wrap:anywhere}
+  @media(max-width:800px){.meta.mobile{display:block}
+  .bar{height:61px}
+  .bar img{width:96px}
+  .bar{gap:7px}
+  .brand{font-size:13px;padding-left:9px;margin-left:2px}
+  nav{margin:16px 0 21px}
+  nav button{font-size:14px}
+  h1{font-size:21px}
+  .toolbar{display:grid;grid-template-columns:1fr;gap:12px}
+  .find{width:100%}
+  .statuses{display:grid;grid-template-columns:1.25fr 1.2fr 1fr;gap:0;margin-top:9px}
+  .statuses button{font-size:12px;line-height:1.32;gap:5px;padding:10px 2px}
+  .statuses span{max-width:75px}
+  .statuses b{min-width:20px}
+  .sort{margin:13px 0 0}
+  article{grid-template-columns:minmax(0,1fr) auto;gap:12px 4px;padding:16px 0}
+  .product{gap:10px}
+  .art{width:49px;height:58px}
+  .ref{text-align:right;font-size:12px}
+  .actions{grid-column:1/-1}
+  .actions button:first-child{flex:1}
+  .actions .primary{flex:1.55;min-width:0}
+  .actions button{padding:0 4px}
+  .meta{font-size:11.5px}
+  .name{font-size:15px}
+  .in .ref{display:none}
+  .in .actions{grid-column:2}
+  .in .actions button{padding:0 10px}
+  .in{grid-template-columns:minmax(0,1fr) auto}
+  .actions button:only-child{flex:auto}
+  }
+
+  @media(max-width:365px){.bar img{width:79px}
+  .bar{gap:5px}
+  .brand{font-size:12px}
+  .bar svg{display:none}
+  .statuses button{font-size:11px;gap:2px}
+  .actions button{font-size:12px;gap:4px}
+  .ref{font-size:10.5px}
+  .art{width:39px;height:50px}
+  .product{gap:6px}
+  .meta{font-size:10.5px}
+  .name{font-size:14px}
+  }
+}
+
+.gudang-modal .grid { min-width:0; }
+.gudang-modal button { min-height:40px; }
+.gudang-modal button:not([data-slot=dialog-close]) { max-width:100%; }
+.gudang-modal [data-slot=select-trigger] span { overflow:hidden; text-overflow:ellipsis; }
+.gudang-intake main { padding:0; }
+.gudang-intake main > header { display:none; }
+.gudang-intake fieldset > button { position:sticky; bottom:0; }
+.gudang-intake table { display:block; min-width:0; }
+.gudang-intake thead { display:none; }
+.gudang-intake tbody { display:block; }
+.gudang-intake tr { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); padding:10px; gap:8px; }
+.gudang-intake td { display:block; white-space:normal; padding:0; text-align:left; }
+.gudang-intake td:first-child,.gudang-intake td:nth-child(n+5) { grid-column:1/-1; }
+.gudang-intake td::before { display:block; color:var(--muted-foreground); font-size:11px; }
+.gudang-intake td:nth-child(2)::before { content:'Kebutuhan'; }
+.gudang-intake td:nth-child(3)::before { content:'Qty kirim'; }
+.gudang-intake td:nth-child(4)::before { content:'Satuan kirim'; }
+.gudang-intake td:nth-child(5)::before { content:'Qty diterima'; }
+.gudang-intake td input[type=number] { width:100%; height:42px; text-align:left; }
+@media(max-width:365px) {
+  .gudang .toolbar h1 { font-size:17px; }
+  .gudang .toolbar button { font-size:12px; padding:0 7px; gap:4px; }
+  .gudang .actions button { font-size:11px; }
+}

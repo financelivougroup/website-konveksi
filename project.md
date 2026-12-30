@@ -165,6 +165,9 @@ Dependency/script versions follow `package.json` and `package-lock.json`; exact 
 
 ## Latest Progress
 
+- Portal `/gudang` dengan akun Konveksi: Inbound dan Outbound untuk SJ dari Admin. Role Gudang berbasis Staff, keanggotaan eksplisit via Atur Akses. Rilis memerlukan migrasi Gudang dan layanan akun. Lark tidak termasuk.
+- Kanban: Progress selama jahit atau finishing kurang terhadap Cutting per variasi. Pengiriman parsial tidak menyelesaikan produksi.
+
 - Surat Jalan · preview dan cetak A4 DELIVERY NOTE: logo LIVOU group dari acuan, SHIP TO dan DELIVERY NO, metadata per PO dan satu tabel gabungan No / Nama Barang / Qty / Satuan dengan Total Pcs sekali. Header tabel diulang saat pindah halaman; tanda tangan sekali di akhir. Alamat dari SJ; nomor HP dari satu kecocokan nama Register Client dan referensi dari `production_orders.client_production_code` sesuai izin baca saat dokumen dibuka, bukan snapshot. HP kosong disembunyikan; referensi kosong ditampilkan `—`.
 - Surat Jalan · Client: Pilih foto/Ganti foto membuka Ambil foto (kamera HP atau webcam) dan Upload foto. Pratinjau dan hapus sebelum Simpan Penyerahan. Kompresi dan RPC tetap; simpan/baca ulang diuji dengan fixture browser, bukan data operasional.
 

@@ -91,9 +91,9 @@ test('Production has eight physical stages and no financial invoice stage', () =
 });
 
 for (const [index, current] of ['REQUEST', 'COSTING', 'RECEIVE', 'PREPARE', 'CUTTING', 'PROGRESS', 'DELIVERY', 'COMPLETED'].entries()) {
-  test(`${current} allows viewing only current and previous stages`, () => {
+  test(`${current} allows history and concurrent shipment during production`, () => {
     assert.deepEqual(productionLifecycleSteps.map(step => canViewProductionLifecycleStep(current, step.status)),
-      [0, 1, 2, 3, 4, 5, 6, 7].map(target => target <= index));
+      [0, 1, 2, 3, 4, 5, 6, 7].map(target => target <= index || (current === 'PROGRESS' && target === 6)));
   });
 }
 
@@ -105,6 +105,7 @@ test('unknown and financial statuses fail closed', () => {
 });
 
 test('selection uses the current snapshot and discards stale or future navigation', () => {
+  assert.equal(resolveProductionLifecycleStage('COMPLETED', { current: 'PROGRESS', stage: 'DELIVERY' }), 'COMPLETED');
   assert.equal(resolveProductionLifecycleStage('COMPLETED', { current: 'DELIVERY', stage: 'DELIVERY' }), 'COMPLETED');
   assert.equal(resolveProductionLifecycleStage('DELIVERY', { current: 'DELIVERY', stage: 'PROGRESS' }), 'PROGRESS');
   assert.equal(resolveProductionLifecycleStage('CUTTING', null), 'CUTTING');

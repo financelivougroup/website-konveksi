@@ -47,3 +47,13 @@ test('only owner sees management and hidden destinations cannot be restored by r
   const owner = visibleModules(() => true,true,false);
   assert.equal(owner.find(m => m.id === 'sistem')?.items[0].id,'atur-akses');
 });
+
+test('Gudang is fail-closed, including missing, full and unrecognized grants', () => {
+  const access = { role:'staff', isGudang:true, rules:{ delivery:'edit', 'receive-barang':'view', expense:'full' } } as const;
+  assert.equal(allowed(access, 'delivery'), true);
+  assert.equal(allowed(access, 'receive-barang'), true);
+  for (const id of ['expense','production-monitoring','atur-akses','unknown']) assert.equal(allowed(access,id), false);
+  assert.equal(allowed({...access,rules:{}},'delivery'), false);
+  assert.equal(allowed({...access,rules:{delivery:'full'}},'delivery'), false);
+  assert.equal(allowed({...staff,title:'Gudang'},'delivery'), false);
+});

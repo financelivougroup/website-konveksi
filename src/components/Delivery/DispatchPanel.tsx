@@ -31,7 +31,10 @@ function bookingLabel(value: BookedBy) {
   return value === 'KONVEKSI' ? 'Konveksi' : 'Client';
 }
 
-export function DispatchPanel({ shipment, write, saved }: {
+export function DispatchPanel({ shipment, write, saved, warehouse = false, onBusy, beforeSave }: {
+  warehouse?: boolean;
+  onBusy?: (busy: boolean) => void;
+  beforeSave?: () => Promise<void>;
   shipment: ShipmentView;
   write: boolean;
   saved: (message: string, number?: string) => void;
@@ -56,7 +59,7 @@ export function DispatchPanel({ shipment, write, saved }: {
   const processing = !!handover && !photo;
   const validDate = !!date && date <= today;
   const wholeAmount = /^[1-9]\d{0,14}$/.test(amount.trim()) && Number.isSafeInteger(Number(amount)) ? Number(amount) : null;
-  const wantsInvoice = booking === 'KONVEKSI' && (!!reference.trim() || !!amount.trim() || !!invoice);
+  const wantsInvoice = !warehouse && booking === 'KONVEKSI' && (!!reference.trim() || !!amount.trim() || !!invoice);
   let invoiceError = '';
   if (wantsInvoice) {
     if (invoice && !validInvoice(invoice)) invoiceError = invoiceErrorText;
@@ -95,9 +98,11 @@ export function DispatchPanel({ shipment, write, saved }: {
   async function submit() {
     if (!ready || locked.current || !booking) return;
     locked.current = true;
+    onBusy?.(true);
     setBusy(true);
     setError('');
     try {
+      if (beforeSave) await beforeSave();
       if (booking === 'CLIENT') {
         await handoverDelivery({ id: shipment.id, date, carrier: carrier.trim(), photo });
         saved(`Penyerahan ${shipment.number} disimpan.`, shipment.number);
@@ -117,6 +122,7 @@ export function DispatchPanel({ shipment, write, saved }: {
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Konfirmasi pengiriman gagal.');
       locked.current = false;
+      onBusy?.(false);
       setBusy(false);
     }
   }
@@ -127,7 +133,7 @@ export function DispatchPanel({ shipment, write, saved }: {
       <p><span className="text-muted-foreground">Tanggal kirim:</span> {formatDisplayDate(shipment.dispatchedDate!)}</p>
       {shipment.carrier && <p><span className="text-muted-foreground">Kurir / pengambil:</span> {shipment.carrier}</p>}
       {shipment.tracking && <p><span className="text-muted-foreground">Resi:</span> {shipment.tracking}</p>}
-      {shipment.logistics && <p><span className="text-muted-foreground">Invoice pengiriman:</span> {shipment.logistics.number} · {formatCurrency(shipment.logistics.amount)}</p>}
+      {!warehouse && shipment.logistics && <p><span className="text-muted-foreground">Invoice pengiriman:</span> {shipment.logistics.number} · {formatCurrency(shipment.logistics.amount)}</p>}
       {shipment.hasHandover && <>
         <Button type="button" variant="link" size="sm" className="h-auto w-fit p-0 text-xs" disabled={busy}
           onClick={() => void openProof()}>{busy ? 'Memuat…' : 'Bukti penyerahan'}</Button>
@@ -146,7 +152,7 @@ export function DispatchPanel({ shipment, write, saved }: {
         ? <div className="grid gap-2"><span className="text-xs text-muted-foreground">Dipesan oleh</span>
           <p className="flex h-9 items-center text-sm font-medium">{bookingLabel(shipment.bookedBy)}</p></div>
         : <AppSelect id="dispatch-booked-by" label="Dipesan oleh" placeholder="Pilih pemesan pengiriman" value={booking} required disabled={busy || processing}
-          options={bookingOptions} onValueChange={next => {
+          options={warehouse ? bookingOptions.map(({ value }) => ({ value, label: bookingLabel(value as BookedBy) })) : bookingOptions} onValueChange={next => {
             setBooking(next === 'KONVEKSI' || next === 'CLIENT' ? next : '');
             setHandover(null);
             setError('');
@@ -163,7 +169,7 @@ export function DispatchPanel({ shipment, write, saved }: {
       </div> : <div className="grid gap-2"><Label htmlFor="dispatch-tracking">Resi (opsional)</Label>
         <Input id="dispatch-tracking" maxLength={160} value={tracking} disabled={busy} onChange={e => setTracking(e.target.value)} /></div>}
     </div>
-    {booking === 'KONVEKSI' && <>
+    {!warehouse && booking === 'KONVEKSI' && <>
       <p className="text-xs text-muted-foreground">Invoice pengiriman dapat ditambahkan sekarang atau nanti.</p>
       <div className="grid items-end gap-3 sm:grid-cols-3">
         <div className="grid gap-2"><Label htmlFor="dispatch-invoice-reference">Referensi Invoice</Label>
