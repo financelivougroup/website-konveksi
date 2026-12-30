@@ -158,6 +158,20 @@ function saveButton(tree: VNode) {
   return node;
 }
 
+test('penerimaan paling awal pada tanggal kirim aktual meski SJ terbit setelahnya', () => {
+  const app = load();
+  const render = () => app.renderForm({ date: '2020-01-03', dispatchedDate: '2020-01-02' });
+  const tree = render();
+  const date = nodes(tree).find(node => node.props.id === 'receipt-date')!.props;
+  assert.deepEqual(date.minDate, new Date('2020-01-02'));
+  input(tree, 'receipt-receiver').props.onChange({ target: { value: 'Budi' } });
+  quantityInput(tree, 0).props.onChange({ target: { value: '1' } });
+  date.onChange('2020-01-01');
+  assert.equal(saveButton(render()).props.disabled, true);
+  date.onChange('2020-01-02');
+  assert.equal(saveButton(render()).props.disabled, false);
+});
+
 test('receipt form starts blank, shows sent/received/remaining and allows a subset', async () => {
   const app = load();
   let tree = app.renderForm();
