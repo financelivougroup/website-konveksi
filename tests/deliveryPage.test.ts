@@ -46,7 +46,7 @@ test('reconciliation keeps sibling variations and counts invoice only once when 
 
 test('Delivery and Tracking sort global SJ serials before dates and retain full-number search', () => {
   const low = { ...shipment, number: 'SJ/09-ZZZ/261226/999', date: '2026-12-26' };
-  const high = { ...shipment, id: 'backdated', number: 'SJ/01-LVU/011226/1000' };
+  const high = { ...shipment, id: 'backdated', number: 'SJ/01-LVU/2612/1000' };
   const foreign = { ...shipment, id: 'foreign', client: 'B', number: 'SJ/02-CSC/261226/001', lines: [shipment.lines[1]] };
   const snapshot = { ...data, shipments: [foreign, low, high] };
   assert.deepEqual(deliveryView(snapshot).shipments.map(s => s.number), [high.number, low.number, foreign.number]);

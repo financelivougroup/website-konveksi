@@ -1,7 +1,10 @@
 // Legacy SJ counters reset monthly; legacy IN revisions belong to a single order.
 export function warehouseSerial(prefix: 'SJ' | 'IN', number?: string | null): bigint | null {
-  const match = /^(SJ|IN)\/[^/\s]+\/\d{6}\/(\d{3,})$/.exec(number ?? '');
-  return match?.[1] === prefix ? BigInt(match[2]) : null;
+  const pattern = prefix === 'SJ'
+    ? /^SJ\/[^/\s]+\/(?:\d{2}(?:0[1-9]|1[0-2])|\d{6})\/(\d{3,})$/
+    : /^IN\/[^/\s]+\/\d{6}\/(\d{3,})$/;
+  const match = pattern.exec(number ?? '');
+  return match ? BigInt(match[1]) : null;
 }
 
 // Keep legacy rows after globally numbered documents, stable within each receipt.
