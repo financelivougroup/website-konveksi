@@ -14,6 +14,7 @@ function load(name: string) {
   let cursor = 0;
   const jsx = (type: unknown, props: Record<string, unknown>) => ({ type, props });
   const react = {
+    useEffect() {},
     useRef: (current: unknown) => ({ current }),
     useState(initial: unknown) {
       const key = cursor++;

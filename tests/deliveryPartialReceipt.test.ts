@@ -47,7 +47,7 @@ function loadService() {
     (id: string) => id === '@/lib/supabase' ? { supabase } : id === '@/lib/warehouseNumber' ? require('../src/lib/warehouseNumber.ts') : require(id),
     { dispatchEvent: (event: Event) => { events.push(event.type); } },
     class { type: string; constructor(type: string) { this.type = type; } });
-  return { exports, calls, handlers, events };
+  return { exports, calls, handlers, events, supabase };
 }
 
 test('create and reload preserve new SJ numbers and accept legacy confirmations', async () => {
@@ -219,4 +219,25 @@ test('receipt evidence reads the requested kind and rejects non-image data', asy
   assert.deepEqual(service.calls[0], { name: 'delivery_receipt_evidence', args: { p_id: RECEIPT_ID, p_kind: 'signature' } });
   service.handlers.delivery_receipt_evidence = () => 'data:text/html;base64,PHNjcmlwdD4=';
   await assert.rejects(() => service.exports.receiptEvidence(RECEIPT_ID, 'photo') as Promise<unknown>, /Bukti tidak tersedia/);
+});
+
+test('delivery print joins references by PO and only shows a unique, readable client contact', async () => {
+  const service = loadService();
+  const contacts = [{ nama_client: ' TEST ', no_hp: ' TEST-HP ' }];
+  let denied = false;
+  Object.assign(service.supabase, { from: (table: string) => ({ select: () => ({
+    ilike: async () => ({ data: contacts }),
+    in: async () => {
+      assert.equal(table, 'production_orders');
+      if (denied) throw new Error('denied');
+      return { data: [{ id: 'b', client_production_code: ' REF-B ' }, { id: 'a', client_production_code: null }] };
+    },
+  }) }) });
+  const lookup = () => service.exports.readDeliveryDetails('Test', ['a', 'b']);
+  assert.deepEqual(await lookup(), { phone: 'TEST-HP', references: new Map([['b', 'REF-B']]) });
+  contacts.push({ nama_client: 'test', no_hp: 'OTHER' });
+  assert.deepEqual(await lookup(), { phone: undefined, references: new Map([['b', 'REF-B']]) });
+  denied = true;
+  contacts.length = 0;
+  assert.deepEqual(await lookup(), { phone: undefined, references: new Map() });
 });
