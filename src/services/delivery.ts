@@ -117,3 +117,27 @@ export async function logisticsEvidence(id:string):Promise<string>{
   if(typeof data!=='string'||!/^data:(?:application\/pdf|image\/(?:png|jpeg|webp));base64,[a-zA-Z0-9+/]+=*$/u.test(data))throw new Error('Invoice logistik tidak tersedia.');
   return data;
 }
+// Optional, current master data (not stored on delivery_notes). RLS may hide either source.
+export interface DeliveryDetails {
+  phone?: string;
+  references: Map<string, string>;
+}
+
+export async function readDeliveryDetails(client: string, orderIds: string[]): Promise<DeliveryDetails> {
+  const name = client.trim().toLowerCase();
+  const pattern = name.replace(/[\\%_]/g, '\\$&');
+  const [contacts, orders] = await Promise.allSettled([
+    supabase.from('register_client').select('nama_client,no_hp').ilike('nama_client', `%${pattern}%`),
+    supabase.from('production_orders').select('id,client_production_code').in('id', orderIds),
+  ]);
+  const matches = contacts.status === 'fulfilled' && !contacts.value.error
+    ? contacts.value.data?.filter(row => row.nama_client?.trim().toLowerCase() === name) : [];
+  const references = new Map<string, string>();
+  if (orders.status === 'fulfilled' && !orders.value.error) {
+    for (const row of orders.value.data ?? []) {
+      const reference = row.client_production_code?.trim();
+      if (reference) references.set(row.id, reference);
+    }
+  }
+  return { phone: name && matches?.length === 1 ? matches[0].no_hp?.trim() : undefined, references };
+}

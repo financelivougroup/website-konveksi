@@ -10,7 +10,7 @@ import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { DataTable } from '@/components/Table/DataTable';
 import { randomUuid } from '@/lib/utils';
-import { closeDelivery, createDelivery, receiveDelivery, type DeliveryLine } from '@/services/delivery';
+import { closeDelivery, createDelivery, receiveDelivery, readDeliveryDetails, type DeliveryDetails, type DeliveryLine } from '@/services/delivery';
 import { DispatchPanel } from './DispatchPanel';
 import { imageTypes, shipmentLines, validImage, type Order, type ShipmentView } from './model';
 import { ReceiptForm, ReceiptHistory } from './ReceiptForm';
@@ -76,6 +76,20 @@ export function DeliveryDialog({ task, available, write, dismiss, saved }: Props
     bookedBy: bookedBy || null, dispatchedDate: null, carrier: null, tracking: null, logistics: null, partialView: false,
     lines: chosen.map(item => ({...available.find(l => l.woId === item.woId)!, ...item})),
   } : null;
+  const documentShipment = shown ?? preview;
+  const documentClient = documentShipment?.client ?? '';
+  const orderIds = JSON.stringify([...new Set(documentShipment?.lines.map(line => line.orderId))].sort());
+  const [loaded, setLoaded] = useState<{ client: string; ids: string; details: DeliveryDetails } | null>(null);
+  const details = loaded?.client === documentClient && loaded.ids === orderIds ? loaded.details : undefined;
+  useEffect(() => {
+    if (!documentClient || orderIds === '[]') return;
+    let active = true;
+    void readDeliveryDetails(documentClient, JSON.parse(orderIds)).then(details => {
+      if (active) setLoaded({ client: documentClient, ids: orderIds, details });
+    });
+    return () => { active = false; };
+  }, [documentClient, orderIds]);
+
   const ready = order ? order.canClose && (!order.needsReason || reason.trim()) :
     validDate && (shipment ? person.trim() && canReceive && receiving && validImage(photo) && validImage(signature) : write && !!bookedBy && selected && selected.length <= 500);
 
@@ -150,7 +164,7 @@ export function DeliveryDialog({ task, available, write, dismiss, saved }: Props
           <Proof id="signature" label="Tanda tangan penerima" file={signature} change={setSignature} />
         </div>}
         {shown && <ReceiptHistory shipment={shown} />}
-        {shown && <ShipmentDetail shipment={shown} />}
+        {shown && <ShipmentDetail shipment={shown} details={details} />}
         {task.type === 'create' && client && <>
           <Input type="search" placeholder="Cari kode, produk, warna, size…" aria-label="Cari variasi" value={query} onChange={e => setQuery(e.target.value)} />
           <DataTable variant="plain" fillTemplate
@@ -175,7 +189,7 @@ export function DeliveryDialog({ task, available, write, dismiss, saved }: Props
             })}
           />
         </>}
-        {preview && <DeliveryDocument shipment={preview} />}
+        {preview && <DeliveryDocument shipment={preview} details={details} />}
       </fieldset>
       </div>
       {task.type === 'create' && selected && <p className="shrink-0 text-xs font-medium">{selected.length} variasi · {selected.reduce((n, l) => n + l.qty, 0)} pcs</p>}
@@ -183,7 +197,7 @@ export function DeliveryDialog({ task, available, write, dismiss, saved }: Props
       {selected && selected.length > 500 && <p role="alert" className="shrink-0">Maksimal 500 variasi per surat jalan.</p>}
       {error && <p role="alert" className="shrink-0 text-destructive">{error}</p>}
       {!partial && <DialogFooter className="shrink-0">
-        {shipment && !shipment.partialView && !receiving && <Button variant="outline" size="sm" onClick={() => window.print()}><Printer />Cetak / PDF</Button>}
+        {shipment && !shipment.partialView && !receiving && <Button variant="outline" size="sm" disabled={!!documentClient && !details} onClick={() => window.print()}><Printer />Cetak / PDF</Button>}
         {canReceive && !receiving && <Button size="sm" onClick={() => setReceiving(true)}>Konfirmasi Penerimaan</Button>}
         {(!shipment || receiving) && <>
           <Button variant="outline" size="sm" disabled={busy} onClick={dismiss}>Batal</Button>

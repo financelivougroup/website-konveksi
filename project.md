@@ -165,6 +165,8 @@ Dependency/script versions follow `package.json` and `package-lock.json`; exact 
 
 ## Latest Progress
 
+- Surat Jalan · preview dan cetak A4 DELIVERY NOTE: logo LIVOU group dari acuan, SHIP TO dan DELIVERY NO, satu tabel Colour / Size / Quantity (Pcs) per PO, tanpa nominal atau total. Header PO diulang saat pindah halaman; tanda tangan sekali di akhir. Alamat dari SJ; nomor HP dari satu kecocokan nama Register Client dan referensi dari `production_orders.client_production_code` sesuai izin baca saat dokumen dibuka, bukan snapshot. HP kosong disembunyikan; referensi kosong ditampilkan `—`.
+
 - Surat Jalan: `SJ/<kode client>/YYMM/<serial>` dari `ship_date`, tanpa reset nomor. Format lama enam digit masih terbaca. IN dan invoice tidak berubah.
 
 - Surat Jalan B2: garis tipis dan margin cetak internal. Invoice diurutkan berdasarkan serial kecuali pengguna memilih sort. QR produk 50 × 20 mm di atas keterangan; Zebra ZD230 203 dpi via Browser Print lokal, uji stiker nonproduksi dahulu. Jangan ulangi batch saat status printer belum pasti.
