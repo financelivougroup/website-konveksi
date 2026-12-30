@@ -6,6 +6,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { qrLabels } from '@/services/qrLabelAdmin';
 import { productLabelBottomText, qrBatchErrorMessage, type QrBatch, type QrProductLabel } from '@/services/qrLabels';
 import { QrPrintButton, QrPrintableLabel, type PrintableQrLabel } from './QrPrintableLabel';
+import { publicScanUrl } from '@/services/qrLabelGraphic';
+import { sendZebra } from '@/services/zebraProduct';
 import './qrAdminLight.css';
 
 const PAGE_SIZE = 12;
@@ -27,6 +29,31 @@ export default function QrCuttingAdmin({ orderId, currentCutting = false }: { or
   const [error, setError] = useState('');
   const [working, setWorking] = useState(false);
   const active = useRef(false);
+  const [notice, setNotice] = useState('');
+
+  async function prepareLabels() {
+    if (!orderId || !verified || !batch) throw new Error('QR_BATCH_CHANGED');
+    const latest = await qrLabels.readBatch(orderId);
+    if (!latest || latest.issuedAt !== batch.issuedAt || latest.quantity !== batch.quantity
+      || latest.labels.length !== batch.labels.length || latest.batchCode !== batch.batchCode
+      || latest.labels.some((item, index) => item.token !== batch.labels[index].token)) {
+      throw new Error('QR_BATCH_CHANGED');
+    }
+    return latest.labels.map(piece => printable(latest, piece));
+  }
+
+  async function zebra(test: boolean) {
+    if (active.current) return;
+    active.current = true; setWorking(true); setNotice('');
+    try {
+      const items = test ? [{ url: `${window.location.origin}/scan/00000000-0000-4000-8000-000000000000`, caption: 'TES | Gena Pants Black M' }]
+        : (await prepareLabels().catch(e => { report(e); return []; })).map(item => ({
+          url: publicScanUrl(window.location.origin, item.token), caption: item.bottom ?? item.code,
+        }));
+      if (items.length) setNotice(await sendZebra(items));
+    } catch (e) { setNotice(e instanceof Error ? e.message : 'Periksa koneksi Zebra.'); }
+    finally { active.current = false; setWorking(false); }
+  }
 
   function report(error: unknown) {
     setError(qrBatchErrorMessage(error));
@@ -52,6 +79,7 @@ export default function QrCuttingAdmin({ orderId, currentCutting = false }: { or
   return <div data-qr-admin-light className="flex flex-wrap items-center gap-2 rounded-lg border bg-background p-2 text-foreground" aria-label="Label produk per batch">
     <Dialog open={open} onOpenChange={next => {
       if (active.current) return;
+      setNotice('');
       setOpen(next);
       if (next) void load(false);
     }}>
@@ -75,15 +103,12 @@ export default function QrCuttingAdmin({ orderId, currentCutting = false }: { or
         {orderId && verified && batch && <>
           <Card className="space-y-2 p-4 pr-10">
             <h2 className="break-words text-base font-semibold">{batch.batchCode}</h2>
-            <QrPrintButton onError={report} prepare={async () => {
-              // Re-check the cutting manifest and all cursor pages on every reprint.
-              const latest = await qrLabels.readBatch(orderId);
-              if (!latest || latest.issuedAt !== batch.issuedAt || latest.quantity !== batch.quantity
-                || latest.batchCode !== batch.batchCode || latest.labels.some((item, index) => item.token !== batch.labels[index].token)) {
-                throw new Error('QR_BATCH_CHANGED');
-              }
-              return latest.labels.map(piece => printable(latest, piece));
-            }}>Cetak semua label (PDF)</QrPrintButton>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" disabled={working} onClick={() => void zebra(true)}>Tes 1 stiker Zebra</Button>
+              <Button size="sm" disabled={working} onClick={() => void zebra(false)}>Cetak Zebra ZPL</Button>
+              <QrPrintButton disabled={working} onError={report} prepare={prepareLabels}>Cetak semua label (PDF)</QrPrintButton>
+            </div>
+            {notice && <p role="status" className="text-xs">{notice}</p>}
           </Card>
           <div className="flex flex-wrap items-center gap-2">
             <p aria-live="polite" className="mr-1 text-xs text-muted-foreground">Batch siap dicetak. Pratinjau {page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, batch.quantity)} dari {batch.quantity}</p>

@@ -23,6 +23,7 @@ import { DataTable } from '@/components/Table/DataTable'
 import { PaymentModal } from '@/components/Modals/PaymentModal'
 import { InvoiceImage } from '@/components/Invoice/InvoiceImage'
 import { useColumnSettings } from '@/lib/columnSettings'
+import { compareInvoiceSerial } from '@/lib/invoiceCode'
 import { applyFilters, applySorts } from '@/lib/tableQuery'
 import type { FieldOption, FilterRule, SortRule } from '@/lib/tableQuery'
 import { T_CODE, softBadgeClass, TABLE_TEMPLATE_WRAPPER, TABLE_TEMPLATE_EDGE_PAD } from '@/lib/tableStyles'
@@ -327,7 +328,7 @@ export function InvoicingPage({ poJump, onClearPoJump, access = 'full' }: { poJu
       : tableRows
 
     let rows = applyFilters(scoped as unknown as Record<string, unknown>[], filters)
-    rows = applySorts(rows, sorts)
+    rows = sorts.length ? applySorts(rows, sorts) : [...rows].sort(compareInvoiceSerial)
     if (searchQuery) {
       const q = searchQuery.toLowerCase()
       rows = rows.filter(inv =>

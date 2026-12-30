@@ -113,10 +113,12 @@ test('the print stylesheet is A4, hides app chrome, and repeats table headers sa
   const css = cssOf(documentNode());
 
   assert.match(css, /\.sj-items tfoot\{display:table-row-group/);
-  assert.match(css, /@page\{size:A4 portrait;margin:12mm\}/);
+  assert.match(css, /@page\{size:A4 portrait;margin:0\}/);
+  assert.match(css, /border-top:1px solid #888/);
+  assert.doesNotMatch(css, /2px solid|1\.5px solid/);
   assert.match(css, /body:has\(> \[data-delivery-print\]\) > :not\(\[data-delivery-print\]\)\{display:none !important\}/);
   assert.match(css, /\[data-delivery-print\]\{display:block !important/);
-  assert.match(css, /\[data-delivery-print\] \.sj-paper\{[^}]*min-height:0 !important[^}]*padding:0 !important/);
+  assert.match(css, /\[data-delivery-print\] \.sj-paper\{[^}]*min-height:0 !important[^}]*padding:12mm !important/);
   assert.match(css, /\[data-delivery-print\] \.sj-paper\{[^}]*box-shadow:none !important/);
   assert.match(css, /\[data-delivery-print\] \.sj-head\{break-inside:avoid;break-after:avoid/);
   assert.match(css, /\[data-delivery-print\] \.sj-items thead\{display:table-header-group\}/);

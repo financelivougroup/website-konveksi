@@ -3,6 +3,13 @@
 // lewat `findClientByBrand` di src/lib/clientCode.ts. Nilai `clientCode` yang
 // diteruskan ke buildInvoiceCode sudah merupakan hasil resolusi tersebut.
 
+/** Only the final serial is global. Do not sort on client or date segments. */
+export function compareInvoiceSerial(a: { invoiceCode?: unknown }, b: { invoiceCode?: unknown }) {
+  const serial = (v: unknown) => BigInt(String(v ?? '').trim().match(/\/(\d+)$/)?.[1] ?? '-1');
+  const left = serial(a.invoiceCode), right = serial(b.invoiceCode);
+  return left === right ? 0 : left > right ? -1 : 1;
+}
+
 export type BillingType = 'mass_production' | 'sample_production';
 
 export function billingTypeCode(billingType: BillingType): 'MP' | 'SP' {

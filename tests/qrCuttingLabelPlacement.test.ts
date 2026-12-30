@@ -30,5 +30,7 @@ test('preflight alert clears preview, disables print and retries by reading, nev
   assert.match(alert, /role="alert"/);
   assert.match(alert, /disabled>Cetak semua label/);
   assert.match(alert, /load\(false\)/);
-  assert.match(admin, /orderId && verified && batch &&[\s\S]*<QrPrintButton[\s\S]*await qrLabels.readBatch\(orderId\)/);
+  assert.match(admin, /orderId && verified && batch &&[\s\S]*<QrPrintButton[^>]*prepare=\{prepareLabels\}/);
+  assert.match(admin, /async function prepareLabels\(\)[\s\S]*await qrLabels.readBatch\(orderId\)/);
+  assert.match(admin, /await prepareLabels\(\).*[\s\S]*await sendZebra/);
 });

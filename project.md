@@ -165,6 +165,8 @@ Dependency/script versions follow `package.json` and `package-lock.json`; exact 
 
 ## Latest Progress
 
+- Surat Jalan B2: garis tipis dan margin cetak internal. Invoice diurutkan berdasarkan serial kecuali pengguna memilih sort. QR produk 50 × 20 mm di atas keterangan; Zebra ZD230 203 dpi via Browser Print lokal, uji stiker nonproduksi dahulu. Jangan ulangi batch saat status printer belum pasti.
+
 - Nomor dokumen IN dan SJ memakai kode Register Client, tanggal transaksi DDMMYY dan urutan global terpisah per jenis, minimal tiga digit tanpa reset. Migrasi `20261229100000_warehouse_document_numbers` menyimpan nomor lama, tidak mengubah ID atau rincian. Rilis parser kompatibel sebelum DB.
 - Delivery: tanggal kirim aktual boleh sebelum tanggal SJ untuk migrasi, default hari ini WIB. Waktu pencatatan tetap otomatis. Penerimaan mengikuti tanggal kirim aktual. Migrasi `20261229090000_delivery_dispatch_backdate.sql`.
 
