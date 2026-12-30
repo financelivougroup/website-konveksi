@@ -5,6 +5,7 @@ export type Rules = Record<string, AccessLevel>;
 const rank = { none: 0, view: 1, edit: 2, full: 3 } as const;
 export type Access = {
   role: AppRole;
+  isGudang?: boolean;
   rules: Rules;
   /** Nama peran yang ditugaskan, misalnya Leader di atas basis Supervisor. */
   title?: string;
@@ -34,6 +35,11 @@ export function financeDeskOnly(view: string): view is 'kas-kecil' | 'mutasi-ban
 
 // An additional ceiling, never a grant: existing role and row checks still apply.
 export function moduleLimit(access: Access, view: string): AccessLevel {
+  if (access.isGudang) {
+    if (view !== 'receive-barang' && view !== 'delivery') return 'none';
+    const level = access.rules[view];
+    return level === 'view' || level === 'edit' ? level : 'none';
+  }
   if (access.role === 'owner') return 'full';
   if (financeDeskOnly(view) && access.role !== 'finance') return 'none';
   if (view === 'target-jahit' && access.role === 'inventory') return 'none';

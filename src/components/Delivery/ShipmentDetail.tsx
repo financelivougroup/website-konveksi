@@ -172,7 +172,7 @@ export function ShipmentDetail({ shipment, details }: DocumentProps) {
     {shipment.partialView
       ? <p className="text-xs">Surat jalan gabungan. Buka menu Delivery untuk dokumen lengkap dan penerimaan.</p>
       : <>
-        {shipment.receivedDate && <div className="grid gap-4 sm:grid-cols-2"><Evidence id={shipment.id} kind="photo" /><Evidence id={shipment.id} kind="signature" /></div>}
+        {shipment.receivedDate && !shipment.receipts?.length && <div className="grid gap-4 sm:grid-cols-2"><Evidence id={shipment.id} kind="photo" /><Evidence id={shipment.id} kind="signature" /></div>}
         {createPortal(<div data-delivery-print="" className="hidden">
           <DeliveryDocument shipment={shipment} details={details} />
         </div>, document.body)}
