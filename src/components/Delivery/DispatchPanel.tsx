@@ -11,6 +11,7 @@ import { formatDisplayDate } from '@/lib/typedDate';
 import { formatCurrency } from '@/lib/utils';
 import { compressPhoto } from '@/components/TailorDesign/photos';
 import { deliveryEvidence, dispatchDelivery, handoverDelivery } from '@/services/delivery';
+import { HandoverPhotoField } from './HandoverPhotoField';
 import type { ShipmentView } from './model';
 
 type BookedBy = 'KONVEKSI' | 'CLIENT';
@@ -156,7 +157,7 @@ export function DispatchPanel({ shipment, write, saved }: {
         <Input id="dispatch-carrier" maxLength={160} value={carrier} required disabled={busy} onChange={e => setCarrier(e.target.value)} /></div>
       {client ? <div className="grid min-w-0 gap-2">
         <Label htmlFor="dispatch-handover">Bukti Penyerahan Barang</Label>
-        <FileField id="dispatch-handover" file={handover} accept="image/*" required disabled={busy || processing}
+        <HandoverPhotoField id="dispatch-handover" selected={!!photo} required disabled={busy || processing}
           onChange={file => void pickPhoto(file)} />
         {photo && <img className="h-auto max-h-44 max-w-full rounded-md object-contain" src={photo} alt="Pratinjau bukti penyerahan" />}
       </div> : <div className="grid gap-2"><Label htmlFor="dispatch-tracking">Resi (opsional)</Label>

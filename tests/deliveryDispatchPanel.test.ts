@@ -137,7 +137,7 @@ for (const bookedBy of ['CLIENT', 'KONVEKSI']) {
     assert.equal(date.minDate, undefined);
     byId(render(), 'Input', 'dispatch-carrier')!.props.onChange({ target: { value: 'JNE' } });
     if (bookedBy === 'CLIENT') {
-      byId(render(), 'FileField', 'dispatch-handover')!.props.onChange(new File(['qa'], 'qa.jpg', { type: 'image/jpeg' }));
+      byId(render(), 'HandoverPhotoField', 'dispatch-handover')!.props.onChange(new File(['qa'], 'qa.jpg', { type: 'image/jpeg' }));
       await flush();
     }
     date.onChange('2099-01-01');
@@ -174,7 +174,7 @@ test('legacy: isian dan aksi mengikuti Dipesan oleh, tanpa membawa resi ke penye
   assert.equal(byId(tree, 'Input', 'dispatch-tracking'), undefined);
   assert.equal(byId(tree, 'FileField', 'dispatch-invoice-file'), undefined);
   assert.equal(button(tree)!.props.disabled, true);
-  byId(tree, 'FileField', 'dispatch-handover')!.props.onChange(new File(['qa'], 'qa.jpg', { type: 'image/jpeg' }));
+  byId(tree, 'HandoverPhotoField', 'dispatch-handover')!.props.onChange(new File(['qa'], 'qa.jpg', { type: 'image/jpeg' }));
   await flush();
   tree = panel.render(shipment());
   button(tree)!.props.onClick();
@@ -194,8 +194,8 @@ test('Client: hanya tanggal, pengambil dan satu foto wajib; foto rusak atau diha
   assert.match(text(tree), /Penyerahan barang.*Dipesan oleh.*Client.*Tanggal Kirim.*Kurir \/ Nama Pengambil.*Bukti Penyerahan Barang.*Simpan Penyerahan/);
   assert.doesNotMatch(text(tree), /resi|invoice|ongkir|tagihan|Client memesan pengiriman/i);
   assert.deepEqual(nodes(tree).filter(n => n.props.id).map(n => n.props.id), ['dispatch-date', 'dispatch-carrier', 'dispatch-handover']);
-  const pick = (file: File | null) => byId(tree, 'FileField', 'dispatch-handover')!.props.onChange(file);
-  assert.equal(byId(tree, 'FileField', 'dispatch-handover')!.props.required, true);
+  const pick = (file: File | null) => byId(tree, 'HandoverPhotoField', 'dispatch-handover')!.props.onChange(file);
+  assert.equal(byId(tree, 'HandoverPhotoField', 'dispatch-handover')!.props.required, true);
   const changeCarrier = (value: string) => byId(tree, 'Input', 'dispatch-carrier')!.props.onChange({ target: { value } });
   changeCarrier(' Kurir QA ');
   tree = render();
@@ -399,4 +399,35 @@ test('receipt proof stays behind dispatch and create requires an explicit bookin
   }]);
   assert.equal('sender' in createDialog.created[0], false);
   assert.equal('packages' in createDialog.created[0], false);
+});
+test('Bukti Client: satu menu, dua sumber foto terpisah, batal tidak menghapus foto', () => {
+  const jsx = (type: string, props: VNode['props']) => ({ type, props });
+  const exports: Record<string, (props: Record<string, unknown>) => VNode> = {};
+  const imports: Record<string, unknown> = {
+    react: { useRef: () => ({ current: null }), useState: () => [false, () => {}] },
+    'react/jsx-runtime': { jsx, jsxs: jsx },
+  };
+  new Function('exports', 'require', transpile('HandoverPhotoField'))(exports, (id: string) =>
+    imports[id] ?? new Proxy({}, { get: (_, key) => key }));
+  const changes: (File | null)[] = [];
+  const render = (selected: boolean) => exports.HandoverPhotoField({ selected, onChange: (file: File | null) => changes.push(file) });
+  assert.match(text(render(false)), /Pilih foto/);
+  const tree = render(true);
+  assert.match(text(tree), /Ganti foto/);
+  assert.equal(nodes(tree).filter(n => n.type === 'DropdownMenuTrigger').length, 1);
+  assert.deepEqual(nodes(tree).filter(n => n.type === 'DropdownMenuItem').map(n => text(n)), ['Ambil foto', 'Upload foto']);
+  const inputs = nodes(tree).filter(n => n.props.type === 'file');
+  assert.deepEqual(inputs.map(n => [n.props.accept, n.props.capture]), [['image/*', 'environment'], ['image/*', undefined]]);
+  const file = new File(['qa'], 'qa.jpg', { type: 'image/jpeg' });
+  for (const input of inputs) {
+    const select = input.props.onChange as (e: { currentTarget: { files: File[]; value: string } }) => void;
+    select({ currentTarget: { files: [], value: '' } });
+    const target = { files: [file], value: 'qa.jpg' };
+    select({ currentTarget: target });
+    assert.equal(target.value, '');
+  }
+  assert.deepEqual(changes, [file, file]);
+  const remove = nodes(tree).find(n => n.props['aria-label'] === 'Hapus foto')!;
+  (remove.props.onClick as () => void)();
+  assert.equal(changes.at(-1), null);
 });
