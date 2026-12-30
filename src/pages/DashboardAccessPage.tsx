@@ -25,6 +25,8 @@ import { readAccess, saveAccess, type AccessConfig, type RoleDraft } from '@/ser
 
 const modules = sidebarModules.filter(group => group.id !== 'sistem');
 const entries = modules.flatMap(group => group.items);
+const warehouseModule = (id: string) => id === 'receive-barang' || id === 'delivery';
+const warehouseCeiling: Rules = Object.fromEntries(entries.map(({ id }) => [id, warehouseModule(id) ? 'edit' : 'none']));
 const choices = ['full', 'edit', 'view', 'none'] as const;
 const pillChoices = ['none', 'view', 'edit'] as const;
 /** Satu istilah per tingkat, dipakai di tabel, dialog, dan keterangan tombol. */
@@ -134,7 +136,7 @@ function RoleEditor({ initial }: { initial: AccessConfig }) {
     const draft = getDraft(role.id);
     const system = role.id === 'owner' || !!role.system;
     const base = bases.find(r => r.base === draft.base);
-    const inherited: Rules = system ? {} : (drafts[base?.id ?? '']?.rules ?? base?.rules ?? {});
+    const inherited: Rules = role?.roleKey === 'gudang' ? warehouseCeiling : system ? {} : (drafts[base?.id ?? '']?.rules ?? base?.rules ?? {});
     const effective = role.id === 'owner' ? {} : effectiveRules(inherited, draft.rules);
     return { draft, system, base, inherited, effective };
   }
@@ -146,7 +148,7 @@ function RoleEditor({ initial }: { initial: AccessConfig }) {
   }
 
   function canSetCell(role: Role, inherited: Rules, moduleId: string, level: AccessLevel) {
-    if (busy || role.id === 'owner') return false;
+    if (busy || role.id === 'owner' || (role.roleKey === 'gudang' && !warehouseModule(moduleId))) return false;
     const available: AccessLevel[] = data.levels?.[moduleId] ?? [...choices];
     if (!available.includes(level)) return false;
     return effectiveRules(inherited, { [moduleId]: level })[moduleId] === level;
@@ -157,7 +159,7 @@ function RoleEditor({ initial }: { initial: AccessConfig }) {
     if (!canSetCell(role, inherited, moduleId, level)) return;
     const ceiling = inherited[moduleId] ?? 'full';
     const rules = { ...draft.rules };
-    if (level === ceiling) delete rules[moduleId];
+    if (level === ceiling && role.roleKey !== 'gudang') delete rules[moduleId];
     else rules[moduleId] = level;
     updateDraft(role.id, { rules });
   }
@@ -406,7 +408,8 @@ interface RoleDetailsProps {
 
 function RoleDetailsDialog({ role, draftKey, draft, data, bases, color, busy, dirty, staffCount, onChange, onSaved, onCancel, onSave }: RoleDetailsProps) {
   const [tab, setTab] = useState('modules');
-  const [current, setCurrent] = useState(() => entries.find(e => e.id === 'sampling')?.id ?? entries[0]?.id ?? '');
+  const warehouse = role?.roleKey === 'gudang';
+  const [current, setCurrent] = useState(() => warehouse ? 'receive-barang' : entries.find(e => e.id === 'sampling')?.id ?? entries[0]?.id ?? '');
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
   const [adding, setAdding] = useState(false);
@@ -414,7 +417,7 @@ function RoleDetailsDialog({ role, draftKey, draft, data, bases, color, busy, di
   const system = owner || !!role?.system;
   const builtin = !!role?.builtin;
   const base = bases.find(r => r.base === draft.base);
-  const inherited: Rules = system ? {} : base?.rules ?? {};
+  const inherited: Rules = role?.roleKey === 'gudang' ? warehouseCeiling : system ? {} : base?.rules ?? {};
   const effective = effectiveRules(inherited, draft.rules);
   const users = data.users.filter(u => u.base === (owner ? 'owner' : draft.base));
   const members = system ? users : users.filter(u => draft.members.includes(u.id));
@@ -431,7 +434,7 @@ function RoleDetailsDialog({ role, draftKey, draft, data, bases, color, busy, di
     const level = choices.find(choice => choice === value);
     if (!level || !canSet(level)) return;
     const rules = { ...draft.rules };
-    if (level === ceiling) delete rules[current];
+    if (level === ceiling && !warehouse) delete rules[current];
     else rules[current] = level;
     onChange({ rules });
   }
@@ -445,7 +448,7 @@ function RoleDetailsDialog({ role, draftKey, draft, data, bases, color, busy, di
           <span className="text-[11px] font-normal text-muted-foreground">{staffCount} staff</span>
         </DialogTitle>
         <DialogDescription className="text-[11px] text-slate-500">
-          {owner ? 'Owner terkunci — semua akses penuh.' : system ? 'Peran sistem — anggota mengikuti akun sistem.' : builtin ? `Peran bawaan · basis ${base?.name ?? draft.base}` : 'Atur nama, akses modul, dan anggota peran.'}
+          {owner ? 'Owner terkunci — semua akses penuh.' : system ? 'Peran sistem — anggota mengikuti akun sistem.' : warehouse ? 'Khusus Inbound dan Outbound. Tambahkan akun Staff di tab Pengguna. Jika dilepas, akses Staff berlaku kembali.' : builtin ? `Peran bawaan · basis ${base?.name ?? draft.base}` : 'Atur nama, akses modul, dan anggota peran.'}
         </DialogDescription>
       </DialogHeader>
 
@@ -470,7 +473,7 @@ function RoleDetailsDialog({ role, draftKey, draft, data, bases, color, busy, di
           <div className="max-h-56 space-y-2 overflow-y-auto rounded-xl border border-slate-200 p-2 lg:max-h-[340px]">
             <Input className="h-8 text-xs" aria-label="Cari modul" placeholder="Cari modul" value={query} onChange={e => setQuery(e.target.value)} />
             {modules.map(group => {
-              const items = group.items.filter(e => e.label.toLowerCase().includes(query.toLowerCase()));
+              const items = group.items.filter(e => (!warehouse || warehouseModule(e.id)) && e.label.toLowerCase().includes(query.toLowerCase()));
               return items.length > 0 && <div key={group.id}><h3 className="px-2 py-1.5 text-[11px] font-semibold text-slate-500">{group.label}</h3>
                 {items.map(e => <Button key={e.id} type="button" variant={current === e.id ? 'secondary' : 'ghost'} aria-pressed={current === e.id}
                   className="h-8 w-full justify-between px-2 text-[12px] font-normal" onClick={() => setCurrent(e.id)}><span className="truncate">{e.label}</span>
@@ -481,16 +484,16 @@ function RoleDetailsDialog({ role, draftKey, draft, data, bases, color, busy, di
           <div className="rounded-xl border border-slate-200">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-2.5">
               <h3 className="text-[12px] font-semibold text-slate-900">{item?.label}</h3>
-              <span className="text-[11px] text-muted-foreground">{owner ? 'Owner · terkunci' : `Batas ${base?.name}: ${summary(ceiling)}`}</span>
+              <span className="text-[11px] text-muted-foreground">{owner ? 'Owner · terkunci' : `Batas ${warehouse ? 'Gudang' : base?.name}: ${summary(ceiling)}`}</span>
             </div>
             <RadioGroup className="gap-1 p-2" aria-label={`Akses ${item?.label}`} value={selectedLevel} onValueChange={setLevel}>
-              {choices.map(level => {
+              {(warehouse ? pillChoices : choices).map(level => {
                 const enabled = canSet(level);
                 return <Label key={level} className="flex items-center gap-3 rounded-lg p-2.5 text-[12px] font-normal has-[[data-state=checked]]:bg-slate-50 has-[:disabled]:cursor-default has-[:disabled]:text-slate-400">
                   <RadioGroupItem aria-label={labels[level]} value={level} disabled={!enabled} />
                   <span className="grid gap-0.5">
                     <span className="font-medium">{labels[level]}</span>
-                    <span className="text-[11px] leading-4 text-muted-foreground">{!available.includes(level) ? 'Tidak tersedia untuk modul ini.' : descriptions[level]}</span>
+                    <span className="text-[11px] leading-4 text-muted-foreground">{warehouse && level === 'edit' ? (current === 'delivery' ? 'Penyerahan, pengiriman, dan penerimaan saja. Tanpa membuat surat jalan atau mengelola ongkir.' : 'Catat penerimaan material dan unggah bukti.') : !available.includes(level) ? 'Tidak tersedia untuk modul ini.' : descriptions[level]}</span>
                   </span>
                 </Label>;
               })}

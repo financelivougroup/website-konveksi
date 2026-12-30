@@ -1,6 +1,6 @@
 import { supabase } from '@/lib/supabase';
 
-export const accountRoles = ['staff', 'leader', 'supervisor', 'inventory', 'finance'] as const;
+export const accountRoles = ['staff', 'gudang', 'leader', 'supervisor', 'inventory', 'finance'] as const;
 export type AccountRole = typeof accountRoles[number];
 type Command = { action: 'create'; username: string; displayName: string; role: AccountRole; password: string }
   | { action: 'reset'; userId: string; password: string };

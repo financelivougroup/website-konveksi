@@ -6,7 +6,7 @@ import { accounts, valid } from '../server/accounts.mjs';
 
 test('account API only creates non-owner roles and accepts no extra metadata', () => {
   const input = { action: 'create', username: 'staff_test', displayName: 'Test', password: 'x'.repeat(12), role: 'staff' };
-  for (const role of ['leader','supervisor','staff','finance','inventory']) assert.equal(valid({...input,role}),true);
+  for (const role of ['gudang','leader','supervisor','staff','finance','inventory']) assert.equal(valid({...input,role}),true);
   for (const role of ['admin','owner','service_role']) assert.equal(valid({...input,role}),false);
   assert.equal(valid({...input,app_metadata:{}}),false);
   assert.equal(valid({...input,password:'x'.repeat(11)}),false);
@@ -33,13 +33,13 @@ async function service() {
     const reply = (data: unknown) => new Response(JSON.stringify(data), { status: 200 });
     const bearer = init.headers.Authorization.slice(7);
     if (url === 'http://auth/user') return reply({ id: JSON.parse(Buffer.from(bearer.split('.')[1], 'base64url').toString()).sub });
-    if (url === 'http://rest/rpc/dashboard_access_admin') return reply({ users, roles: [{ id: ID(8), name: 'Leader', builtin: true }] });
+    if (url === 'http://rest/rpc/dashboard_access_admin') return reply({ users, roles: [{ id: ID(8), name: 'Leader', builtin: true }, { id: ID(6), roleKey: 'gudang', builtin: true }] });
     assert.equal(bearer, 'service-key', 'hanya tulisan admin yang memakai kunci layanan');
     const body = JSON.parse(init.body!) as Record<string, unknown>;
     writes.push({ url, method: init.method, body });
     if (init.method === 'PUT') return reply({ id: url.split('/').at(-1) });
     const { username, role } = (body.app_metadata as { dashboard_provision: { username: string; role: string } }).dashboard_provision;
-    users.push({ id: CREATED, username, base: role === 'leader' ? 'supervisor' : role, custom: role === 'leader' ? ID(8) : null });
+    users.push({ id: CREATED, username, base: role === 'leader' ? 'supervisor' : role === 'gudang' ? 'staff' : role, custom: role === 'leader' ? ID(8) : role === 'gudang' ? ID(6) : null });
     return reply({ id: CREATED });
   } });
   server.listen(0, '127.0.0.1');
@@ -52,6 +52,14 @@ async function service() {
 }
 const create = { action: 'create', username: 'staf_baru', displayName: 'Staf Baru', role: 'leader', password: 'x'.repeat(14) };
 const reset = (userId: string) => ({ action: 'reset', userId, password: 'y'.repeat(14) });
+
+test('Gudang account requires an explicit built-in membership over Staff', async () => {
+  const api = await service();
+  try {
+    assert.deepEqual(await api.send({ ...create, role: 'gudang' }, token(OWNER)), [200, { ok: true, id: CREATED }]);
+    assert.equal(api.writes.length, 1);
+  } finally { api.close(); }
+});
 
 test('only a real Owner session may create or reset, and never another Owner', async () => {
   const api = await service();

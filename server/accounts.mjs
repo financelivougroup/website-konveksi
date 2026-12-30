@@ -1,7 +1,7 @@
 import {createServer} from 'node:http';
 import {pathToFileURL} from 'node:url';
 
-const roles = new Set(['staff','inventory','finance','supervisor','leader']);
+const roles = new Set(['staff','inventory','finance','supervisor','leader','gudang']);
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 export function valid(input) {
   if (!input || typeof input.password !== 'string' || input.password.trim().length < 12 || Buffer.byteLength(input.password)>72 || input.password.includes('\0')) return false;
@@ -57,7 +57,9 @@ export function accounts({auth,rest,key,anon,origin,request=fetch}) {
         id=created.id;
         const after=await call(rest+'/rpc/dashboard_access_admin',token,'POST',{});
         const saved=after.users.find(u=>u.id===id&&u.username===username);
-        if(!saved || saved.base!==(role==='leader'?'supervisor':role) || (role==='leader'&&!after.roles.some(r=>r.id===saved.custom&&r.builtin&&r.name==='Leader')))throw Error('Profile mismatch');
+        const base=role==='leader'?'supervisor':role==='gudang'?'staff':role;
+        if(!saved || saved.base!==base || (role==='leader'&&!after.roles.some(r=>r.id===saved.custom&&r.builtin&&r.name==='Leader')) ||
+          (role==='gudang'&&!after.roles.some(r=>r.id===saved.custom&&r.builtin&&r.roleKey==='gudang')))throw Error('Profile mismatch');
       }else{
         const target=access.users.find(u=>u.id===userId);
         if(!target || !roles.has(target.base) || userId===actor.id)return deny();
