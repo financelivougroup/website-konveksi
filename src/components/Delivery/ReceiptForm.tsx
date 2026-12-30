@@ -92,7 +92,12 @@ export function ReceiptHistory({ shipment }: { shipment: ShipmentView }) {
   </section>;
 }
 
-export function ReceiptForm({ shipment, saved }: { shipment: ShipmentView; saved: (message: string, number?: string) => void }) {
+export function ReceiptForm({ shipment, saved, warehouse, processing, onBusy, beforeSave }: {
+  processing?: boolean;
+  warehouse?: (setPhoto: (file: File | null) => void, setSignature: (file: File | null) => void, busy: boolean) => ReactNode;
+  onBusy?: (value: boolean) => void;
+  beforeSave?: () => Promise<void>;
+  shipment: ShipmentView; saved: (message: string, number?: string) => void }) {
   const today = todayJakarta();
   const [date, setDate] = useState(today);
   const [receiver, setReceiver] = useState('');
@@ -110,11 +115,12 @@ export function ReceiptForm({ shipment, saved }: { shipment: ShipmentView; saved
   const validDate = !!date && date <= today && date >= earliest;
   const photoOk = !photo || validImage(photo);
   const signatureOk = !signature || validImage(signature);
-  const ready = !!shipment.dispatchedDate && remainingTotal > 0 && validDate && !!receiver.trim() && !!lines && photoOk && signatureOk && !busy;
+  const ready = !processing && !!shipment.dispatchedDate && remainingTotal > 0 && validDate && !!receiver.trim() && !!lines && photoOk && signatureOk && !busy;
 
   async function submit() {
     if (!ready || locked.current || !lines) return;
     locked.current = true;
+    onBusy?.(true);
     setBusy(true);
     setError('');
     try {
@@ -124,12 +130,16 @@ export function ReceiptForm({ shipment, saved }: { shipment: ShipmentView; saved
         photo: photo ? [photo.name, photo.size, photo.lastModified] : null,
         signature: signature ? [signature.name, signature.size, signature.lastModified] : null,
       });
-      if (attempt.current?.payload !== payload) attempt.current = { payload, id: randomUuid() };
+      if (attempt.current?.payload !== payload) {
+        if (beforeSave) await beforeSave();
+        attempt.current = { payload, id: randomUuid() };
+      }
       await receiveDeliveryPartial({ id: shipment.id, noteId: attempt.current.id, date, receiver: trimmed, lines, photo, signature });
-      saved(`Penerimaan sebagian ${shipment.number} dicatat.`, shipment.number);
+      saved(warehouse ? `Penerimaan ${shipment.number} dicatat.` : `Penerimaan sebagian ${shipment.number} dicatat.`, shipment.number);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Penerimaan sebagian gagal.');
       locked.current = false;
+      onBusy?.(false);
       setBusy(false);
     }
   }
@@ -139,10 +149,22 @@ export function ReceiptForm({ shipment, saved }: { shipment: ShipmentView; saved
 
   return <div className="grid min-w-0 gap-3 rounded-lg border p-3">
     <div>
-      <p className="text-sm font-medium">Terima Sebagian</p>
+      <p className="text-sm font-medium">{warehouse ? 'Penerimaan client' : 'Terima Sebagian'}</p>
       <p className="text-xs text-muted-foreground">Isi jumlah yang benar-benar diterima. Biarkan kosong untuk variasi yang belum diterima.</p>
     </div>
-    <DataTable variant="plain" fillTemplate
+    {warehouse ? shipment.lines.map(line => {
+      const value = quantities[line.woId] ?? '';
+      const remaining = receiptRemaining(shipment, line);
+      const invalid = !!value && !parseReceiptLines(shipment, { [line.woId]: value });
+      return <label key={line.woId} className="grid gap-1 border-t pt-2 text-xs">
+        <strong>{line.product} · {line.color} / {line.size}</strong>{line.code}
+        <span>Dikirim {line.qty} · Diterima {receiptReceived(shipment, line)} · Sisa {remaining} pcs</span>
+        <Input aria-label={`Qty Terima ${line.code} ${line.color} ${line.size}`} inputMode="numeric" value={value}
+          placeholder="Qty terima" disabled={busy || !remaining} aria-invalid={invalid}
+          onChange={e => setQuantities({ ...quantities, [line.woId]: e.target.value })} />
+        {invalid && <span role="alert">Isi bilangan bulat dari 1 sampai {remaining}.</span>}
+      </label>;
+    }) : <DataTable variant="plain" fillTemplate
       surfaceClassName="rounded-lg border-0 bg-white dark:bg-card shadow-none"
       headerRowClassName="[&>th]:font-medium [&>th]:text-neutral-950 dark:[&>th]:text-foreground"
       columns={receiptColumns}
@@ -162,7 +184,7 @@ export function ReceiptForm({ shipment, saved }: { shipment: ShipmentView; saved
             onChange={e => { const next = e.target.value; setQuantities(prev => ({ ...prev, [line.woId]: next })); }} />,
         };
       })}
-    />
+    />}
     <div className="grid items-end gap-3 sm:grid-cols-2">
       <div className="grid gap-2"><Label htmlFor="receipt-date">Tanggal Terima</Label>
         <AppDatePicker id="receipt-date" value={date} onChange={setDate} required disabled={busy}
@@ -170,13 +192,13 @@ export function ReceiptForm({ shipment, saved }: { shipment: ShipmentView; saved
       <div className="grid gap-2"><Label htmlFor="receipt-receiver">Nama Penerima</Label>
         <Input id="receipt-receiver" maxLength={160} value={receiver} required disabled={busy} onChange={e => setReceiver(e.target.value)} /></div>
     </div>
-    <div className="grid gap-3 sm:grid-cols-2">
+    {warehouse ? warehouse(setPhoto, setSignature, busy || !!processing) : <div className="grid gap-3 sm:grid-cols-2">
       <ProofInput id="receipt-photo" label="Foto penerimaan (opsional)" file={photo} change={setPhoto} />
       <ProofInput id="receipt-signature" label="Tanda tangan penerima (opsional)" file={signature} change={setSignature} />
-    </div>
+    </div>}
     {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
     <div className="flex justify-end">
-      <Button type="button" size="sm" disabled={!ready} onClick={() => void submit()}>{busy ? 'Menyimpan…' : 'Simpan Penerimaan Sebagian'}</Button>
+      <Button type="button" size="sm" disabled={!ready} onClick={() => void submit()}>{busy ? 'Menyimpan…' : warehouse ? 'Simpan penerimaan' : 'Simpan Penerimaan Sebagian'}</Button>
     </div>
   </div>;
 }
