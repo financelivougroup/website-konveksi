@@ -7,6 +7,7 @@ import ts from 'typescript';
 import {
   PRODUCTION_LIFECYCLE_WRITE_ROLES,
   legacyProductionBoardStage,
+  productionBalances,
   productionBoardStageForGroup,
   canAdvanceProductionToCosting,
   canApproveProductionCosting,
@@ -177,8 +178,26 @@ test('Delivery mounts only the selected source order within role, module and sta
   assert.equal(render('inventory', { deliveryAccess: 'none' }).type, 'p');
   assert.equal(render('finance').access, 'view');
   for (const role of ['staff', 'supervisor'] as const) assert.equal(render(role, { deliveryAccess: 'full' }).type, 'p');
-  for (const currentLifecycleStage of ['PROGRESS', 'COMPLETED']) assert.equal(render('owner', { currentLifecycleStage }).access, 'view');
+  assert.equal(render('inventory', { currentLifecycleStage: 'PROGRESS', deliveryAccess: 'edit' }).access, 'edit');
+  assert.equal(render('owner', { currentLifecycleStage: 'PROGRESS' }).access, 'full');
+  assert.equal(render('inventory', { currentLifecycleStage: 'PROGRESS', readOnly: true }).access, 'view');
+  assert.equal(render('finance', { currentLifecycleStage: 'PROGRESS' }).access, 'view');
+  assert.equal(render('inventory', { currentLifecycleStage: 'PROGRESS', deliveryAccess: 'none' }).type, 'p');
+  for (const currentLifecycleStage of ['CUTTING', 'COMPLETED']) assert.equal(render('owner', { currentLifecycleStage }).access, 'view');
   for (const requestOrderId of [undefined, 'other']) assert.equal(render('owner', { requestOrderId }).type, 'p');
+});
+
+test('Gena Pants: clamp per variation; dispatched pcs do not reduce either production gap', () => {
+  const rows = [
+    { orderId: 'gena', cutting: 300, sewing: 300, finished: 300, delivered: 300 },
+    { orderId: 'gena', cutting: 51, sewing: 21, finished: 21, delivered: 21 },
+    { orderId: 'other', cutting: 10, sewing: 10, finished: 5, delivered: 4 },
+  ];
+  const balances = productionBalances(rows);
+  assert.deepEqual(balances.get('gena'), { sewing: 30, finishing: 30, sent: 321 });
+  assert.deepEqual(balances.get('other'), { sewing: 0, finishing: 5, sent: 4 });
+  rows.push({ orderId: 'gena', cutting: 0, sewing: 30, finished: 30, delivered: 0 });
+  assert.deepEqual(productionBalances(rows).get('gena'), balances.get('gena'));
 });
 
 test('Delivery changes reload lifecycle and unsubscribe on unmount', () => {

@@ -34,7 +34,8 @@ BEGIN
  BEGIN PERFORM public.delivery_create(jsonb_set(x,'{lines,1,woId}',to_jsonb(p||3))); RAISE EXCEPTION 'mixed client accepted';EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'DELIVERY_CLIENT' THEN RAISE; END IF; END;
  num:=public.delivery_create(x); IF num !~ ('^SJ/QAAL/'||to_char(dt,'YYMM')||'/[0-9]{3,}$') OR public.delivery_create(x)<>num THEN RAISE EXCEPTION 'bad replay'; END IF;
  IF NOT(public.delivery_read()->'lines' @> jsonb_build_array(jsonb_build_object('woId',p||1,'available',1,'delivered',0))) THEN RAISE EXCEPTION 'partial';END IF;
- IF public.production_lifecycle_states()->>(p||1) IS DISTINCT FROM 'DELIVERY' THEN RAISE EXCEPTION 'kanban'; END IF;
+ IF public.production_lifecycle_states()->>(p||1) IS DISTINCT FROM 'PROGRESS' THEN RAISE EXCEPTION 'unfinished variation left Progress'; END IF;
+ IF public.production_lifecycle_states()->>(p||2) IS DISTINCT FROM 'DELIVERY' THEN RAISE EXCEPTION 'fully finished order not in Delivery'; END IF;
  y:=jsonb_set((x-'lines')||'{"bookedBy":"CLIENT"}'::jsonb,'{id}',to_jsonb(sid2))||jsonb_build_object('lines',jsonb_build_array(jsonb_build_object('woId',p||1,'qty',3)));
  BEGIN PERFORM public.delivery_create(y);RAISE EXCEPTION 'overship';EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'DELIVERY_BALANCE' THEN RAISE;END IF; END;
  IF NOT (public.delivery_read()->'shipments' @> jsonb_build_array(jsonb_build_object('id',sid,'sender','Konveksi Livou','bookedBy','KONVEKSI','address','Alamat Uji','lines',jsonb_build_array(jsonb_build_object('woId',p||1,'note','Karton A'))))) THEN RAISE EXCEPTION 'document mismatch'; END IF;
