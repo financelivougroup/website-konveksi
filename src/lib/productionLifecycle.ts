@@ -24,6 +24,8 @@ export const productionLifecycleSteps: ReadonlyArray<{ status: ProductionLifecyc
 
 /** Viewing history is not a production transition. Unknown stages fail closed. */
 export function canViewProductionLifecycleStep(current: string, target: string): boolean {
+  // Viewing an SJ never advances production. DeliveryPage still enforces access.
+  if (current === 'PROGRESS' && target === 'DELIVERY') return true;
   const currentIndex = productionLifecycleSteps.findIndex(step => step.status === current);
   const targetIndex = productionLifecycleSteps.findIndex(step => step.status === target);
   return targetIndex >= 0 && currentIndex >= targetIndex;
@@ -36,7 +38,7 @@ export function resolveProductionLifecycleStage(
   current: ProductionLifecycleStage,
   selection: { stage: ProductionLifecycleStage; current: ProductionLifecycleStage } | null,
 ): ProductionLifecycleStage {
-  if (!selection || (selection.current === 'DELIVERY' && current === 'COMPLETED')) return current;
+  if (!selection || (selection.current !== 'COMPLETED' && current === 'COMPLETED')) return current;
   if (selection.current === 'RECEIVE' && selection.stage === 'RECEIVE' && current === 'PREPARE') return current;
   if (EDIT_ANY_STAGE) return selection.stage;
   return selection.current === current && canViewProductionLifecycleStep(current, selection.stage) ? selection.stage : current;

@@ -94,6 +94,7 @@ import { LogTable } from '@/components/Production/LogTable';
 import { LogDashboardPanel } from '@/components/Production/LogDashboardPanel';
 import { LogMobileKodePicker } from '@/components/Production/LogMobileKodePicker';
 import { useIsMobile } from '@/hooks/use-mobile';
+import { readDelivery } from '@/services/delivery';
 import { DeliveryPage } from '@/pages/DeliveryPage';
 import type { AccessLevel } from '@/lib/dashboardAccess';
 import { LifecycleStepper } from '@/components/Production/LifecycleStepper';
@@ -103,6 +104,8 @@ import { ReceiveSummary } from '@/components/Production/ReceivePanel';
 import { productionLifecycleSteps, resolveProductionLifecycleStage, type ProductionLifecycleStage } from '@/lib/productionLifecycle';
 import {
   productionBoardStageForGroup,
+  productionBalances,
+  type ProductionBalance,
   productionAdvanceErrorMessage,
   PRODUCTION_LIFECYCLE_WRITE_ROLES,
   requestMaterialsIncomplete,
@@ -181,7 +184,8 @@ const BOARD_DOTS: Record<ProductionLifecycleStage, string> = {
   PREPARE: 'bg-amber-500', CUTTING: 'bg-violet-500', PROGRESS: 'bg-blue-500', DELIVERY: 'bg-cyan-500', COMPLETED: 'bg-emerald-500',
 };
 
-function BoardCardContent({ group, draft, sample, plans }: {
+function BoardCardContent({ group, draft, sample, plans, balance }: {
+  balance?: ProductionBalance;
   group: KanbanGroup; sample?: ProductionDesign; sampleName?: string | null; draft?: OrderEntryOverview;
   plans?: preparationSvc.ProductionPreparation['plans'];
 }) {
@@ -213,6 +217,11 @@ function BoardCardContent({ group, draft, sample, plans }: {
         <div className={cn(CARD_TEXT, 'mt-0.5 font-medium tabular-nums')}>{historyValue(history.repeat)}</div>
       </div>
     </div>
+    {balance && <div className="mt-2 flex flex-wrap justify-center gap-x-2 border-t pt-2 text-[11px] leading-4 tabular-nums">
+      <span>Sisa jahit <strong>{balance.sewing}</strong></span>
+      <span>Sisa finishing <strong>{balance.finishing}</strong></span>
+      <span>Dikirim <strong>{balance.sent}</strong></span>
+    </div>}
     <div className="mt-2 flex items-center justify-center gap-1.5 border-t pt-2 text-[11px] font-normal leading-4 text-muted-foreground">
       <span>Date Request</span>
       <span className={cn(CARD_TEXT, 'font-medium')}>{formatCardDate(source?.createdAt)}</span>
@@ -241,13 +250,13 @@ function BoardCardContent({ group, draft, sample, plans }: {
   </>;
 }
 
-function KanbanCard({ group, sample, sampleName, plans, onOpen }: { plans?: preparationSvc.ProductionPreparation['plans']; group: KanbanGroup; sample?: ProductionDesign; sampleName?: string | null; onOpen: (g: KanbanGroup) => void }) {
+function KanbanCard({ group, sample, sampleName, plans, balance, onOpen }: { balance?: ProductionBalance; plans?: preparationSvc.ProductionPreparation['plans']; group: KanbanGroup; sample?: ProductionDesign; sampleName?: string | null; onOpen: (g: KanbanGroup) => void }) {
   return <Card role="button" tabIndex={0}
     aria-label={`Buka ${group.product} · ${group.productNote}`}
     onClick={(event) => { event.stopPropagation(); event.preventDefault(); onOpen(group); }}
     onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onOpen(group); } }}
     className="w-full cursor-pointer rounded-xl border-border bg-card p-3 shadow-none transition-colors hover:border-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-    <BoardCardContent group={group} sample={sample} sampleName={sampleName} plans={plans} />
+    <BoardCardContent group={group} balance={balance} sample={sample} sampleName={sampleName} plans={plans} />
   </Card>;
 }
 
@@ -256,7 +265,8 @@ const LANE_PAGE_SIZE = 10;
 
 const groupProductId = (group: KanbanGroup) => group.productId ?? group.workOrders[0]?.productId ?? null;
 
-function KanbanColumn({ status, label, groups, drafts, preparations, sampleName, onOpen, children }: {
+function KanbanColumn({ status, label, groups, drafts, preparations, balances, sampleName, onOpen, children }: {
+  balances?: ReadonlyMap<string, ProductionBalance>;
   /** Nama sample bila beda dengan nama produksinya. */
   sampleName: (order: { brand: string; productId?: string | null; product: string }) => string | null;
   preparations: Record<string, preparationSvc.ProductionPreparation>;
@@ -291,7 +301,12 @@ function KanbanColumn({ status, label, groups, drafts, preparations, sampleName,
     <div key={page} className="min-h-0 flex-1 space-y-2 overflow-y-auto">
       {children}
       {total === 0 ? <div className="py-8 text-center text-xs text-muted-foreground">Belum ada kartu</div> : cards.slice(start, start + LANE_PAGE_SIZE).map(card => {
-        if ('group' in card) return <KanbanCard key={card.group.productNote} group={card.group} plans={preparations?.[card.group.sourceOrderId ?? card.group.workOrders[0]?.sourceOrderId ?? '']?.plans} sample={productionDesign(card.group, preparations)} sampleName={sampleName({ ...card.group, productId: groupProductId(card.group) })} onOpen={onOpen} />;
+        if ('group' in card) {
+          const orderId = card.group.sourceOrderId ?? card.group.workOrders[0]?.sourceOrderId ?? '';
+          return <KanbanCard key={card.group.productNote} group={card.group} plans={preparations?.[orderId]?.plans}
+            balance={balances?.get(orderId)} sample={productionDesign(card.group, preparations)}
+            sampleName={sampleName({ ...card.group, productId: groupProductId(card.group) })} onOpen={onOpen} />;
+        }
         const { order } = card;
         const group: KanbanGroup = { productNote: order.productionCode, sourceOrderId: order.id, clientProductionCode: order.clientProductionCode, product: order.product, productId: order.productId, brand: order.brand, totalQty: order.totalQuantity, status: 'NEW', workOrders: [], photoUrl: order.productPhotoUrl ?? order.variationPhotoUrl ?? null };
         return <div key={`draft:${order.id}`} role="button" tabIndex={0} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onOpen(group); } }} className="block cursor-pointer border h-auto w-full whitespace-normal rounded-xl border-border bg-card p-3 text-left shadow-none hover:border-slate-400 hover:bg-card" onClick={() => onOpen(group)}>
@@ -542,6 +557,20 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenRece
   const { profile } = useAuth();
   const currentDisplayName = profile.displayName;
   const canViewFinance = PRODUCTION_LIFECYCLE_WRITE_ROLES.includes(profile.role);
+
+  // The existing Delivery read gate also protects the sent count. Never show a
+  // previous user's snapshot, or turn a failed load into a false zero.
+  const balanceScope = canViewFinance && deliveryAccess !== 'none' ? `${profile.id}:${profile.role}:${deliveryAccess}` : null;
+  const [snapshot, setSnapshot] = useState<{ scope: string; balances: Map<string, ProductionBalance> } | null>(null);
+  const balances = snapshot?.scope === balanceScope ? snapshot.balances : undefined;
+  useEffect(() => {
+    if (!balanceScope || activeTab !== 'all' || allView !== 'board') return;
+    let active = true;
+    void readDelivery().then(({ lines }) => {
+      if (active) setSnapshot({ scope: balanceScope, balances: productionBalances(lines) });
+    }).catch(() => { if (active) setSnapshot(null); });
+    return () => { active = false; };
+  }, [balanceScope, activeTab, allView, lifecycleStages]);
 
   const reloadIntake = useCallback(async () => {
     try {
@@ -1492,7 +1521,7 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenRece
   const handleLogSaved = useCallback(async () => {
     if (!activeLogKind) return;
     await refreshLogRecords(activeLogKind);
-    if (activeLogKind === 'finishing') void reloadLifecycleStages();
+    void reloadLifecycleStages();
     setEditTarget(null);
     showToast('Catatan disimpan.');
   }, [activeLogKind, refreshLogRecords, reloadLifecycleStages]);
@@ -1841,7 +1870,8 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenRece
                     && (lifecycleStages[order.id] ?? 'REQUEST') === status
                     && matchesPoJump(poJump, { orderId: order.id, code: order.productionCode })
                     && `${order.productionCode} ${order.clientProductionCode ?? ''} ${order.product} ${sampleName(order) ?? ''} ${order.brand}`.toLowerCase().includes(searchQuery.toLowerCase()));
-                  return <KanbanColumn key={JSON.stringify([status, searchQuery, poJump?.orderId, poJump?.code])} status={status} label={col.label} groups={groups} drafts={drafts} preparations={preparations} sampleName={sampleName} onOpen={setSelectedGroup}>
+                  return <KanbanColumn key={JSON.stringify([status, searchQuery, poJump?.orderId, poJump?.code])} status={status} label={col.label} groups={groups} drafts={drafts} preparations={preparations}
+                    balances={status === 'PROGRESS' || status === 'DELIVERY' ? balances : undefined} sampleName={sampleName} onOpen={setSelectedGroup}>
                     {!readOnly && col.status === 'REQUEST' && <>
                       <Button className="h-8 w-full justify-start gap-2 rounded-lg bg-background text-[11px] shadow-none" variant="outline" onClick={() => setOrderDialog({ mode: 'create', id: null })}>
                         <Plus className="h-3.5 w-3.5" /> Create New Order
@@ -2021,7 +2051,7 @@ export default function ProductionMonitoring({ poJump, onClearPoJump, onOpenRece
                     return <p className="text-sm">Order sumber Delivery tidak tersedia.</p>;
                   }
                   return <DeliveryPage key={requestOrderId} orderId={requestOrderId}
-                    access={currentLifecycleStage === 'DELIVERY' && !readOnly ? deliveryAccess : 'view'} />;
+                    access={(currentLifecycleStage === 'PROGRESS' || currentLifecycleStage === 'DELIVERY') && !readOnly ? deliveryAccess : 'view'} />;
                 })()}
                 costingContent={(() => {
                   if (!canViewFinance) return <p className="text-sm">Tidak ada akses Costing.</p>;

@@ -1,6 +1,22 @@
 import type { AppRole } from '@/types/pipeline';
+import type { DeliveryLine } from '@/services/delivery';
 import type { KanbanGroup } from './kanban';
 import type { ProductionLifecycleStage } from './productionLifecycle';
+
+export type ProductionBalance = { sewing: number; finishing: number; sent: number };
+
+/** Use whole POs, not the search-filtered WOs on the board. delivered excludes reservations. */
+export function productionBalances(lines: readonly Pick<DeliveryLine, 'orderId' | 'cutting' | 'sewing' | 'finished' | 'delivered'>[]) {
+  const balances = new Map<string, ProductionBalance>();
+  for (const line of lines) {
+    const balance = balances.get(line.orderId) ?? { sewing: 0, finishing: 0, sent: 0 };
+    balance.sewing += Math.max(0, line.cutting - line.sewing);
+    balance.finishing += Math.max(0, line.cutting - line.finished);
+    balance.sent += line.delivered;
+    balances.set(line.orderId, balance);
+  }
+  return balances;
+}
 
 /** The preparation slice the board reads. A snapshot alone is not execution. */
 export interface ProductionBoardPreparation {
