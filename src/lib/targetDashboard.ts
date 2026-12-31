@@ -10,7 +10,7 @@ import type { StaffSettlement } from '../services/staffSettlement';
 export type Period = 'Weekly' | 'Monthly' | 'Akumulasi';
 type Plan = Pick<EnrichedTargetRow, 'nama' | 'bulan_tahun' | 'target_monthly'> &
   Partial<
-    Pick<EnrichedTargetRow, 'salaryAmount' | 'targetDaily' | 'realisasiCostPosisi' | 'realisasiMonthly'>
+    Pick<EnrichedTargetRow, 'salaryAmount' | 'leaveAdjustment' | 'target_cost_posisi' | 'targetDaily' | 'realisasiCostPosisi' | 'realisasiMonthly'>
   >;
 type DayCost = number | null | { subtotal: number };
 export type DailyCosts = Map<string, Map<string, DayCost>>;
@@ -197,19 +197,25 @@ export function dashboard(
           : 0;
         const salary = row.salaryAmount;
         if (period === 'Weekly') {
-          const count = days.filter((d) => workdays.get(month)?.includes(d)).length;
-          const target = known(salary) && known(row.targetDaily) ? count * row.targetDaily : null;
+          const effective = workdays.get(month) ?? [];
+          const count = days.reduce((n, day) => effective.includes(day)
+            ? n + (1 - (row.leaveAdjustment?.dates.get(day) ?? 0)) : n, 0);
+          // Use the original unrounded daily rate, not a prorated net month.
+          const rate = row.leaveAdjustment && known(salary) && effective.length
+            ? salary / effective.length : row.targetDaily;
+          const target = known(salary) && known(rate) ? count * rate : null;
           return { target, actual: subtotal, complete };
         }
         // Monthly coverage is the number of Target Jahit rows with an amount,
         // not the availability of a breakdown by day (used only for Weekly).
+        const target = row.leaveAdjustment ? row.target_cost_posisi ?? null : salary ?? null;
         const recorded = row.realisasiCostPosisi;
-        if (known(recorded) && recorded > 0) return { target: salary ?? null, actual: recorded, complete: true };
+        if (known(recorded) && recorded > 0) return { target, actual: recorded, complete: true };
         const actual = known(recorded) ? recorded : output.length ? subtotal : null;
         const missingRates = values.some((value) => value === null);
         const partial = !complete && (subtotal === actual || (missingRates && actual === 0));
         return {
-          target: salary ?? null,
+          target,
           actual: partial && subtotal == null ? null : actual,
           complete: !partial,
         };

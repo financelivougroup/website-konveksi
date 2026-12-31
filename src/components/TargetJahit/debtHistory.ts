@@ -7,7 +7,7 @@ export function visibleDebtCards<T extends { nama: string }>(rows: readonly T[])
   return rows.filter(row => row.nama.trim() !== 'Ince');
 }
 
-type Target = Pick<EnrichedTargetRow, 'bulan_tahun' | 'salaryAmount' | 'realisasiCostPosisi' | 'realisasiMonthly'>;
+type Target = Pick<EnrichedTargetRow, 'bulan_tahun' | 'leaveAdjustment' | 'salaryAmount' | 'realisasiCostPosisi' | 'realisasiMonthly'>;
 type Month = Pick<SettlementMonth, 'month' | 'salary' | 'salaryMissing' | 'actual' | 'cost'>;
 
 function amounts(salary: number | null, earnings: number | null, pcs: number | null) {
@@ -25,7 +25,12 @@ export function debtHistory(settlements: Month[], targets: Target[], throughMont
     const key = monthKey(row.bulan_tahun) || row.bulan_tahun;
     const rpc = byMonth.get(key);
     const earnings = rpc?.earnings === null && !row.realisasiCostPosisi ? null : row.realisasiCostPosisi;
-    byMonth.set(key, amounts(rpc?.salary ?? row.salaryAmount, earnings, row.realisasiMonthly));
+    const values = amounts(rpc?.salary ?? row.salaryAmount, earnings, row.realisasiMonthly);
+    // Only the report supplies a cutoff. Keep the debt view and gross salary intact.
+    if (throughMonth && row.leaveAdjustment && row.salaryAmount != null && earnings != null) {
+      values.difference = earnings - (row.salaryAmount - row.leaveAdjustment.deduction);
+    }
+    byMonth.set(key, values);
   }
   const months = Array.from(byMonth, ([month, values]) => ({ month, ...values }))
     .filter(({ month }) => !throughMonth || month <= throughMonth)
@@ -42,5 +47,7 @@ export function debtHistory(settlements: Month[], targets: Target[], throughMont
     }
     return total;
   }
-  return { months, total: amounts(sum('salary'), sum('earnings'), sum('pcs')) };
+  const total = amounts(sum('salary'), sum('earnings'), sum('pcs'));
+  if (throughMonth && complete.length) total.difference = complete.reduce((n, row) => n + (row.difference ?? 0), 0);
+  return { months, total };
 }

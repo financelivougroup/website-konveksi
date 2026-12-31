@@ -42,6 +42,7 @@ function setup(role = 'owner', overrides: Record<string, unknown> = {}) {
       '@/services/targetJahit': { fetchAll: () => { log.target++; return kosong(); } },
       '@/services/staffSettlement': { applySettlementMonths: (rows: unknown) => rows, fetchStaffSettlements: kosong },
       '@/services/productionOrderPrices': { fetchSewingRatesByProductionOrder: async () => jawab(new Map()) },
+      '@/services/targetLeave': { fetchTargetLeaveDays: kosong },
       '@/services/expenseEntries': { fetchSalaries: kosong },
       '@/services/sewingRecords': { fetchAll: kosong, fetchByPicPenjahit: kosong },
       ...Object.fromEntries(['daftarLibur', 'workOrders', 'targetJahitDetail', 'registerPenjahit'].map(name => [`@/services/${name}`, { fetchAll: kosong }])),
@@ -174,6 +175,21 @@ test('gaji NEW sudah menjadi target; saat diposting, biaya target tetap satu dan
   ledger.push({ ...salary, id: 2 });
   assert.equal(await paid(), 2_600_000);
   target(await mountTarget().page());
+});
+
+test('izin gagal dimuat tidak dianggap tanpa potongan; hanya Owner/Finance Edit mengelola jenis', async () => {
+  for (const role of ['owner', 'finance', 'staff', 'supervisor', 'inventory']) {
+    let reads = 0;
+    const { page } = setup(role, { '@/services/targetLeave': { fetchTargetLeaveDays: async () => {
+      reads++; return { data: [], error: new Error('Izin gagal') };
+    } } });
+    const tree = await page();
+    const allowed = role === 'owner' || role === 'finance';
+    assert.equal(Boolean(satu(tree, 'TargetSettingsDialog')), allowed, role);
+    assert.equal(reads, allowed ? 1 : 0, role);
+    if (allowed) assert.equal(satu(tree, 'LoadError')?.props.error, 'Izin gagal');
+  }
+  assert.equal(satu(await setup('finance').page({ access: 'view' }), 'TargetSettingsDialog'), undefined);
 });
 
 test('RPC gaji gagal tidak dianggap sebagai gaji belum diinput dan tidak membaca ledger sebagai cadangan', async () => {

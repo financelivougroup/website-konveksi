@@ -21,6 +21,9 @@ import { fetchAll as fetchAllTarget, type TargetJahitRow } from '@/services/targ
 import { buildPriceMap } from '@/services/staffDebt';
 import { applySettlementMonths, fetchStaffSettlements, type StaffSettlement } from '@/services/staffSettlement';
 import { BonusTargetPanel } from '@/components/TargetJahit/BonusTargetPanel';
+import { TargetSettingsDialog } from '@/components/TargetJahit/TargetSettingsDialog';
+import { TargetLeaveBreakdown } from '@/components/TargetJahit/TargetLeaveBreakdown';
+import type { LeaveAdjustment } from '@/lib/targetLeave';
 import { GenerateTargetDialog } from '@/components/TargetJahit/GenerateTargetDialog';
 import type { BonusEntry, BonusPayment } from '@/components/TargetJahit/bonusTarget';
 import { fetchTargetBonusScope, type TargetBonusScope } from '@/services/targetBonusScope';
@@ -31,6 +34,8 @@ import * as targetJahitDetailSvc from '@/services/targetJahitDetail';
 import * as registerPenjahitSvc from '@/services/registerPenjahit';
 import { enrichTargetRows, enrichDetails, sewingRateTotal, sortTargetRowsDescendingByMonth, POSISI_TONE } from '@/lib/targetCompute';
 import { buildSalaryLookup, emptySalaryLookup, type SalaryLookup } from '@/lib/staffSalary';
+import { fetchTargetLeaveDays } from '@/services/targetLeave';
+import { applyTargetLeave, targetLeaveIndex } from '@/lib/targetLeave';
 import { penjahitOnly } from '@/lib/staffSettlement';
 import * as expenseSvc from '@/services/expenseEntries';
 import { buildSewingBacklog, calculateMonthlyRemainingMoney, type SummaryRate } from '@/lib/sewingBacklog';
@@ -127,7 +132,7 @@ function renderCell(col: ColDef, row: Record<string, unknown>) {
     // tabel bulan TIDAK diduplikasi di halaman ini.
     return s ? formatMonthYearFromYm(s) : <span className="text-muted-foreground">—</span>;
   }
-  // Target Cost / Posisi = GAJI bulan itu. Bila gajinya belum diinput, kolomnya
+  // Target Cost / Posisi = gaji bulan itu dikurangi izin yang berlaku. Bila gajinya belum diinput, kolomnya
   // menampilkan "—" plus badge penjelas — BUKAN "Rp 0", yang akan terbaca seolah
   // gajinya nol. `salaryAmount` yang membedakan keduanya; nilai `targetCostPosisi`
   // sendiri sudah dinolkan supaya hitungan uang di hilir tetap menerima angka.
@@ -140,6 +145,9 @@ function renderCell(col: ColDef, row: Record<string, unknown>) {
         </span>
       );
     }
+    const leave = row.leaveAdjustment as LeaveAdjustment | undefined;
+    if (leave) return <TargetLeaveBreakdown leave={leave} salary={Number(row.salaryAmount)}
+      workdays={Number(row.totalHariKerja)} target={Number(v)} />;
     return formatCurrency(Number(v));
   }
   // Target Daily = gaji ÷ hari kerja efektif → RUPIAH (bukan pcs). Bila gaji
@@ -228,6 +236,7 @@ function TargetJahitPageContent({ profile, access, planningAccess }: { profile: 
    * Dimuat sekali bersama data lain, bukan per baris: satu kali lintas data.
    */
   const [salaries, setSalaries] = useState<SalaryLookup>(() => emptySalaryLookup());
+  const [leaveIndex, setLeaveIndex] = useState(() => targetLeaveIndex([], [], [], []));
   const [overlayId, setOverlayId] = useState<number | null>(null);
   const [detailPage, setDetailPage] = useState(1);
   const [detailPageSize, setDetailPageSize] = useState(50);
@@ -295,7 +304,7 @@ function TargetJahitPageContent({ profile, access, planningAccess }: { profile: 
     const ownName = scope.name?.trim() ?? '';
     const includeMoney = canSeeAllStaff;
     setLoading(true);
-    const [t, l, s, d, wo, pm, rates, sal, reg, settle] = await Promise.all([
+    const [t, l, s, d, wo, pm, rates, sal, reg, settle, leave] = await Promise.all([
       fetchAllTarget(), daftarLiburSvc.fetchAll(),
       team ? sewingRecordSvc.fetchAll() : sewingRecordSvc.fetchByPicPenjahit(ownName),
       targetJahitDetailSvc.fetchAll(), workOrderSvc.fetchAll(), buildPriceMap(),
@@ -303,15 +312,19 @@ function TargetJahitPageContent({ profile, access, planningAccess }: { profile: 
       includeMoney ? expenseSvc.fetchSalaries() : Promise.resolve({ data: [], error: null }),
       includeMoney ? registerPenjahitSvc.fetchAll() : Promise.resolve({ data: [], error: null }),
       includeMoney ? fetchStaffSettlements() : Promise.resolve({ data: [], error: null }),
+      includeMoney ? fetchTargetLeaveDays() : Promise.resolve({ data: [], error: null }),
     ]);
-    setTargetError(t.error?.message ?? (sal.error ? 'Gaji untuk Target Jahit gagal dimuat.' : null));
+    const moneyError = includeMoney && (l.error || reg.error || settle.error) ? 'Data perhitungan Target Jahit gagal dimuat.' : null;
+    setTargetError(t.error?.message ?? leave.error?.message ?? moneyError ?? (sal.error ? 'Gaji untuk Target Jahit gagal dimuat.' : null));
     const rawTargets = t.data ?? [];
     // Staf non-tim hanya boleh membawa barisnya sendiri ke state halaman.
     // Tim (owner/finance/leader/supervisor) menerima seluruh baris dari RLS.
     const scopedTargets = team ? rawTargets : rawTargets.filter((row) => row.nama.trim() === ownName);
     const allowedTargetIds = new Set(scopedTargets.map((row) => row.id));
     setItems(scopedTargets);
-    setLibur((l.data ?? []).map((r) => r.tanggal));
+    const holidays = (l.data ?? []).map((r) => r.tanggal);
+    setLibur(holidays);
+    setLeaveIndex(targetLeaveIndex(leave.data, reg.data ?? [], sal.data ?? [], holidays));
     setSewing(s.data ?? []);
     setDetails((d.data ?? []).filter((row) => allowedTargetIds.has(row.targetJahitId)));
     // RPC gaji target mencakup pengajuan aktif tanpa menambah kas keluar.
@@ -381,13 +394,7 @@ function TargetJahitPageContent({ profile, access, planningAccess }: { profile: 
     () => {
       const rows = enrichTargetRows(scopedItems, sewing, workOrderDesign, prices, scopedDetails, libur, new Date(), salaries, rateByWorkOrder);
       const overlaidRaw = canSeeDebt ? applySettlementMonths(rows, settlements) : rows;
-      // Overlay settlement bisa mengoreksi `realisasiCostPosisi` — Selisih
-      // harus dihitung ulang dari nilai hasil overlay itu, bukan nilai
-      // enrichment murni (definisi kolom tetap Target − Realisasi).
-      const overlaid = overlaidRaw.map((r) => ({
-        ...r,
-        selisihCostPosisi: r.salaryAmount == null ? null : r.salaryAmount - r.realisasiCostPosisi,
-      }));
+      const overlaid = canSeeDebt ? applyTargetLeave(overlaidRaw, leaveIndex) : overlaidRaw;
       // Urutan tampil default = terbaru di atas (Des 2026 → Jan 2025) secara
       // kronologis YYYY-MM. `enrichTargetRows` sudah mengurutkan ascending
       // secara internal untuk akumulasi; baliknya di SINI tidak mengubah nilai
@@ -395,7 +402,7 @@ function TargetJahitPageContent({ profile, access, planningAccess }: { profile: 
       // mengubah urutan ini.
       return sortTargetRowsDescendingByMonth(overlaid);
     },
-    [scopedItems, sewing, workOrderDesign, prices, scopedDetails, libur, salaries, settlements, canSeeDebt, rateByWorkOrder],
+    [scopedItems, sewing, workOrderDesign, prices, scopedDetails, libur, salaries, settlements, canSeeDebt, rateByWorkOrder, leaveIndex],
   );
 
 
@@ -448,10 +455,12 @@ function TargetJahitPageContent({ profile, access, planningAccess }: { profile: 
   const bonusEntries = useMemo<BonusEntry[]>(() => {
     if (!canViewTargets || !scope) return [];
     const byName = new Map<string, Map<string, number>>();
+    const adjustedStaff = new Map<string, number>();
     for (const row of allEnriched) {
       const name = row.nama.trim();
       const month = monthKey(row.bulan_tahun);
       if (!name || !month) continue;
+      if (row.leaveAdjustment) adjustedStaff.set(name, row.leaveAdjustment.staffId);
       const rawAmount = Number(row.benefitAmount);
       const amount = Number.isFinite(rawAmount) ? rawAmount : 0;
       const months = byName.get(name) ?? new Map<string, number>();
@@ -466,6 +475,7 @@ function TargetJahitPageContent({ profile, access, planningAccess }: { profile: 
       .pop();
     for (const person of scope.entries) {
       const name = person.name.trim();
+      if (adjustedStaff.has(name) && adjustedStaff.get(name) !== person.staffId) continue;
       const months = byName.get(name);
       if (!months) {
         // Roster tanpa baris Target tetap tampil dengan bonus nol pada bulan
@@ -768,7 +778,7 @@ function TargetJahitPageContent({ profile, access, planningAccess }: { profile: 
   // Baris yang dibuka di overlay detail. Dihitung sebelum render supaya dialog
   // hanya benar-benar terbuka bila barisnya ada — kalau tidak, `open` tetap
   // false dan tidak muncul dialog kosong tanpa judul.
-  const overlayRow = overlayId != null ? enriched.find((r) => r.id === overlayId) ?? null : null;
+  const overlayRow = !targetError && overlayId != null ? enriched.find((r) => r.id === overlayId) ?? null : null;
 
   return (
     <main className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden">
@@ -779,6 +789,7 @@ function TargetJahitPageContent({ profile, access, planningAccess }: { profile: 
       <div className="px-3 pt-3">
         <PageHeader title="Target Jahit" className="mb-3">
           {tab === 'target' && canGenerate && <GenerateTargetDialog onGenerated={() => void refresh()} />}
+          {tab === 'target' && canViewTargets && canSeeAllStaff && canWrite(access) && <TargetSettingsDialog onChanged={() => void refresh()} />}
         </PageHeader>
         <PillTabs<TabKey> aria-label="Target Jahit" active={tab} onChange={setTab} items={[
           { id: 'target', label: 'Target' },
@@ -921,7 +932,7 @@ function TargetJahitPageContent({ profile, access, planningAccess }: { profile: 
           </>
         ))}
 
-        {tab === 'bonus' && (loading ? <TableSkeleton columns={5} /> : (
+        {tab === 'bonus' && (targetError && !loading ? <LoadError error={targetError} onRetry={() => void refresh()} /> : loading ? <TableSkeleton columns={5} /> : (
           <div className="min-h-0 flex-1 overflow-y-auto pb-3" aria-label="Bonus Target">
             <BonusTargetPanel entries={bonusEntries} payments={bonusPayments} />
           </div>
@@ -953,7 +964,7 @@ function TargetJahitPageContent({ profile, access, planningAccess }: { profile: 
           const entries = monthlyMoney?.entries.filter(e => e.productNote===detail.productNote && e.product===detail.product && (e.warna??'')===(detail.warna??'')) ?? [];
           return {extraProduction:entries.reduce((sum,e)=>sum+e.extra,0),benefitRate:entries.length===1?entries[0].rate??0:0,benefitAmount:entries.reduce((sum,e)=>sum+(e.benefit??0),0)};
         });
-        const totalBenefit = monthlyMoney?.benefit ?? 0;
+        const totalBenefit = src.leaveAdjustment ? src.benefitAmount : monthlyMoney?.benefit ?? 0;
         // The grid reads the realized qty and value from the enriched row, so
         // both are merged onto the raw detail row here — the cell renderers
         // stay free of index lookups into a parallel array.
