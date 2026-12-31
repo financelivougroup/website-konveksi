@@ -9,6 +9,8 @@ import { buildPersonAccumTotals, enrichTargetRows, sewingRateTotal, type Enriche
 import { buildSalaryLookup } from '@/lib/staffSalary';
 import { buildStaffRecapIndex } from '@/lib/targetRecap';
 import type { StaffDebtRow } from '@/components/TargetJahit/StaffDebtCard';
+import { fetchTargetLeaveDays } from '@/services/targetLeave';
+import { applyTargetLeave, targetLeaveIndex } from '@/lib/targetLeave';
 import { penjahitOnly } from '@/lib/staffSettlement';
 import * as expenseSvc from '@/services/expenseEntries';
 import {applySettlementMonths,fetchStaffSettlements} from '@/services/staffSettlement';
@@ -51,7 +53,7 @@ export function TargetJahitReportPage() {
     setLoading(true);
     setError(null);
     try {
-      const [t, d, l, s, wo, pm, rates, sal, money, reg, qr] = await Promise.all([
+      const [t, d, l, s, wo, pm, rates, sal, money, reg, qr, leave] = await Promise.all([
         targetJahitSvc.fetchAll(),
         canSeeCost ? targetJahitDetailSvc.fetchAll() : Promise.resolve({ data: [], error: null }),
         daftarLiburSvc.fetchAll(),
@@ -63,6 +65,7 @@ export function TargetJahitReportPage() {
         canSeeCost ? fetchStaffSettlements() : Promise.resolve({data:[],error:null}),
         registerPenjahitSvc.fetchAll(),
         reportAvatars(),
+        canSeeCost ? fetchTargetLeaveDays() : Promise.resolve({ data: [], error: null }),
       ]);
 
       if (myGen !== generation.current) return; // refresh lebih baru sudah jalan
@@ -91,6 +94,8 @@ export function TargetJahitReportPage() {
         ] as const),
       );
 
+      if (leave.error) throw leave.error;
+      if (canSeeCost && reg.error) throw new Error('Register karyawan gagal dimuat.');
       if (canSeeCost && sal.error) throw new Error('Gaji untuk Target Jahit gagal dimuat.');
       if (canSeeCost && money.error) throw money.error;
       // Nama kanonik per staff_id (register) — lihat TargetJahitPage. Tanpa
@@ -118,7 +123,10 @@ export function TargetJahitReportPage() {
       // Spec: tab Utang Staff hanya Penjahit — settlements difilter di sini
       // juga supaya overlay biaya server tidak menarik bulan milik
       // Leader/Finishing ke baris target se-nama.
-      const financialRows = canSeeCost ? applySettlementMonths(computed, penjahitOnly(money.data)) : computed;
+      const financialRows = canSeeCost ? applyTargetLeave(
+        applySettlementMonths(computed, penjahitOnly(money.data)),
+        targetLeaveIndex(leave.data, reg.data ?? [], sal.data ?? [], (l.data ?? []).map(r => r.tanggal)),
+      ) : computed;
       if (canSeeCost && financialRows.some(row => !Number.isFinite(row.realisasiCostPosisi))) {
         throw new Error('Biaya realisasi belum lengkap: periksa identitas atau tarif di Target Jahit sebelum memakai laporan biaya.');
       }

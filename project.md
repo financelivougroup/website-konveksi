@@ -165,6 +165,8 @@ Dependency/script versions follow `package.json` and `package-lock.json`; exact 
 
 ## Latest Progress
 
+- Target Jahit → Pengaturan Target: Owner/Finance dengan Edit mengatur jenis izin. Hanya izin penjahit yang disetujui pada hari kerja efektif mengurangi target nominal, bukan gaji atau pcs. Detail, laporan dan bonus mengikuti target baru. API sumber belum terhubung; lihat docs/target-leave-api.md.
+
 - Portal `/gudang` dengan akun Konveksi: Inbound dan Outbound untuk SJ dari Admin. Role Gudang berbasis Staff, keanggotaan eksplisit via Atur Akses. Rilis memerlukan migrasi Gudang dan layanan akun. Lark tidak termasuk.
 - Kanban: Progress selama jahit atau finishing kurang terhadap Cutting per variasi. Pengiriman parsial tidak menyelesaikan produksi.
 

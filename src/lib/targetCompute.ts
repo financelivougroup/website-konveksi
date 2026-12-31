@@ -216,6 +216,7 @@ export function guardSettlementMonth(row: GuardMonthly, monthMonth: SettlementMo
 }
 
 export interface EnrichedTargetRow extends TargetJahitRow {
+  leaveAdjustment?: import('./targetLeave').LeaveAdjustment;
   totalHariKerja: number;
   hariKerjaHariIni: number;
   sisaHari: number;
@@ -471,11 +472,8 @@ export function enrichTargetRows(
     // GAJI bulan ini = `Target Cost / Posisi`. Dibaca dari expense_entries,
     // bukan dari kolom `target_cost_posisi` (kolom itu tidak lagi ditulis).
     //
-    // Inilah SATU-SATUNYA titik suntiknya: seluruh pembaca hilir — tabel Target
-    // Jahit, Laporan, kedua chart biaya, dan Sisa Uang — membaca
-    // `target_cost_posisi` dari baris HASIL fungsi ini, jadi menimpanya di sini
-    // sudah cukup. Yang perlu diubah terpisah hanya `computeDebt` dan
-    // `generateTargetsFromPlanning`, karena keduanya menyentuh DB langsung.
+    // Nominal awal; setelah overlay settlement, applyTargetLeave menyesuaikan
+    // target_cost_posisi tanpa mengubah salaryAmount, utang, atau jumlah pcs.
     // (`salaryAmount` sudah dibaca di atas untuk Target Daily.)
     return {
       ...row,
